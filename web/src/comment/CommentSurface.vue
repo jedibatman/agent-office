@@ -1002,12 +1002,16 @@ function stillOffered(): boolean {
   return text?.text.slice(anchor.start, anchor.end) === anchor.quote
 }
 
+/** Whether the control was closed or used for this selection: the same words, or the same ends with more text showing between them. */
+const isSpent = (anchor: Anchor | undefined) =>
+  spent !== undefined && (sameAnchor(spent, anchor) || sameRange(offeredFor, selectedRange()))
+
 /** Records the selection; a changed one takes the Comment control away (it is offered again once finished). */
 function onSelection(): void {
   if (stillOffered()) return
   const now = readSelection()
   selected = now && { anchor: now.anchor, version: now.version, tooLong: now.tooLong }
-  if (!sameAnchor(spent, selected?.anchor)) spent = undefined
+  if (!isSpent(selected?.anchor)) spent = undefined
   if (control.value && !sameAnchor(control.value.anchor, selected?.anchor)) control.value = undefined
 }
 
@@ -1028,6 +1032,7 @@ function offer({ anchor, version, tooLong }: Picked, at: { x: number; y: number;
   selected = { anchor, version, tooLong }
   control.value = { ...selected, at }
   offeredFor = selectedRange()
+  spent = undefined
 }
 
 /** A selection was finished (D2): offer the Comment control at its end, or take it away if there's nothing to comment on. */
@@ -1038,7 +1043,7 @@ function onFinish(): void {
     control.value = undefined
     return
   }
-  if (sameAnchor(spent, now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
+  if (isSpent(now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
   const at = endOf(now)
   if (!at) return
   offer(now, at)
@@ -1264,7 +1269,6 @@ function backToText(d: Draft, sent: boolean): void {
     const now = readSelection()
     const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
     if (now && at) {
-      spent = undefined
       offer(now, at)
       void nextTick(() => controlView.value?.focus(d.verb))
       return

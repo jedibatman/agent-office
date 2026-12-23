@@ -1140,6 +1140,13 @@ test('triple_click_before_code_offers_a_comment', async ({ page }) => {
 })
 
 /** 45 lines of code, of which 20 show, and seven files of one change each, of which the last two start collapsed. */
+/** The page is drawn and its code has its colours: until then a report's text is still being replaced. */
+async function coloured(page: Page): Promise<void> {
+  await expect(page.locator('[data-ao-colour="done"]').first()).toBeAttached({ timeout: 15_000 })
+  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+  await frames(page)
+}
+
 const FOLDED = Array.from({ length: 45 }, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n')
 const SEVEN_FILES = Array.from({ length: 7 }, (_, i) =>
   [`diff --git a/f${i + 1}.ts b/f${i + 1}.ts`, `--- a/f${i + 1}.ts`, `+++ b/f${i + 1}.ts`, '@@ -1,2 +1,2 @@', ' keep', `-was ${i + 1}`, `+now ${i + 1}`].join('\n'),
@@ -1169,7 +1176,7 @@ test('triple_click_quotes_only_text_that_shows', async ({ page }) => {
   ]
   for (const id of ['shown', 'body']) {
     await page.goto(`${svc.origin}/pages/${id}`)
-    await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+    await coloured(page)
     for (const { line, words, on, code } of cases) {
       const row = article(page).locator(line)
       await expect(row, `${id} ${words}`).toHaveCount(1)
@@ -1197,7 +1204,7 @@ test('control_keeps_to_text_that_shows_in_a_report', async ({ page }) => {
     body: `Before.\n\n\`\`\`ts\n${FOLDED}\n\`\`\`\n\n<details><summary>Sum line</summary>\n\nInside closed.\n\n</details>\n`,
   })
   await pair(page, svc, '/pages/body')
-  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+  await coloured(page)
   // Before a fold, it is level with the line selected, not with the lines hidden under it.
   const row = article(page).locator('.code-row[data-n="20"]')
   await clickWords(page, row, 'line20', 3)
@@ -1224,6 +1231,41 @@ test('control_keeps_to_text_that_shows_in_a_report', async ({ page }) => {
   await expect(page.getByRole('form', { name: /^Comment on / }).locator('.comment-box-quote')).toHaveText('Sum line')
 })
 
+test('escape_closes_the_control_once_for_a_selection', async ({ page }) => {
+  await publish(svc, 'esc', 'report', 'Escape', {
+    format: 'markdown',
+    body: `Alpha words.\n\nBravo words.\n\n\`\`\`ts\n${FOLDED}\n\`\`\`\n\n<details><summary>Sum line</summary>\n\nInside closed.\n\n</details>\n`,
+  })
+  await pair(page, svc, '/pages/esc')
+  await coloured(page)
+  // A fold opened inside the selection, by the click that made it or by hand: releasing Escape brings nothing back.
+  await clickWords(page, article(page).locator('summary'), 'Sum', 3)
+  await expect(article(page).getByText('Inside closed.')).toBeVisible()
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  await clickWords(page, article(page).locator('.code-row[data-n="20"]'), 'line20', 3)
+  await expect(commentControl(page)).toBeVisible()
+  await article(page)
+    .getByRole('button', { name: /^Show all/ })
+    .evaluate((el: HTMLElement) => el.click())
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  // Another selection, then the first again, however fast: it is offered again.
+  const [alpha, bravo] = [article(page).getByText('Alpha words.'), article(page).getByText('Bravo words.')]
+  await clickWords(page, alpha, 'Alpha', 2)
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(commentControl(page)).toHaveCount(0)
+  const [a, b] = [await boxOf(alpha, 'Alpha'), await boxOf(bravo, 'Bravo')]
+  const at = (r: typeof a) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2] as const
+  await Promise.all([page.mouse.click(...at(b), { clickCount: 2 }), page.mouse.click(...at(a), { clickCount: 2 })])
+  await expect(commentControl(page)).toBeVisible()
+})
+
 test('control_quotes_what_the_selected_text_says_now', async ({ page }) => {
   const steps = (detail: string) => ({ order: ['one'], steps: { one: { name: 'Build', state: 'running', detail } } })
   await publish(svc, 'live', 'checks', 'Live', {}, steps('Detail v1words end.'))
@@ -1246,7 +1288,7 @@ test('show_opens_closed_code_over_its_comment', async ({ page }) => {
     blocks: [...filler('a'), { type: 'code', id: 'code', language: 'ts', source: FOLDED }, ...filler('b'), { type: 'diff', id: 'diff', patch: SEVEN_FILES }, ...filler('c')],
   })
   await pair(page, svc, '/pages/closed')
-  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+  await coloured(page)
   const places = [
     { words: 'const line40 = 40', on: on({ kind: 'block', id: 'code' }, 'source', 'const line40 = 40', FOLDED.indexOf('const line40')) },
     { words: '+now 6', on: on({ kind: 'block', id: 'diff' }, 'patch', '+now 6', SEVEN_FILES.indexOf('+now 6')) },

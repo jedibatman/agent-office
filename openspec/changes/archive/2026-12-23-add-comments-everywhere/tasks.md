@@ -190,6 +190,7 @@ Each new test, and each new pin or case in an old one, was seen to fail first.
 - [x] 12.16 What the confirmation of 12 found on the browser side: in a report, the control is level with the last line that shows, and stays when a triple-click opens the fold it is on (D16); `DESIGN.md` says when focus stays on an icon whose item is gone (D21). Test: `control_keeps_to_text_that_shows_in_a_report`.
 - [x] 12.17 The kept control of 12.16 quotes what its words say now when the text changes in place, and follows a resize after a fold has opened in its selection (D16). Tests: `control_quotes_what_the_selected_text_says_now`, `control_keeps_to_text_that_shows_in_a_report`.
 - [x] 12.18 The selection is recorded with the control that is offered for it, since the pointer can go up before `selectionchange`: a report's late colour puts a selection made by clicks back too (12.16 had lost that). Test: `late_colour_keeps_a_selection_made_by_clicks`.
+- [x] 12.19 Escape closes the control once for a selection, also where a fold has opened in it, and a selection made again after another is offered again, however fast (D16, D21). Test: `escape_closes_the_control_once_for_a_selection`. The tests that click in a report's code wait until it is drawn with its colours.
 
 ## Acceptance
 
