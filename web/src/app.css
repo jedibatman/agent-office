@@ -157,6 +157,82 @@ a:hover {
   line-height: 18px;
 }
 
+.top .offline-icon {
+  display: none;
+  margin-left: auto;
+}
+
+.offline-icon > [role='img'] {
+  display: flex;
+  align-items: center;
+  padding: var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-md);
+}
+
+/* From the icon's right edge: centred, it would run past the window. */
+.offline-icon .tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+/*
+ * The bar gives way as the window narrows (fix-narrow-nav D3): the status's
+ * words first, since it is rare, then the nav's labels, then the brand's
+ * name. Each width leaves a little room above where the bar stops fitting
+ * with a three-digit count and the status shown. Words that give way are
+ * hidden as `.sr-only` hides them, so every name stays; the Waiting count
+ * never gives way.
+ */
+@media (width < 49rem) {
+  .offline {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .top .offline-icon {
+    display: inline-flex;
+  }
+}
+
+/* A tip never repeats a label that shows (D2). */
+@media (width >= 45rem) {
+  .nav .tip {
+    display: none;
+  }
+}
+
+@media (width < 45rem) {
+  .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (width < 29rem) {
+  .top {
+    gap: var(--ao-spacing-md);
+    padding: 0 var(--ao-spacing-md);
+  }
+
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
 /*
  * A comment's bottom sheet publishes its height as `--ao-sheet-inset` while
@@ -580,6 +656,19 @@ textarea {
 /* The page's actions stay at the column's right edge while its title stops at `text-max` (widen-page-column D5). */
 .head-row .message {
   margin-left: auto;
+}
+
+/* Narrow: the title takes the whole row, so it wraps between words, and the buttons follow under it (fix-narrow-nav D4). */
+@media (width < 40rem) {
+  .head-row {
+    flex-wrap: wrap;
+    margin-bottom: var(--ao-spacing-sm);
+  }
+
+  .head-row h1 {
+    flex-basis: 100%;
+    margin-right: 0;
+  }
 }
 
 /*
@@ -1745,6 +1834,7 @@ button.thread-card-dismiss {
 
 .unattended-mark {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ao-spacing-sm);
 }
@@ -1815,7 +1905,7 @@ button.thread-card-dismiss {
 
 .tool-search {
   flex: 1;
-  min-width: 12rem;
+  min-width: min(12rem, 100%);
 }
 
 .list-search {
@@ -2012,21 +2102,144 @@ button.thread-card-dismiss {
 }
 
 /*
+ * Narrow (fix-narrow-nav D7): a row stacks, with no field dropped: type and
+ * title with age and state at the right, then agent, repo and buttons. The
+ * cells keep their order in the document, so reading and Tab order stay too.
+ * Loading rows take the same tracks, so they are as tall as a row with a
+ * one-line title and no state.
+ */
+@media (width < 48rem) {
+  /* Out of sight, as `.sr-only` hides, so the columns keep their names. */
+  .list-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .row,
+  .skeleton-row {
+    grid-template-areas:
+      'type  page  page age   age'
+      'type  page  page state state'
+      'agent owner open pin   delete';
+    grid-template-rows: minmax(18px, auto) auto minmax(2rem, auto);
+    grid-template-columns: 1.5rem minmax(0, 1fr) 2rem 2rem 2rem;
+    gap: var(--ao-spacing-xs) var(--ao-spacing-sm);
+    padding-block: var(--ao-spacing-sm);
+  }
+
+  /* No heading row above it: the first row takes the table's top corners. */
+  .list-body > :first-child {
+    border-top-left-radius: calc(var(--ao-rounded-md) - 1px);
+    border-top-right-radius: calc(var(--ao-rounded-md) - 1px);
+  }
+
+  .row-type,
+  .skeleton-row .skeleton-type {
+    grid-area: type;
+  }
+
+  .row-page,
+  .skeleton-row .skeleton-title {
+    grid-area: page;
+  }
+
+  .row-age,
+  .skeleton-row .skeleton-age {
+    grid-area: age;
+  }
+
+  .row-state {
+    grid-area: state;
+    justify-content: flex-end;
+  }
+
+  .row-agent {
+    grid-area: agent;
+  }
+
+  .row-owner,
+  .skeleton-row .skeleton-repo {
+    grid-area: owner;
+  }
+
+  .row-open {
+    grid-area: open;
+  }
+
+  .row-pin {
+    grid-area: pin;
+  }
+
+  .row-delete {
+    grid-area: delete;
+  }
+
+  /* The icon, the title's first line and the age start the row level. The
+     icon's cell stays as tall as the title, so all of it answers the pointer. */
+  .row-type {
+    align-items: flex-start;
+    padding-top: 3px;
+  }
+
+  .row-page {
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: start;
+    gap: 0;
+  }
+
+  .row-age,
+  .skeleton-row .skeleton-age {
+    margin: 2px 0 -2px;
+  }
+
+  .row-age {
+    align-self: start;
+  }
+
+  .row-title {
+    display: -webkit-box;
+    flex: none;
+    max-width: 100%;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  /* A line of its own under the title, which keeps its width. */
+  .row-problem {
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  /* From the cell's left edge, on cards too: centred, the widest would start off the screen. */
+  :is(.row-type, .row-agent, .tile-type, .tile-agent) > .tip {
+    left: 0;
+    transform: none;
+  }
+}
+
+/*
  * The card grid (DESIGN.md, Card Grid and Tiles): each section's tiles are
- * a list on a grid of columns at least 19 rem wide, three across in the
- * main column. A tile, top to bottom: the preview (the tile's full width,
- * its top corners clipped to the tile's), the title, the undelivered line,
- * the meta line and the footer. The lower three lines sit at the tile's
- * foot, so they line up across a row. The footer's type and state cells
- * are the table's widths, its agent cell takes the free space with the dot
- * at its start, and its buttons end at the right edge, so each field sits
- * in the same place on every tile, with or without the open button.
- * Only the preview and the text clip, so tooltips below a control show
- * whole.
+ * a list on a grid of columns at least 19 rem wide (or one as wide as a
+ * narrower column), three across in the main column. A tile, top to bottom:
+ * the preview (the tile's full width, its top corners clipped to the
+ * tile's), the title, the undelivered line, the meta line and the footer.
+ * The lower three lines sit at the tile's foot, so they line up across a
+ * row. The footer's type and state cells are the table's widths, its agent
+ * cell takes the free space with the dot at its start, and its buttons end at
+ * the right edge, so each field sits in the same place on every tile, with or
+ * without the open button. Only the preview and the text clip, so tooltips
+ * below a control show whole.
  */
 .tile-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
   gap: var(--ao-spacing-lg);
   margin: 0;
   padding: 0;
@@ -2199,6 +2412,18 @@ button.thread-card-dismiss {
 
 .page-tile.gone .tile-title {
   text-decoration: line-through;
+}
+
+/*
+ * Where a card can be narrower than 19 rem its footer tightens, so three
+ * buttons fit in a 320 px window (fix-narrow-nav D7). A rem of the width is
+ * for a scrollbar that takes space, which the media query counts.
+ */
+@media (width < 23rem) {
+  .tile-footer {
+    grid-template-columns: 1.5rem 4.75rem minmax(1.75rem, 1fr) auto;
+    column-gap: var(--ao-spacing-xs);
+  }
 }
 
 /*

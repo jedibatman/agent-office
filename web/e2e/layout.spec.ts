@@ -1,9 +1,13 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import {
+  SESSION,
   type Service,
   commentControl,
+  failOpening,
   fixture,
+  hook,
   pair,
+  patchState,
   publish,
   publishFixture,
   reply,
@@ -14,7 +18,11 @@ import {
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
-// Wide Column, Boxes Span the Column). Widths are CSS pixels at a 16 px root.
+// Wide Column, Boxes Span the Column), and the top bar, page header and page
+// list in narrow ones (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow
+// Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow
+// Windows, The Page List Fits Narrow Windows, Cards Fit Narrow Windows).
+// Widths are CSS pixels at a 16 px root.
 
 let svc: Service
 
@@ -555,4 +563,522 @@ test('laptop_layout_unchanged', async ({ page }) => {
   }
   await page.goto(`${svc.origin}/`)
   expect(await widthOf(page.locator('.list-table').first())).toBe(1024)
+})
+
+const bar = (page: Page) => page.getByRole('banner')
+const navLinks = (page: Page) => bar(page).getByRole('navigation').getByRole('link')
+/** What stands in for the status's words in a narrow window (fix-narrow-nav D6). */
+const statusIcon = (page: Page) => bar(page).getByRole('img', { name: 'Reconnecting…' })
+
+/** Keeps the live connection down, so the bar shows its status. For before the first navigation: a stream already open isn't cut. */
+const dropConnection = (page: Page) => page.route('**/api/events', (route) => route.abort())
+
+/** Nothing scrolls sideways, and the brand, each nav link and the status icon lie inside the window, so a bar that clips one fails too (D5). */
+async function expectBarFits(page: Page, where: string): Promise<void> {
+  const root = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement
+    return { scrollWidth, clientWidth }
+  })
+  expect(root.scrollWidth, `page width, ${where}`).toBeLessThanOrEqual(root.clientWidth)
+  await expect(statusIcon(page), `status icon, ${where}`).toBeVisible()
+  await expect(bar(page).locator('.brand'), `brand, ${where}`).toHaveAccessibleName('Agent Office')
+  await expect(navLinks(page), `nav links, ${where}`).toHaveCount(3)
+  for (const part of [bar(page).locator('.brand'), ...(await navLinks(page).all()), statusIcon(page)]) {
+    await expectInWindow(page, part, where)
+  }
+}
+
+async function expectInWindow(page: Page, loc: Locator, where: string): Promise<void> {
+  const { left, right, clientWidth } = await loc.evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect()
+    return { left, right, clientWidth: document.documentElement.clientWidth }
+  })
+  expect(left, `left edge of ${String(loc)}, ${where}`).toBeGreaterThanOrEqual(0)
+  expect(right, `right edge of ${String(loc)}, ${where}`).toBeLessThanOrEqual(clientWidth)
+}
+
+/** How many lines each of the bar's words takes: 0 for words not drawn, or drawn for screen readers only. */
+async function barWords(page: Page): Promise<Record<string, number>> {
+  const words: [string, Locator][] = [
+    ['brand', bar(page).locator('.brand').getByText('Agent Office')],
+    ['All Pages', navLinks(page).getByText('All Pages', { exact: true })],
+    ['Waiting on You', navLinks(page).getByText('Waiting on You', { exact: true })],
+    ['count', bar(page).locator('.nav-count')],
+    ['Settings', navLinks(page).getByText('Settings', { exact: true })],
+    ['status', bar(page).getByRole('status')],
+  ]
+  const lines: Record<string, number> = {}
+  for (const [name, loc] of words) {
+    lines[name] = await loc.evaluate((el) => {
+      if (el.getBoundingClientRect().width <= 1) return 0
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+    })
+  }
+  return lines
+}
+
+const ALL_WORDS = { brand: 1, 'All Pages': 1, 'Waiting on You': 1, count: 1, Settings: 1, status: 1 }
+
+/** A desktop session of the repo `agent-office`: its pages have the Open button. */
+const DESK = 'e2e-desk'
+const deskReports = () => hook(svc, DESK, 'start', '/u/repos/agent-office', undefined, 'local_e2e-desk')
+
+/** A title of 200 characters: more than two lines of any stacked row or card. */
+const LONG_TITLE = 'A page title that runs on past two lines '.repeat(5).slice(0, 199) + '.'
+
+/** Shows the page list or Waiting on You as `layout`. */
+async function showAs(page: Page, layout: 'List' | 'Cards'): Promise<void> {
+  await page.getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: layout, exact: true }).click()
+  await expect(page.locator('.held-list')).toHaveAttribute('data-layout', layout.toLowerCase())
+}
+
+test('top_bar_fits_narrow_windows', async ({ page }) => {
+  // The page header at its fullest: the fixture's item, date and summary, with a status and an unattended request.
+  const options = fixture('options')
+  await deskReports()
+  await publish(svc, 'opts', 'options', options.title, options.data, { status: 'Waiting for the database choice' }, DESK, ['--request-unattended'])
+  await publish(svc, 'long', 'checks', LONG_TITLE, {}, undefined, DESK)
+  await dropConnection(page)
+  await pair(page, svc, '/pages/opts')
+  const open = page.locator('[data-role="open"]').first()
+  const views: [string, Locator, ('List' | 'Cards')?][] = [
+    ['/pages/opts', page.locator('.page-head h1')],
+    ['/settings', page.getByRole('heading', { name: 'Settings', level: 1 })],
+    ['/', open, 'List'],
+    ['/waiting', open, 'List'],
+    ['/', open, 'Cards'],
+    ['/waiting', open, 'Cards'],
+  ]
+  await expect(page.locator('.page-head')).toContainText('(off in Settings)')
+  for (const [path, shown, layout] of views) {
+    await page.goto(`${svc.origin}${path}`)
+    if (layout) await showAs(page, layout)
+    await expect(shown).toBeVisible()
+    await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+    for (const width of [320, 375, 414]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectBarFits(page, `${path}${layout ? ` as ${layout}` : ''} at ${width}`)
+      for (const [i, name] of ['All Pages', 'Waiting on You (1)', 'Settings'].entries()) {
+        await expect(navLinks(page).nth(i)).toHaveAccessibleName(name)
+      }
+    }
+  }
+})
+
+test('top_bar_keeps_its_labels_when_they_fit', async ({ page }) => {
+  await dropConnection(page)
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  for (const width of [1280, 784]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => barWords(page), `words at ${width}`).toEqual(ALL_WORDS)
+  }
+})
+
+/** The status icon's tooltip. */
+const statusTip = (page: Page) => bar(page).locator('.tip', { hasText: 'Reconnecting…' })
+
+/** Presses Tab from the top of the page and names each control it stops on, up to the first one past the bar. */
+async function barStops(page: Page): Promise<string[]> {
+  const stops: string[] = []
+  await page.locator('.brand').focus()
+  for (;;) {
+    await page.keyboard.press('Tab')
+    const name = await page.evaluate(() => {
+      const el = document.activeElement
+      return el?.closest('header.top') ? (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() : undefined
+    })
+    if (name === undefined) return stops
+    stops.push(name)
+  }
+}
+
+test('narrow_top_bar_keeps_the_status', async ({ page }) => {
+  await dropConnection(page)
+  await page.setViewportSize({ width: 320, height: 900 })
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(statusIcon(page)).toBeVisible()
+  await expect(statusTip(page)).toHaveCount(0)
+
+  const expectTip = async (how: string) => {
+    await expect(statusTip(page), how).toBeVisible()
+    await expectInWindow(page, statusTip(page), how)
+    await expectBarFits(page, how)
+  }
+  // The icon follows the last nav link.
+  await navLinks(page).last().focus()
+  await page.keyboard.press('Tab')
+  await expect(statusIcon(page)).toBeFocused()
+  await expectTip('focus')
+  await page.keyboard.press('Shift+Tab')
+  await expect(statusTip(page)).toHaveCount(0)
+  await statusIcon(page).hover()
+  await expectTip('pointer rest')
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const stops = await barStops(page)
+  expect(stops).toContain('Settings')
+  expect(stops).not.toContain('Reconnecting…')
+})
+
+test('top_bar_gives_way_in_order', async ({ page }) => {
+  // The widest bar: a three-digit Waiting count, from a listing of 100 waiting pages.
+  await publishFixture(svc, 'opts', fixture('options'))
+  await page.route('**/api/pages', async (route) => {
+    const response = await route.fetch()
+    const listing = (await response.json()) as { pages: object[] }
+    const pages = Array.from({ length: 100 }, (_, i) => ({ ...listing.pages[0], id: `opts-${i}` }))
+    await route.fulfill({ response, json: { ...listing, pages, waiting: pages.map((p) => p.id) } })
+  })
+  await dropConnection(page)
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(bar(page).locator('.nav-count')).toHaveText('(100)')
+
+  const iconStatus = { ...ALL_WORDS, status: 0 }
+  const iconLinks = { ...iconStatus, 'All Pages': 0, 'Waiting on You': 0, Settings: 0 }
+  const steps: [number, Record<string, number>][] = [
+    [784, ALL_WORDS],
+    [783, iconStatus],
+    [720, iconStatus],
+    [719, iconLinks],
+    [464, iconLinks],
+    [463, { ...iconLinks, brand: 0 }],
+    [320, { ...iconLinks, brand: 0 }],
+  ]
+  for (const [width, words] of steps) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => barWords(page), `words at ${width}`).toEqual(words)
+    if (words.status === 0) {
+      await expectBarFits(page, `at ${width}`)
+      // The bar's side padding, which the icon sits against: `md` below 29 rem, `xl` above.
+      const space = await statusIcon(page).evaluate((el) => document.documentElement.clientWidth - el.getBoundingClientRect().right)
+      expect(space, `space after the status icon at ${width}`).toBeCloseTo(width < 464 ? 12 : 24, 1)
+    } else {
+      await expect(statusIcon(page)).toBeHidden()
+      await expectInWindow(page, bar(page).getByRole('status'), `at ${width}`)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+  }
+})
+
+test('icon_only_nav_shows_its_label', async ({ page }) => {
+  await pair(page, svc, '/settings')
+  const tip = bar(page).getByRole('navigation').locator('.tip')
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.locator('.brand').focus()
+    for (const [i, label] of ['All Pages', 'Waiting on You', 'Settings'].entries()) {
+      await page.keyboard.press('Tab')
+      await expect(navLinks(page).nth(i)).toBeFocused()
+      // One tip at a time: drawn when the link is only an icon, never beside its label.
+      await expect(tip, `tip at ${width}`).toHaveText([label])
+      await expect(tip, `tip at ${width}`).toBeVisible({ visible: width === 375 })
+      if (width === 375) await expectInWindow(page, tip, `tip at ${width}`)
+    }
+    await expect(bar(page).locator('.nav-count'), `count at ${width}`).toBeInViewport({ ratio: 1 })
+
+    // Settings is the view shown and has focus: its link still fills the bar's height, with the underline and the ring inside it.
+    const active = await navLinks(page).last().evaluate((el) => {
+      const link = el.getBoundingClientRect()
+      const header = el.closest('header')
+      const line = getComputedStyle(el, '::after')
+      const ring = getComputedStyle(el)
+      return {
+        unfilled: [link.top - (header?.getBoundingClientRect().top ?? 0), (header?.clientHeight ?? 0) - link.height],
+        underline: [line.left, line.right, line.bottom, line.height],
+        ring: [ring.outlineStyle, ring.outlineWidth, ring.outlineOffset],
+      }
+    })
+    expect(active, `active link at ${width}`).toEqual({
+      unfilled: [0, 0],
+      underline: ['12px', '12px', '0px', '2px'],
+      ring: ['solid', '2px', '-4px'],
+    })
+  }
+
+  // Pointer rest shows it too, once keyboard focus has gone.
+  await page.setViewportSize({ width: 375, height: 900 })
+  await navLinks(page).last().blur()
+  await expect(tip).toHaveCount(0)
+  await navLinks(page).first().hover()
+  await expect(tip).toHaveText(['All Pages'])
+  await expect(tip).toBeVisible()
+})
+
+test('page_header_stacks_in_narrow_windows', async ({ page }) => {
+  const id = `session-${'0123456789abcdef'.repeat(4)}`
+  await publish(svc, 'short', 'checks', 'Comment Popover Check')
+  await publish(svc, 'long', 'checks', id)
+  await pair(page, svc, '/pages/short')
+  const title = page.locator('.page-head h1')
+
+  /** Where the title, the buttons and what follows them sit, against the column, and which words are split across lines. */
+  const layout = () =>
+    page.locator('.page-head').evaluate((head) => {
+      const box = (selector: string) => {
+        const { left, right, top, bottom } = head.querySelector(selector)!.getBoundingClientRect()
+        return { left, right, top, bottom }
+      }
+      const text = head.querySelector('h1')!.firstChild!
+      const split = [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+        const range = document.createRange()
+        range.setStart(text, word.index)
+        range.setEnd(text, word.index + word[0].length)
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1
+      })
+      const { scrollWidth, clientWidth } = document.documentElement
+      return {
+        column: head.getBoundingClientRect(),
+        title: box('h1'),
+        message: box('.message'),
+        remove: box('.delete'),
+        madeBy: box('.made-by'),
+        split: split.map((word) => word[0]),
+        overflow: scrollWidth - clientWidth,
+      }
+    })
+  const expectStacked = async (where: string) => {
+    const at = await layout()
+    expect(at.title.left, `title's left edge, ${where}`).toBeCloseTo(at.column.left, 0)
+    expect(at.title.right, `title's right edge, ${where}`).toBeCloseTo(at.column.right, 0)
+    expect(at.message.top, `Message under the title, ${where}`).toBeGreaterThanOrEqual(at.title.bottom)
+    expect(at.remove.top, `one row of buttons, ${where}`).toBe(at.message.top)
+    expect(at.message.right, `Message before Delete, ${where}`).toBeLessThan(at.remove.left)
+    expect(at.remove.right, `Delete at the column's edge, ${where}`).toBeCloseTo(at.column.right, 0)
+    expect(at.madeBy.top - at.remove.bottom, `space under the buttons, ${where}`).toBeCloseTo(8, 0)
+    expect(at.overflow, `sideways scroll, ${where}`).toBeLessThanOrEqual(0)
+    return at
+  }
+
+  for (const width of [375, 639]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(title).toHaveText('Comment Popover Check')
+    expect((await expectStacked(`at ${width}`)).split, `split words at ${width}`).toEqual([])
+  }
+  for (const width of [640, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const at = await layout()
+    expect(at.message.top, `Message on the title's row at ${width}`).toBeLessThan(at.title.bottom)
+    expect(at.message.left, `Message beside the title at ${width}`).toBeGreaterThanOrEqual(at.title.right)
+    expect(at.remove.right, `Delete at the column's edge at ${width}`).toBeCloseTo(at.column.right, 0)
+  }
+
+  // A word longer than the column still breaks inside, rather than overflow.
+  await page.setViewportSize({ width: 375, height: 900 })
+  await open(page, 'long')
+  expect((await expectStacked('long id at 375')).split).toEqual([id])
+})
+
+const QUESTION = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }] }] }
+
+/** A closed page, one with neither state and a waiting one with a long title, newest last, all with the Open button and the widest agent tooltip. */
+async function listEachState(page: Page): Promise<void> {
+  await deskReports()
+  await publish(svc, 'shut', 'options', 'Closed Question', QUESTION, undefined, DESK)
+  await patchState(svc, 'shut', { closed: true })
+  await publish(svc, 'plain', 'checks', 'Release Checks', {}, undefined, DESK)
+  await publish(svc, 'ask', 'decisions', LONG_TITLE, fixture('decisions').data, undefined, DESK)
+  await page.route('**/api/pages', async (route) => {
+    const response = await route.fetch()
+    const listing = (await response.json()) as { sessions: Record<string, object> }
+    const sessions = Object.fromEntries(Object.entries(listing.sessions).map(([id, owner]) => [id, { ...owner, run_open: true }]))
+    await route.fulfill({ response, json: { ...listing, sessions } })
+  })
+}
+
+/** Rests on each of the row's or card's controls and icons in turn: its tooltip says `text` and lies inside the window. */
+async function expectTipsFit(page: Page, item: Locator, kind: 'row' | 'tile', type: string, where: string): Promise<void> {
+  const tips: [string, string][] = [
+    ['type', type],
+    ['agent', 'Running unattended'],
+    ['open', 'Open in Claude'],
+    ['pin', 'Pin'],
+    ['delete', 'Delete'],
+  ]
+  for (const [part, text] of tips) {
+    await item.locator(`.${kind}-${part}`).hover()
+    await expect(item.locator('.tip'), `${part} tooltip, ${where}`).toHaveText([text])
+    await expectInWindow(page, item.locator('.tip'), `${part} tooltip, ${where}`)
+    // A stacked row's type tooltip hangs over the agent under it, and stays while the pointer is on it.
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+  }
+}
+
+/** The pairs among `selectors`' boxes in `item` that overlap. */
+const overlaps = (item: Locator, selectors: string[]) =>
+  item.evaluate((el, wanted) => {
+    const boxes = wanted.flatMap((s) => [...el.querySelectorAll(s)].map((e) => ({ s, r: e.getBoundingClientRect() })))
+    return boxes.flatMap((a, i) =>
+      boxes
+        .slice(i + 1)
+        .filter((b) => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom)
+        .map((b) => `${a.s} and ${b.s}`),
+    )
+  }, selectors)
+
+const noSidewaysScroll = async (page: Page, where: string) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways scroll, ${where}`).toBeLessThanOrEqual(0)
+
+/** Whether an element's text shows whole, with nothing cut off. */
+const showsWhole = (loc: Locator) => loc.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+
+const ROW_FIELDS = [
+  ...['.row-type .icon', '.row-title', '.row-problem', '.row-age', '.row-state .tag', '.row-agent .dot', '.row-owner'],
+  ...['open', 'pin', 'delete'].map((role) => `[data-role="${role}"]`),
+]
+
+test('list_rows_stack_in_narrow_windows', async ({ page }) => {
+  await listEachState(page)
+  await pair(page, svc)
+  const all = page.getByRole('region', { name: 'All Pages' })
+  const rows = all.locator('.row')
+  await expect(rows).toHaveCount(3)
+  const [long, plain, closed] = [rows.nth(0), rows.nth(1), rows.nth(2)]
+  const boxOf = (loc: Locator) =>
+    loc.evaluate((el) => {
+      const { left, right, top, bottom, width, height } = el.getBoundingClientRect()
+      return { left, right, top, bottom, width, height }
+    })
+  /** The shape of one loading row or listed row: its height, where its title, repo and age sit, and how far down its type, title and age are. */
+  const shape = async (row: Locator, [type, title, repo, age]: [string, string, string, string]) => {
+    const outer = await boxOf(row)
+    const down = async (part: string) => {
+      const { top, height } = await boxOf(row.locator(part))
+      return top + height / 2 - outer.top
+    }
+    const across = [(await boxOf(row.locator(title))).left, (await boxOf(row.locator(repo))).left, (await boxOf(row.locator(age))).right]
+    return [outer.height, ...across, await down(type), await down(title), await down(age)].map(Math.round)
+  }
+  /** How far the type icon's middle and the title's first line's middle are from the age's. */
+  const offTheAge = (row: Locator) =>
+    row.evaluate((el) => {
+      const middle = ({ top, height }: DOMRect) => top + height / 2
+      const line = document.createRange()
+      line.selectNodeContents(el.querySelector('.row-title')!)
+      const age = middle(el.querySelector('.row-age')!.getBoundingClientRect())
+      return Math.max(
+        Math.abs(middle(el.querySelector('.row-type .icon')!.getBoundingClientRect()) - age),
+        Math.abs(middle(line.getClientRects()[0]!) - age),
+      )
+    })
+  const listed: Record<number, number[]> = {}
+
+  const stacked = [320, 375, 767]
+  for (const width of stacked) {
+    const where = `at ${width}`
+    await page.setViewportSize({ width, height: 900 })
+    await noSidewaysScroll(page, where)
+    // The heading row is out of sight, but still names the columns.
+    expect(await widthOf(all.locator('.list-head')), `heading row, ${where}`).toBeLessThanOrEqual(1)
+    for (const name of ['Page', 'Repo', 'State', 'Agent', 'Age']) {
+      await expect(all.getByRole('columnheader', { name, exact: true })).toHaveCount(1)
+    }
+
+    for (const row of await rows.all()) {
+      const cell = await boxOf(row.locator('.row-page'))
+      expect(cell.width, `title cell, ${where}`).toBeGreaterThanOrEqual(8 * 16)
+      expect((await boxOf(row.locator('.row-owner'))).top, `repo under the title, ${where}`).toBeGreaterThanOrEqual(cell.bottom)
+      expect(await showsWhole(row.locator('.row-owner')), `repo shows whole, ${where}`).toBe(true)
+      expect(await overlaps(row, ROW_FIELDS), `overlaps, ${where}`).toEqual([])
+      const state = row.locator('.row-state .tag')
+      if (await state.count()) {
+        expect((await boxOf(state)).right, `state ends where the age does, ${where}`).toBeCloseTo((await boxOf(row.locator('.row-age'))).right, 0)
+      }
+    }
+    // The type and the title start at the row's top, level with the age, beside a state and over two lines.
+    await expect(closed.locator('.row-state')).toHaveText('Closed')
+    expect(await offTheAge(closed), `one-line title with a state, ${where}`).toBeLessThanOrEqual(2)
+    expect(await offTheAge(long), `two-line title, ${where}`).toBeLessThanOrEqual(2)
+
+    expect(await showsWhole(plain.locator('.row-title')), `short title shows whole, ${where}`).toBe(true)
+    // A long title takes two lines, the second cut short.
+    const title = await long.locator('.row-title').evaluate((el) => ({
+      lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
+      cut: el.scrollHeight > el.clientHeight,
+      ellipsis: getComputedStyle(el).getPropertyValue('-webkit-line-clamp'),
+    }))
+    expect(title, `long title, ${where}`).toEqual({ lines: 2, cut: true, ellipsis: '2' })
+
+    // With no heading row above it the first row takes the table's top corners, and an only row all four.
+    const radius = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).borderRadius)
+    expect(await radius(long), `first row's corners, ${where}`).toBe('5px 5px 0px 0px')
+    expect(await radius(page.getByRole('region', { name: 'Waiting on You' }).locator('.row')), `only row's corners, ${where}`).toBe('5px')
+
+    await expectTipsFit(page, long, 'row', 'Decisions page', where)
+    listed[width] = await shape(plain, ['.row-type .icon', '.row-title', '.row-owner', '.row-age'])
+  }
+
+  // From 48 rem a row is one line, under its heading row.
+  for (const width of [768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(all.getByRole('columnheader', { name: 'Page', exact: true })).toBeInViewport()
+    for (const row of await rows.all()) expect((await boxOf(row)).height, `row height at ${width}`).toBeLessThanOrEqual(41)
+  }
+
+  // A failed action says so under the title, which keeps its width.
+  failOpening(svc, true)
+  await page.setViewportSize({ width: 320, height: 900 })
+  const before = await boxOf(plain.locator('.row-title'))
+  await plain.locator('[data-role="open"]').click()
+  const problem = plain.getByRole('alert')
+  await expect(problem).toHaveText('Not opened (open_failed)')
+  const [title, said, cell] = [await boxOf(plain.locator('.row-title')), await boxOf(problem), await boxOf(plain.locator('.row-page'))]
+  expect(title.width, 'title beside a problem').toBe(before.width)
+  expect(said.top, 'problem under the title').toBeGreaterThanOrEqual(title.bottom)
+  expect(said.right, 'problem inside its cell').toBeLessThanOrEqual(cell.right)
+  expect(await showsWhole(problem), 'problem shows whole').toBe(true)
+  expect(await overlaps(plain, ROW_FIELDS)).toEqual([])
+  await noSidewaysScroll(page, 'with a problem')
+
+  // Loading rows take the shape of a row with a one-line title and no state.
+  await page.route('**/api/pages', () => {
+    // Held: never answered.
+  })
+  await page.goto(`${svc.origin}/`)
+  const loading = page.locator('.skeleton-row').first()
+  await expect(loading).toBeVisible()
+  for (const width of stacked) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await shape(loading, ['.skeleton-type', '.skeleton-title', '.skeleton-repo', '.skeleton-age']), `loading row at ${width}`).toEqual(listed[width])
+    await noSidewaysScroll(page, `loading at ${width}`)
+  }
+})
+
+test('narrowest_window_card_footer_fits', async ({ page }) => {
+  await listEachState(page)
+  await pair(page, svc)
+  await showAs(page, 'Cards')
+  const tiles = page.getByRole('region', { name: 'All Pages' }).locator('.page-tile')
+  await expect(tiles).toHaveCount(3)
+  const parts = ['.tile-type .icon', '.tile-state .tag', '.tile-agent .dot', '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
+  // Either side of the width where the footer tightens, too.
+  for (const width of [320, 367, 368]) {
+    const where = `at ${width}`
+    await page.setViewportSize({ width, height: 900 })
+    await noSidewaysScroll(page, where)
+    const places: number[][] = []
+    for (const tile of await tiles.all()) {
+      expect(await widthOf(tile), `card width, ${where}`).toBeCloseTo(await columnWidth(page), 0)
+      expect(await overlaps(tile, parts), `overlaps, ${where}`).toEqual([])
+      const at = await tile.evaluate((el, wanted) => {
+        const card = el.getBoundingClientRect()
+        const cs = getComputedStyle(el)
+        const rights = wanted.flatMap((s) => [...el.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right))
+        const lefts = ['.tile-type', '.tile-state', '.tile-agent', '.tile-open', '.tile-pin', '.tile-delete'].map(
+          (s) => el.querySelector(s)!.getBoundingClientRect().left - card.left,
+        )
+        return { room: card.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) - Math.max(...rights), lefts }
+      }, parts)
+      expect(at.room, `footer inside the padding, ${where}`).toBeGreaterThanOrEqual(0)
+      places.push(at.lefts.map(Math.round))
+    }
+    expect(places[1], `closed or open, each field in its place, ${where}`).toEqual(places[0])
+    expect(places[2], `closed or open, each field in its place, ${where}`).toEqual(places[0])
+    await expectTipsFit(page, tiles.first(), 'tile', 'Decisions page', where)
+  }
 })

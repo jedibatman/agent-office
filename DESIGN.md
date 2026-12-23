@@ -574,7 +574,7 @@ Ages, counts and anything else that lines up in a column use `font-variant-numer
 
 ## Layout
 
-A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. Phone layouts are out of scope.
+A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. The layout holds in windows from 320 px wide up, at the browser's usual 16 px text size: the page never scrolls sideways. Widths given in rem are at that size too.
 
 The main column is centred, with `xl` side padding outside its width, and widens in two steps with the window:
 
@@ -586,11 +586,11 @@ The main column is centred, with `xl` side padding outside its width, and widens
 
 Every box on a page spans the column, so their edges line up: question and option cards, notes, the plan's verdict, Answers and Messages, the message box, callouts, block inputs, banners, draft cards and decision asks, with their heading rows, controls and the boxes you type in. A draft's Edit Text sits on its title row, at the card's right edge.
 
-Text inside those boxes keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. The limit is on the text, not on the box around it. That covers the page header's title, lines and summary; the titles of cards and plan sections; option names, summaries, pros and cons and cost; a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; answer and reply text; and a block input's label, help and hint. A box whose own text runs to its edge (a box you type in, a banner, plain draft text, an answer's text and quote) spans its box and takes end padding of whatever it has beyond `text-max`, so its text wraps there. The lines under Submit work the same way, so they stay under the buttons. Short controls (choice rows, tools, buttons) need no limit. A wide window shows space to the right of the text inside each box. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, Markdown rules, the page list, the card grid and the Work Status board. Code and diff views are not text for `text-max`: they take the whole width of their box. The page list's Clear Closed result keeps `text-max` whole. The page header's Message and Delete buttons sit at the column's right edge.
+Text inside those boxes keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. The limit is on the text, not on the box around it. That covers the page header's title, lines and summary; the titles of cards and plan sections; option names, summaries, pros and cons and cost; a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; answer and reply text; and a block input's label, help and hint. A box whose own text runs to its edge (a box you type in, a banner, plain draft text, an answer's text and quote) spans its box and takes end padding of whatever it has beyond `text-max`, so its text wraps there. The lines under Submit work the same way, so they stay under the buttons. Short controls (choice rows, tools, buttons) need no limit. A wide window shows space to the right of the text inside each box. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, Markdown rules, the page list, the card grid and the Work Status board. Code and diff views are not text for `text-max`: they take the whole width of their box. The page list's Clear Closed result keeps `text-max` whole. The page header's Message and Delete buttons sit at the column's right edge. Below 40 rem of window the header stacks: the title takes the whole row, so it wraps between words, and the buttons follow under it at the right, with `sm` space below them.
 
 Some things keep their own width: report charts stop at `content-max`; Settings and the Not Paired screen stay `content-max` wide, centred; the finder, page previews, dialogs, toasts and the reply pill set their own.
 
-The page list is a table laid out with CSS grid. Every row shares one column template, so each field starts at the same pixel on every row:
+The page list is a table laid out with CSS grid. In a window 48 rem or wider every row shares one column template, so each field starts at the same pixel on every row:
 
 | Column | Width | Holds |
 |---|---|---|
@@ -606,7 +606,17 @@ The page list is a table laid out with CSS grid. Every row shares one column tem
 
 Rows are 2.5 rem tall. Long titles and repos end in an ellipsis on screen but are whole in the accessible name.
 
-The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(19rem, 1fr))` with an `lg` (16 px) gap: three across in the 64 rem column (each about 20.7 rem), four in the 80 rem column and five in the 100 rem column (each about 19.2 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
+Below 48 rem a row stacks, with every field kept, on the columns `1.5rem minmax(0, 1fr) 2rem 2rem 2rem`, 8 px apart, with 4 px between lines and `sm` padding above and below:
+
+| Line | Holds |
+|---|---|
+| First | Type icon, title (up to two lines, then an ellipsis), age at the right |
+| Second | State pill at the right, under the age, beside the title |
+| Third | Agent dot, repo, then Open, Pin and Delete at the right |
+
+The type icon, the title's first line and the age sit level at the row's top.
+
+The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(min(19rem, 100%), 1fr))` with an `lg` (16 px) gap, so a tile is never wider than the column: three across in the 64 rem column (each about 20.7 rem), four in the 80 rem column and five in the 100 rem column (each about 19.2 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
 
 | Part | Size | Holds |
 |---|---|---|
@@ -616,7 +626,7 @@ The page list can also be drawn as **Cards**, picked with the Layout switch. Eac
 | Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
 | Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent dot, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
 
-The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At the narrowest tile (19 rem, 17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem.
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
 
 ## Elevation & Depth
 
@@ -677,7 +687,17 @@ Each colour-bearing component in the front matter has a `-dark` twin with the sa
 
 ### Top Bar and Navigation
 
-The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, then All Pages, Waiting on You and Settings, each an icon beside a visible word (18 px icons). The active link has a 2 px `mark` underline. Waiting on You shows its count in `bar-waiting`. Focus rings inside the bar use `mark`, not `primary`.
+The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, then All Pages, Waiting on You and Settings, each an icon beside a visible word (18 px icons). The active link has a 2 px `mark` underline. Waiting on You shows its count in `bar-waiting`. Focus rings inside the bar use `mark`, not `primary`. While the live connection is down, "Reconnecting…" shows at the bar's right end.
+
+The bar stays one line high and gives way in steps as the window narrows, the rare status first:
+
+| Window | What Changes |
+|---|---|
+| Below 49 rem | The status shows as the `reconnecting` icon, in `on-bar` (amber is for work that needs the person). It takes keyboard focus for its tooltip; at 49 rem and wider the words take none |
+| Below 45 rem | Each nav link shows its icon only, with its label as a tooltip; a link that shows its label has no tooltip |
+| Below 29 rem | The brand shows its mark only (a logo, not an icon, so it has no tooltip; All Pages beside it opens the same view), and the bar's side padding and gap drop from `xl` to `md` |
+
+The Waiting count never gives way. Hidden words stay for assistive technology, so every link keeps its name and the status is still announced.
 
 ### Buttons
 
@@ -746,13 +766,13 @@ The choice is kept in this browser and shared by both views. A first visit, or a
 
 The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) on the grid described under Layout.
 
-- **Heading row:** `label-sm` in `muted`. Type and Actions headings are visually hidden, and Actions spans Open, Pin and Delete; Agent shows its word over an icon column; Age is right-aligned. Headings do not sort (sorting stays in the toolbar).
-- **Rows:** `surface`, with every second row `stripe` and the row under the pointer `stripe-hover`. Dividers are `line`. A waiting row has a 3 px `waiting` bar on its left edge.
+- **Heading row:** `label-sm` in `muted`. Type and Actions headings are visually hidden, and Actions spans Open, Pin and Delete; Agent shows its word over an icon column; Age is right-aligned. Headings do not sort (sorting stays in the toolbar). Below 48 rem the row is visually hidden and still names the columns, and the first row takes the table's rounded top corners.
+- **Rows:** one line high, or stacked below 48 rem, in the same reading and Tab order. `surface`, with every second row `stripe` and the row under the pointer `stripe-hover`. Dividers are `line`. A waiting row has a 3 px `waiting` bar on its left edge.
 - **Type cell:** the page-type icon as an image named "<Type> page".
 - **Title cell:** the title link in `row-title`.
 - **Repo and Age:** `muted`; age is tabular and right-aligned.
 - **Agent cell:** a dot named "Agent working", "Running unattended" or "Agent idle". The word lives in the name and the tooltip, not on screen.
-- **Open:** an icon button named "<label>: <title>", with the label as its tooltip, that opens the page's session. With no session to open the cell is empty and holds nothing to focus, so Pin and Delete stay put. A failure shows in the row's problem line, which it shares with Pin.
+- **Open:** an icon button named "<label>: <title>", with the label as its tooltip, that opens the page's session. With no session to open the cell is empty and holds nothing to focus, so Pin and Delete stay put. A failure shows in the row's problem line, which it shares with Pin. In a stacked row that line sits under the title, which keeps its width, and wraps.
 - **Pin:** one toggle button, `aria-pressed`, always named "Pin <title>". Pressed, its icon fills with `primary`. There is no separate Pinned badge and no Unpin name.
 - **Delete:** an icon button named "Delete <title>" that opens a confirm dialog.
 
@@ -814,7 +834,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 
 - **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`, blocks `Blocks`.
 - **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
-- **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
+- **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, the live connection down `Unplug` (`reconnecting`), find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
@@ -828,6 +848,8 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 ### Tooltips
 
 A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name; it never holds the only copy of anything.
+
+It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge.
 
 ### Page Card and Preview
 
@@ -931,7 +953,7 @@ When a new version is picked from your last answer, a banner above the form says
 
 ### Skeletons
 
-Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status, or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
+Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status (below 48 rem the rows stack and the heading row is hidden, as in the list), or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
 
 ### App Icon
 
