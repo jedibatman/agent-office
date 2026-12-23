@@ -79,8 +79,8 @@ function textsOf(el: Element) {
   return readTexts([{ node, host: node, body: false }])
 }
 
-/** Expects every part the data has to be drawn, marked, with the data's text; `but` lists those not drawn. */
-function expectDrawn(page: PageWithAnswers, but: string[] = []): void {
+/** Expects every part the data has to be drawn, marked, with the data's text. */
+function expectDrawn(page: PageWithAnswers): void {
   const w = draw(page)
   const texts = textsOf(w.element)
   const missing: string[] = []
@@ -92,7 +92,7 @@ function expectDrawn(page: PageWithAnswers, but: string[] = []): void {
       else missing.push(`${info.key} ${part}`)
     }
   }
-  expect(missing, page.page_type).toEqual(but)
+  expect(missing, page.page_type).toEqual([])
   w.unmount()
 }
 
@@ -150,10 +150,7 @@ describe('marked text', () => {
       data: Record<string, unknown>
       state: Record<string, unknown>
     }[]
-    for (const c of cases) {
-      // A plain draft you can edit is a text box still; every other text is on the page.
-      expectDrawn(pageOf(c.type, c.data, c.state), c.type === 'draft' ? ['["draft","pr"] text', '["draft","chat"] text'] : [])
-    }
+    for (const c of cases) expectDrawn(pageOf(c.type, c.data, c.state))
   })
 
   it('markdown_is_drawn_as_its_data_on_every_page_type', async () => {
@@ -222,7 +219,7 @@ describe('marked text', () => {
     expect(draw(page).findAll('[data-ao-item]').length).toBeGreaterThan(2)
   })
 
-  it('other_and_your_own_words_are_not_marked', () => {
+  it('other_and_your_own_words_are_not_marked', async () => {
     const options = draw(pageOf('options', { questions: [{ id: 'q', title: 'T', options: [{ id: 'o', name: 'N' }] }] }))
     const other = options.find('.option.other')
     expect(other.exists()).toBe(true)
@@ -233,6 +230,8 @@ describe('marked text', () => {
     const page = pageOf('draft', { drafts: [{ id: 'd', target: 'PR', name: 'D', text: 'Agent *text*', markdown: true }], questions: [] })
     expect(draw(page).find('.draft-text').attributes('data-ao-part')).toBe('text')
     const edited = draw(page, true, { drafts: { 'd:d': { text: 'My text', base: 'x' } } as unknown as Staged['drafts'] })
+    // An edit you haven't sent opens in its box.
+    await edited.findAll('button').find((b) => b.text() === 'Show Rendered')?.trigger('click')
     expect(edited.find('.draft-text').text()).toBe('My text')
     expect(edited.find('.draft-text').attributes('data-ao-part')).toBeUndefined()
   })

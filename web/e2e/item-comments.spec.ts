@@ -1086,6 +1086,108 @@ test('unmarked_text_offers_no_comment', async ({ page }) => {
   await expect(commentControl(page)).toHaveCount(0)
 })
 
+test('draft_opens_as_text_with_edit_text', async ({ page }) => {
+  const draft = (text: string, summary = 'One.') => ({ summary, drafts: [{ id: 'pr', target: 'PR Description', name: 'Lower It', text }] })
+  const agents = 'Drops *sampling*.\n\n  - lab-02 only'
+  await publish(svc, 'words', 'draft', 'Words', draft(agents))
+  await pair(page, svc, '/pages/words')
+  const card = article(page).locator('section.draft')
+  const text = card.locator('.draft-text')
+  const box = page.getByRole('textbox', { name: 'Text of Lower It' })
+  const edit = card.getByRole('button', { name: 'Edit Text' })
+  const show = card.getByRole('button', { name: 'Show Text' })
+  // As it would be posted: a plain draft's Markdown isn't drawn.
+  await expect(text).toBeVisible()
+  expect(await text.evaluate((el) => el.textContent)).toBe(agents)
+  await expect(box).toHaveCount(0)
+
+  await edit.click()
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue(agents)
+  await expect(text).toHaveCount(0)
+  await box.fill('Drops it on lab-02.')
+  await show.click()
+  await expect(text).toHaveText('Drops it on lab-02.')
+  await expect(edit).toBeFocused()
+
+  // An edit you haven't sent opens in its box, without taking focus.
+  await page.reload()
+  await expect(box).toHaveValue('Drops it on lab-02.')
+  await expect(box).not.toBeFocused()
+  await box.focus()
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 8))
+  await publish(svc, 'words', 'draft', 'Words', draft(agents, 'Two.'))
+  await expect(article(page).locator('.summary')).toHaveText('Two.')
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue('Drops it on lab-02.')
+  expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([5, 8])
+
+  await card.getByRole('radio', { name: 'Approve', exact: true }).check()
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(article(page).locator('.lock-line')).toBeVisible()
+  await expect(text).toHaveText('Drops it on lab-02.')
+  await page.reload()
+  await expect(text).toHaveText('Drops it on lab-02.')
+  await expect(box).toHaveCount(0)
+  expect((await take())[0]?.data).toEqual({ drafts: { pr: { verdict: 'approve', edited: true, text: 'Drops it on lab-02.' } } })
+})
+
+test('edited_draft_text_offers_no_comment', async ({ page }) => {
+  await publish(svc, 'mine', 'draft', 'Mine', {
+    drafts: [
+      { id: 'pr', target: 'PR Description', name: 'Lower It', text: 'Drops sampling to one in ten.' },
+      { id: 'md', target: 'Comment', name: 'Say So', markdown: true, text: 'Drops **sampling** to one in ten.' },
+    ],
+  })
+  await pair(page, svc, '/pages/mine')
+  for (const [name, id, back] of [['Lower It', 'pr', 'Show Text'], ['Say So', 'md', 'Show Rendered']] as const) {
+    const card = article(page).locator('section.draft', { has: page.getByRole('heading', { name, exact: true }) })
+    const text = card.locator('.draft-text')
+    const row = rows(page).filter({ hasText: `About ${id}` })
+    // The agent's words take a comment, and it is on them.
+    await select(page, text, 'one in ten')
+    await send(page, `Comment on ${name}`, `About ${id}`)
+    await expect.poll(() => highlighted(page)).toContain('one in ten')
+    await expect(row.locator('.comment-index-note')).toHaveCount(0)
+
+    // In the box, and then as your own words, it isn't shown, and nothing is offered on them.
+    await card.getByRole('button', { name: 'Edit Text' }).click()
+    await expect(row).toContainText('Not shown now')
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('My own one in ten.')
+    await card.getByRole('button', { name: back }).click()
+    await expect(text).toHaveText('My own one in ten.')
+    await expect(row).toContainText('Not shown now')
+    expect(await highlighted(page)).toEqual([])
+    await select(page, text, 'My own')
+    expect(await selectedText(page)).toContain('own')
+    await frames(page)
+    await expect(commentControl(page)).toHaveCount(0)
+    await page.evaluate(() => document.getSelection()?.removeAllRanges())
+
+    // The card's icons still work.
+    await card.locator('h3').hover()
+    await icon(page, `Comment on ${name}`).click()
+    await page.keyboard.type(`All of ${id}`)
+    await page.keyboard.press('Enter')
+    await expect(itemMarker(page, name)).toHaveCount(1)
+
+    // Back to the agent's words, the comment is on them again.
+    await card.getByRole('button', { name: 'Reset to Agent Text' }).click()
+    await expect.poll(() => highlighted(page)).toEqual(['one in ten'])
+    await expect(row.locator('.comment-index-note')).toHaveCount(0)
+    await card.getByRole('button', { name: 'Edit Text' }).click()
+    await expect.poll(() => highlighted(page)).toEqual([])
+  }
+  const anchors = (await take()).map((a) => a.anchor)
+  expect(anchors.map((a) => [a?.item?.id, a?.part, a?.quote])).toEqual([
+    ['pr', 'text', 'one in ten'],
+    ['pr', undefined, 'Lower It'],
+    ['md', 'text', 'one in ten'],
+    ['md', undefined, 'Say So'],
+  ])
+})
+
 test('clicking_a_highlight_in_an_option_never_picks', async ({ page }) => {
   await publish(svc, 'clicks', 'options', 'Clicks', CACHE)
   await pair(page, svc, '/pages/clicks')
@@ -1534,6 +1636,120 @@ for (const width of [1280, 375, 320]) {
     await expect(box).toBeFocused()
     await page.keyboard.type('X')
     await expect(box).toHaveValue('Half a linXe')
+  })
+}
+
+/** Whether an element's text runs past its box, and so is cut with "…". */
+const isCut = (l: Locator) => l.evaluate((el) => el.scrollWidth > el.clientWidth)
+
+test('version_note_is_whole_in_a_narrow_card', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 })
+  await publish(svc, 'note', 'options', 'Note', CACHE)
+  await pair(page, svc, '/pages/note')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  const ask = { data: { text: 'Is it the default?', ask: true }, anchor: { item: DISK, quote: 'On Disk' } }
+  const yours = await page.evaluate(
+    async ([body]) => {
+      const headers = { 'X-Agent-Office': '1', 'Content-Type': 'application/json' }
+      const out = await fetch('/api/pages/note/answers', { method: 'POST', headers, body: JSON.stringify(body) })
+      return out.status
+    },
+    [{ kind: 'comment', version: 1, client_id: ulid(), ...ask }] as const,
+  )
+  expect(yours).toBeLessThan(300)
+  const [dataFile, anchorFile] = [join(svc.tmp, 'ask-data.json'), join(svc.tmp, 'ask-anchor.json')]
+  writeFileSync(dataFile, JSON.stringify({ text: 'Which one do you mean?', ask: true }))
+  writeFileSync(anchorFile, JSON.stringify({ item: { ...DISK, id: 'memory' }, quote: 'In Memory' }))
+  const out = await cli(svc, 'answer', 'note', '--kind', 'comment', '--version', '1', '--data', dataFile, '--anchor', anchorFile)
+  expect(out.code).toBe(0)
+  await expect(page.locator('.item-marker')).toHaveCount(2)
+  await publish(svc, 'note', 'options', 'Note', rewritten)
+  await expect(option(page, 'On Disk')).toContainText('Someone has to empty it')
+
+  for (const [name, who] of [['On Disk', 'You'], ['In Memory', 'Agent']] as const) {
+    await itemMarker(page, name).click()
+    const entry = pinnedCard(page).locator('.thread-card-entry').first()
+    await expect(entry).toContainText(who)
+    await expect(entry.locator('.tag.ask')).toBeVisible()
+    const note = entry.locator('.thread-card-made')
+    await expect(note).toHaveText('Made on version 1')
+    expect(await isCut(note), who).toBe(false)
+    // All on one line, the time still there.
+    const line = await entry.locator('.tag.ask, time, .thread-card-made').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => [r.width, r.top + r.height / 2]))
+    expect(line).toHaveLength(3)
+    expect(Math.min(...line.map(([w]) => w ?? 0))).toBeGreaterThan(20)
+    const middles = line.map(([, y]) => y ?? 0)
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(6)
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+  }
+})
+
+for (const [width, touch] of [[1280, false], [375, true], [320, false]] as const) {
+  test(`cut_quote_is_whole_on_a_press at ${width}${touch ? ' on touch' : ''}`, async ({ browser }) => {
+    const words = 'It survives a restart, a power cut and a move to another rack, and nobody has to do anything about it afterwards, not even once.'
+    const data = (summary: string, cons = ['Needs a clean-up job']) => ({
+      questions: [{ id: 'cache', title: 'Where?', options: [{ id: 'disk', name: 'On Disk', summary, cons }] }],
+    })
+    await publish(svc, 'quote', 'options', 'Quote', data(words))
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
+    try {
+      const page = await context.newPage()
+      await pair(page, svc, '/pages/quote')
+      await expect(option(page, 'On Disk')).toBeVisible()
+      await commentAt(page, 'quote', 1, on(DISK, 'summary', words), 'Even twice?')
+      await publish(svc, 'quote', 'options', 'Quote', data('Slower, but it stays.'))
+      const mark = itemMarker(page, 'On Disk')
+      await expect(mark).toHaveCount(1)
+      const press = (l: Locator) => (touch ? l.tap() : l.click())
+      await press(mark)
+      const card = pinnedCard(page)
+      const quote = card.locator('.thread-card-quote').getByRole('button')
+      await expect(quote).toHaveAttribute('aria-expanded', 'false')
+      await expect(quote).toHaveAccessibleName(`On “${words}”`)
+      expect(await isCut(quote)).toBe(true)
+      const surface = width < 896 ? page.locator('.comment-sheet') : card
+      const close = surface.getByRole('button', { name: /^Close/ })
+      const tall = async (l: Locator) => (await l.boundingBox())?.height ?? 0
+      const settled = () => surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+      await settled()
+      const before = await tall(quote)
+
+      await press(quote)
+      await expect(quote).toHaveAttribute('aria-expanded', 'true')
+      await expect(quote).toBeFocused()
+      expect(await isCut(quote)).toBe(false)
+      expect(await tall(quote)).toBeGreaterThan(before + 20)
+
+      // The agent answers and makes another comment Outdated there: it stays whole, and nothing in the card moves.
+      const places = () =>
+        Promise.all([close, quote, card.locator('.thread-card-text').first()].map(async (l) => ({ ...(await l.boundingBox()), y: 0, top: await l.evaluate((el) => el.getBoundingClientRect().top + scrollY) })))
+      await commentAt(page, 'quote', 2, on(DISK, 'cons', 'clean-up job', 8), 'Who runs it?')
+      await expect.poll(() => highlighted(page)).toEqual(['clean-up job'])
+      const placed = await places()
+      await publish(svc, 'quote', 'options', 'Quote', data('Slower, but it stays.', ['Someone has to empty it']))
+      const [previous, next] = [card.getByRole('button', { name: 'Previous' }), card.getByRole('button', { name: 'Next' })]
+      await expect(card).toContainText('2 of 2')
+      await expect(quote).toHaveAttribute('aria-expanded', 'true')
+      await expect(quote).toBeFocused()
+      expect(await places()).toEqual(placed)
+
+      // Cut again on the next press, from the keyboard too.
+      await page.keyboard.press('Enter')
+      await expect(quote).toHaveAttribute('aria-expanded', 'false')
+      expect(await tall(quote)).toBe(before)
+      await page.keyboard.press('Space')
+      await expect(quote).toHaveAttribute('aria-expanded', 'true')
+
+      // The other comment's quote fits: plain text, no button. Back again, this one starts cut.
+      await press(previous)
+      await expect(card.locator('.thread-card-quote')).toHaveText('On “clean-up job”')
+      await expect(card.locator('.thread-card-quote').getByRole('button')).toHaveCount(0)
+      await press(next)
+      await expect(quote).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      await context.close()
+    }
   })
 }
 

@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import ThreadCard from './ThreadCard.vue'
 import type { CommentEntry, CommentThread } from './threads'
 
@@ -159,5 +160,40 @@ describe('ThreadCard', () => {
     expect(w.findAll('button[aria-label="Close thread"]')).toHaveLength(0)
     expect(w.find('.thread-card-quote').text()).toBe('On “cache key is”')
     w.unmount()
+  })
+
+  it('quote_is_a_button_only_when_cut', async () => {
+    const t = thread([{ kind: 'comment', id: 'c1', text: 'Why?', madeMs: MADE, state: { kind: 'taken' } }])
+    // jsdom lays nothing out: a line of 100 px, and the quote's own width.
+    let width = 80
+    const sizes = {
+      clientWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth'),
+      scrollWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth'),
+    }
+    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => 100 })
+    Object.defineProperty(Element.prototype, 'scrollWidth', { configurable: true, get: () => width })
+    try {
+      const fits = card([t], true)
+      await nextTick()
+      expect(fits.find('.thread-card-quote button').exists()).toBe(false)
+      fits.unmount()
+
+      width = 300
+      const w = card([t], true)
+      await nextTick()
+      const quote = w.find('.thread-card-quote button')
+      expect(quote.text()).toBe('On “cache key is”')
+      expect(quote.attributes('aria-expanded')).toBe('false')
+      await quote.trigger('click')
+      expect(quote.attributes('aria-expanded')).toBe('true')
+      // A new version's thread list, the same thread in it, leaves it whole.
+      await w.setProps({ threads: [{ ...t, version: 1, hasReply: true }] })
+      expect(quote.attributes('aria-expanded')).toBe('true')
+      await quote.trigger('click')
+      expect(quote.attributes('aria-expanded')).toBe('false')
+      w.unmount()
+    } finally {
+      for (const [name, was] of Object.entries(sizes)) if (was) Object.defineProperty(Element.prototype, name, was)
+    }
   })
 })

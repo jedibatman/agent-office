@@ -5,6 +5,7 @@ import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
+import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
 import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
 import type { Box } from './layer'
@@ -12,7 +13,8 @@ import type { Box } from './layer'
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
 // placed in page coordinates, so it scrolls with its text. Each thread shows
-// "On" and its quote on one line, your comment (saying "Made on version N"
+// "On" and its quote on one line (`CardQuote`: pressed, a cut one shows
+// whole), your comment (saying "Made on version N"
 // when that isn't the one shown), the agent's replies (marked
 // Agent, drawn as Markdown, each carrying `data-reply-id` for the reply
 // pill) and your reply-backs with their state, in the order made. An entry
@@ -249,9 +251,8 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
     <!-- A pinned card keeps its one section as it steps, and so focus on Previous or Next. -->
     <section v-for="t in threads" :key="pinned ? 'pinned' : t.clientId" class="thread-card-thread">
       <div class="thread-card-head">
-        <p class="thread-card-quote" :title="t.anchor.quote">
-          <span class="thread-card-on">On</span> “{{ t.anchor.quote }}”
-        </p>
+        <!-- Another thread stepped to starts with its quote cut. -->
+        <CardQuote :key="t.clientId" :quote="t.anchor.quote" />
         <div v-if="steps && step" class="thread-card-steps">
           <span class="muted" aria-live="polite">{{ step.at }} of {{ step.of }}</span>
           <Tip text="Previous">
@@ -288,8 +289,8 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
             <span v-if="t.byPerson" class="thread-card-who">You</span>
             <span v-else class="tag thread-agent">Agent</span>
             <span v-if="e.kind === 'comment' && t.ask" class="tag ask">Ask</span>
-            <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
-            <!-- On the line that is there already: a new version arriving grows no open card. -->
+            <time v-if="finite(e)" class="muted" :title="shortTime(e.madeMs)">{{ shortTime(e.madeMs) }}</time>
+            <!-- On the line that is there already, where the time gives it room: a new version arriving grows no open card. -->
             <span v-if="e.kind === 'comment' && shown !== undefined && t.version !== shown" class="muted thread-card-made">
               Made on version {{ t.version }}
             </span>

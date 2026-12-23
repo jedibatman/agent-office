@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, nextTick, onBeforeUpdate, onUpdated, reactive, watch } from 'vue'
 import type { Marks, Staged } from '../answer/types'
 import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
@@ -14,11 +14,15 @@ import { draftData, draftIsMarkdown, draftLength } from './defaults'
 import type { Draft } from './shapes'
 import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } from './stage'
 
-// Any questions first, then draft cards as the it-pages kit draws them. An
-// editable plain draft is its text box; an editable Markdown draft opens
-// rendered, with Edit Text and Show Rendered on its title row; a fixed draft is shown as it
-// will appear. Each has a character counter, Reset to Agent Text when
-// editable, Approve, Change or Skip, and a note once Change is picked.
+// Any questions first, then draft cards as the it-pages kit draws them. Every
+// draft opens as text (add-comments-everywhere D9), a plain one exactly as
+// written and a Markdown one rendered. An editable one has Edit Text on its
+// title row, which opens its text box, then Show Text (Show Rendered) to go
+// back; both show the text as it stands, your edit included. An edit you
+// haven't sent opens in the box. After that only those buttons and the form
+// becoming read-only open or close it, never a new version. Each has a
+// character counter, Reset to Agent Text when editable, Approve, Change or
+// Skip, and a note once Change is picked.
 // After a new version changed a draft's agent text, your edit of the old
 // text is offered back with Restore (`earlierEdits`, never staged).
 const props = defineProps<{
@@ -29,6 +33,8 @@ const props = defineProps<{
   earlierEdits?: Record<string, string>
   /** Your answer to the version shown: its picks are tagged. */
   submitted?: Staged
+  /** Your stored work is still being checked: `staged` is empty until it has been. */
+  restoring?: boolean
 }>()
 const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
 
@@ -36,7 +42,7 @@ const data = computed(() => draftData(props.page.data))
 const scoped = useScopedId()
 const comments = useComments()
 
-/** Editable Markdown drafts showing their text box: this tab's view only, never staged. */
+/** Drafts showing their text box: this tab's view only, never staged. */
 const editing = reactive(new Set<string>())
 
 const VERDICTS = [
@@ -45,16 +51,76 @@ const VERDICTS = [
   { value: 'skip', label: 'Skip' },
 ]
 
-/** The text on screen: your edit, or the agent's. */
-const text = (d: Draft) => props.staged.drafts[draftKey(d.id)]?.text ?? d.text
+/** The text on screen: your edit, or the agent's, which is all a fixed draft has. */
+const text = (d: Draft) => (d.editable ? props.staged.drafts[draftKey(d.id)]?.text : undefined) ?? d.text
 /** Marks the text for comments only while it is the agent's, not your edit. */
 const textMark = (d: Draft) => (text(d) === d.text ? comments.part('text') : {})
-const showsBox = (d: Draft) => d.editable && (!draftIsMarkdown(d) || editing.has(d.id))
+const showsBox = (d: Draft) => d.editable && editing.has(d.id)
+const toggleLabel = (d: Draft) => (!editing.has(d.id) ? 'Edit Text' : draftIsMarkdown(d) ? 'Show Rendered' : 'Show Text')
 
-function toggle(d: Draft): void {
+/** Whether a draft holds an edit you haven't sent: not the one in your answer, nor one picked again from an earlier answer. */
+function unsent(d: Draft): boolean {
+  const sent = props.submitted?.drafts[draftKey(d.id)]?.text
+  return props.staged.prefilledFrom === undefined && text(d) !== d.text && text(d) !== sent
+}
+
+// How the drafts of a page start, once your stored work is on the form. A
+// box opened while that was being checked stays open.
+watch(
+  [() => `${props.page.id}:${props.page.created_ms}`, () => props.restoring],
+  ([page, restoring], [before]) => {
+    if (page !== before) editing.clear()
+    if (restoring || props.closed) return
+    for (const d of data.value.drafts) if (unsent(d)) editing.add(d.id)
+  },
+  { immediate: true },
+)
+
+const cardOf = (el: Element | null) => el?.closest<HTMLElement>('.draft')
+
+// A form that becomes read-only shows every draft as text. Focus that was in
+// a box goes to the button that opens it, without scrolling.
+watch(
+  () => props.closed,
+  (closed) => {
+    if (!closed) return
+    const at = document.activeElement
+    const card = at?.matches('.draft-editor') ? cardOf(at) : undefined
+    editing.clear()
+    if (card) void nextTick(() => card.querySelector<HTMLElement>('.draft-title > button')?.focus({ preventScroll: true }))
+  },
+)
+
+/** Edit Text puts focus in the box, at the start of the text; Show Text leaves it on the button, as a disabled box does. */
+async function toggle(d: Draft, e: Event): Promise<void> {
+  const button = e.currentTarget as HTMLElement
   if (editing.has(d.id)) editing.delete(d.id)
   else editing.add(d.id)
+  await nextTick()
+  const box = cardOf(button)?.querySelector<HTMLTextAreaElement>('.draft-editor:not(:disabled)')
+  box?.setSelectionRange(0, 0)
+  ;(box ?? button).focus()
 }
+
+// A new version can move a card or rewrite the text in an open box, and the
+// browser then drops focus or moves the caret: both are put back.
+let held: { box: HTMLTextAreaElement; start: number; end: number; way: HTMLTextAreaElement['selectionDirection']; top: number } | undefined
+onBeforeUpdate(() => {
+  const box = document.activeElement
+  held =
+    box instanceof HTMLTextAreaElement && cardOf(box)
+      ? { box, start: box.selectionStart, end: box.selectionEnd, way: box.selectionDirection, top: box.scrollTop }
+      : undefined
+})
+onUpdated(() => {
+  if (!held?.box.isConnected || held.box.disabled) return
+  const { box, start, end, way, top } = held
+  const lost = document.activeElement === document.body
+  if (!lost && document.activeElement !== box) return
+  if (lost) box.focus({ preventScroll: true })
+  if (box.selectionStart !== start || box.selectionEnd !== end) box.setSelectionRange(start, end, way)
+  if (box.scrollTop !== top) box.scrollTop = top
+})
 
 /** The edit is staged on the first keystroke, with the agent text it started from. */
 function typeText(d: Draft, e: Event): void {
@@ -101,9 +167,7 @@ function typeNote(d: Draft, e: Event): void {
     </div>
     <div class="draft-title">
       <h3><SafeLink :href="d.url" v-bind="comments.part('name')">{{ d.name }}</SafeLink></h3>
-      <button v-if="d.editable && draftIsMarkdown(d)" type="button" @click="toggle(d)">
-        {{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}
-      </button>
+      <button v-if="d.editable" type="button" @click="toggle(d, $event)">{{ toggleLabel(d) }}</button>
     </div>
     <Markdown v-if="d.why" class="why" :text="d.why" v-bind="comments.part('why')" />
     <textarea
@@ -116,7 +180,7 @@ function typeNote(d: Draft, e: Event): void {
       @input="typeText(d, $event)"
     ></textarea>
     <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" v-bind="textMark(d)" />
-    <p v-else class="draft-text plain" v-bind="comments.part('text')">{{ d.text }}</p>
+    <p v-else class="draft-text plain" v-bind="textMark(d)">{{ text(d) }}</p>
     <div v-if="earlier(d) !== undefined" class="earlier-edit">
       <p class="field-label">Your edit to the previous version</p>
       <p class="draft-text plain">{{ earlier(d) }}</p>

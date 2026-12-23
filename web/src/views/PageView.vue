@@ -1076,7 +1076,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :closed="closed || answerPending || locked || restoring !== undefined"
         v-bind="
           page.page_type === 'draft'
-            ? { earlierEdits, onRestored: restored }
+            ? { earlierEdits, restoring: restoring !== undefined, onRestored: restored }
             : page.page_type === 'blocks'
               ? { problem: blockProblem }
               : {}

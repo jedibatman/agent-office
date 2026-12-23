@@ -869,6 +869,7 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xl) 0;
 }
 
+/* As written, spaces and line breaks too, so it is what would be posted. */
 .draft-text.plain {
   box-sizing: border-box;
   padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
@@ -1379,12 +1380,12 @@ button.comment-index-dismiss:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
-/* Fences are code views (code/code.css); inline code spans keep this. */
 /* As tall as their letters, so a wrapped one's lines don't run into each other or into the item icons beside them. */
 .md :is(h1, h2) {
   line-height: 1.25;
 }
 
+/* Fences are code views (code/code.css); inline code spans keep this. */
 .md :not(pre) > code {
   font-size: 0.9em;
 }
@@ -2068,24 +2069,63 @@ button.comment-index-dismiss:hover:not(:disabled) {
   border-top: 1px solid var(--ao-line);
 }
 
-/* As tall as its buttons, with or without them. */
+/* The quote, which of an item's threads it is, and the pin, on one line as tall as its buttons, with or without them. */
 .thread-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--ao-spacing-sm);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
   min-height: 32px;
 }
 
-/* "On" and the quote, on one line, cut with "…"; the whole quote is its title. */
+.thread-card-head > * {
+  grid-row: 1;
+}
+
+.thread-card-head > .tip-anchor {
+  grid-column: 3;
+  margin-left: var(--ao-spacing-sm);
+}
+
+/* "On" and the quote, on one line, cut with "…"; a cut one is a button (`CardQuote.vue`). */
 .thread-card-quote {
-  flex: 1;
-  min-width: 0;
+  grid-column: 1;
   margin: 0;
+}
+
+.thread-card-words {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--ao-spacing-xs));
+  min-height: 0;
+  margin-inline: calc(-1 * var(--ao-spacing-xs));
+  padding: 0 var(--ao-spacing-xs);
   overflow: hidden;
+  border: 0;
+  border-radius: var(--ao-rounded-sm);
+  background: transparent;
+  color: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 32px;
+  text-align: start;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Whole, the quote starts under the line, the card's full width: Previous and Next can come on that line and move nothing. */
+.thread-card-quote.whole {
+  grid-column: 1 / -1;
+}
+
+.whole > .thread-card-words {
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.whole > .thread-card-words > .thread-card-on {
+  display: block;
+  line-height: 32px;
 }
 
 .thread-card-on {
@@ -2147,8 +2187,9 @@ button.thread-card-dismiss {
 /* Which of an item's threads this is, with Previous and Next, on the quote's line. */
 .thread-card-steps {
   display: flex;
-  flex: none;
+  grid-column: 2;
   align-items: center;
+  margin-left: var(--ao-spacing-sm);
   gap: var(--ao-spacing-xs);
   font-size: 13px;
   white-space: nowrap;
@@ -2158,7 +2199,21 @@ button.thread-card-dismiss {
   transform: rotate(180deg);
 }
 
-/* Cut short rather than wrapped: it can come while the card is open, and moves nothing. */
+/* "Made on version N" can come while the card is open, and wraps nothing: the time is cut short to give it room. */
+.thread-card-entry > time {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card-entry > time + .thread-card-made {
+  flex: none;
+}
+
+/* With no time yet it is cut short itself. */
 .thread-card-made {
   flex: 1 1 0;
   min-width: 0;

@@ -81,6 +81,8 @@ The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then 
 
 An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today. On a read-only form Edit Text still opens the box, disabled, as today.
 
+As built (group 8): an edit picked again from your answer to an earlier version was sent already, so it opens as text until you change something on the form. A form that becomes read-only while focus is in a box puts it on that draft's Edit Text, without scrolling. A new version that moves a card or rewrites the text of an open box puts focus, caret and scroll back.
+
 ### D10. Either Side Resolves (Owner)
 
 You or the agent can resolve a thread. Built in `add-comment-resolve`.
@@ -207,7 +209,7 @@ As built (group 7):
 - The summary, a step and a text block have no room on their top edge: it is 2 px above their words and 10 px or less below the line before. Their marker stands beside the icons, on the first line, in 32 px always kept there.
 - A highlight's marker never moves for an item's. The item's slides left along the edge, or up or down beside the icons.
 - `app.css` gives each kind of item its height (`--comment-marker-top`), next to where it puts the icons; `CommentLayer.vue` reads it.
-- The count, Previous and Next (icon buttons) are on the line of the quote and Close, 32 px high with or without them. A new version can bring them to an open card, and must move nothing in it. "Made on version N", which comes the same way, is cut short on its line and never wraps.
+- The count, Previous and Next (icon buttons) are on the line of the quote and Close, 32 px high with or without them. A new version can bring them to an open card, and must move nothing in it. "Made on version N", which comes the same way, never wraps: the time before it is cut short to give it room (task 8.5).
 - Previous and Next stay for as long as the card is open, and the card is keyed by the thread it was opened for, so stepping, or a thread leaving the marker, keeps focus.
 - A marker with focus that goes, as when its words become Outdated, hands focus to its thread's new marker or row, without scrolling.
 
@@ -310,6 +312,8 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 8: Drafts as Text
 
 - Produces: D9's rule sets only a draft's starting state in `Draft.vue`, once its staged work is restored. After that only Edit Text, Show Text and the form becoming read-only (which closes the box) change it. A new version never closes an open box.
+- `Draft` takes `restoring?: boolean`, true while `PageView` still checks your stored work, so the rule waits for it.
+- `CardQuote.vue` takes `quote`: a thread card's first line, a button when the quote is cut (task 8.5).
 
 ### Group 9: The Ask Pill
 

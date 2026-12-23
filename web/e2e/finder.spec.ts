@@ -124,6 +124,7 @@ test('finder_escape_returns_focus', async ({ page }) => {
   await publishFixture(svc, 'draft', draft)
   await pair(page, svc, '/pages/draft')
   const text = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
+  await page.locator('section.draft').first().getByRole('button', { name: 'Edit Text' }).click()
   await text.click()
   await page.keyboard.type('My words.')
   const before = await text.inputValue()

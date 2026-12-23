@@ -118,14 +118,17 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   )
   await expect(page.getByRole('button', { name: 'Submit Review' })).toBeVisible()
 
-  // Draft: the questions first, then cards with target, an editor, counter, Reset and verdicts.
+  // Draft: the questions first, then cards with target, the text, counter, Reset and verdicts.
   await page.goto(`${svc.origin}/pages/fx-draft`)
   await expect(page.getByRole('heading', { level: 1, name: 'Push and Open the PR' })).toBeVisible()
   await expect(heading(page, 'Lower Trace Sampling on Lab-02')).toBeVisible()
   await expect(heading(page, 'Heads-Up to Systematic')).toBeVisible()
   await expect(main(page).getByText('PR Description', { exact: true })).toBeVisible()
   await expect(main(page).getByText('Slack Draft · #platform', { exact: true })).toBeVisible()
-  // An editable draft without `markdown` opens in its editor, with Reset always there.
+  // An editable draft opens as text, and Edit Text opens its editor, with Reset always there.
+  for (const name of ['Lower Trace Sampling on Lab-02', 'Heads-Up to Systematic']) {
+    await main(page).locator('section.draft', { has: named(page, name) }).getByRole('button', { name: 'Edit Text' }).click()
+  }
   const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
   await expect(editor).toBeVisible()
   const prText = (fixture('draft').data.drafts as { text: string }[])[0]?.text
@@ -318,7 +321,7 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
     ['hostile-decisions', 'Hostile Decisions', 7, 2],
     // A section, a question and its option.
     ['hostile-plan', 'Hostile Plan', 5, 6],
-    // Three drafts. The first one's text is in its editor, not the page's text.
+    // Three drafts.
     ['hostile-draft', 'Hostile Draft', 10, 6],
     // Rows of the Work Status board take none.
     ['hostile-work', 'Hostile Work', 6, 0],
@@ -334,6 +337,7 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
     await expect(page.locator('.comment-tools svg')).toHaveCount(icons)
   }
   await page.goto(`${svc.origin}/pages/hostile-draft`)
+  await page.getByRole('button', { name: 'Edit Text' }).first().click()
   await expect(page.getByRole('textbox', { name: `Text of ${hostile}` }).first()).toHaveValue(hostile)
 
   expect(await problems()).toEqual([])
