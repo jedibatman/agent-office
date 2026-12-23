@@ -319,7 +319,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ## Migration Plan
 
 - No data step. Report comments made before show as before, and older-version ones start carrying.
-- Going back a release is clean: the older build hides comments with an `item`, and prunes unthreaded ones after 7 days again.
+- Going back a release is clean: the older build hides comments with an `item`, and prunes unthreaded ones after 7 days again. If it prunes one you had replied back to before any agent reply, that thread can no longer be read or replied to, even after upgrading again.
 - After the merge, with the owner's yes: install the release and run the hands-on check (`tasks.md`, Workflow Follow-Up).
 
 ## Ordering and Overlap

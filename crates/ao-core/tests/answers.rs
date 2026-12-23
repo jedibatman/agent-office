@@ -3256,8 +3256,16 @@ fn reply_back_to_an_unanswered_comment() {
     let anchor = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
     let taken = h.comment("p", 1, anchor.clone()).unwrap();
     h.store.ack(&h.claim_tokens(SESSION_A, NOW)).unwrap();
+    let set_aside = h.comment("p", 1, anchor.clone()).unwrap();
+    h.store.set_aside(&[set_aside], "stopped", NOW).unwrap();
+    let claimed = h.comment("p", 1, anchor.clone()).unwrap();
+    let tokens = h.claim_tokens(SESSION_A, NOW);
     let held = h.comment("p", 1, anchor).unwrap();
+    assert_eq!(h.status(claimed), AnswerStatus::Claimed);
 
+    let to_set_aside = h.threaded("p", json!(set_aside.to_string()), true).unwrap();
+    let to_claimed = h.threaded("p", json!(claimed.to_string()), true).unwrap();
+    h.store.ack(&tokens).unwrap();
     let to_held = h.threaded("p", json!(held.to_string()), true).unwrap();
     let to_taken = h.threaded("p", json!(taken.to_string()), true).unwrap();
     assert_eq!(h.reply_count(), 0);
@@ -3266,9 +3274,15 @@ fn reply_back_to_an_unanswered_comment() {
 
     let delivered = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
     let ids: Vec<AnswerId> = delivered.iter().map(|c| c.id).collect();
-    assert_eq!(ids, [held, to_held, to_taken]);
-    assert_eq!(delivered[1].data["thread"], held.to_string());
-    assert_eq!(delivered[2].data["thread"], taken.to_string());
+    assert_eq!(ids, [held, to_set_aside, to_claimed, to_held, to_taken]);
+    let threads: Vec<_> = delivered[1..]
+        .iter()
+        .map(|c| c.data["thread"].clone())
+        .collect();
+    assert_eq!(
+        threads,
+        [set_aside, claimed, held, taken].map(|id| json!(id.to_string()))
+    );
 }
 
 #[test]
