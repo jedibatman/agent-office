@@ -60,6 +60,7 @@ const stillMarked = (page: Page) => page.evaluate(() => (window as unknown as { 
 
 test('agent_indicator_follows_turn_live', async ({ page, context }) => {
   await publish(svc, 'p', 'checks', 'Turn Page')
+  await listen(svc)
   await pair(page, svc, '/pages/p')
   const list = await context.newPage()
   await list.goto(svc.origin)
@@ -89,6 +90,7 @@ test('agent_indicator_follows_turn_live', async ({ page, context }) => {
 test('page_header_shows_made_by_line', async ({ page }) => {
   await publish(svc, 'made', 'options', 'Made Page', OPTIONS)
   await patchState(svc, 'made', { status: 'Thinking it over' })
+  await listen(svc)
   await page.clock.install()
   await pair(page, svc, '/pages/made')
   await expect(heading(page)).toHaveText('Made Page')
