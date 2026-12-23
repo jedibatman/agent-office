@@ -854,7 +854,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Comments:** the Comment control `MessageSquarePlus` (`comment`), a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 - **Mock-ups:** a mock-up in a preview `Image` (`mockup`).
 
-The working, unattended and idle agent marks are not icons but 8 px dots: a filled `working` dot with a soft ring, a filled `primary` dot, and a hollow `control` ring. Not listening is an icon: 16 px, in `ink`, centred where the dot was. Its warning is a 12 px triangle filled `alert` and drawn in `on-alert`, over the icon's bottom right corner and 4 px past its right and bottom edges. The warning takes no room, so the icon sits at the same point with and without it.
+The working, unattended and idle agent marks are not icons but 8 px dots: a filled `working` dot with a soft ring, a filled `primary` dot, and a hollow `control` ring. Not listening is an icon: 16 px, in `ink`, centred where the dot was in rows and cards. Its warning is a 12 px triangle filled `alert` and drawn in `on-alert`, over the icon's bottom right corner and 4 px past its right and bottom edges. The warning takes no room, so the icon sits at the same point with and without it.
 
 An icon beside a word is hidden from assistive technology. An icon alone gets its meaning from the name of its control or cell, and shows a tooltip.
 

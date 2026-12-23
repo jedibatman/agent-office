@@ -1981,7 +1981,7 @@ button.thread-card-dismiss {
   white-space: nowrap;
 }
 
-/* The word is wider than the dot's column: centred, it spills evenly into the gaps. */
+/* The word is wider than the mark's column: centred, it spills evenly into the gaps. */
 .row-head .col-agent {
   display: flex;
   justify-content: center;
@@ -2240,7 +2240,7 @@ button.thread-card-dismiss {
  * tile's), the title, the undelivered line, the meta line and the footer.
  * The lower three lines sit at the tile's foot, so they line up across a
  * row. The footer's type and state cells are the table's widths, its agent
- * cell takes the free space with the dot at its start, and its buttons end at
+ * cell takes the free space with the mark at its start, and its buttons end at
  * the right edge, so each field sits in the same place on every tile, with or
  * without the open button. Only the preview and the text clip, so tooltips
  * below a control show whole.
@@ -3022,7 +3022,7 @@ button.thread-card-dismiss {
 
 /*
  * The 16 px icon, drawn about the centre of a box as tall as the dot, so the
- * line, the row and the words beside it stay where the dot has them. The
+ * line and the row keep their height and the words their baseline. The
  * warning lies over its bottom right corner, 4 px past both edges, and takes
  * no room.
  */
