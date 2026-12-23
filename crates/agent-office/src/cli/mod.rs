@@ -50,7 +50,7 @@ pub enum AgentCommand {
     Asset(asset::AssetArgs),
     /// Submit an answer, message or comment to a page (never person-made).
     Answer(answer::AnswerArgs),
-    /// Reply to a person's message or report comment, in its thread.
+    /// Reply to a person's message or comment, in its thread.
     Reply(reply::ReplyArgs),
     /// Print a thread: its first message or comment, then the replies and
     /// reply-backs.

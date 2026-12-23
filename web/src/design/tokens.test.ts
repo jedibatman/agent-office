@@ -13,6 +13,7 @@ const SRC = fileURLToPath(new URL('..', import.meta.url))
 /** Custom properties set at run time, not tokens: a comment's bottom sheet publishes its height (add-comment-popover D19). */
 const RUNTIME_PROPERTIES = new Set(['sheet-inset'])
 const REPORT_CSS = join(SRC, 'report/report.css')
+const HIGHLIGHT_CSS = join(SRC, 'comment/highlight.css')
 
 /** The CSS colour names (CSS Color 4), which no stylesheet but theme.css may use. */
 const NAMED_COLOURS = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
@@ -42,6 +43,7 @@ function stylesheets(): [string, string][] {
   const sheets: [string, string][] = [
     ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
     ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
+    ['comment/highlight.css', readFileSync(HIGHLIGHT_CSS, 'utf8')],
     ['code/code.css', readFileSync(join(SRC, 'code/code.css'), 'utf8')],
     ['mockups/mockups.css', readFileSync(join(SRC, 'mockups/mockups.css'), 'utf8')],
   ]
@@ -217,14 +219,14 @@ describe('design tokens', () => {
     expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
 
     const sheets = stylesheets()
-    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'mockups/mockups.css', 'icons/Tip.vue']))
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'comment/highlight.css', 'code/code.css', 'mockups/mockups.css', 'icons/Tip.vue']))
     const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
     expect(failures).toEqual([])
 
     // Report highlights are the solid `highlight` token.
     const report = readFileSync(REPORT_CSS, 'utf8')
     expect(rule(report, 'mark')).toMatch(/background(?:-color)?\s*:\s*var\(--ao-highlight\)/)
-    expect(rule(report, '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
+    expect(rule(readFileSync(HIGHLIGHT_CSS, 'utf8'), '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
   })
 
   it('theme_css_has_move_motion', () => {
@@ -431,21 +433,20 @@ describe('design tokens', () => {
 
   it('comment_highlight_draws_code_in_ink', () => {
     // Theme colours aren't checked on `highlight`, so highlighted code draws in ink (add-code-blocks D13).
-    const report = readFileSync(REPORT_CSS, 'utf8')
-    const highlight = rule(report, '::highlight(ao-comment)')
+    const highlight = rule(readFileSync(HIGHLIGHT_CSS, 'utf8'), '::highlight(ao-comment)')
     expect(highlight).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
     expect(highlight).toMatch(/(?:^|[;\s])color\s*:\s*var\(--ao-ink\)/)
   })
 
   it('comment_highlight_skips_code_view_parts', () => {
     // What a code or diff view adds is not report text: highlights don't paint it (add-code-blocks D15).
-    const report = readFileSync(REPORT_CSS, 'utf8')
-    const parts = rule(report, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
+    const css = readFileSync(HIGHLIGHT_CSS, 'utf8')
+    const parts = rule(css, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
     // Copy and Show All keep their own colour under a comment, not the comment's ink.
     expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
     // Nor does the pinned comment's underline (add-comment-popover D20).
-    const pinned = rule(report, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
+    const pinned = rule(css, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
     expect(pinned).toMatch(/background-color\s*:\s*transparent/)
     expect(pinned).toMatch(/text-decoration\s*:\s*none/)
   })
@@ -464,23 +465,30 @@ describe('design tokens', () => {
     const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
     const comments = /\n### Comments\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
     expect(comments, 'a Comments heading under Components').not.toBe('')
-    const words = ['Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet']
+    const words = [
+      'item icons', 'Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet',
+      // add-comments-everywhere: what each of these looks like, and how it says what it knows.
+      'Ask tag', 'Ask pill', 'item marker', 'Outdated', 'Made on version N', 'Not shown now', 'Reply Not Sent (code), waiting for the agent',
+    ]
     for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
     for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
     const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
-    for (const name of ['`MessageSquarePlus`', '`comment`', '`Clock3`', '`awaiting-reply`']) expect(icons, name).toContain(name)
+    const names = ['`MessageSquarePlus`', '`comment`', '`MessageCircleQuestionMark`', '`ask`', '`Clock3`', '`awaiting-reply`']
+    for (const name of names) expect(icons, name).toContain(name)
 
     // Their styles draw from theme properties only, each defined in both modes when a colour.
     const css = readFileSync(join(SRC, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const rules = css
       .split('}')
       .map((r) => r.split('{'))
-      .filter(([selector = '']) => /\.comment-|\.thread-card/.test(selector))
+      .filter(([selector = '']) => /\.comment-|\.thread-card|\.item-marker|\.reply-pill/.test(selector))
     expect(rules.length, 'comment rules in app.css').toBeGreaterThan(0)
     expect(
       rules.some(([selector = '']) => selector.includes('.comment-sheet')),
       'the bottom sheet styled in app.css',
     ).toBe(true)
+    for (const name of ['.comment-tools', '.item-marker', '.reply-pill'])
+      expect(rules.some(([selector = '']) => selector.includes(name)), `${name} styled in app.css`).toBe(true)
     const light = themePalette('light')
     const dark = themePalette('dark')
     for (const [selector = '', body = ''] of rules) {

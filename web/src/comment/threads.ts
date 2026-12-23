@@ -1,15 +1,17 @@
-// A report's comment threads, as its highlights, cards and Comments index
+// A page's comment threads, as its highlights, cards and Comments index
 // draw them (add-comment-popover D6, D8, D9, D23). A thread is a comment with
 // the agent's replies and your reply-backs, in time order, stored or still in
 // the outbox. Its state follows its newest entry: an agent reply makes it
 // Replied; otherwise it takes your newest entry's delivery state, from what
 // the browser already knows (the answer's status, or the outbox item's).
+// A refused reply-back makes it Not Sent, while the agent may still have the
+// comment to answer: `awaiting` says so.
 
 import type { OutItem } from '../answer/outbox'
 import { sentText } from '../answer/status'
 import { groupThreads } from '../answer/threads'
 import type { AnswerView, ReplyView } from '../types'
-import { type Anchor, readAnchor } from './anchor'
+import { type Anchor, type Place, readAnchor } from './anchor'
 
 export type CommentState =
   | { kind: 'not_delivered' }
@@ -38,17 +40,30 @@ export interface CommentThread {
   state: CommentState
   awaiting: boolean
   hasReply: boolean
+  /** Whether it asks: it wants an answer here, and nothing changed (add-comments-everywhere D2). */
+  ask: boolean
+  /** Whether you made it, not an agent. */
+  byPerson: boolean
 }
 
-/** What the Comments index and the reply pill need of a report's comments (D8, D22). */
+/** Whether a reply-back can join it: a comment of yours, once stored (add-comments-everywhere D13). */
+export const takesReply = (t: CommentThread): boolean => t.byPerson && Number.isFinite(t.entries[0]?.madeMs)
+
+/**
+ * Where a thread sits on the version shown, for the Comments index: `Place`'s
+ * kinds (`anchor.ts`), and `folded` for one with a place inside a folded group.
+ */
+export type Sits = Place['kind'] | 'folded'
+
+/** What the Comments index and the reply pill need of a page's comments (D8, D22). */
 export interface CommentsShown {
   /** Every comment thread on the page, stored or on its way. */
   threads: CommentThread[]
-  /** The threads painted on the version shown, by their place in the report (0 first). */
-  located: ReadonlyMap<string, number>
+  /** Where each thread sits on the version shown, whichever it was made on: those with a place first, in page order (add-comments-everywhere D17). */
+  places: ReadonlyMap<string, Sits>
   /** The threads a card shows now, hover or pinned. */
   open: ReadonlySet<string>
-  /** Whether the report has been drawn, so `located` says what is found in it; until then a thread missing from it isn't yet known to be missing. */
+  /** Whether the page has been drawn, a report's body included, so `places` says what is found on it; until then a thread that looks Outdated may not be. */
   ready: boolean
 }
 
@@ -73,6 +88,9 @@ function outState(item: OutItem): CommentState {
   return { kind: 'not_delivered' }
 }
 
+/** Whether a comment's data says it is an Ask. */
+const asks = (data: unknown) => typeof data === 'object' && data !== null && (data as { ask?: unknown }).ask === true
+
 /** The text an outbox body carries, and the thread it names, if any. */
 function outData(item: OutItem): { text: string; thread?: string } {
   const data = item.body.data
@@ -81,18 +99,23 @@ function outData(item: OutItem): { text: string; thread?: string } {
   return { text: typeof text === 'string' ? text : '', thread: typeof thread === 'string' ? thread : undefined }
 }
 
-/** A thread from its entries, the comment first: state from the newest, awaiting while Not Delivered or Taken. */
-function thread(id: string, clientId: string, version: number, anchor: Anchor, entries: [CommentEntry, ...CommentEntry[]]): CommentThread {
-  const newest = entries[entries.length - 1] ?? entries[0]
+/**
+ * A thread from its entries, the comment first: its state from the newest;
+ * awaiting while the newest that wasn't refused is Not Delivered or Taken,
+ * since a refused reply-back leaves the agent what you sent before it.
+ */
+function thread(
+  of: Pick<CommentThread, 'id' | 'clientId' | 'version' | 'anchor' | 'ask' | 'byPerson'>,
+  entries: [CommentEntry, ...CommentEntry[]],
+): CommentThread {
+  const newest = entries.at(-1) ?? entries[0]
+  const sent = entries.findLast((e) => e.state?.kind !== 'not_sent')?.state?.kind
   const state: CommentState = newest.kind === 'reply' ? { kind: 'replied' } : (newest.state ?? { kind: 'not_delivered' })
   return {
-    id,
-    clientId,
-    version,
-    anchor,
+    ...of,
     entries,
     state,
-    awaiting: state.kind === 'not_delivered' || state.kind === 'taken',
+    awaiting: sent === 'not_delivered' || sent === 'taken',
     hasReply: entries.some((e) => e.kind === 'reply'),
   }
 }
@@ -135,7 +158,8 @@ export function commentThreads(answers: AnswerView[], replies: ReplyView[], outb
         state: outState(item),
       })
     }
-    threads.push(thread(first.id, first.client_id, first.version, anchor, entries))
+    const { id, client_id: clientId, version, made_by_person: byPerson } = first
+    threads.push(thread({ id, clientId, version, anchor, ask: asks(first.data), byPerson }, entries))
   }
 
   for (const item of pending) {
@@ -149,30 +173,32 @@ export function commentThreads(answers: AnswerView[], replies: ReplyView[], outb
       madeMs: Number.POSITIVE_INFINITY,
       state: outState(item),
     }
-    threads.push(thread(id, item.clientId, item.body.version, anchor, [entry]))
+    const { clientId, body } = item
+    threads.push(thread({ id, clientId, version: body.version, anchor, ask: asks(body.data), byPerson: true }, [entry]))
   }
   return threads
 }
 
 /**
- * Index order (D8): comments on the version shown whose start `located`
- * holds, in report order; then the rest by version, newest first, and
+ * Index order (D8; add-comments-everywhere D4): the comments that sit on the
+ * version shown, whose place `located` holds, in page order; then the rest,
+ * those made on the version shown first, then by version, newest first, and
  * oldest first within one. Ties keep the order given.
  */
 export function indexOrder(threads: CommentThread[], shown: number, located: ReadonlyMap<string, number>): CommentThread[] {
-  const startOf = (t: CommentThread) => (t.version === shown ? located.get(t.id) : undefined)
-  const inReport: { thread: CommentThread; start: number }[] = []
+  const placed: { thread: CommentThread; start: number }[] = []
   const rest: CommentThread[] = []
   for (const t of threads) {
-    const start = startOf(t)
+    const start = located.get(t.id)
     if (start === undefined) rest.push(t)
-    else inReport.push({ thread: t, start })
+    else placed.push({ thread: t, start })
   }
-  inReport.sort((a, b) => a.start - b.start)
+  placed.sort((a, b) => a.start - b.start)
   // Two outbox entries are both Infinity; their difference is NaN, which `sort` takes as a tie.
   const made = (t: CommentThread) => t.entries[0]?.madeMs ?? Number.POSITIVE_INFINITY
-  rest.sort((a, b) => b.version - a.version || made(a) - made(b))
-  return [...inReport.map((x) => x.thread), ...rest]
+  const elsewhere = (t: CommentThread) => (t.version === shown ? 0 : 1)
+  rest.sort((a, b) => elsewhere(a) - elsewhere(b) || b.version - a.version || made(a) - made(b))
+  return [...placed.map((x) => x.thread), ...rest]
 }
 
 /** The words for a state: Not Delivered, Taken, Replied, Set Aside (with its reason), Not Sent (code). */
@@ -189,4 +215,14 @@ export function stateWord(state: CommentState): string {
     case 'not_sent':
       return `Not Sent (${state.code})`
   }
+}
+
+/**
+ * The words for a thread, on its marker and its index row: its state's, but
+ * both things when your reply was refused while the agent still has the
+ * comment to answer.
+ */
+export function threadWord(t: Pick<CommentThread, 'state' | 'awaiting'>): string {
+  const word = stateWord(t.state)
+  return t.state.kind === 'not_sent' && t.awaiting ? `Reply ${word}, waiting for the agent` : word
 }

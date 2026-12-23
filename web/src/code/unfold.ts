@@ -19,10 +19,18 @@ function coversText(range: Range, fold: Element): boolean {
   return part.toString() !== ''
 }
 
-/** Dispatches `ao-unfold` on each `[data-ao-fold]` element under `root` whose text a range covers. */
-export function unfoldTouched(root: ParentNode, ranges: readonly Range[]): void {
-  if (ranges.length === 0) return
+/**
+ * Dispatches `ao-unfold` on each `[data-ao-fold]` element under `root` whose
+ * text a range covers. Says whether one of them was closed, so that the page
+ * is about to be drawn anew.
+ */
+export function unfoldTouched(root: ParentNode, ranges: readonly Range[]): boolean {
+  let closed = false
+  if (ranges.length === 0) return closed
   for (const fold of root.querySelectorAll('[data-ao-fold]')) {
-    if (ranges.some((range) => coversText(range, fold))) fold.dispatchEvent(new Event(UNFOLD_EVENT))
+    if (!ranges.some((range) => coversText(range, fold))) continue
+    closed ||= fold.hasAttribute('hidden')
+    fold.dispatchEvent(new Event(UNFOLD_EVENT))
   }
+  return closed
 }

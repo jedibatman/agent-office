@@ -3,6 +3,7 @@
 pub mod answers;
 pub mod assets;
 pub mod browser;
+pub mod comment_items;
 pub mod db;
 pub mod error;
 pub mod events;

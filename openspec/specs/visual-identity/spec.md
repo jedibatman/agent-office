@@ -107,7 +107,7 @@ Syntax colours SHALL come from Shiki's `github-light-default` theme in light mod
 - **THEN** each meets 4.5:1
 
 #### Scenario: Highlighted code is ink (`comment_highlight_draws_code_in_ink`)
-- **WHEN** `report.css` is read
+- **WHEN** `web/src/comment/highlight.css` is read
 - **THEN** its `::highlight(ao-comment)` rule sets `background-color: var(--ao-highlight)` and `color: var(--ao-ink)`
 
 ### Requirement: Diff Line Tints
@@ -136,11 +136,11 @@ In light and in dark, the `waiting` colour SHALL have a contrast ratio of at lea
 - **THEN** each is at least 3:1
 
 ### Requirement: Comments in the Design
-`DESIGN.md`'s Components section SHALL describe report comments: the Comment control, the compose box, the highlight states (idle, hover ring, pinned underline, the awaiting clock, the unseen-reply dot), the thread card on hover and pinned, the Comments index and the bottom sheet, with their placement, elevation and timings. Their styles SHALL use only `--ao-*` custom properties, and their icons SHALL be named in its Icons section.
+`DESIGN.md`'s Components section SHALL describe comments: an item's icons, the Comment control, the compose box and its Ask form, the highlight states (idle, hover ring, pinned underline, the awaiting clock, the unseen-reply dot), the item marker, dashed when Outdated, the thread card on hover and pinned, the Ask pill, the Comments index and the bottom sheet, with their placement, elevation and timings. Styles SHALL use only `--ao-*` properties; the Icons section SHALL name the icons.
 
 #### Scenario: Design covers comments (`design_md_covers_comments`)
 - **WHEN** a test reads `DESIGN.md`
-- **THEN** its Components section has a Comments heading naming the Comment control, the compose box, the hover ring, the pinned underline, the thread card, the Comments index and the bottom sheet, and its Icons section names the icons of the Comment control and the awaiting clock
+- **THEN** its Components section has a Comments heading naming the item icons, the Comment control, the compose box, the hover ring, the pinned underline, the item marker, Outdated, the thread card, the Ask pill, the Comments index and the bottom sheet, and its Icons section names the icons of Comment, Ask and the awaiting clock
 
 ### Requirement: Mock-Ups in the Design
 `DESIGN.md`'s Components section SHALL describe mock-ups: the thumbnail on a card (its box, the frame count, the enlarge affordance), the image block, the full-size view (heading, frame buttons, caption, Previous and Next, Pick This and its pressed state, Close), the missing and failed states, and the preview's image icon. Their styles SHALL use only `--ao-*` custom properties, and the image itself SHALL be the only colour not from a token.

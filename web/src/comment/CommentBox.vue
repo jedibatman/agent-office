@@ -19,10 +19,12 @@ import { messageKey } from '../answer/messageKeys'
 
 const props = defineProps<{
   quote: string
-  /** The text box's name: "Comment", or "Reply" in a card. */
+  /** The text box's name: "Comment", "Ask", or "Reply" in a card. */
   label: string
   /** The heading line's verb. */
   verb: string
+  /** What sending does, said under the heading, when it needs saying (Ask). */
+  note?: string
   /** Where it hangs from, in page coordinates: the selection's end, at the bottom of its line. */
   at?: { x: number; y: number }
   sheet: boolean
@@ -43,6 +45,7 @@ const MARGIN = 8
 
 const quoteId = useId()
 const hintId = useId()
+const noteId = useId()
 const el = ref<HTMLElement>()
 const box = ref<HTMLTextAreaElement>()
 /** What is written so far; kept by the view through `v-model`, or here when nothing binds it. */
@@ -133,12 +136,13 @@ defineExpose({ textarea })
     @keydown="onKeydown"
   >
     <p class="comment-box-verb">{{ verb }}</p>
+    <p v-if="note" :id="noteId" class="comment-box-note">{{ note }}</p>
     <blockquote v-if="quote" :id="quoteId" class="comment-box-quote" :title="quote">{{ quote }}</blockquote>
     <textarea
       ref="box"
       v-model="text"
       :aria-label="label"
-      :aria-describedby="hintId"
+      :aria-describedby="note ? `${noteId} ${hintId}` : hintId"
       rows="3"
       @keydown="onTextKeydown"
     ></textarea>

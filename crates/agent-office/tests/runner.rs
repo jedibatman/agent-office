@@ -415,6 +415,68 @@ fn run_takes_eight_and_leaves_the_rest_held() {
     assert!(!stdin.contains(held[0].as_str()));
 }
 
+/// The last line of a run's text when answers are left behind.
+const MORE_HELD: &str = "\nMore answers are held: run agent-office take.";
+
+#[test]
+fn run_says_when_more_answers_are_held() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    // A full batch, with one more behind it.
+    rig.block();
+    for i in 0..9 {
+        rig.answer(&format!("c{i}"));
+    }
+    rig.unblock();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(stdin.ends_with(MORE_HELD), "stdin: {stdin}");
+    // The one left is all there is: its run says nothing of others.
+    rig.wait_closed(2, START + CLOSE);
+    let stdin = rig.fake_file("stdin");
+    assert!(!stdin.contains(MORE_HELD), "stdin: {stdin}");
+}
+
+/// Runs with one answer too long to show and one of `units` UTF-16 units, and gives what the run read.
+fn stdin_beside_one_too_long(units: usize) -> String {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let send = |client_id: &str, text: String| {
+        let reply = rig.svc.browser(
+            "POST",
+            &format!("/api/pages/{PAGE}/answers"),
+            Some(&rig.cookie),
+            &json!({"version": 1, "kind": "message", "client_id": client_id,
+                    "data": {"text": text}}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_owned()
+    };
+    rig.block();
+    let too_long = send("c1", "\u{1}".repeat(4_000));
+    let alone = send("c2", text_for_line_units(units));
+    rig.unblock();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(stdin.contains(&alone), "stdin: {stdin}");
+    assert!(!stdin.contains(&too_long), "stdin: {stdin}");
+    stdin
+}
+
+#[test]
+fn run_given_one_answer_alone_says_the_others_are_held() {
+    // Fits beside the line saying more are held, but not once that line
+    // also names the answer too long to show.
+    let stdin = stdin_beside_one_too_long(8_860);
+    assert!(stdin.ends_with(MORE_HELD), "stdin: {stdin}");
+}
+
+#[test]
+fn run_drops_the_held_line_when_one_answer_fits_only_without_it() {
+    let stdin = stdin_beside_one_too_long(8_900);
+    assert!(!stdin.contains(MORE_HELD), "stdin: {stdin}");
+}
+
 #[test]
 fn run_republish_keeps_the_rest_eligible() {
     let rig = Rig::new(&[]);
@@ -860,6 +922,93 @@ fn oversized_batch_narrows_to_an_answer_that_fits_alone() {
     assert_eq!(run.outcome.as_deref(), Some("done"));
     let other = ids.iter().find(|id| *id != given[0]).unwrap();
     assert_eq!(rig.status(other).0, "held");
+}
+
+#[test]
+fn riders_take_no_failure_for_a_starter_too_long_to_show() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let reply = rig.svc.post(
+        "/pages",
+        &json!({"id": "choice", "page_type": "options", "title": "Choice",
+                "data": {"questions": [{"id": "q", "title": "Q",
+                                        "options": [{"id": "a", "name": "A"}]}]},
+                "unattended_requested": true, "session": SID,
+                "folder": rig.project, "records_dir": rig.config}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let send = |body: Value| {
+        let path = "/api/pages/choice/answers";
+        let reply = rig.svc.browser("POST", path, Some(&rig.cookie), &body);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_owned()
+    };
+    let comment = send(json!({
+        "version": 1, "kind": "comment", "client_id": "c1", "data": {"text": "hm"},
+        "anchor": {"item": {"kind": "question", "id": "q"}, "quote": "Q"},
+    }));
+    // Each control character is six units once JSON-escaped, so the
+    // Submit's line can't fit the 9,000-unit text. The comment's can.
+    let submit = send(json!({
+        "version": 1, "kind": "answer", "client_id": "s1",
+        "data": {"answers": {"q": "a"}, "note": "\u{1}".repeat(4_000)},
+    }));
+    wait_for(
+        Duration::from_secs(90),
+        "the Submit to be set aside",
+        || (rig.status(&submit).0 == "set_aside").then_some(()),
+    );
+    assert_eq!(
+        rig.status(&submit).1.as_deref(),
+        Some("unattended runs failed 3 times")
+    );
+    assert_eq!(rig.status(&comment), ("held".to_owned(), None));
+    let runs = rig.runs();
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    for run in &runs {
+        assert_eq!(run.outcome.as_deref(), Some("failed"), "{run:?}");
+        assert_eq!(run.pid, None, "{run:?}");
+        assert_eq!(run.answers, std::slice::from_ref(&submit), "{run:?}");
+    }
+    assert!(rig.fake_file("pgids").is_empty(), "the fake claude ran");
+}
+
+#[test]
+fn run_note_says_an_ask_changes_nothing() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let reply = rig.svc.browser(
+        "POST",
+        &format!("/api/pages/{PAGE}/answers"),
+        Some(&rig.cookie),
+        &json!({"version": 1, "kind": "comment", "client_id": "c1",
+                "data": {"text": "Why this step?", "ask": true},
+                "anchor": {"item": {"kind": "step", "id": "build"}, "quote": "Build"}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let ask = reply.json()["id"].as_str().unwrap().to_owned();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    let (note, answers) = stdin.split_once("\n\n").unwrap();
+    for words in ["\"ask\": true", "agent-office reply", "change nothing"] {
+        assert!(note.contains(words), "{words:?} is not in the note: {note}");
+    }
+    assert!(answers.contains(&ask), "stdin: {stdin}");
+}
+
+#[test]
+fn run_note_says_only_a_submit_is_a_yes() {
+    for words in [
+        "Only a Submit (kind `answer`) is a yes to anything consequential, such as deleting files \
+         or data, merging, or a paid or live change",
+        "a message or comment never is",
+        "never closes a page that still waits for its Submit",
+        "Even after a Submit, leave outside writes (pushes, pull requests and merging them, \
+         work-item or chat writes, paid, cloud or live changes)",
+    ] {
+        assert!(NOTE.contains(words), "{words:?} is not in the note: {NOTE}");
+    }
+    assert_eq!(NOTE.matches("outside writes").count(), 1, "{NOTE}");
 }
 
 // ---- The update hold ----

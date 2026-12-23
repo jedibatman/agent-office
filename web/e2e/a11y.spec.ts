@@ -669,7 +669,7 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
     await check(page, at('a blocks page'))
 
     // Open the group and press Submit: the invalid state is checked too.
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Deep' })).toHaveAccessibleDescription('Inside.')
     await page.getByRole('spinbutton', { name: 'Count' }).fill('50')
     await page.getByRole('button', { name: 'Submit Decisions' }).click()
@@ -1098,6 +1098,133 @@ test('a11y_comments_light_and_dark', async ({ browser }) => {
     await expect(sheet).toHaveAttribute('role', 'dialog')
     await check(page, at('the bottom sheet'))
     await context.close()
+  }
+})
+
+/** An options page to comment on: `memory` is what its second option says of itself. */
+const cachePage = (memory: string) => ({
+  summary: 'One choice blocks the plan.',
+  questions: [
+    {
+      id: 'cache',
+      title: 'Where Does the Cache Live?',
+      options: [
+        { id: 'disk', name: 'On Disk', summary: 'Survives a restart.', cons: ['Needs clean-up'], recommended: true },
+        { id: 'memory', name: 'In Memory', summary: memory },
+      ],
+    },
+  ],
+})
+
+/** The answers the agent takes, by their text: each one's id. */
+async function takenIds(): Promise<Record<string, string>> {
+  const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(out.code).toBe(0)
+  const taken = out.stdout.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as { id: string; data: { text: string } })
+  return Object.fromEntries(taken.map((t) => [t.data.text, t.id]))
+}
+
+test('a11y_item_comments_light_and_dark', async ({ browser }) => {
+  test.setTimeout(120_000)
+  for (const scheme of ['light', 'dark'] as const) {
+    const at = (state: string) => `${state} (${scheme})`
+    const id = `cache-${scheme}`
+    await publish(svc, id, 'options', 'Which Cache?', cachePage('Fast, and gone on a restart.'))
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme, viewport: { width: 1280, height: 900 } })
+    const page = await context.newPage()
+    await pair(page, svc, `/pages/${id}`)
+    const article = page.getByRole('article')
+    const icon = (name: string) => article.getByRole('button', { name, exact: true })
+    const pill = page.locator('.reply-pill')
+    const box = page.getByRole('form', { name: 'Ask about On Disk', exact: true })
+    const itemMarker = (name: string) => page.locator(`.item-marker[aria-label^=${JSON.stringify(`Comment: ${name},`)}]`)
+
+    // An option's icons, with focus on one.
+    await icon('Comment on On Disk').focus()
+    await expect(icon('Ask about On Disk')).toBeVisible()
+    await check(page, at("an option's icons focused"))
+
+    // The compose box, open for an Ask.
+    await icon('Ask about On Disk').click()
+    await expect(box.getByRole('textbox', { name: 'Ask' })).toBeFocused()
+    await check(page, at('the compose box for an Ask'))
+
+    // Sent: the item's marker with its clock, the Ask's row, and the waiting pill.
+    await page.keyboard.type('How big does it get?')
+    await page.keyboard.press('Enter')
+    await expect(box).toHaveCount(0)
+    await expect(itemMarker('On Disk')).toHaveAttribute('data-mark', 'awaiting')
+    await expect(pill).toContainText("Waiting for the agent's answer")
+    await expect(page.locator('.comment-index .tag.ask')).toHaveCount(1)
+    await check(page, at('an item marker and the waiting pill'))
+
+    // Another option's words are commented on, then rewritten: an Outdated marker.
+    const words = page.locator('.option').filter({ hasText: 'In Memory' }).getByText('Fast, and gone')
+    await words.evaluate((el) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
+      document.getSelection()!.setBaseAndExtent(text, 0, text, 4)
+    })
+    await words.dispatchEvent('pointerup')
+    await page.keyboard.press('Shift')
+    await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.keyboard.type('Say how fast.')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.comment-index [data-comment-thread]')).toHaveCount(2)
+    const asked = await takenIds()
+    await publish(svc, id, 'options', 'Which Cache?', cachePage('Gone on a restart.'))
+    await expect(itemMarker('In Memory')).toHaveClass(/outdated/)
+    await expect(page.locator('.comment-index')).toContainText('Made on version 1 · Outdated')
+    await check(page, at('an Outdated marker'))
+
+    // Answered: the pill says so, and the marker has the dot.
+    await reply(svc, id, asked['How big does it get?'] ?? '', 'About ten gigabytes, in `cache/`.')
+    await expect(pill).toContainText('The agent answered')
+    await expect(itemMarker('On Disk')).toHaveAttribute('data-mark', 'unseen')
+    await check(page, at('the answered pill'))
+
+    // The Ask's thread, pinned from its marker.
+    await itemMarker('On Disk').click()
+    const card = threadDialog(page)
+    await expect(card).toContainText('About ten gigabytes')
+    await expect(card.locator('.tag.ask')).toBeVisible()
+    await check(page, at('a pinned card from an item marker'))
+
+    // A block page's icons, on a text, a table, code and an input.
+    const blocks = `blocks-${scheme}`
+    await publish(svc, blocks, 'blocks', 'What Do We Keep?', {
+      summary: 'Pick what to keep.',
+      blocks: [
+        { type: 'text', id: 'intro', body: 'Both runs used the same seed.' },
+        { type: 'table', id: 'numbers', caption: 'Final Numbers', columns: ['Run', 'Loss'], rows: [['A', 1.1], ['B', 1.3]] },
+        { type: 'code', id: 'rerun', title: 'How to Rerun', language: 'sh', source: 'run --keep a\n' },
+        { type: 'group', id: 'more', title: 'Pick One', blocks: [{ type: 'choice', id: 'keep', label: 'Which Run?', options: [{ id: 'a', name: 'Run A' }, { id: 'b', name: 'Run B' }] }] },
+      ],
+    })
+    await page.goto(`${svc.origin}/pages/${blocks}`)
+    for (const name of ['Both runs used the same seed.', 'Final Numbers', 'How to Rerun', 'Which Run?', 'Run A']) {
+      await icon(`Comment on ${name}`).focus()
+      await expect(icon(`Ask about ${name}`)).toBeVisible()
+      await check(page, at(`the icons of ${name} focused`))
+    }
+    await context.close()
+
+    // At 375 px on touch: the icons always show, and a thread and the compose box open in the bottom sheet.
+    const phone = await browser.newContext({ bypassCSP: true, colorScheme: scheme, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })
+    const touch = await phone.newPage()
+    await pair(touch, svc, `/pages/${id}`)
+    await expect(touch.getByRole('button', { name: 'Comment on In Memory', exact: true })).toBeVisible()
+    await expect(touch.locator('.item-marker')).toHaveCount(2)
+    await check(touch, at('the icons on touch'))
+    await touch.locator('.item-marker').first().tap()
+    const sheet = touch.locator('.comment-sheet')
+    await expect(sheet).toContainText('About ten gigabytes')
+    await check(touch, at('a thread in the bottom sheet'))
+    await sheet.getByRole('button', { name: 'Close', exact: true }).tap()
+    await expect(sheet).toHaveCount(0)
+    await touch.getByRole('button', { name: 'Ask about In Memory', exact: true }).tap()
+    await expect(sheet.getByRole('textbox', { name: 'Ask' })).toBeFocused()
+    await check(touch, at('the compose box in the bottom sheet'))
+    await phone.close()
   }
 })
 

@@ -6,7 +6,10 @@
 // waiting once a reply in it comes into view or its Show is pressed. Show goes to the
 // thread with the oldest waiting reply first. A reply to a report comment has
 // no row of its own: `sightOf` says where it counts as seen (add-comment-popover D22).
+// `pillOf` says what the pill shows, your Asks' wait and answers included
+// (add-comments-everywhere D22).
 
+import type { CommentThread } from '../comment/threads'
 import type { ReplyView } from '../types'
 
 export interface Notes {
@@ -34,6 +37,18 @@ export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Not
     waiting: notes.waiting,
     arrivals: notes.arrivals,
   }
+}
+
+/**
+ * The first read of a page this tab showed `before`, whose notes it kept: an
+ * answer to one of your Asks (`asks` holds their threads) that you hadn't
+ * read, or that came while you were away, waits for you
+ * (add-comments-everywhere D22). Any other reply is known, as at any first read.
+ */
+export function joinAgain(before: Notes, replies: ReplyView[], asks: ReadonlySet<string>): Notes {
+  const unread = new Set([...before.candidates, ...before.waiting].map((w) => w.reply))
+  const missed = replies.filter((r) => asks.has(r.thread) && (unread.has(r.id) || !before.known.has(r.id)))
+  return { ...readReplies(undefined, replies), waiting: missed.map((r) => ({ thread: r.thread, reply: r.id })) }
 }
 
 /**
@@ -65,7 +80,9 @@ export function settle(notes: Notes, inView: (reply: string) => boolean | undefi
  * row's last sighting (`replyRows`, a message thread's reply); else, for a
  * reply that shows only in a comment's card, true while its thread's card is
  * open (`open`), or its thread's index row's last sighting (`threadRows`);
- * undefined while none of these is known.
+ * undefined while none of these is known. An Ask's answer (`asks` holds its
+ * thread) is seen in its open card alone, and only while it can be read there
+ * (`readable`): its row in view is no sight of it (add-comments-everywhere D22).
  */
 export function sightOf(
   reply: string,
@@ -73,11 +90,14 @@ export function sightOf(
   replyRows: ReadonlyMap<string, boolean>,
   threadRows: ReadonlyMap<string, boolean>,
   open: ReadonlySet<string>,
+  asks: ReadonlySet<string> = new Set(),
+  readable: (reply: string) => boolean = () => false,
 ): boolean | undefined {
   const own = replyRows.get(reply)
   if (own !== undefined) return own
   const thread = threadOf(reply)
   if (thread === undefined) return undefined
+  if (asks.has(thread)) return open.has(thread) && readable(reply)
   return open.has(thread) ? true : threadRows.get(thread)
 }
 
@@ -95,6 +115,42 @@ export function waitingThreads(notes: Notes): string[] {
 /** The thread Show goes to: the one with the oldest waiting reply. */
 export function nextThread(notes: Notes): string | undefined {
   return notes.waiting[0]?.thread
+}
+
+/** What the pill says: your Asks wait, the agent answered them, or it replied to something else too. */
+export type Pill = { kind: 'none' } | { kind: 'waiting' | 'answered' | 'replied'; count: number }
+
+const NO_PILL: Pill = { kind: 'none' }
+
+/** Whether a thread is an Ask of yours: an agent's own waits for nobody. */
+export const isYourAsk = (t: CommentThread): boolean => t.ask && t.byPerson
+
+/** What the pill says, and the threads it says it of. */
+function stateOf(notes: Notes | undefined, threads: readonly CommentThread[], hidden: boolean): { kind: Pill['kind']; ids: string[] } {
+  if (notes === undefined) return { kind: 'none', ids: [] }
+  const asks = threads.filter(isYourAsk)
+  const unseen = waitingThreads(notes)
+  if (unseen.some((id) => !asks.some((t) => t.id === id))) return { kind: 'replied', ids: unseen }
+  if (hidden) return { kind: 'none', ids: [] }
+  if (unseen.length > 0) return { kind: 'answered', ids: unseen }
+  const awaited = asks.filter((t) => t.awaiting).map((t) => t.id)
+  return { kind: awaited.length > 0 ? 'waiting' : 'none', ids: awaited }
+}
+
+/**
+ * What the pill shows (add-comments-everywhere D22): replies you haven't seen
+ * first, "answered" when they are all to your Asks, else "replied"; then your
+ * Asks that await the agent. `hidden` (Hide was pressed) puts away only the
+ * two that are about your Asks.
+ */
+export function pillOf(notes: Notes | undefined, threads: readonly CommentThread[], hidden: boolean): Pill {
+  const { kind, ids } = stateOf(notes, threads, hidden)
+  return kind === 'none' ? NO_PILL : { kind, count: ids.length }
+}
+
+/** The threads the pill stands for: replies oldest first, or the awaited Asks in the order made. */
+export function pillThreads(notes: Notes | undefined, threads: readonly CommentThread[], hidden: boolean): string[] {
+  return stateOf(notes, threads, hidden).ids
 }
 
 /** What the in-view rule needs of an `IntersectionObserverEntry`. */

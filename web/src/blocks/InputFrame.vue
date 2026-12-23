@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { useComments } from '../comment/context'
 import Icon from '../icons/Icon.vue'
 import MarkTag from '../pages/MarkTag.vue'
 import type { BlockInput } from '../pages/shapes'
@@ -20,6 +21,7 @@ defineProps<{
 }>()
 const emit = defineEmits<{ clear: [] }>()
 const frame = ref<HTMLElement>()
+const comments = useComments()
 
 async function clear(): Promise<void> {
   emit('clear')
@@ -31,13 +33,13 @@ async function clear(): Promise<void> {
 <template>
   <div ref="frame" class="block-input" :class="{ invalid: !!message }">
     <div class="block-input-head">
-      <label v-if="labelFor" :id="ids.label" :for="labelFor" class="block-label">{{ input.label }}</label>
-      <span v-else :id="ids.label" class="block-label">{{ input.label }}</span>
+      <label v-if="labelFor" :id="ids.label" :for="labelFor" class="block-label" v-bind="comments.part('label')">{{ input.label }}</label>
+      <span v-else :id="ids.label" class="block-label" v-bind="comments.part('label')">{{ input.label }}</span>
       <span v-if="input.optional" class="block-optional">Optional</span>
       <MarkTag :mark="mark" />
       <button v-if="clearable" type="button" class="block-clear" :aria-label="`Clear ${input.label}`" @click="clear">Clear</button>
     </div>
-    <Markdown v-if="input.help" :id="ids.help" class="block-help" :text="input.help" />
+    <Markdown v-if="input.help" :id="ids.help" class="block-help" :text="input.help" v-bind="comments.part('help')" />
     <slot name="hint" />
     <slot />
     <p v-if="message" :id="ids.message" class="block-message"><Icon name="invalid" /> {{ message }}</p>

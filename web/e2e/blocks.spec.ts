@@ -177,10 +177,10 @@ test('block_page_draws_every_block_type', async ({ page }) => {
   const sliderBox = blockWith(page, 'Extra epochs')
   await expect(sliderBox.locator('.slider-value')).toHaveText('10 epochs')
   await expect(sliderBox.locator('.slider-end')).toHaveText(['1', '50'])
-  await expect(page.getByLabel('Start on')).toHaveValue('2026-12-08')
+  await expect(page.getByLabel('Start on', { exact: true })).toHaveValue('2026-12-08')
   await expect(body(page).getByRole('heading', { name: 'Further training' })).toBeVisible()
   // The folded group starts closed.
-  const details = page.getByRole('button', { name: 'Details' })
+  const details = page.getByRole('button', { name: 'Details', exact: true })
   await expect(details).toHaveAttribute('aria-expanded', 'false')
   await keep.getByRole('radio', { name: 'Run A' }).check()
   await expect(page.getByRole('textbox', { name: 'Anything else?' })).toBeVisible()
@@ -354,7 +354,7 @@ test('block_submit_names_first_problem', async ({ page }) => {
   await expect(count).toBeFocused()
   await expect(count).toHaveAttribute('aria-invalid', 'true')
   await expect(count).toHaveAccessibleDescription('Use a number of 10 or less.')
-  await expect(page.getByRole('button', { name: 'Later' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('button', { name: 'Later', exact: true })).toHaveAttribute('aria-expanded', 'false')
   expect(posts).toEqual([])
 
   // Fixed, the next problem is the field in the folded group: it opens to show it.
@@ -364,7 +364,7 @@ test('block_submit_names_first_problem', async ({ page }) => {
   await submit(page).click()
   await expect(page.getByRole('alert')).toHaveText('“Why”: Fill this in.')
   const why = page.getByRole('textbox', { name: 'Why' })
-  await expect(page.getByRole('button', { name: 'Later' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Later', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(why).toBeInViewport()
   await expect(why).toHaveAttribute('aria-invalid', 'true')
   await expect(blockWith(page, 'Why').locator('.block-message')).toHaveText('Fill this in.')
