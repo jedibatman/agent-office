@@ -35,15 +35,15 @@ The row doesn't wrap, and its parts shrink only until their words wrap. Measured
   - Why not wrap the bar onto two lines: it doubles the bar's height on a phone, where height is scarcest, and the underline for the active view no longer lines up with a single row.
   - Why not a menu button: three links don't need hiding behind a tap, and a menu adds a popover, focus handling and tests for no gain.
 - **D2: an icon-only link shows its label in a tooltip.** The link is wrapped in the existing `Tip` component (`web/src/icons/Tip.vue`), which shows on pointer rest or keyboard focus, is hidden from assistive technology and repeats the accessible name. The tip always gets the label as its text; the same `@media` rule that shows the labels hides `.nav .tip` (`display: none`), so the breakpoint lives in CSS only and a wide window never shows a tip that repeats a visible label.
-- **D3: three measured breakpoints, and the status goes first.** Measured on 12/23/2026 with a three-digit Waiting count and the Reconnecting status shown, rounded up to a whole rem:
+- **D3: three measured breakpoints, and the status goes first.** Measured on 12/23/2026 with a three-digit Waiting count and the Reconnecting status shown, then rounded up to a whole rem. The needs below are the built bar's (task 1.2), each about 8 px under the prototype's 768, 709 and 455 px, which set the breakpoints. The breakpoints stay as approved:
 
   | Below | What Changes | Needs, Without the Change |
   |---|---|---|
-  | 49 rem (784 px) | The status shows as an icon (D6) | 768 px |
-  | 45 rem (720 px) | The nav's labels hide (D1) | 709 px |
-  | 29 rem (464 px) | The brand's words hide; the bar's side padding and gap drop from `xl` to `md` | 455 px |
+  | 49 rem (784 px) | The status shows as an icon (D6) | 761 px |
+  | 45 rem (720 px) | The nav's labels hide (D1) | 701 px |
+  | 29 rem (464 px) | The brand's words hide; the bar's side padding and gap drop from `xl` to `md` | 447 px |
 
-  At 320 px the narrowest bar needs about 302 px. The status is rare, so it gives way before the labels: a window half as wide as a 1,440 px screen (720 px) keeps its labels. They are `@media (width < …)` rules in `app.css`. Task 1.2 measures again with the real markup and corrects this table if a number moved.
+  At 320 px the narrowest bar needs about 295 px. The status is rare, so it gives way before the labels: a window half as wide as a 1,440 px screen (720 px) keeps its labels. They are `@media (width < …)` rules in `app.css`.
 - **D4: the page header stacks below 40 rem (owner, 12/23/2026).** `.head-row` wraps; the title takes the whole row (`flex-basis: 100%`, no right margin) and the buttons follow at the right, with `sm` space under them. `overflow-wrap: anywhere` stays, so a single word longer than the column (a long id) still breaks rather than overflow. 40 rem matches the width at which comments switch to tap (`add-comment-popover` D15), so the two narrow layouts change together.
 - **D5: the overflow test covers every top-level view, and can't be fooled by clipping.** `top_bar_fits_narrow_windows` checks the page list and Waiting on You (each as List and as Cards), a page view and Settings at 320, 375 and 414 px, with rows and cards that have an Open button and a long title, with the Reconnecting status shown (`/api/events` aborted with `page.route`, set up before the first navigation, since an open stream isn't cut). On each it asserts:
   - `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, which catches any wide element and doesn't let a scrollbar's width through as `innerWidth` would;
@@ -95,7 +95,7 @@ None. The owner approved the plan on 12/23/2026 and picked D1, D4, D6 and D7 as 
 ## Assumptions
 
 - `Tip` can wrap a router link without changing its focus order or the link's underline and focus ring. Today it wraps buttons and icons (`PageTile.vue`, `LayoutSwitch.vue`), not links, so task 1.3 checks the underline and ring still line up.
-- The breakpoints hold for macOS's system font, the one the UI uses on the owner's Mac. Rounding up leaves 9 to 16 px to spare for another font.
+- The breakpoints hold for macOS's system font, the one the UI uses on the owner's Mac. They leave 17 to 23 px to spare for another font.
 
 ## Review Record
 

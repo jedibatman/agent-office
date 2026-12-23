@@ -36,6 +36,7 @@ import {
   Table2,
   Trash2,
   TriangleAlert,
+  Unplug,
   X,
   type IconNode,
 } from 'lucide'
@@ -94,6 +95,8 @@ export const ICONS = {
   'awaiting-reply': Clock3,
   // A mock-up's place in a preview (add-option-mockups D20).
   mockup: Image,
+  // The live connection is down, in a narrow top bar (fix-narrow-nav D6).
+  reconnecting: Unplug,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS

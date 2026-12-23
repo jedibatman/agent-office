@@ -58,6 +58,8 @@ describe('Icon', () => {
         'comment', 'comment-idle', 'awaiting-reply',
         // add-option-mockups: a mock-up in a preview.
         'mockup',
+        // fix-narrow-nav: the Reconnecting status in a narrow window.
+        'reconnecting',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {

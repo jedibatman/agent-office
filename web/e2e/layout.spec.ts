@@ -14,7 +14,9 @@ import {
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
-// Wide Column, Boxes Span the Column). Widths are CSS pixels at a 16 px root.
+// Wide Column, Boxes Span the Column), and the top bar in narrow ones
+// (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow Windows, A Narrow Top
+// Bar Keeps the Status). Widths are CSS pixels at a 16 px root.
 
 let svc: Service
 
@@ -555,4 +557,175 @@ test('laptop_layout_unchanged', async ({ page }) => {
   }
   await page.goto(`${svc.origin}/`)
   expect(await widthOf(page.locator('.list-table').first())).toBe(1024)
+})
+
+const bar = (page: Page) => page.getByRole('banner')
+const navLinks = (page: Page) => bar(page).getByRole('navigation').getByRole('link')
+/** What stands in for the status's words in a narrow window (fix-narrow-nav D6). */
+const statusIcon = (page: Page) => bar(page).getByRole('img', { name: 'Reconnecting…' })
+
+/** Keeps the live connection down, so the bar shows its status. For before the first navigation: a stream already open isn't cut. */
+const dropConnection = (page: Page) => page.route('**/api/events', (route) => route.abort())
+
+/** Nothing scrolls sideways, and the brand, each nav link and the status icon lie inside the window, so a bar that clips one fails too (D5). */
+async function expectBarFits(page: Page, where: string): Promise<void> {
+  const root = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement
+    return { scrollWidth, clientWidth }
+  })
+  expect(root.scrollWidth, `page width, ${where}`).toBeLessThanOrEqual(root.clientWidth)
+  await expect(statusIcon(page), `status icon, ${where}`).toBeVisible()
+  await expect(navLinks(page), `nav links, ${where}`).toHaveCount(3)
+  for (const part of [bar(page).locator('.brand'), ...(await navLinks(page).all()), statusIcon(page)]) {
+    await expectInWindow(page, part, where)
+  }
+}
+
+async function expectInWindow(page: Page, loc: Locator, where: string): Promise<void> {
+  const { left, right, clientWidth } = await loc.evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect()
+    return { left, right, clientWidth: document.documentElement.clientWidth }
+  })
+  expect(left, `left edge of ${String(loc)}, ${where}`).toBeGreaterThanOrEqual(0)
+  expect(right, `right edge of ${String(loc)}, ${where}`).toBeLessThanOrEqual(clientWidth)
+}
+
+/** How many lines each of the bar's words takes: 0 for words not drawn, or drawn for screen readers only. */
+async function barWords(page: Page): Promise<Record<string, number>> {
+  const words: [string, Locator][] = [
+    ['brand', bar(page).locator('.brand').getByText('Agent Office')],
+    ['All Pages', navLinks(page).getByText('All Pages', { exact: true })],
+    ['Waiting on You', navLinks(page).getByText('Waiting on You', { exact: true })],
+    ['count', bar(page).locator('.nav-count')],
+    ['Settings', navLinks(page).getByText('Settings', { exact: true })],
+    ['status', bar(page).getByRole('status')],
+  ]
+  const lines: Record<string, number> = {}
+  for (const [name, loc] of words) {
+    lines[name] = await loc.evaluate((el) => {
+      if (el.getBoundingClientRect().width <= 1) return 0
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+    })
+  }
+  return lines
+}
+
+const ALL_WORDS = { brand: 1, 'All Pages': 1, 'Waiting on You': 1, count: 1, Settings: 1, status: 1 }
+
+test('top_bar_fits_narrow_windows', async ({ page }) => {
+  await publishFixture(svc, 'opts', fixture('options'))
+  await dropConnection(page)
+  await pair(page, svc, '/pages/opts')
+  const views: [string, Locator][] = [
+    ['/pages/opts', page.locator('.page-head h1')],
+    ['/settings', page.getByRole('heading', { name: 'Settings', level: 1 })],
+  ]
+  for (const [path, shown] of views) {
+    await page.goto(`${svc.origin}${path}`)
+    await expect(shown).toBeVisible()
+    await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+    for (const width of [320, 375, 414]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectBarFits(page, `${path} at ${width}`)
+      for (const [i, name] of ['All Pages', 'Waiting on You (1)', 'Settings'].entries()) {
+        await expect(navLinks(page).nth(i)).toHaveAccessibleName(name)
+      }
+    }
+  }
+})
+
+test('top_bar_keeps_its_labels_when_they_fit', async ({ page }) => {
+  await dropConnection(page)
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  for (const width of [1280, 784]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => barWords(page), `words at ${width}`).toEqual(ALL_WORDS)
+  }
+})
+
+/** The status icon's tooltip. */
+const statusTip = (page: Page) => bar(page).locator('.tip', { hasText: 'Reconnecting…' })
+
+/** Presses Tab from the top of the page and names each control it stops on, up to the first one past the bar. */
+async function barStops(page: Page): Promise<string[]> {
+  const stops: string[] = []
+  await page.locator('.brand').focus()
+  for (;;) {
+    await page.keyboard.press('Tab')
+    const name = await page.evaluate(() => {
+      const el = document.activeElement
+      return el?.closest('header.top') ? (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() : undefined
+    })
+    if (name === undefined) return stops
+    stops.push(name)
+  }
+}
+
+test('narrow_top_bar_keeps_the_status', async ({ page }) => {
+  await dropConnection(page)
+  await page.setViewportSize({ width: 320, height: 900 })
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(statusIcon(page)).toBeVisible()
+  await expect(statusTip(page)).toHaveCount(0)
+
+  const expectTip = async (how: string) => {
+    await expect(statusTip(page), how).toBeVisible()
+    await expectInWindow(page, statusTip(page), how)
+    await expectBarFits(page, how)
+  }
+  // The icon follows the last nav link.
+  await navLinks(page).last().focus()
+  await page.keyboard.press('Tab')
+  await expect(statusIcon(page)).toBeFocused()
+  await expectTip('focus')
+  await page.keyboard.press('Shift+Tab')
+  await expect(statusTip(page)).toHaveCount(0)
+  await statusIcon(page).hover()
+  await expectTip('pointer rest')
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const stops = await barStops(page)
+  expect(stops).toContain('Settings')
+  expect(stops).not.toContain('Reconnecting…')
+})
+
+test('top_bar_gives_way_in_order', async ({ page }) => {
+  // The widest bar: a three-digit Waiting count, from a listing of 100 waiting pages.
+  await publishFixture(svc, 'opts', fixture('options'))
+  await page.route('**/api/pages', async (route) => {
+    const response = await route.fetch()
+    const listing = (await response.json()) as { pages: object[] }
+    const pages = Array.from({ length: 100 }, (_, i) => ({ ...listing.pages[0], id: `opts-${i}` }))
+    await route.fulfill({ response, json: { ...listing, pages, waiting: pages.map((p) => p.id) } })
+  })
+  await dropConnection(page)
+  await pair(page, svc, '/settings')
+  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(bar(page).locator('.nav-count')).toHaveText('(100)')
+
+  const iconStatus = { ...ALL_WORDS, status: 0 }
+  const iconLinks = { ...iconStatus, 'All Pages': 0, 'Waiting on You': 0, Settings: 0 }
+  const steps: [number, Record<string, number>][] = [
+    [784, ALL_WORDS],
+    [783, iconStatus],
+    [720, iconStatus],
+    [719, iconLinks],
+    [464, iconLinks],
+    [463, { ...iconLinks, brand: 0 }],
+  ]
+  for (const [width, words] of steps) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => barWords(page), `words at ${width}`).toEqual(words)
+    if (words.status === 0) {
+      await expectBarFits(page, `at ${width}`)
+    } else {
+      await expect(statusIcon(page)).toBeHidden()
+      await expectInWindow(page, bar(page).getByRole('status'), `at ${width}`)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+  }
 })

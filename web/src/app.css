@@ -157,6 +157,74 @@ a:hover {
   line-height: 18px;
 }
 
+.top .offline-icon {
+  display: none;
+  margin-left: auto;
+}
+
+.offline-icon > [role='img'] {
+  display: flex;
+  align-items: center;
+  padding: var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-md);
+}
+
+/* From the icon's right edge: centred, it would run past the window. */
+.offline-icon .tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+/*
+ * The bar gives way as the window narrows (fix-narrow-nav D3): the status's
+ * words first, since it is rare, then the nav's labels, then the brand's
+ * name. Each width is where the bar stops fitting with a three-digit count
+ * and the status shown. Words that give way are hidden as `.sr-only` hides
+ * them, so every name stays; the Waiting count never gives way.
+ */
+@media (width < 49rem) {
+  .offline {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .top .offline-icon {
+    display: inline-flex;
+  }
+}
+
+@media (width < 45rem) {
+  .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (width < 29rem) {
+  .top {
+    gap: var(--ao-spacing-md);
+    padding: 0 var(--ao-spacing-md);
+  }
+
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
 /*
  * A comment's bottom sheet publishes its height as `--ao-sheet-inset` while
