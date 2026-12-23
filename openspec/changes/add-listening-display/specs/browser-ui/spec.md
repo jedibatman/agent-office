@@ -9,7 +9,7 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 
 #### Scenario: Follows the wait (`indicator_follows_the_wait_live`)
 - **WHEN** a page reads "Idle, not listening", a wait for its session connects, and that wait then ends
-- **THEN** without a reload it reads "Idle" as soon as the wait connects, still reads "Idle" 9 seconds after it ends, and reads "Idle, not listening" 11 seconds after
+- **THEN** without a reload it reads "Idle" as soon as the wait connects, still reads "Idle" 5 seconds after it ends, and reads "Idle, not listening" 11 seconds after
 
 #### Scenario: Working and unattended sessions (`only_an_idle_session_reads_not_listening`)
 - **WHEN** a session with no wait for an hour is shown with a busy turn, then with an open run, then with neither and its last hook an hour ago
@@ -26,7 +26,7 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 ## MODIFIED Requirements
 
 ### Requirement: Agent Indicator
-The page header and each list row SHALL show the owning session's state, live: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or "Idle, Not Listening". The header SHALL show a dot with its word; a row SHALL show a dot named "Agent working", "Running unattended" or "Agent idle", with that name as its tooltip. A busy turn SHALL read Idle 30 minutes after `last_hook_ms` with no new event, from one shared timer, never by polling.
+The page header and each list row SHALL show the owning session's state, live: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or "Idle, not listening". The mark is a dot, or the unplugged icon when not listening. The header adds its words; a row names it "Agent working", "Running unattended", "Agent idle" or "Agent idle, not listening", also as its tooltip. A busy turn SHALL end 30 minutes after `last_hook_ms`, by one shared timer, never by polling.
 
 #### Scenario: Follows the turn (`agent_indicator_follows_turn_live`)
 - **WHEN** a page is open and listed in a second tab, and its session sends the signals `prompt` and then `stop_idle`

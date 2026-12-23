@@ -60,7 +60,7 @@ Listening shows again at once: a read with null has no delay.
 
 ### D5: After a Restart, the Time Starts at the Service's Start (Planning, 12/23/2026)
 
-A session with no wait since the service started reports the start time. A wait is back within about a second, well inside the 10 s, so no separate restart rule is needed. The cost: a session that wasn't listening reads plain "Idle" for the first 10 s after a restart.
+A session with no wait since the service started reports the start time, taken when the routes' shared state is built (`AppState` in `service/mod.rs`), after any migration and the orphan cleanup, so a slow start uses up none of the 10 s. A wait is back within about a second, well inside the 10 s, so no separate restart rule is needed. The cost: a session that wasn't listening reads plain "Idle" for the first 10 s after a restart.
 
 ### D6: An Event Outside a Commit, for This Alone (Planning, 12/23/2026)
 
@@ -83,7 +83,7 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 **Group 1 produces** (`ao-core`, `agent-office`)
 - `Event::ListeningChanged { session: SessionId }` and `EventBus::listening_changed(&self, session: SessionId)`
 - `OwnerStatus.not_listening_since_ms: Option<i64>`. The store always leaves it `None`, and its doc comment says the service fills it in
-- `Waiters::new(started_ms: i64)`, `Waiters::join(&self, session: &SessionId, bus: &EventBus) -> WaitGuard`, `Waiters::count` as today, and `Waiters::not_listening_since(&self, session: &str) -> Option<i64>`
+- `Waiters::new(started_ms: i64)`, `Waiters::join(&self, session: &SessionId, bus: &EventBus) -> WaitGuard`, `Waiters::count` as today, `Waiters::not_listening_since(&self, session: &str) -> Option<i64>`, and `Waiters::fill(&self, session: &SessionId, owner: &mut OwnerStatus)`, the only place that sets the field
 - `not_listening_since_ms` in the owner status of the three reads
 
 **Group 2 consumes** the field and the event, and **produces** (`web/src`)
@@ -93,8 +93,8 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 
 ## Review Focus
 
-- The order in D6, in the code: count, then event; position, then count. All three replies fill the field after their store call.
-- No reply leaves the field unfilled. Null means listening, so a forgotten fill hides the state.
+- The order in D6, in the code: count, then event; position, then count. All three replies call `Waiters::fill` after their store call.
+- No reply skips it. Null means listening, so a missed fill hides the state without an error.
 - The event is sent without holding the wait map's lock.
 - The runner, the notifier and `wait` do nothing on the event.
 - `nextChangeAt` wakes the clock when the 10 s end, so the icon never waits for the next minute tick.
@@ -104,6 +104,7 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 
 - **A crashed wait takes up to 25 s to show:** up to 15 s for the keep-alive to notice, then 10 s.
 - **A wake slower than 10 s shows the icon briefly.** The hands-on check measures real ones. The delay is one constant.
+- **A short blink back to the dot.** A start signal on an idle session moves `last_hook_ms` but sends no event unless the host reference changed. If something else makes a view read within the next 10 s, the icon turns to the dot until they are up. The session has just started, so it may be about to start its wait.
 - **More reads.** Each answer handed over adds two events, and each makes the open views and the menu read again, as a turn change does.
 - **After a clear,** the old session id may still have a wait running, so its pages could read as listening until the next answer ends it. The hands-on check looks at this.
 - **A closed session may still be reached** by Unattended Reopen, though its pages say not listening. The guide says so.
@@ -111,12 +112,11 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 
 ## Ordering and Overlap
 
-On 12/23/2026 `origin/main` was `823cfde`, with no open PRs. Four other changes are in progress. Whichever lands second merges `main` first.
+`origin/main` was `1a95c0cb` on 12/23/2026 and is merged here. It brought `add-issue-parity`: issue forms, a pull request template and conventions, with no code this change touches. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. Three other changes are in progress. Whichever lands second merges `main` first.
 
 - **`fix-narrow-nav`** (approved) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The two mean different things in different places and each has its own words, so both stay; separate names in the map let either change alone. It also stacks list rows below 48 rem and starts the agent's tooltip at its cell's left edge. "Agent idle, not listening" is longer than any name it measured, so the second to land checks that tooltip at 320 px in `list_rows_stack_in_narrow_windows`. Both edit `app.css`, `map.ts`, `Icon.test.ts`, `DESIGN.md` and the roadmap.
 - **`add-session-reconnect`** reads the raw count through `Waiters::count`, which stays. Its "quiet" session is a narrower idea (an open page or a held answer, and no wait), so this change never uses that word. Either can land first.
-- **`add-comments-everywhere`** may also touch `events.rs`, `types.ts`, `live.ts` and `app.css`.
-- **`add-issue-parity`** shares only the roadmap.
+- **`add-comments-everywhere`** (planned at `2b178bd6`) also edits `app.css`, `map.ts`, `DESIGN.md`, the `browser-ui` spec and `crates/agent-office/tests/browser_api.rs`. Its tasks name none of the event, live-read or indicator files.
 
 ## Baseline
 
@@ -130,3 +130,4 @@ Filled in by task 4.1.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| Plan 1 (12/23/2026, `83dcb57d`) | Fresh plan reviewer | 4: a test that allows no other SVG would meet the new icon on a slow run; the live test's fast-forward put the browser ahead of the service's clock; no delta for the previews route; the Agent Indicator delta contradicted the new state | All fixed, with 9 minor: the sibling opening for the new event, a sharper read-after-event test, the right test files, the second feed test, one fill helper, the blink in Risks, when the start time is taken, the menu, and the comments and Wake row to update. The live test checks at 5 s, not the 9 s suggested, for room on a slow run |
