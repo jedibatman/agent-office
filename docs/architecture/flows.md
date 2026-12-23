@@ -63,7 +63,7 @@ Step by step:
 
 ## Comments
 
-A comment is on something on a page: words you select, or a whole item such as an option or a plan section. Any page type takes one, on any version still kept, and it is checked against the version it names. Requirements: [answers](../../openspec/specs/answers/spec.md). The browser offers comments on selected words on every page type but `work`, whose rows take none (its summary does); it doesn't offer one on a whole item yet.
+A comment is on something on a page: words you select, or a whole item such as an option or a plan section. Any page type takes one, on any version still kept, and it is checked against the version it names. Requirements: [answers](../../openspec/specs/answers/spec.md). The browser offers both on every page type: the icons at the end of a selection, and the icons each item carries. On a `work` page only the summary takes any, since its rows take none.
 
 **Comment and Ask.** A comment's `data` is `{text}`: feedback the agent may act on, in its own work. With `ask: true` it is an Ask: the owner wants an answer and nothing changed because of it. `true` is the only value `ask` takes. Neither ever authorises an outward write; only a Submit does. `take` and the hooks deliver `ask` and the anchor as they were sent.
 

@@ -216,3 +216,13 @@ export function stateWord(state: CommentState): string {
       return `Not Sent (${state.code})`
   }
 }
+
+/**
+ * The words for a thread, on its marker and its index row: its state's, but
+ * both things when your reply was refused while the agent still has the
+ * comment to answer.
+ */
+export function threadWord(t: Pick<CommentThread, 'state' | 'awaiting'>): string {
+  const word = stateWord(t.state)
+  return t.state.kind === 'not_sent' && t.awaiting ? `Reply ${word}, waiting for the agent` : word
+}

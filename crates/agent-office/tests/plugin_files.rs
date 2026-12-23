@@ -4,10 +4,10 @@
 use std::path::PathBuf;
 
 use ao_core::assets::{MAX_ASSET_BYTES, MAX_ASSET_SIDE, MAX_PAGE_ASSET_BYTES, UNUSED_ASSET_TTL_MS};
-use ao_core::model::PageType;
+use ao_core::model::{AnswerKind, PageType};
 use ao_core::pages::VERSIONS_KEPT;
 use ao_core::shapes::{
-    MAX_ALT_CHARS, MAX_FRAME_LABEL_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, chart_blocks,
+    MAX_ALT_CHARS, MAX_FRAME_LABEL_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, chart_blocks, check_answer,
 };
 use serde_json::Value;
 
@@ -631,6 +631,93 @@ fn skill_covers_message_replies() {
         answers.contains(r#"{"text", "thread"?}"#),
         "How Answers Reach You gives the message `data` as `{{\"text\", \"thread\"?}}`"
     );
+}
+
+#[test]
+fn skill_covers_comments_and_asks() {
+    let skill = skill();
+    assert_skill_says(&[
+        r#""ask""#,
+        "change nothing",
+        r#""item""#,
+        r#""part""#,
+        "not stale",
+        "before acting on the Submit",
+        "rather than publishing",
+        "until none are held",
+    ]);
+
+    // The table has a row for each kind of item, with every part the service
+    // takes on it: both read from the cases the service is tested against.
+    let section = skill_section("How Answers Reach You");
+    let cases = repo_json("crates/ao-core/tests/fixtures/comment_items.json");
+    for case in cases.as_array().expect("a list of cases") {
+        for item in case["items"].as_array().expect("a list of items") {
+            let kind = item["item"]["kind"].as_str().expect("a kind");
+            let start = format!(r#"| `{{"kind": "{kind}""#);
+            let row = section
+                .lines()
+                .find(|l| l.starts_with(&start))
+                .unwrap_or_else(|| panic!("the anchor table has a row for `{kind}`"));
+            for part in item["parts"].as_object().expect("the parts").keys() {
+                assert!(
+                    row.contains(&format!("`{part}`")),
+                    "the row for `{kind}` has the part `{part}`"
+                );
+            }
+        }
+    }
+
+    // The example line is one the service takes, on the page the skill
+    // publishes as its own example.
+    let line = section
+        .lines()
+        .find(|l| l.starts_with(r#"{"id""#) && l.contains(r#""ask": true"#))
+        .expect("an example of an Ask's line");
+    let ask: Value = serde_json::from_str(line).expect("the example is JSON");
+    let publish = skill_section("Publish a Page");
+    let data = publish
+        .split_once("--id cache-choice")
+        .and_then(|(_, rest)| rest.split_once("<<'JSON'\n"))
+        .and_then(|(_, rest)| rest.split_once("\nJSON"))
+        .map(|(data, _)| serde_json::from_str::<Value>(data).expect("the page is JSON"))
+        .expect("the example page");
+    assert_eq!(ask["page"], "cache-choice");
+    check_answer(
+        PageType::Options,
+        &data,
+        AnswerKind::Comment,
+        &ask["data"],
+        Some(&ask["anchor"]),
+    )
+    .expect("the service takes the example");
+    let con = &data["questions"][0]["options"][1]["cons"][0];
+    assert_eq!(ask["anchor"]["quote"], *con, "the example quotes the page");
+
+    // Each rule is where an agent looks for it.
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &["or comment, on any page", "rather than publishing"],
+    );
+    assert_section_says(
+        "Answer Rules",
+        &[
+            "not stale",
+            "change nothing",
+            "before acting on the Submit",
+            "never close a page",
+        ],
+    );
+    assert_section_says(
+        "Approval Rules",
+        &["never take one as a yes to an outward write"],
+    );
+    assert_section_says("Unattended Reopen", &["Ask"]);
+
+    // What was true while only reports took comments is gone.
+    for old in ["comment on a report", "report comments"] {
+        assert!(!skill.contains(old), "the skill no longer says `{old}`");
+    }
 }
 
 #[test]

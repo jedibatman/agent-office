@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, halt, pair, publish, reply, restart, socket, startService, stopService, watchForScript } from './harness'
+import { SESSION, type Service, cli, halt, pair, patchState, publish, reply, restart, socket, startService, stopService, watchForScript } from './harness'
 
 // Agent replies drawn as threads under the message or comment they answer,
 // and the owner's reply-back through the Replying To chip on the message box.
@@ -979,6 +979,36 @@ test('ask_answer_is_read_only_in_sight', async ({ page }) => {
   await expect(card(page).locator('[data-reply-id]').last()).toBeInViewport({ ratio: 1 })
 })
 
+test('narrowing_with_a_compose_box_keeps_focus_in_the_pill', async ({ page }) => {
+  await questionPage(page, 'shrink')
+  const box = page.getByRole('textbox', { name: 'Ask', exact: true })
+  await ask(page, 'Alpha', 'First?')
+  const taken = await takeAsks(1)
+  await reply(svc, 'shrink', taken['First?'] ?? '', 'One.')
+  await expect(pillText(page)).toHaveText('The agent answered')
+  await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+  await page.keyboard.type('Half a')
+  await showButton(page).focus()
+  // The box moves into the bottom sheet, so Show goes; the pill still has Hide.
+  await page.setViewportSize({ width: 375, height: 667 })
+  await expect(showButton(page)).toHaveCount(0)
+  await expect(hideButton(page)).toBeFocused()
+  await expect(box).toHaveValue('Half a')
+
+  // A message's reply has no Hide: focus goes to its thread.
+  await questionPage(page, 'shrink-too')
+  const message = await post(page, 'shrink-too', { kind: 'message', data: { text: 'A message' } })
+  await reply(svc, 'shrink-too', message, 'Answered.')
+  await expect(pillText(page)).toHaveText('The agent replied')
+  await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+  await page.keyboard.type('Half a')
+  await showButton(page).focus()
+  await page.setViewportSize({ width: 375, height: 667 })
+  await expect(showButton(page)).toHaveCount(0)
+  await expect(page.locator(`#thread-${message}`)).toBeFocused()
+  await expect(box).toHaveValue('Half a')
+})
+
 test('no_show_behind_a_compose_box', async ({ page }) => {
   await questionPage(page, 'behind', 375, 667)
   const box = page.getByRole('textbox', { name: 'Ask', exact: true })
@@ -1134,6 +1164,27 @@ test('unread_answers_are_kept_for_when_you_come_back', async ({ page }) => {
   await expect(pill(page)).toHaveCount(0)
 })
 
+test('a_page_that_is_gone_keeps_nothing_of_its_pill', async ({ page }) => {
+  await questionPage(page, 'gone')
+  await ask(page, 'Alpha', 'First?')
+  const taken = await takeAsks(1)
+  await reply(svc, 'gone', taken['First?'] ?? '', 'One.')
+  await expect(pillText(page)).toHaveText('The agent answered')
+  // The page can't be found, and is then there again: what this tab had kept of it, an unread answer, went.
+  const route = /\/api\/pages\/gone$/
+  await page.route(route, (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
+  await patchState(svc, 'gone', { status: 'Read it again' })
+  await expect(page.getByText('This page was deleted, or never existed.')).toBeVisible()
+  await expect(pill(page)).toHaveCount(0)
+  await page.unroute(route)
+  await page.getByRole('link', { name: 'All Pages' }).click()
+  await page.goBack()
+  await expect(rowOf(page, 'First?')).toContainText('Replied')
+  await page.waitForTimeout(500)
+  await expect(rowOf(page, 'First?')).not.toContainText('new reply')
+  await expect(pill(page)).toHaveCount(0)
+})
+
 test('refused_reply_leaves_the_ask_waiting', async ({ page }) => {
   await questionPage(page, 'more')
   await ask(page, 'Alpha', 'First?')
@@ -1147,11 +1198,39 @@ test('refused_reply_leaves_the_ask_waiting', async ({ page }) => {
   await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
   await page.keyboard.type('And this')
   await page.keyboard.press('Enter')
-  // The row speaks of your reply, with no clock beside it; the marker and the pill, of the Ask the agent has.
-  await expect(row.locator('.comment-index-state')).toHaveText('Not Sent (version_gone)')
-  await expect(row.locator('.comment-index-state .icon')).toHaveCount(0)
+  // The row and the marker speak of both: your reply, and the Ask the agent still has.
+  await expect(row.locator('.comment-index-state')).toHaveText('Reply Not Sent (version_gone), waiting for the agent')
+  await expect(row.locator('.comment-index-state .icon')).toHaveCount(1)
   await expect(page.locator('.item-marker')).toHaveAttribute('data-mark', 'awaiting')
+  await expect(page.locator('.item-marker')).toHaveAccessibleName('Comment: Alpha, Reply Not Sent (version_gone), waiting for the agent')
   await expect(pillText(page)).toHaveText(WAITING)
+  // Those words are long: beside the Ask tag, Dismiss and Show they may wrap, but nothing is cut or leaves the row.
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  for (const width of [1280, 600, 375, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    const out = await row.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const pieces = [...el.querySelectorAll('.tag, .comment-index-status, .comment-index-state, .comment-index-state .icon, .comment-index-actions, button')]
+      const boxes = pieces.map((p) => ({ name: p.className.toString() || p.tagName, box: p.getBoundingClientRect(), cut: p.scrollWidth > p.clientWidth + 1 && p.clientWidth > 0 }))
+      const words = document.createRange()
+      words.selectNodeContents(el.querySelector('.comment-index-state')!)
+      for (const box of words.getClientRects()) boxes.push({ name: 'words', box, cut: false })
+      const actions = el.querySelector('.comment-index-actions')!.getBoundingClientRect()
+      const state = el.querySelector('.comment-index-status')!.getBoundingClientRect()
+      return {
+        bad: boxes.filter(({ box, cut }) => cut || box.width === 0 || box.left < r.left || box.right > r.right || box.top < r.top || box.bottom > r.bottom).map((b) => b.name),
+        overlap: state.right > actions.left && actions.right > state.left && state.bottom > actions.top && actions.bottom > state.top,
+        sideways: document.documentElement.scrollWidth > innerWidth,
+        icon: el.querySelector('.comment-index-state .icon')!.getBoundingClientRect().width,
+        pieces: pieces.length,
+      }
+    })
+    expect(out, `${width} px`).toEqual({ bad: [], overlap: false, sideways: false, icon: 14, pieces: 7 })
+  }
+  // Nor do they take the comment's own room.
+  await page.setViewportSize({ width: 1280, height: 700 })
+  expect((await row.locator('.comment-index-text').boundingBox())?.width).toBeGreaterThan(160)
   await row.getByRole('button', { name: /^Dismiss/ }).click()
   await expect(row.locator('.comment-index-state')).toHaveText('Taken')
   await expect(row.locator('.comment-index-state .icon')).toHaveCount(1)

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import type { ItemMark } from './layer'
-import { stateWord } from './threads'
+import { threadWord } from './threads'
 
 // The one marker of an item whose comments have no highlight: those on the
 // whole item, and Outdated ones (add-comments-everywhere D5, D18). It shows
@@ -25,7 +25,7 @@ const name = computed(() =>
   [
     `Comment: ${chipQuote(props.of.name)}`,
     ...(count.value > 1 ? [`${count.value} comments`] : []),
-    ...new Set(props.of.threads.map((t) => stateWord(t.state))),
+    ...new Set(props.of.threads.map(threadWord)),
     ...(props.of.outdated ? ['Outdated'] : []),
     ...(props.mark === 'unseen' ? ['new reply'] : []),
   ].join(', '),

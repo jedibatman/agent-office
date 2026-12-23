@@ -9,7 +9,7 @@ import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
 import { buildAnswer } from '../answer/payloads'
-import { pageNotes, pillHidden } from '../answer/pillHidden'
+import { forgetPill, pageNotes, pillHidden } from '../answer/pillHidden'
 import {
   type Notes,
   inViewEntry,
@@ -479,6 +479,7 @@ watch(error, (err) => {
   if (err?.code !== 'not_found') return
   clearStaged(id.value)
   forgetPage(id.value)
+  forgetPill(id.value)
   stagedFor.value = undefined
   staged.value = nothingStaged()
   changing.value = false
@@ -1059,6 +1060,11 @@ function hidePill(): void {
   if (key !== undefined && n) changePill(() => pillHidden.set(key, n.known.size))
 }
 
+/** A compose box took the bottom sheet or left it, as when the window narrows: Show goes or comes back. */
+function onBox(inSheet: boolean): void {
+  changePill(() => (boxed.value = inSheet))
+}
+
 /** You sent an Ask, or a reply in an Ask's thread: its pill shows, hidden before or not. */
 function onAsked(): void {
   if (pageKey.value !== undefined) pillHidden.delete(pageKey.value)
@@ -1226,7 +1232,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       @comments="onComments"
       @seen="onSeen"
       @asked="onAsked"
-      @box="boxed = $event"
+      @box="onBox"
     />
     <div v-if="data" class="submit-row">
       <button

@@ -144,11 +144,16 @@ Review tier: T2 (the reply pill's rules change).
 
 Review tier: T2 (the skill tells agents what a comment authorises).
 
-- [ ] 10.1 Write the failing tests. `crates/agent-office/tests/plugin_files.rs`: `skill_covers_comments_and_asks`; `skill_covers_message_replies` and `skill_states_required_rules` pass unchanged. `web/e2e/a11y.spec.ts`: `a11y_item_comments_light_and_dark`. `web/src/design/tokens.test.ts`: `design_md_covers_comments` checks the new names. Expect FAIL.
-- [ ] 10.2 `plugin/skills/agent-office/SKILL.md` (D23): the anchor, Ask, answering comments, older versions, comments with a Submit, bursts, in Rounds, Links and Replies, How Answers Reach You, Answer Rules, Approval Rules and When You Are Reopened. Test: `skill_covers_comments_and_asks` passes, and an agent that reads only the skill answers an Ask correctly in the group review.
-- [ ] 10.3 Fix what axe finds; finish `DESIGN.md`. Test: the other tests of 10.1 pass.
-- [ ] 10.4 `docs/roadmap.md`: this change's row says it is built and in review. `docs/architecture/README.md`: Known Gaps rechecked. Test: `sh scripts/docs/check-links.sh` passes.
-- [ ] 10.5 Run the service, web and design checks; commit "Teach agents about comments and Asks".
+- [x] 10.1 Write the failing tests. `crates/agent-office/tests/plugin_files.rs`: `skill_covers_comments_and_asks`; `skill_covers_message_replies` and `skill_states_required_rules` pass unchanged. `web/e2e/a11y.spec.ts`: `a11y_item_comments_light_and_dark`. `web/src/design/tokens.test.ts`: `design_md_covers_comments` checks the new names. Expect FAIL.
+- [x] 10.2 `plugin/skills/agent-office/SKILL.md` (D23): the anchor, Ask, answering comments, older versions, comments with a Submit, bursts, in Rounds, Links and Replies, How Answers Reach You, Answer Rules, Approval Rules and When You Are Reopened. Test: `skill_covers_comments_and_asks` passes, and an agent that reads only the skill answers an Ask correctly in the group review.
+- [x] 10.3 Fix what axe finds; finish `DESIGN.md`. Test: the other tests of 10.1 pass.
+- [x] 10.4 `docs/roadmap.md`: this change's row says it is built and in review. `docs/architecture/README.md`: Known Gaps rechecked. Test: `sh scripts/docs/check-links.sh` passes.
+- [x] 10.5 Run the service, web and design checks; commit "Teach agents about comments and Asks".
+- [x] 10.6 In the same commit, what was left over from group 9:
+  - A window that narrows under an open compose box keeps focus in the pill, or on the thread. Test: `narrowing_with_a_compose_box_keeps_focus_in_the_pill`.
+  - A refused reply on a comment the agent still has: the marker and the row name both, and the row holds the words at 1280, 600, 375 and 320 px. Tests: `refused_reply_leaves_the_ask_waiting` (its assertion on the row's words changed, with the clock now beside them), `thread_words_name_a_refused_reply_and_the_wait`.
+  - The "Reply Pill" and "Comment States" requirements say so. Test: strict validation passes.
+  - A page that is gone drops its unread answers and its Hide. Tests: `a_page_that_is_gone_keeps_nothing_of_its_pill`, `forget_pill_drops_one_page_alone`.
 
 ## 11. Acceptance
 

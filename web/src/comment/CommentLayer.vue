@@ -6,7 +6,7 @@ import ItemMarker from './ItemMarker.vue'
 import { type Box, type ItemMark, type Lines, type Painted, type Scrollers, type Spot, hitTest, lineBoxes, placeItemMarker, spreadMarkers } from './layer'
 import type { Root } from './roots'
 import { TOOLS } from './roving'
-import { type CommentThread, stateWord } from './threads'
+import { type CommentThread, threadWord } from './threads'
 
 // The comment layer (add-comment-popover D7, D17; add-comments-everywhere
 // D15): a box laid over the page's article from a zero-height anchor after
@@ -239,7 +239,7 @@ const markers = computed(() => {
       },
       lit: props.hovered.includes(thread.id) || props.pinned === thread.id,
       // A reply you haven't seen is said in words too, not only drawn as the dot (D29).
-      name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}${mark === 'unseen' ? ', new reply' : ''}`,
+      name: `Comment: ${chipQuote(thread.anchor.quote)}, ${threadWord(thread)}${mark === 'unseen' ? ', new reply' : ''}`,
       expanded: props.pinned === thread.id,
       controls: props.pinned === thread.id ? props.pinnedCard : previewed(thread.id) ? props.previewCard : undefined,
       describedBy: previewed(thread.id) ? props.previewCard : undefined,

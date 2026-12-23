@@ -240,20 +240,22 @@ One pill, in this order: replies unseen, then waiting.
 - An Ask's reply is seen when it is in sight in its open card, or Show is pressed. In sight: at least half of it, or enough to fill half its card or sheet, shows inside both the card and the window, with nothing over most of that (a dialog, say), in a tab that is itself in view. Until then it stays unread, and it is read once it comes into sight. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
 - If the pill goes while focus is on Show or Hide, focus moves to the thread's list row, without scrolling, as Show's does today.
 - Hide, on both Ask forms, hides the pill in this tab until you send an Ask or a message in an Ask's thread, or a new reply arrives.
-- An Ask that is set aside or not sent stops the wait. The list says why. "Not sent" means the Ask itself: a refused reply on an Ask the agent still has leaves it waiting. Its row then speaks of the reply, "Not Sent" with Dismiss and no clock, while the marker keeps the clock and the pill waits.
+- An Ask that is set aside or not sent stops the wait. The list says why. "Not sent" means the Ask itself: a refused reply on an Ask the agent still has leaves it waiting. Its row and its marker's name then say both, "Reply Not Sent (code), waiting for the agent", with the clock, and the row has Dismiss for the reply; the pill waits. A refused Ask, or a refused reply once the agent has answered, says "Not Sent (code)".
 
 As built (group 9):
 
 - Hide is kept per page for the tab, with the number of replies known then, so it outlasts leaving the page and coming back but not a reload. So is what you haven't read of your Asks, answers that came while you were away included. Unread replies to messages and plain comments are still forgotten when you leave.
 - While an unread answer is in an open card, the page looks every half second whether it is in sight, since scrolling, a dialog or another card can each change that. No timer runs otherwise. Show scrolls the card to the answer.
 - With two or more threads in the pill when it goes, focus moves to the last of them. When only the focused button goes (an answer read while others wait, or a message's reply making it a reply pill), focus moves to the pill's other button. An Ask and its answer that come in one read change the pill once, so Hide keeps focus.
-- In a window under 40 rem a compose box holds the sheet, so no card can open. The pill then has no Show, whatever the reply is to, and nothing is read; Show is back when the box closes.
+- In a window under 40 rem a compose box holds the sheet, so no card can open. The pill then has no Show, whatever the reply is to, and nothing is read; Show is back when the box closes. If the window narrows while focus is on Show, so that the box takes the sheet, focus goes to Hide, or to the thread's row when the pill has no Hide (group 10).
 - The hidden status keeps its one line, "The agent replied", for an answer too ("Replies Are Announced"). The wait is not announced: sending has just said "Question sent".
 - What Tab or an arrow key moves focus to stops above the pill, which can now stay for long. The scroll padding for that is there only while the key press is handled: left on, it would scroll the page as you type near the window's edge. The pill doesn't print.
 
 ### D23. What the Agent Is Told
 
 The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
+
+As built (group 10): where a comment contradicts the Submit it came with, the agent holds back that part, says so in the thread, does the rest and asks about that part in the next round, since a comment is never a yes. An Ask holds nothing back. Messages and comments never close a page.
 
 ### D24. Comments Don't Touch the Form
 
@@ -267,7 +269,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - **The report's DOM is untouched** by comments, as today. On other pages the layer adds nothing inside a marked part.
 - **CSP unchanged.** No inline style in `.blocks-page`, no new Trusted Types policy, no HTML sink. Quotes and names are text nodes.
 - **Tokens:** existing `--ao-*` only.
-- **Words:** "Comment", "Ask", "Comment on <name>", "Ask about <name>", "Send", "Reply", "Previous", "Next", "Hide", "Made on version N", "Outdated", "Not shown now", "Waiting for the agent's answer", "Waiting for N answers", "The agent answered", "The agent answered in N threads", "The agent answers here and changes nothing.", "Edit Text", "Show Text", "Show Rendered". "On version N" and "Text not found" go.
+- **Words:** "Comment", "Ask", "Comment on <name>", "Ask about <name>", "Send", "Reply", "Previous", "Next", "Hide", "Made on version N", "Outdated", "Not shown now", "Waiting for the agent's answer", "Waiting for N answers", "The agent answered", "The agent answered in N threads", "The agent answers here and changes nothing.", "Reply Not Sent (code), waiting for the agent", "Edit Text", "Show Text", "Show Rendered". "On version N" and "Text not found" go.
 - **Logs hold ids only.** No quote, item name or comment text.
 - **No absolute local paths; unsigned commits; the clean-room rule.**
 
@@ -331,6 +333,11 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - `inSight(row): boolean` (`web/src/comment/sight.ts`): whether an answer's row in a card can be read now.
 - `pillHidden` and `pageNotes` (`web/src/answer/pillHidden.ts`): the replies known when Hide was pressed, and the notes, by page. `ReplyPill` takes `{pill, arrivals, boxed}` and emits `show` and `hide`.
 - `CommentSurface` emits `asked` when you send an Ask or a reply in an Ask's thread, and `box` as a compose box takes or leaves the sheet, and `showThread(id)` says whether the card opened.
+
+### Group 10: The Skill, Accessibility and Docs
+
+- Produces: `threadWord(thread: Pick<CommentThread, 'state' | 'awaiting'>): string` (`web/src/comment/threads.ts`), a thread's words on its marker and its index row; `stateWord` stays the words of one state. `forgetPill(id: string): void` (`web/src/answer/pillHidden.ts`) drops what the tab keeps of a page that is gone.
+- The Comments index caps its state column at 15 rem, so a long state wraps and leaves the comments their room.
 
 ## Review Focus
 

@@ -467,6 +467,8 @@ describe('design tokens', () => {
     expect(comments, 'a Comments heading under Components').not.toBe('')
     const words = [
       'item icons', 'Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet',
+      // add-comments-everywhere: what each of these looks like, and how it says what it knows.
+      'Ask tag', 'Ask pill', 'item marker', 'Outdated', 'Made on version N', 'Not shown now', 'Reply Not Sent (code), waiting for the agent',
     ]
     for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
     for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
@@ -479,12 +481,14 @@ describe('design tokens', () => {
     const rules = css
       .split('}')
       .map((r) => r.split('{'))
-      .filter(([selector = '']) => /\.comment-|\.thread-card/.test(selector))
+      .filter(([selector = '']) => /\.comment-|\.thread-card|\.item-marker|\.reply-pill/.test(selector))
     expect(rules.length, 'comment rules in app.css').toBeGreaterThan(0)
     expect(
       rules.some(([selector = '']) => selector.includes('.comment-sheet')),
       'the bottom sheet styled in app.css',
     ).toBe(true)
+    for (const name of ['.comment-tools', '.item-marker', '.reply-pill'])
+      expect(rules.some(([selector = '']) => selector.includes(name)), `${name} styled in app.css`).toBe(true)
     const light = themePalette('light')
     const dark = themePalette('dark')
     for (const [selector = '', body = ''] of rules) {

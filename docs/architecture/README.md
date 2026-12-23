@@ -78,7 +78,7 @@ Agent Office is a small, local replacement for It, a tool the owner used for the
 Each goal below is met by the code today.
 
 1. Agents publish eight page types, drawn by the UI from data the agent sends: `options`, `decisions`, `plan`, `draft`, `checks`, `work`, `report` and `blocks` (`PageType` in [model.rs](../../crates/ao-core/src/model.rs)).
-2. Reports are script-free Markdown or HTML. The owner can comment on selected text, here and in the agent's text on every other page type, and the comments go back to the agent (`AnswerKind::Comment`).
+2. Reports are script-free Markdown or HTML. The owner can comment on them, and on every other page type, on selected text or on a whole item; the comments go back to the agent (`AnswerKind::Comment`).
 3. Every page has a box for a message to its agent (`AnswerKind::Message`).
 4. Answers are held until the asking session takes them, however late ([answers.rs](../../crates/ao-core/src/answers.rs)).
 5. An answer is tied to the version the owner saw, stored once per client id, and refused if the page has moved on (`Store::submit_answer`).

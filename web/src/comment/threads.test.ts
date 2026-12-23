@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OutItem } from '../answer/outbox'
 import type { AnswerView, ReplyView } from '../types'
-import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord } from './threads'
+import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord, threadWord } from './threads'
 
 const anchor = (start: number, quote = 'Text') => ({ start, end: start + quote.length, quote })
 
@@ -232,5 +232,21 @@ describe('comments', () => {
     expect(stateWord({ kind: 'set_aside' })).toBe('Set Aside')
     expect(stateWord({ kind: 'set_aside', reason: 'Not mine' })).toBe('Set Aside: Not mine')
     expect(stateWord({ kind: 'not_sent', code: 'version_gone', clientId: 'c1' })).toBe('Not Sent (version_gone)')
+  })
+
+  it('thread_words_name_a_refused_reply_and_the_wait', () => {
+    const refused = out('b1', 'failed', {
+      code: 'version_gone',
+      body: { version: 1, kind: 'message', client_id: 'b1', data: { text: 'and?', thread: 'c' } },
+    })
+    const words = (...of: Parameters<typeof commentThreads>) => threadWord(only(commentThreads(...of)))
+    // The agent still has the comment: both are said.
+    expect(words([comment('c', 10)], [], [refused])).toBe('Reply Not Sent (version_gone), waiting for the agent')
+    // It has answered or set it aside, or the comment itself was refused: nothing waits.
+    expect(words([comment('c', 10)], [reply('r', 'c', 'c', 20)], [refused])).toBe('Not Sent (version_gone)')
+    expect(words([comment('c', 10, { status: 'set_aside' })], [], [refused])).toBe('Not Sent (version_gone)')
+    expect(words([], [], [out('c1', 'failed', { code: 'version_gone' })])).toBe('Not Sent (version_gone)')
+    // Any other state in its own words.
+    expect(words([comment('c', 10)], [], [])).toBe('Taken')
   })
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { type CommentThread, type Sits, indexOrder, stateWord } from '../comment/threads'
+import { type CommentThread, type Sits, indexOrder, threadWord } from '../comment/threads'
 import Icon from '../icons/Icon.vue'
 import { chipQuote, threadDomId } from './threads'
 
@@ -8,8 +8,8 @@ import { chipQuote, threadDomId } from './threads'
 // page, stored or still in the outbox, one row each: those that sit on the
 // version shown in page order, then the rest, newest version first. A row
 // holds the quote and the comment on one line each, the state in words (the
-// clock while the agent has it to answer, unless the words are a refused
-// reply's, the dot for a reply you haven't seen), and Show, which opens the thread: pinned at its highlight or its
+// clock while the agent has it to answer, also when a reply of yours was
+// refused meanwhile, the dot for a reply you haven't seen), and Show, which opens the thread: pinned at its highlight or its
 // item's marker, or beside this row when it has neither. A note beside the state says "Made on version N"
 // for another version's, and, once the page is drawn and its text looked for,
 // "Outdated" for one that sits nowhere on it, or "Not shown now" for one
@@ -62,9 +62,6 @@ function note(t: CommentThread): string {
   return [...made, ...(why ? [why] : [])].join(' · ')
 }
 
-/** The clock goes with the words beside it, so "Not Sent" has none, though the agent may still have the comment. */
-const waits = (t: CommentThread) => t.awaiting && t.state.kind !== 'not_sent'
-
 function show(t: CommentThread, e: MouseEvent): void {
   const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-comment-thread]')
   if (row) emit('show', t.id, row)
@@ -86,10 +83,10 @@ function show(t: CommentThread, e: MouseEvent): void {
       <span class="comment-index-text">{{ t.entries[0]?.text }}</span>
       <span class="comment-index-status">
         <span v-if="t.ask" class="tag ask">Ask</span>
-        <span class="comment-index-state" :class="{ unseen: unseen.has(t.id), awaiting: waits(t) }">
+        <span class="comment-index-state" :class="{ unseen: unseen.has(t.id), awaiting: t.awaiting }">
           <span v-if="unseen.has(t.id)" class="comment-dot"></span>
-          <Icon v-else-if="waits(t)" name="awaiting-reply" />
-          {{ stateWord(t.state)
+          <Icon v-else-if="t.awaiting" name="awaiting-reply" />
+          {{ threadWord(t)
           }}<span v-if="unseen.has(t.id)" class="sr-only">, new reply</span>
         </span>
         <span v-if="note(t)" class="comment-index-note muted">{{ note(t) }}</span>

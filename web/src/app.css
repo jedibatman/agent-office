@@ -1210,8 +1210,9 @@ button.reply-chip-clear:hover:not(:disabled) {
 
 .comment-index {
   display: grid;
-  /* The rows share these columns (subgrid), so states and Show line up down the list. */
-  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) minmax(7.5rem, auto) auto;
+  /* The rows share these columns (subgrid), so states and Show line up down the list.
+     A long state wraps at 15rem, so it leaves the comments their room. */
+  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) fit-content(15rem) auto;
   column-gap: var(--ao-spacing-md);
   list-style: none;
   margin: 0 0 var(--ao-spacing-md);
@@ -1255,6 +1256,7 @@ button.reply-chip-clear:hover:not(:disabled) {
 }
 
 .comment-index-status {
+  min-width: 7.5rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

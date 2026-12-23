@@ -222,6 +222,48 @@ A selection that is collapsed, only white space, not starting and ending in comm
 - **WHEN** you select the page title, and a stretch of white space between two paragraphs of the report
 - **THEN** no control is offered either time
 
+### Requirement: Reply Pill
+When a reply arrives after the tab's first read of the page and is not in view, a pill at the bottom edge of the window SHALL say the agent replied, with a Show button, apart from the toasts. A reply that is in view when it arrives, and replies already there at the first read, SHALL raise no pill. With more than one thread waiting, the pill SHALL say how many. While a compose box holds the bottom sheet, the pill SHALL have no Show, since nothing can open behind it.
+
+#### Scenario: The pill leaves controls uncovered (`send_stays_clear_of_the_pill_when_narrow`, `pill_and_toast_never_overlap_when_narrow`)
+- **WHEN** the pill shows in a 375 or 500 px wide window, scrolled to the bottom, with a toast showing
+- **THEN** the pill covers neither Send Message nor the toast
+
+#### Scenario: Pill without moving the screen (`reply_out_of_view_shows_pill_without_moving_screen`)
+- **WHEN** you are typing in the message box at the bottom of a long page and the agent replies to a message scrolled out of view
+- **THEN** the pill says the agent replied, what's on screen doesn't move (the message box keeps its place in the window), and focus, caret and typed text are unchanged
+
+#### Scenario: Reply in view (`reply_in_view_shows_no_pill`)
+- **WHEN** the agent replies to a message whose thread is on screen
+- **THEN** no pill shows
+
+#### Scenario: No Show behind a compose box (`no_show_behind_a_compose_box`)
+- **WHEN** a 375 px wide window has a compose box open in the bottom sheet and the agent replies to a message, and then to a comment
+- **THEN** each time the pill says so with no Show, nothing scrolls and the reply stays unread, and Show is there once the box closes
+
+#### Scenario: The window narrows (`narrowing_with_a_compose_box_keeps_focus_in_the_pill`)
+- **WHEN** a compose box is open, focus is on the pill's Show, and the window goes from 1000 to 375 px wide
+- **THEN** Show goes, focus is on Hide (with no Hide, on the thread), and the box keeps its text
+
+#### Scenario: Which replies raise it (`new_replies_out_of_view_raise_the_pill`)
+- **WHEN** the reply notes are given a first read with replies, then a read with a new reply in a thread out of view, then one with new replies in two more threads, one of them in view
+- **THEN** the first read raises nothing, the second raises the pill for one thread, and the third for two, oldest first
+
+### Requirement: Comment States
+A comment thread's state SHALL follow its newest entry. An agent reply makes it Replied. Otherwise it takes your newest entry's state: Not Delivered while sending, waiting to retry, held or claimed; Taken; Set Aside with its reason; or Not Sent with the refusal's code and Dismiss once the outbox gives up. A thread awaits the agent while Not Delivered or Taken. A refused reply-back SHALL leave the highlight, marker and wait; while it waits it says "Reply Not Sent (code), waiting for the agent".
+
+#### Scenario: A refused reply-back (`refused_card_reply_can_be_dismissed`)
+- **WHEN** the agent has replied to your comment, and your reply in its card is refused with `version_gone`
+- **THEN** the reply says "Not Sent (version_gone)" with Dismiss, the comment keeps its highlight, underline and marker, and Dismiss removes the reply
+
+#### Scenario: Refused while the agent has the comment (`refused_reply_leaves_the_ask_waiting`)
+- **WHEN** the agent has taken your Ask and your reply in its card is refused with `version_gone`
+- **THEN** the marker's name and the row say "Reply Not Sent (version_gone), waiting for the agent" with the clock, the pill still waits, and in windows 1280, 600, 375 and 320 px wide nothing in the row is cut or leaves it
+
+#### Scenario: States from entries (`comment_states_follow_the_newest_entry`)
+- **WHEN** comment threads are built from a comment in the outbox, one held, one claimed, one taken, one set aside with a reason, one refused with `version_gone`, one with an agent reply, and one with an agent reply and then your held reply-back
+- **THEN** their states are Not Delivered, Not Delivered, Not Delivered, Taken, Set Aside with the reason, Not Sent (version_gone), Replied, and Not Delivered, and those awaiting the agent are the first, second, third, fourth and last
+
 ### Requirement: What Clears the Pill
 Show SHALL scroll the oldest waiting reply into view (at least half, or its end if taller than the window) and focus its thread (for a comment, see "Comment Threads and the Reply Pill"). A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once none is waiting and no Ask awaits. If it goes while focus is in it, focus SHALL move to that thread, without scrolling. Only your own input SHALL scroll or move focus.
 
