@@ -948,7 +948,7 @@ async fn pair_codes(
 
 // ---- Events ----
 
-/// Every envelope committed from the moment of the request, as server-sent
+/// Every envelope sent from the moment of the request, as server-sent
 /// events. Each event's SSE id is its `seq`. A subscriber that falls more
 /// than the bus buffer behind gets one `Resync` envelope and then carries
 /// on from the oldest envelope still buffered; the `Resync` has no SSE id,
@@ -966,13 +966,13 @@ async fn events(
     let session = query_param(query.as_deref(), "session")
         .and_then(|s| s.map(|s| SessionId::parse(&s)).transpose())
         .map_err(|e| ApiError::new(ROUTE, e))?;
-    let guard = session.map(|s| app.waiters.join(s.as_str()));
+    let guard = session.map(|s| app.waiters.join(&s, &app.bus));
     Ok(event_stream(app.bus, guard))
 }
 
 /// The event stream body shared by the socket's `/events` and the
 /// browser's `/api/events`. It subscribes at once, so every envelope
-/// committed after the call is in it. `guard`, when given, keeps a wait
+/// sent after the call is in it. `guard`, when given, keeps a wait
 /// counted for as long as the stream lives.
 pub(crate) fn event_stream(
     bus: EventBus,

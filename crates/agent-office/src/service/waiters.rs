@@ -1,67 +1,154 @@
 //! Connected waits: how many `/events?session=` subscribers each session
-//! has right now. Kept only in memory, so a restart starts every count at
-//! zero, and a `wait` that reconnects counts again.
+//! has right now, and since when a session has had none. Kept only in
+//! memory, so a restart starts every count at zero, and a `wait` that
+//! reconnects counts again.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The count of connected waits per session id. Cheap to clone.
-#[derive(Clone, Default)]
+use ao_core::EventBus;
+use ao_core::model::{OwnerStatus, SessionId};
+
+use super::store_thread::now_ms;
+
+/// The connected waits per session id. Cheap to clone.
+#[derive(Clone)]
 pub struct Waiters {
-    counts: Arc<Mutex<HashMap<String, usize>>>,
+    /// When the service started: since when a session that has had no wait
+    /// yet counts as having none.
+    started_ms: i64,
+    /// An entry per session that has had a wait since the start.
+    sessions: Arc<Mutex<HashMap<String, Waits>>>,
+}
+
+/// One session's connected waits.
+struct Waits {
+    count: usize,
+    /// When the last one disconnected. Only means something at a count of
+    /// zero.
+    ended_ms: i64,
 }
 
 impl Waiters {
+    /// No waits yet, in a service that started at `started_ms`.
+    pub fn new(started_ms: i64) -> Self {
+        Self {
+            started_ms,
+            sessions: Arc::default(),
+        }
+    }
+
     /// Counts one more wait for `session` until the returned guard drops.
-    pub fn join(&self, session: &str) -> WaitGuard {
-        *self.lock().entry(session.to_owned()).or_insert(0) += 1;
+    /// The first one, and the guard that ends the last one, send
+    /// `ListeningChanged` on `bus` once the count has changed.
+    pub fn join(&self, session: &SessionId, bus: &EventBus) -> WaitGuard {
+        let first = {
+            let mut sessions = self.lock();
+            let waits = sessions.entry(session.0.clone()).or_insert(Waits {
+                count: 0,
+                ended_ms: self.started_ms,
+            });
+            waits.count += 1;
+            waits.count == 1
+        };
+        // The lock is released: whoever reads on the event can count.
+        if first {
+            bus.listening_changed(session.clone());
+        }
         WaitGuard {
             waiters: self.clone(),
-            session: session.to_owned(),
+            session: session.clone(),
+            bus: bus.clone(),
         }
     }
 
     /// How many waits for `session` are connected.
     pub fn count(&self, session: &str) -> usize {
-        self.lock().get(session).copied().unwrap_or(0)
+        self.lock().get(session).map_or(0, |w| w.count)
     }
 
-    /// The map, even if a thread panicked while holding it: every change
-    /// to it is a single step, so it is never left half-made.
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, usize>> {
-        self.counts.lock().unwrap_or_else(|e| e.into_inner())
+    /// Since when no wait for `session` has been connected: the moment its
+    /// last one ended, or the service's start if it has had none since.
+    /// `None` while one is connected.
+    pub fn not_listening_since(&self, session: &str) -> Option<i64> {
+        match self.lock().get(session) {
+            None => Some(self.started_ms),
+            Some(waits) => (waits.count == 0).then_some(waits.ended_ms),
+        }
+    }
+
+    /// Puts [`not_listening_since`](Self::not_listening_since) in
+    /// `session`'s owner status. Every reply that carries an owner status
+    /// calls this after its store call, so the count is read after the
+    /// reply's position and no `ListeningChanged` is missed.
+    pub fn fill(&self, session: &SessionId, owner: &mut OwnerStatus) {
+        owner.not_listening_since_ms = self.not_listening_since(session.as_str());
+    }
+
+    /// The map, even if a thread panicked while holding it: nothing that
+    /// changes it can panic halfway, so it is never left half-made.
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Waits>> {
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
-/// One connected wait. Dropping it takes the wait off the count, and
-/// removes the session's entry when the count reaches zero.
+/// One connected wait. Dropping it takes the wait off the count; the last
+/// one also leaves the time it ended.
 pub struct WaitGuard {
     waiters: Waiters,
-    session: String,
+    session: SessionId,
+    bus: EventBus,
 }
 
 impl Drop for WaitGuard {
     fn drop(&mut self) {
-        let mut counts = self.waiters.lock();
-        if let Some(n) = counts.get_mut(&self.session) {
-            *n -= 1;
-            if *n == 0 {
-                counts.remove(&self.session);
+        let last = {
+            let mut sessions = self.waiters.lock();
+            let Some(waits) = sessions.get_mut(self.session.as_str()) else {
+                return;
+            };
+            waits.count -= 1;
+            if waits.count == 0 {
+                waits.ended_ms = now_ms();
             }
+            waits.count == 0
+        };
+        // As in `join`, sent once the lock is released.
+        if last {
+            self.bus.listening_changed(self.session.clone());
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+    use std::time::Duration;
+
+    use ao_core::Store;
+
     use super::*;
 
+    const STARTED: i64 = 1_000;
+
+    /// A bus of its own; the store it came from isn't needed.
+    fn bus() -> EventBus {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("db.sqlite")).unwrap();
+        store.bus().clone()
+    }
+
+    fn sid(s: &str) -> SessionId {
+        SessionId(s.into())
+    }
+
     #[test]
-    fn counts_each_guard_and_removes_the_key_at_zero() {
-        let waiters = Waiters::default();
-        let a1 = waiters.join("a");
-        let a2 = waiters.join("a");
-        let b = waiters.join("b");
+    fn counts_each_guard() {
+        let bus = bus();
+        let waiters = Waiters::new(STARTED);
+        let a1 = waiters.join(&sid("a"), &bus);
+        let a2 = waiters.join(&sid("a"), &bus);
+        let b = waiters.join(&sid("b"), &bus);
         assert_eq!(waiters.count("a"), 2);
         assert_eq!(waiters.count("b"), 1);
         assert_eq!(waiters.count("c"), 0);
@@ -69,8 +156,44 @@ mod tests {
         assert_eq!(waiters.count("a"), 1);
         drop(a2);
         assert_eq!(waiters.count("a"), 0);
-        assert!(!waiters.lock().contains_key("a"));
+        assert_eq!(waiters.count("b"), 1);
         drop(b);
-        assert!(waiters.lock().is_empty());
+        assert_eq!(waiters.count("b"), 0);
+    }
+
+    #[test]
+    fn not_listening_since_is_last_drop_or_start() {
+        let bus = bus();
+        let waiters = Waiters::new(STARTED);
+        let _b = waiters.join(&sid("b"), &bus);
+        let c1 = waiters.join(&sid("c"), &bus);
+        let c2 = waiters.join(&sid("c"), &bus);
+        drop(c1);
+        assert_eq!(waiters.not_listening_since("c"), None);
+        // So the time of the first drop can't pass for the second's.
+        thread::sleep(Duration::from_millis(5));
+        let before = now_ms();
+        drop(c2);
+        let after = now_ms();
+
+        assert_eq!(waiters.not_listening_since("a"), Some(STARTED));
+        assert_eq!(waiters.not_listening_since("b"), None);
+        let since = waiters.not_listening_since("c").unwrap();
+        assert!((before..=after).contains(&since), "{since}");
+
+        // A new wait clears it, and `fill` puts what is known in the field.
+        let _c3 = waiters.join(&sid("c"), &bus);
+        let mut owner = OwnerStatus {
+            label: "project".into(),
+            turn: ao_core::Turn::Idle,
+            last_hook_ms: None,
+            run_open: false,
+            open_label: None,
+            not_listening_since_ms: None,
+        };
+        waiters.fill(&sid("a"), &mut owner);
+        assert_eq!(owner.not_listening_since_ms, Some(STARTED));
+        waiters.fill(&sid("c"), &mut owner);
+        assert_eq!(owner.not_listening_since_ms, None);
     }
 }
