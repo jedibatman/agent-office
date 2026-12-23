@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useComments } from '../comment/context'
 import MockupThumb from '../mockups/MockupThumb.vue'
 import { useMockupList } from '../mockups/scope'
 import { useScopedId } from '../preview/scope'
@@ -18,6 +19,7 @@ const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => decisionsData(props.page.data))
 const scoped = useScopedId()
+const comments = useComments()
 
 /** Each ask's card, by the ask's id. */
 const cards = new Map<string, Element>()
@@ -55,24 +57,25 @@ function typeNote(key: string, e: Event): void {
     :ref="(card) => keepCard(a.id, card)"
     class="card ask"
     :class="marks[askKey(a.id)] ? `mark-${marks[askKey(a.id)]}` : undefined"
+    v-bind="comments.item({ kind: 'ask', id: a.id })"
   >
     <div class="card-head">
-      <h3><SafeLink :href="a.url">{{ a.name }}</SafeLink></h3>
+      <h3><SafeLink :href="a.url" v-bind="comments.part('name')">{{ a.name }}</SafeLink></h3>
       <span v-if="a.kind" class="tag">{{ a.kind }}</span>
       <MarkTag :mark="marks[askKey(a.id)]" />
     </div>
     <MockupThumb v-if="a.images" :name="a.name" :images="a.images" @open="enlarge(a.id)" />
     <div class="field">
       <p class="field-label">Change</p>
-      <Markdown :text="a.change" />
+      <Markdown :text="a.change" v-bind="comments.part('change')" />
     </div>
     <div v-if="a.reason" class="field">
       <p class="field-label">Reason</p>
-      <Markdown :text="a.reason" />
+      <Markdown :text="a.reason" v-bind="comments.part('reason')" />
     </div>
     <div v-if="a.risk" class="field">
       <p class="field-label">Risk</p>
-      <Markdown :text="a.risk" />
+      <Markdown :text="a.risk" v-bind="comments.part('risk')" />
     </div>
     <fieldset class="choices inline" :disabled="closed">
       <legend class="sr-only">Decision on {{ a.name }}</legend>

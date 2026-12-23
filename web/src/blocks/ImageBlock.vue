@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useComments } from '../comment/context'
 import MockupThumb from '../mockups/MockupThumb.vue'
 import { useMockupList } from '../mockups/scope'
 import type { ImageBlock } from '../pages/shapes'
@@ -13,6 +14,7 @@ import { useStill } from '../preview/scope'
 const props = defineProps<{ block: ImageBlock; itemKey: string }>()
 
 const still = useStill()
+const comments = useComments()
 const picture = ref<InstanceType<typeof MockupThumb>>()
 const name = computed(() => props.block.caption ?? props.block.images[0]?.alt ?? '')
 
@@ -34,7 +36,7 @@ const enlarge = useMockupList(props.itemKey, {
 <template>
   <figure class="mockup-figure">
     <MockupThumb ref="picture" :name="name" :images="block.images" :frame="frame" wide @open="enlarge(itemKey)" />
-    <figcaption v-if="block.caption">{{ block.caption }}</figcaption>
+    <figcaption v-if="block.caption" v-bind="comments.part('caption')">{{ block.caption }}</figcaption>
   </figure>
   <div v-if="!still && block.images.length > 1" class="mockup-frames" role="group" :aria-label="`Frames of ${name}`">
     <button

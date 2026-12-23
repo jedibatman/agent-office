@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useComments } from '../comment/context'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -31,6 +32,7 @@ const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
 
 const data = computed(() => draftData(props.page.data))
 const scoped = useScopedId()
+const comments = useComments()
 
 /** Editable Markdown drafts showing their text box: this tab's view only, never staged. */
 const editing = reactive(new Set<string>())
@@ -43,6 +45,8 @@ const VERDICTS = [
 
 /** The text on screen: your edit, or the agent's. */
 const text = (d: Draft) => props.staged.drafts[draftKey(d.id)]?.text ?? d.text
+/** Marks the text for comments only while it is the agent's, not your edit. */
+const textMark = (d: Draft) => (text(d) === d.text ? comments.part('text') : {})
 const showsBox = (d: Draft) => d.editable && (!draftIsMarkdown(d) || editing.has(d.id))
 
 function toggle(d: Draft): void {
@@ -86,18 +90,19 @@ function typeNote(d: Draft, e: Event): void {
     :key="d.id"
     class="card draft"
     :class="marks[draftKey(d.id)] ? `mark-${marks[draftKey(d.id)]}` : undefined"
+    v-bind="comments.item({ kind: 'draft', id: d.id })"
   >
     <div class="card-head">
       <span class="tag">{{ d.target }}</span>
       <MarkTag :mark="marks[draftKey(d.id)]" />
     </div>
     <div class="draft-title">
-      <h3><SafeLink :href="d.url">{{ d.name }}</SafeLink></h3>
+      <h3><SafeLink :href="d.url" v-bind="comments.part('name')">{{ d.name }}</SafeLink></h3>
       <button v-if="d.editable && draftIsMarkdown(d)" type="button" @click="toggle(d)">
         {{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}
       </button>
     </div>
-    <Markdown v-if="d.why" class="why" :text="d.why" />
+    <Markdown v-if="d.why" class="why" :text="d.why" v-bind="comments.part('why')" />
     <textarea
       v-if="showsBox(d)"
       class="draft-editor"
@@ -107,8 +112,8 @@ function typeNote(d: Draft, e: Event): void {
       rows="8"
       @input="typeText(d, $event)"
     ></textarea>
-    <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" />
-    <p v-else class="draft-text plain">{{ d.text }}</p>
+    <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" v-bind="textMark(d)" />
+    <p v-else class="draft-text plain" v-bind="comments.part('text')">{{ d.text }}</p>
     <div v-if="earlier(d) !== undefined" class="earlier-edit">
       <p class="field-label">Your edit to the previous version</p>
       <p class="draft-text plain">{{ earlier(d) }}</p>

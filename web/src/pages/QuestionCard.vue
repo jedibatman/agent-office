@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Staged } from '../answer/types'
+import { useComments } from '../comment/context'
 import { useOptionMockups } from '../mockups/options'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
@@ -22,6 +23,7 @@ const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const key = computed(() => questionKey(props.question.id))
 const scoped = useScopedId()
+const comments = useComments()
 const otherPicked = computed(() => Object.hasOwn(props.staged.other, key.value))
 const sentValue = computed(() => props.submitted?.values[key.value])
 const sentOther = computed(() => !!props.submitted && Object.hasOwn(props.submitted.other, key.value))
@@ -52,13 +54,17 @@ function typeOther(e: Event): void {
 </script>
 
 <template>
-  <section class="card question" :class="mark ? `mark-${mark}` : undefined">
+  <section
+    class="card question"
+    :class="mark ? `mark-${mark}` : undefined"
+    v-bind="comments.item({ kind: 'question', id: question.id })"
+  >
     <div class="card-head">
-      <h3>{{ question.title }}</h3>
+      <h3 v-bind="comments.part('title')">{{ question.title }}</h3>
       <span v-if="question.optional" class="tag">Optional</span>
       <MarkTag :mark="mark" />
     </div>
-    <Markdown v-if="question.why" class="why" :text="question.why" />
+    <Markdown v-if="question.why" class="why" :text="question.why" v-bind="comments.part('why')" />
     <!-- Its controls are disabled one by one: a disabled fieldset would take the mock-ups' buttons with it. -->
     <fieldset class="choices">
       <legend class="sr-only">{{ question.title }}</legend>
@@ -67,6 +73,7 @@ function typeOther(e: Event): void {
         ref="cards"
         :key="o.id"
         :option="o"
+        :of="question.id"
         kind="radio"
         :name="scoped(key)"
         :checked="staged.values[key] === o.id"

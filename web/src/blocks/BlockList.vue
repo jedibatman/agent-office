@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useComments } from '../comment/context'
+import { blockItem } from '../comment/items'
 import MarkTag from '../pages/MarkTag.vue'
 import type { Block } from '../pages/shapes'
 import CalloutBlock from './CalloutBlock.vue'
@@ -24,8 +26,11 @@ import { showIfHolds } from './showIf'
 // block's own is its index after it, and names its element ids.
 const props = defineProps<{ blocks: Block[]; path: string; parentKey: string; depth: number }>()
 const ctx = useBlocks()
+const comments = useComments()
 
 const pathOf = (index: number) => (props.path === '' ? `${index}` : `${props.path}-${index}`)
+/** Marks a block's element as its item (add-comments-everywhere D11). */
+const itemMark = (block: Block, index: number) => comments.item(blockItem(block, pathOf(index).split('-').map(Number)))
 const shown = (block: Block) =>
   !block.showIf || showIfHolds(block.showIf, ctx.work.value.values, ctx.work.value.other, ctx.visible.value)
 const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, props.parentKey, index)]
@@ -33,7 +38,7 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
 
 <template>
   <template v-for="(block, i) in blocks" :key="blockKey(block, parentKey, i)">
-    <div v-if="shown(block)" :id="ctx.id(pathOf(i))" class="block" :data-type="block.type">
+    <div v-if="shown(block)" :id="ctx.id(pathOf(i))" class="block" :data-type="block.type" v-bind="itemMark(block, i)">
       <GroupBlock
         v-if="block.type === 'group'"
         :block="block"

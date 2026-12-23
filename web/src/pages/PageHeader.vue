@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
 import { useOpenSession } from '../agent/openSession'
+import { useComments } from '../comment/context'
 import Icon from '../icons/Icon.vue'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const data = computed(() => commonData(props.page.data))
+const comments = useComments()
 const state = computed(() => questionState(props.page.state))
 const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
@@ -71,6 +73,11 @@ const {
       <span v-if="data.expires" class="expires">Answer by {{ shortDate(data.expires) }}</span>
     </p>
     <p v-if="state.status" class="status">{{ state.status }}</p>
-    <Markdown v-if="data.summary" class="summary" :text="data.summary" />
+    <Markdown
+      v-if="data.summary"
+      class="summary"
+      :text="data.summary"
+      v-bind="{ ...comments.item({ kind: 'summary' }), ...comments.part('summary') }"
+    />
   </header>
 </template>

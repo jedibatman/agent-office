@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useComments } from '../comment/context'
 import MockupThumb from '../mockups/MockupThumb.vue'
 import type { QuestionOption } from './shapes'
 import { Markdown } from '../text/Markdown'
@@ -9,10 +10,12 @@ import { Markdown } from '../text/Markdown'
 // anywhere on the card picks it, as its control would; it emits the option's
 // id. The thumbnail is a button of its own: it emits `enlarge` and never
 // picks. A slot after the body holds more, such as Other's text box. Not
-// `interactive` (a preview): no listeners at all.
+// `interactive` (a preview): no listeners at all. `of`, the question or input
+// it answers, marks its words for comments; Other has none, being no item.
 const props = withDefaults(
   defineProps<{
     option: QuestionOption
+    of?: string
     kind: 'radio' | 'checkbox'
     /** The radio group's name; unused for a checkbox. */
     name?: string
@@ -25,11 +28,13 @@ const props = withDefaults(
     disabled?: boolean
     interactive?: boolean
   }>(),
-  { name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
+  { of: undefined, name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
 )
 const emit = defineEmits<{ pick: [id: string, on: boolean]; enlarge: [id: string] }>()
 const control = ref<HTMLInputElement>()
 const thumb = ref<InstanceType<typeof MockupThumb>>()
+const comments = useComments()
+const part = (name: string) => (props.of === undefined ? {} : comments.part(name))
 
 function describedBy(): string | undefined {
   const ids = [props.describedBy, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
@@ -58,7 +63,12 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
 </script>
 
 <template>
-  <div class="option" :class="{ picked: checked, disabled }" v-on="interactive ? { click: pickCard } : {}">
+  <div
+    class="option"
+    :class="{ picked: checked, disabled }"
+    v-bind="of === undefined ? {} : comments.item({ kind: 'option', of, id: option.id })"
+    v-on="interactive ? { click: pickCard } : {}"
+  >
     <div class="option-head">
       <label class="option-label">
         <input
@@ -70,28 +80,28 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
           :aria-describedby="describedBy()"
           v-on="interactive ? { change: changed } : {}"
         />
-        <span class="option-name">{{ option.name }}</span>
+        <span class="option-name" v-bind="part('name')">{{ option.name }}</span>
       </label>
       <span v-if="option.recommended" class="tag recommended">Recommended</span>
       <span v-if="sent" :id="sentId" class="tag submitted">Submitted</span>
     </div>
     <MockupThumb v-if="option.images" ref="thumb" :name="option.name" :images="option.images" @open="emit('enlarge', option.id)" />
-    <Markdown v-if="option.summary" :text="option.summary" />
+    <Markdown v-if="option.summary" :text="option.summary" v-bind="part('summary')" />
     <div v-if="option.pros.length > 0 || option.cons.length > 0" class="pros-cons">
       <div v-if="option.pros.length > 0" class="pros">
         <p class="field-label">Pros</p>
         <ul>
-          <li v-for="(p, i) in option.pros" :key="i">{{ p }}</li>
+          <li v-for="(p, i) in option.pros" :key="i" v-bind="part('pros')">{{ p }}</li>
         </ul>
       </div>
       <div v-if="option.cons.length > 0" class="cons">
         <p class="field-label">Cons</p>
         <ul>
-          <li v-for="(c, i) in option.cons" :key="i">{{ c }}</li>
+          <li v-for="(c, i) in option.cons" :key="i" v-bind="part('cons')">{{ c }}</li>
         </ul>
       </div>
     </div>
-    <p v-if="option.cost" class="cost"><span class="field-label">Cost</span> {{ option.cost }}</p>
+    <p v-if="option.cost" class="cost"><span class="field-label">Cost</span> <span v-bind="part('cost')">{{ option.cost }}</span></p>
     <slot />
   </div>
 </template>
