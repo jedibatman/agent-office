@@ -126,10 +126,13 @@ Review tier: T1 (one page type; the staged edit must survive).
 
 Review tier: T2 (the reply pill's rules change).
 
-- [ ] 9.1 Write the failing tests. `web/src/answer/replyNotes.test.ts`: `ask_pill_states`. `web/e2e/replies.spec.ts`: `ask_pill_waits_then_shows_the_answer`, `ask_pill_hides_until_something_new`, `ask_pill_gives_focus_to_the_thread_when_it_goes`. Every existing pill test passes unchanged. Expect FAIL.
-- [ ] 9.2 `web/src/answer/replyNotes.ts`: `pillOf`, and an Ask's reply seen only by its card or Show (D22). `web/src/answer/ReplyPill.vue`: the waiting and answered words and Hide. `web/src/views/PageView.vue`: wires them. Test: 9.1 passes.
-- [ ] 9.3 Docs. `DESIGN.md` (the pill's states), `docs/guide.md` (waiting for an answer). Test: the design checks pass.
-- [ ] 9.4 Run the web checks; commit "Show an Ask waiting and answered in the pill".
+- [x] 9.1 Write the failing tests. `web/src/answer/replyNotes.test.ts`: `ask_pill_states`. `web/e2e/replies.spec.ts`: `ask_pill_waits_then_shows_the_answer`, `ask_pill_hides_until_something_new`, `ask_pill_gives_focus_to_the_thread_when_it_goes`. Every existing pill test passes unchanged. Expect FAIL.
+- [x] 9.2 `web/src/answer/replyNotes.ts`: `pillOf`, and an Ask's reply seen only by its card or Show (D22). `web/src/answer/ReplyPill.vue`: the waiting and answered words and Hide. `web/src/views/PageView.vue`: wires them. Test: 9.1 passes.
+- [x] 9.3 Docs. `DESIGN.md` (the pill's states), `docs/guide.md` (waiting for an answer). Test: the design checks pass.
+- [x] 9.4 Run the web checks; commit "Show an Ask waiting and answered in the pill".
+- [x] 9.5 In the same commit:
+  - Restore, beside an earlier draft edit, is named with its draft, as the other draft buttons are. Test: `restore_is_named_for_its_draft`.
+  - The pill's other cases (D22, "As built"). Tests, in `web/e2e/replies.spec.ts`: `focus_stays_in_the_ask_pill_while_it_changes`, `ask_pill_follows_every_ask`, `ask_pill_waits_through_an_outage_and_stops_when_refused`, `ask_pill_covers_no_control_when_narrow`, `ask_pill_does_not_print`; in `replyNotes.test.ts`: `ask_reply_is_seen_only_by_its_card`, `ask_pill_waits_from_sent_to_answered`, `hide_puts_away_both_ask_forms_alone`, `pill_threads_are_those_it_counts`.
 
 ## 10. The Skill, Accessibility and Docs
 

@@ -81,7 +81,7 @@ The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then 
 
 An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today. On a read-only form Edit Text still opens the box, disabled, as today.
 
-As built (group 8): an edit picked again from your answer to an earlier version was sent already, so it opens as text until you change something on the form. A form that becomes read-only while focus is in a box puts it on that draft's Edit Text, without scrolling. A new version that moves a card or rewrites the text of an open box puts focus and scroll back. The caret goes back too while the words before it are the same; when they were rewritten it goes to the end, so what you type next never lands in the middle of a word. The buttons are named with their draft: "Edit Text of <name>", "Show Text of <name>", "Show Rendered Text of <name>", "Reset to Agent Text of <name>".
+As built (group 8): an edit picked again from your answer to an earlier version was sent already, so it opens as text until you change something on the form. A form that becomes read-only while focus is in a box puts it on that draft's Edit Text, without scrolling. A new version that moves a card or rewrites the text of an open box puts focus and scroll back. The caret goes back too while the words before it are the same; when they were rewritten it goes to the end, so what you type next never lands in the middle of a word. The buttons are named with their draft: "Edit Text of <name>", "Show Text of <name>", "Show Rendered Text of <name>", "Reset to Agent Text of <name>", and, from group 9, "Restore Your Edit of <name>".
 
 ### D10. Either Side Resolves (Owner)
 
@@ -242,6 +242,14 @@ One pill, in this order: replies unseen, then waiting.
 - Hide, on both Ask forms, hides the pill in this tab until you send an Ask or a message in an Ask's thread, or a new reply arrives.
 - An Ask that is set aside or not sent stops the wait. The list says why.
 
+As built (group 9):
+
+- Hide is kept per page for the tab, with the number of replies known then, so it outlasts leaving the page and coming back but not a reload.
+- With two or more threads in the pill when it goes, focus moves to the last of them. When only the focused button goes (an answer read while others wait, or a message's reply making it a reply pill), focus moves to the pill's other button.
+- In a window under 40 rem a compose box holds the sheet, so no card can open. Show then leaves an Ask's answer in the pill.
+- The hidden status keeps its one line, "The agent replied", for an answer too ("Replies Are Announced"). The wait is not announced: sending has just said "Question sent".
+- What you Tab to stops above the pill, which can now stay for long, and the pill doesn't print.
+
 ### D23. What the Agent Is Told
 
 The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
@@ -318,7 +326,9 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 9: The Ask Pill
 
 - Consumes: `CommentThread.ask`, `awaiting`; `replyNotes.ts`.
-- Produces: `pillOf(notes, threads, hidden): Pill`, `Pill = {kind: 'none'} | {kind: 'waiting', count} | {kind: 'answered' | 'replied', count}`.
+- Produces: `pillOf(notes, threads, hidden): Pill`, `Pill = {kind: 'none'} | {kind: 'waiting', count} | {kind: 'answered' | 'replied', count}`, where `notes` may be undefined before the first read; `pillThreads`, with the same arguments, the threads it counts; `isYourAsk(thread)`; and `sightOf`'s last argument, the Asks' threads.
+- `pillHidden` (`web/src/answer/pillHidden.ts`): the replies known when Hide was pressed, by page. `ReplyPill` takes `{pill, arrivals}` and emits `show` and `hide`.
+- `CommentSurface` emits `asked` when you send an Ask or a reply in an Ask's thread, and `showThread(id)` says whether the card opened.
 
 ## Review Focus
 

@@ -192,7 +192,9 @@ function typeNote(d: Draft, e: Event): void {
     <div v-if="earlier(d) !== undefined" class="earlier-edit">
       <p class="field-label">Your edit to the previous version</p>
       <p class="draft-text plain">{{ earlier(d) }}</p>
-      <button v-if="d.editable" type="button" :disabled="closed" @click="restore(d)">Restore</button>
+      <button v-if="d.editable" type="button" :aria-label="`Restore Your Edit of ${d.name}`" :disabled="closed" @click="restore(d)">
+        Restore
+      </button>
     </div>
     <div class="draft-tools">
       <span class="counter" :class="{ over: d.limit !== undefined && draftLength(text(d)) > d.limit }">

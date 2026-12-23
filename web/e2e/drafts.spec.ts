@@ -295,6 +295,25 @@ test('draft_buttons_are_named_for_their_draft', async ({ page }) => {
   }
 })
 
+test('restore_is_named_for_its_draft', async ({ page }) => {
+  const drafts = (text: string) => ({ drafts: [{ ...pr, text }, { ...pr, id: 'md', name: 'Rendered', markdown: true, text }] })
+  await publish(svc, 'restore', 'draft', 'Restore', drafts('One.'))
+  await pair(page, svc, '/pages/restore')
+  for (const name of ['The PR', 'Rendered']) {
+    await edit(cardOf(page, name)).click()
+    await boxOf(page, name).fill(`Mine for ${name}`)
+  }
+  await publish(svc, 'restore', 'draft', 'Restore', drafts('Two.'))
+  for (const name of ['The PR', 'Rendered']) {
+    const restore = cardOf(page, name).locator('.earlier-edit button')
+    await expect(restore).toHaveText('Restore')
+    await expect(restore).toHaveAccessibleName(`Restore Your Edit of ${name}`)
+  }
+  await page.getByRole('button', { name: 'Restore Your Edit of Rendered', exact: true }).click()
+  await expect(boxOf(page, 'Rendered')).toHaveValue('Mine for Rendered')
+  await expect(boxOf(page, 'The PR')).toHaveValue('Two.')
+})
+
 test('read_only_form_closes_the_draft_box', async ({ page }) => {
   await publish(svc, 'shut', 'draft', 'Shut', { drafts: [pr] })
   await pair(page, svc, '/pages/shut')

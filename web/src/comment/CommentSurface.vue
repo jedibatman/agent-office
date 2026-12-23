@@ -76,8 +76,8 @@ import { VERBS, type Verb } from './verbs'
 // The page lists every comment in the Comments index under the page (D8):
 // this view hands it the threads, their order on the page and the threads
 // a card shows now (`comments`), says when a card has stayed open long
-// enough to count as read (`seen`, D22), and opens a thread for the index's
-// or the pill's Show (`showThread`).
+// enough to count as read (`seen`, D22) and when you ask something (`asked`),
+// and opens a thread for the index's or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
   /** Reads what comments can be made in: the article, and a report's body once it has been drawn. */
@@ -89,9 +89,10 @@ const props = defineProps<{
 /**
  * `seen` names a thread whose card has stayed open a moment (D22); `comments`
  * hands the page what the Comments index lists and the pill counts as open,
- * whenever that changes.
+ * whenever that changes; `asked`: you sent an Ask, or a reply in an Ask's
+ * thread (add-comments-everywhere D22).
  */
-const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown] }>()
+const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown]; asked: [] }>()
 
 /** The registered highlight for comments. highlight.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -778,9 +779,10 @@ function onClick(e: MouseEvent): void {
  * the middle of the window (above the sheet under 56 rem), or its item's
  * marker, and its card pinned with focus inside. With neither (D25), the card
  * opens beside the thread's index row, which is brought into view first if it
- * isn't. The page has opened the folded groups around its item.
+ * isn't. The page has opened the folded groups around its item. Says whether
+ * its card is open now: none is pinned behind a compose box in the sheet.
  */
-function showThread(id: string): void {
+function showThread(id: string): boolean {
   const range = painted.value.find((p) => p.thread.id === id)?.range
   const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
   if (r) {
@@ -794,6 +796,7 @@ function showThread(id: string): void {
     if (row && r && (r.top < 0 || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
   }
   pinThread(id, { focus: true })
+  return pinned.value === id && pinnedShown.value
 }
 
 /**
@@ -1196,6 +1199,7 @@ function sendComment(text: string): void {
   })
   closeDraft(true)
   status.value?.say(VERBS[d.verb].sent)
+  if (d.verb === 'ask') emit('asked')
 }
 
 /** Reply in the pinned card: a person-made message naming the comment's thread, for the version shown (D21). */
@@ -1209,6 +1213,7 @@ function sendReply(text: string): void {
     body: { kind: 'message', version: props.page.version, client_id: clientId, data: { text, thread: thread.id } },
   })
   status.value?.say('Comment sent')
+  if (thread.ask) emit('asked')
 }
 
 /** Text boxes keep their own Escape (the message box clears its chip, say). */
