@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Idle, Not Listening
-An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in the rows and cards of open pages, named "Agent idle, not listening" with that name as its tooltip. The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
+An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in rows and cards, named "Agent idle, not listening" with that name as its tooltip (one with an undelivered answer has its own). The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
 
 #### Scenario: Nothing listening (`idle_session_without_a_wait_shows_unplugged`)
 - **WHEN** an idle session has had no wait for 11 seconds, and its page, not closed, is open in one tab and listed in another as a row and as a card
@@ -23,17 +23,28 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 - **WHEN** the service restarts while `agent-office wait` runs for an idle session whose page is open
 - **THEN** once `wait` has reconnected the page reads "Idle", and still does 11 seconds later
 
-### Requirement: Closed Pages Keep the Dot in Lists
-As the one exception to "Agent Indicator", in the row and the card of a closed page a session that isn't listening SHALL show the plain idle dot, named "Agent idle". The closed page's header and page card SHALL still say "Idle, not listening", and Working and Running Unattended SHALL show as for any page.
+### Requirement: Undelivered Answers Add a Warning
+Where a session shows as not listening and the page holds an answer, message or comment not yet delivered to it, the icon SHALL carry a yellow warning triangle on its corner, with the words "Not listening, answer not delivered" in the header and page card, and the name and tooltip "Agent not listening, answer not delivered" in rows and cards. The icon SHALL sit at the same point with and without the warning. A working or unattended session SHALL never show the warning.
 
-#### Scenario: A closed page and an open one (`closed_pages_keep_the_dot_in_lists`)
-- **WHEN** an idle session with no wait for 11 seconds owns an open page and a closed one, and the list, the cards, the closed page's page card and the closed page itself are viewed
-- **THEN** only the open page's row and card show the unplugged icon, the closed page's row and card show the dot named "Agent idle", and its page card and header say "Idle, not listening"
+#### Scenario: An answer gets stuck and is delivered (`undelivered_answer_adds_a_warning`)
+- **WHEN** an idle session with no wait for 11 seconds owns two open pages, the owner answers one, and the session then takes the answer
+- **THEN** without a reload that page's row, card, page card and header show the icon with the warning and its words until the answer is taken, the other page's never do, and both rows' icons sit at the same horizontal place throughout
+
+#### Scenario: Only a session that isn't listening (`page_indicator_changes_only_not_listening`)
+- **WHEN** each state of a session is shown for a page with and without an undelivered answer, closed and not
+- **THEN** only not listening changes: to the warning with an undelivered answer, else to idle in the lists for a closed page
+
+### Requirement: Closed Pages Keep the Dot in Lists
+As the one exception to "Agent Indicator", in the row and the card of a closed page with nothing undelivered a session that isn't listening SHALL show the plain idle dot, named "Agent idle". The closed page's header and page card SHALL still say "Idle, not listening", and Working and Running Unattended SHALL show as for any page.
+
+#### Scenario: Closed pages and an open one (`closed_pages_keep_the_dot_in_lists`)
+- **WHEN** an idle session with no wait for 11 seconds owns an open page, a closed one and a closed one with an undelivered message, and the list, the cards, the first closed page's page card and that page itself are viewed
+- **THEN** the open page's row and card show the unplugged icon, the first closed page's show the dot named "Agent idle" while its page card and header say "Idle, not listening", and the second closed page's row and card show the icon with the warning
 
 ## MODIFIED Requirements
 
 ### Requirement: Agent Indicator
-The page header and each list row SHALL show the owning session's live state: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or "Idle, not listening". The mark is a dot, or the unplugged icon when not listening. The header adds words; a row's name and tooltip are "Agent working", "Running unattended", "Agent idle" or "Agent idle, not listening". A busy turn SHALL end 30 minutes after `last_hook_ms` with no new event, by one shared timer, not polling.
+The page header and each list row SHALL show the owning session's live state: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or not listening. The mark is a dot, or the unplugged icon when not listening. The header adds words; a row's name and tooltip are "Agent working", "Running unattended", "Agent idle", or the not-listening names. A busy turn SHALL end 30 minutes after `last_hook_ms` with no new event, by one shared timer, not polling.
 
 #### Scenario: Follows the turn (`agent_indicator_follows_turn_live`)
 - **WHEN** a page is open and listed in a second tab, and its session sends the signals `prompt` and then `stop_idle`

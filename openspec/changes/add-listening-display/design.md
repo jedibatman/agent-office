@@ -32,7 +32,10 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 - Event: `ListeningChanged {session}`, on the wire `{"type": "listening_changed", "session": "<id>"}`.
 - Delay: `LISTENING_GRACE_MS = 10_000`, in `web/src/agent/indicator.ts` only.
 - Words: "Idle, not listening" beside the icon; "Agent idle, not listening" as the name and tooltip where the icon stands alone.
+- With an undelivered answer: "Not listening, answer not delivered" beside the icon, "Agent not listening, answer not delivered" as the name and tooltip.
 - Icon: Lucide `Unplug`, named `not-listening` in `web/src/icons/map.ts`, 16 px, `ink`.
+- Warning: Lucide `TriangleAlert`, named `undelivered` in the map, 12 px, over the icon's bottom right corner. Filled `alert` (`#FBBE4E`), drawn in `on-alert` (`#0D1626`), the same in light and dark.
+- Undelivered means `held + claimed` above 0, as the cards and the page card count it today.
 - `waiting` in `GET /sessions/{id}` keeps its raw meaning.
 - No migration. No UI text names an agent host.
 
@@ -40,7 +43,7 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 
 ### D1: The Agent Icon Changes (Owner, 12/23/2026)
 
-Picked from sketches. The unplugged icon takes the hollow dot's place, so no row gains a column and no line grows. In a list the words show only on pointing or in the page card; the owner saw that drawback before picking. The icon is `ink`, not amber, which is kept for work that waits on you.
+Picked from sketches. The unplugged icon takes the hollow dot's place, so no row gains a column and no line grows. In a list the words show only on pointing or in the page card; the owner saw that drawback before picking. The icon is `ink`; yellow comes only with an undelivered answer (D9).
 
 ### D2: Only an Idle Session Can Read Not Listening (Owner, 12/23/2026)
 
@@ -70,19 +73,31 @@ The event goes out when a session's first wait connects and when its last one en
 
 Nothing is stored, so there is no commit to follow. `EventBus` gets one public method that sends this event and no other. Two orderings keep a reader from missing a change: the count changes before the event is sent, and a reply reads the count after its position. So a reply that missed a change has a lower position than that change's event, and the browser reads again.
 
-### D7: Lists Mark Open Pages Only (Owner, 12/23/2026)
+### D7: In Lists, a Closed Page Is Marked Only When an Answer Is Stuck (Owner, 12/23/2026)
 
-The owner asked for "open pages by default, with maybe some option or argument to get all pages if truly needed", unsure whether this was about the API or the screen. It is about the screen, and only about lists:
+The owner first asked for "open pages by default, with maybe some option or argument to get all pages if truly needed", then picked from sketches what a closed page with an undelivered answer shows:
 
-- **Rows and cards** of a closed page (`closed` in its summary) keep the plain idle dot, named "Agent idle". A closed page asks nothing, and marking every old page would bury the few that matter.
+- **Rows and cards** of a closed page (`closed` in its summary) keep the plain idle dot, named "Agent idle", while nothing on it is undelivered. Such a page asks nothing, and marking every old page would bury the few that matter. With an undelivered answer it shows the icon and the warning (D9), like an open page.
 - **The page header and the page card** say "Idle, not listening" for any page, closed or not. So the way to find out needs no new control: in List, point at a closed page's title; in Cards, open it; in either, look at it in the finder's preview.
 - **The API** needs no argument: `not_listening_since_ms` is there for every page's session, and leaving the mark out is the browser's choice.
 
-Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers. A closed page with an undelivered answer is not marked either. Its card and page card say the answer is undelivered; its row does not, so in List only the page card or the page shows it. Whether to mark these too is with the owner.
+Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers.
 
 ### D8: One Component Draws the Mark (Planning, 12/23/2026)
 
 `AgentMark.vue` draws the dot or the icon. `AgentDot.vue` and `CardDetails.vue`, which draws its own dot today, both use it. The wrapper keeps the class `agent-dot`.
+
+### D9: A Yellow Warning Marks a Stuck Answer (Owner, 12/23/2026)
+
+The owner found the bare icon too neutral and asked for a yellow warning attached to it. Picked from sketches: on the icon's corner, not beside it, because that keeps the icons aligned from row to row; and only when an answer is stuck, not on every session that isn't listening, so yellow always means there is something to do.
+
+- It shows wherever the not-listening icon shows: rows, cards, the page card and the header. A person who follows a yellow row finds the same mark on the page, where the answer's own entry says Held or Delivering.
+- It is laid over the icon and takes no room, so the icon sits at the same point with and without it.
+- It has words too ("answer not delivered"), so colour and shape are never the only sign. "Answer" covers messages and comments, as "answers not yet delivered" on the cards does.
+- A working or unattended session never shows it: its hooks deliver the answer.
+- It has its own colours, `alert` and `on-alert`. `waiting` is a brown-orange in light and would read as "waiting on you", and `caution` belongs to the warning callout. The dark outline sets it off on light grounds and the yellow does on dark ones.
+
+Passed over: the warning beside the icon (twice the width, two things to read) and on every not-listening icon (after the Claude app restarts, most of a list would turn yellow at once).
 
 ## Interfaces
 
@@ -93,9 +108,11 @@ Passed over: a Show Everything switch for the mark, which would be one more cont
 - `not_listening_since_ms` in the owner status of the three reads
 
 **Group 2 consumes** the field and the event, and **produces** (`web/src`)
-- `Indicator` gains `'not-listening'`, in `INDICATOR_WORDS` and `INDICATOR_NAMES`
-- `agent/AgentMark.vue`, prop `state: Indicator`
-- `agent/AgentDot.vue` gains the prop `closed?: boolean`, passed by `list/PageRow.vue` and `list/PageTile.vue`: when set, `not-listening` is drawn and named as `idle` (D7). `indicatorState` doesn't know about pages
+- `Indicator` gains `'not-listening'` and `'undelivered'`, in `INDICATOR_WORDS` and `INDICATOR_NAMES`. `indicatorState` doesn't know about pages and never returns `'undelivered'`
+- `pageIndicator(state: Indicator, page: { undelivered: number; closed?: boolean }): Indicator` in `agent/indicator.ts`, the only place that applies D7 and D9: anything but `'not-listening'` comes back as it is; otherwise `'undelivered'` when `undelivered` is above 0, else `'idle'` when `closed`, else `'not-listening'`
+- `agent/AgentMark.vue`, prop `state: Indicator`: the dot, the icon, or the icon with the warning
+- `agent/AgentDot.vue` gains the props `undelivered: number` and `closed?: boolean`, given to `pageIndicator`. `list/PageRow.vue` and `list/PageTile.vue` pass both; `pages/PageHeader.vue` passes only `undelivered`, counted from its answers' statuses. `preview/CardDetails.vue` calls `pageIndicator` itself, without `closed`
+- Colour tokens `alert` and `on-alert`, the same in both modes
 - `listen(svc, session?)` in `web/e2e/harness.ts`: opens a wait stream on the socket and returns a function that closes it
 
 ## Review Focus
@@ -105,8 +122,9 @@ Passed over: a Show Everything switch for the mark, which would be one more cont
 - The event is sent without holding the wait map's lock.
 - The runner, the notifier and `wait` do nothing on the event.
 - `nextChangeAt` wakes the clock when the 10 s end, so the icon never waits for the next minute tick.
-- `closed` changes only the not-listening mark: Working and Running Unattended show on a closed page's row as before. The header and `CardDetails.vue` never pass it.
-- Focus, column places and row height are the same with the dot and the icon.
+- `closed` and `undelivered` change only the not-listening mark: Working and Running Unattended show as before on any page. The header and `CardDetails.vue` never leave the mark out.
+- The warning goes as soon as the answer is delivered and comes as soon as one is held, from the reads these views already make on answer events.
+- Focus, column places and row height are the same with the dot, the icon and the icon with its warning, and the icon doesn't move when the warning comes or goes.
 
 ## Risks / Trade-offs
 
