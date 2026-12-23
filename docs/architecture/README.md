@@ -150,7 +150,7 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 | [service/browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs), [shell.rs](../../crates/agent-office/src/service/shell.rs) | Browser routes, the Host and Origin guard, pairing and the cookie, the embedded UI and security headers |
 | [service/runner.rs](../../crates/agent-office/src/service/runner.rs) | Reopen runner and its guards |
 | [service/process.rs](../../crates/agent-office/src/service/process.rs) | Pid checks, a process's start time and command line from `ps`, and whether a file can be run; shared by the runner and the agent-host binding |
-| [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the confirm dialog, connected-wait counts, the single-instance lock |
+| [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the confirm dialog, connected waits (their count and since when a session has had none), the single-instance lock |
 | [update/](../../crates/agent-office/src/update/) | Self-update: the HTTPS client, the signed manifest, the checker, the installer and its guards, the quiet-moment gate, update notices, what each start does, and the start guard that puts back a build that can't start ([guard.rs](../../crates/agent-office/src/update/guard.rs)) |
 | [host/mod.rs](../../crates/agent-office/src/host/mod.rs) | The agent-host seam: the `AgentHost` trait the service uses, and the plain functions the CLI and the installer call |
 | [host/claude_code/](../../crates/agent-office/src/host/claude_code/) | The Claude Code binding: the `hook` command, the delivery text, the environment reads, headless resume, the liveness check, the session link, the reconnect address and message, the embedded plugin and its install ([binding page](bindings/agent-host/claude-code.md)) |
@@ -167,7 +167,7 @@ Outside the crates:
 
 ## Runtime Topology
 
-This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers and the status menu reach it on loopback TCP, and committed changes flow out as events.
+This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers and the status menu reach it on loopback TCP, and changes flow out as events, once they are committed (connected waits, which are never stored, once they are counted).
 
 ```mermaid
 flowchart LR
