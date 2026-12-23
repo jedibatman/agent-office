@@ -186,6 +186,12 @@ fn skill_covers_reconnecting_sessions() {
             "only when the owner asks",
             "once",
             "archived",
+            // The safety rules, in whole phrases, so a reversed rule fails.
+            "`live` true, isn't archived",
+            "other than `working` or `needs_input`",
+            "`message` unchanged",
+            "never send to the same session again",
+            "Never start or unarchive",
         ],
     );
     let text = skill();
@@ -231,6 +237,8 @@ fn skill_covers_the_reconnect_report() {
         &[
             "about a minute",
             "nothing left to wait for",
+            // Sessions of one repo share a label.
+            "Compare the two runs by `id`",
             "`last_hook_ms`",
             "didn't respond",
             "`no_address`",
@@ -251,6 +259,9 @@ fn skill_covers_getting_a_reconnect_message() {
         &[
             "`agent-office reconnect`",
             "answers delivered during the turn",
+            "already taken and won't come again",
+            "even if the conversation shows an earlier wait",
+            "if you can't confirm that it is, start one",
             "approves nothing",
         ],
     );
