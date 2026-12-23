@@ -515,3 +515,19 @@ Images that agents attach to options, asks and an image block, stored by content
 | D21 | The Skill (Owner Need, 12/17/2026) |
 | D22 | Docs (12/17/2026) |
 | D23 | One Change, Groups Reviewed One by One, T3 Branch (Planning, 12/17/2026) |
+
+### [`add-issue-parity`](../../openspec/changes/archive/2026-12-23-add-issue-parity/design.md)
+
+How GitHub issues relate to OpenSpec changes and the roadmap, and the forms and template that start them.
+
+| Number | Decision |
+|---|---|
+| D1 | Issues Are the Public Front Door and Show Their Own Status; the Roadmap Stays the Full List of Work (Owner, 12/23/2026) |
+| D2 | Two Issue Forms, Bug Report and Request, and No Blank Issues; Fixed File Names and Field Ids (Owner, 12/23/2026) |
+| D3 | Broad Areas, Mapped to Capabilities in the Docs (Owner, 12/23/2026) |
+| D4 | Links Run Both Ways, by Convention, With No Automation (Owner, 12/23/2026) |
+| D5 | A Pull Request Template With One Set of Headings (Owner, 12/23/2026) |
+| D6 | A Unit Test Keeps Them in Step (Owner, 12/23/2026) |
+| D7 | No Issues for Existing Roadmap Rows (Owner, 12/23/2026) |
+| D8 | The Merge Cuts a Release, and That's Accepted (Owner, 12/23/2026) |
+| D9 | Reporting From Agent Office Is Its Own Change (Owner, 12/23/2026) |

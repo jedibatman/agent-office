@@ -13,6 +13,8 @@ context: |
   a change in how a binding meets a capability (today Claude Code or macOS) updates its binding page.
 
 rules:
+  proposal:
+    - If a GitHub issue started this change, link it in the first paragraph of Why.
   tasks:
     - Every checkbox task names the file it touches and the test it adds or must pass, using exact test names.
     - Every task group ends with its own tests passing; do not defer tests to a later group.
