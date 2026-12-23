@@ -49,6 +49,7 @@ body:
         - Releases and updates
         - Docs
         - Not sure
+      default: 7
     validations:
       required: true
   - type: textarea
