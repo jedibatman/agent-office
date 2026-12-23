@@ -197,6 +197,7 @@ flowchart LR
   sock --> store
   tcp --> store
   store -->|"after commit"| bus
+  sock -->|"first wait connects, last one ends"| bus
   bus -->|"SSE"| sock
   bus -->|"SSE"| tcp
   bus --> runner
