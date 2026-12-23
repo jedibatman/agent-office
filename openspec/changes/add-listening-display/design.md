@@ -1,0 +1,132 @@
+# Design: Add Listening Display
+
+## Context
+
+What was found on 12/23/2026, on `main` at `823cfde`:
+
+- **The count.** Each `GET /events?session=` stream is one connected wait, counted in memory in [waiters.rs](../../../crates/agent-office/src/service/waiters.rs). A closed stream is noticed at once, or at worst at the next 15 s keep-alive. `GET /sessions/{id}` reports `waiting` from it, and the Stop hook reads that to decide whether to remind the agent.
+- **When the count drops though nothing is wrong:**
+  - A `wait` exits as soon as an answer is held. The wake then took 1.3 to 3.6 s in the M0 tests ([decision 0001](../../../docs/decisions/0001-wake-idle-session.md)).
+  - A service restart zeroes every count. A `wait` tries again after 100 ms, doubling to at most 1 s between tries ([wait.rs](../../../crates/agent-office/src/cli/wait.rs)).
+  - An agent may start its new wait at the very end of a turn. The Stop hook allows for that by looking twice, 500 ms apart.
+- **The browser's clock.** Every indicator reads one shared clock, which also wakes at the exact moment a busy turn goes stale ([indicator.ts](../../../web/src/agent/indicator.ts)). The browser already compares the service's `last_hook_ms` with its own time; both run on the same Mac.
+- **Three reads carry the owner status:** `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews`. The store builds it and can't see the count.
+- **Events come only from committed writes.** `EventBus::send_all` is private to `ao-core`, and `Store::snapshot`'s comment relies on no event landing between its two reads.
+
+## Goals / Non-Goals
+
+**Goals**
+- Show an idle session that nothing can wake, wherever the agent's state shows.
+- Never show it for a gap that closes by itself.
+- Keep it live, with no polling.
+
+**Non-Goals**
+- Starting a wait again, or messaging a session (`add-session-reconnect`).
+- Telling an open session from a closed one. The service can't say which it is.
+- Fixing a session that died mid-turn: it still reads Working for up to 30 minutes.
+- Filters, counts or notifications about sessions not listening.
+
+## Global Constraints
+
+- Owner status field: `not_listening_since_ms`, a time in milliseconds, or null while at least one wait is connected.
+- Event: `ListeningChanged {session}`, on the wire `{"type": "listening_changed", "session": "<id>"}`.
+- Delay: `LISTENING_GRACE_MS = 10_000`, in `web/src/agent/indicator.ts` only.
+- Words: "Idle, not listening" beside the icon; "Agent idle, not listening" as the name and tooltip where the icon stands alone.
+- Icon: Lucide `Unplug`, named `not-listening` in `web/src/icons/map.ts`, 16 px, `ink`.
+- `waiting` in `GET /sessions/{id}` keeps its raw meaning.
+- No migration. No UI text names an agent host.
+
+## Decisions
+
+### D1: The Agent Icon Changes (Owner, 12/23/2026)
+
+Picked from sketches. The unplugged icon takes the hollow dot's place, so no row gains a column and no line grows. In a list the words show only on pointing or in the page card; the owner saw that drawback before picking. The icon is `ink`, not amber, which is kept for work that waits on you.
+
+### D2: Only an Idle Session Can Read Not Listening (Owner, 12/23/2026)
+
+A working session gets answers through its hooks, and an unattended run is started for them, so both keep their own mark whatever the count says. An idle session that is listening keeps the hollow dot and "Idle".
+
+### D3: The Service Gives a Time, the Browser Applies the Delay (Planning, 12/23/2026)
+
+The service reports since when a session has had no wait. The browser shows the icon once that is more than 10 s ago. This is how a stale turn already works, and the shared clock already wakes at such moments, so the service needs no timer, no settled state and no second event when the delay ends.
+
+Passed over: a settled true or false kept by the service, with a timer per dropped wait, a third value after a restart, and a sweep that sends an event for every session once the restart has settled.
+
+### D4: Ten Seconds, Counted From the Later of Two Moments (Planning, 12/23/2026)
+
+The 10 s run from the last wait's end or the session's last hook, whichever is later. The wait's end covers a hand-over (3.6 s at most in the M0 tests). The last hook covers a turn that ends just before its new wait connects, when the previous one ended long ago.
+
+Listening shows again at once: a read with null has no delay.
+
+### D5: After a Restart, the Time Starts at the Service's Start (Planning, 12/23/2026)
+
+A session with no wait since the service started reports the start time. A wait is back within about a second, well inside the 10 s, so no separate restart rule is needed. The cost: a session that wasn't listening reads plain "Idle" for the first 10 s after a restart.
+
+### D6: An Event Outside a Commit, for This Alone (Planning, 12/23/2026)
+
+The event goes out when a session's first wait connects and when its last one ends; a second wait sends nothing. It carries only the session, since readers read again.
+
+`SessionChanged` isn't reused: the reopen runner checks a held-back session again on it, and a wait says nothing about whether a run may start.
+
+Nothing is stored, so there is no commit to follow. `EventBus` gets one public method that sends this event and no other. Two orderings keep a reader from missing a change: the count changes before the event is sent, and a reply reads the count after its position. So a reply that missed a change has a lower position than that change's event, and the browser reads again.
+
+### D7: Every Page of the Session Shows It, Closed Ones Too (Planning, 12/23/2026)
+
+The mark is about the session, so all its pages agree. A list with many old, closed pages will show the icon on most of them. Showing it only on open pages is a one-line change in the row and card if that proves noisy.
+
+### D8: One Component Draws the Mark (Planning, 12/23/2026)
+
+`AgentMark.vue` draws the dot or the icon. `AgentDot.vue` and `CardDetails.vue`, which draws its own dot today, both use it. The wrapper keeps the class `agent-dot`.
+
+## Interfaces
+
+**Group 1 produces** (`ao-core`, `agent-office`)
+- `Event::ListeningChanged { session: SessionId }` and `EventBus::listening_changed(&self, session: SessionId)`
+- `OwnerStatus.not_listening_since_ms: Option<i64>`. The store always leaves it `None`, and its doc comment says the service fills it in
+- `Waiters::new(started_ms: i64)`, `Waiters::join(&self, session: &SessionId, bus: &EventBus) -> WaitGuard`, `Waiters::count` as today, and `Waiters::not_listening_since(&self, session: &str) -> Option<i64>`
+- `not_listening_since_ms` in the owner status of the three reads
+
+**Group 2 consumes** the field and the event, and **produces** (`web/src`)
+- `Indicator` gains `'not-listening'`, in `INDICATOR_WORDS` and `INDICATOR_NAMES`
+- `agent/AgentMark.vue`, prop `state: Indicator`
+- `listen(svc, session?)` in `web/e2e/harness.ts`: opens a wait stream on the socket and returns a function that closes it
+
+## Review Focus
+
+- The order in D6, in the code: count, then event; position, then count. All three replies fill the field after their store call.
+- No reply leaves the field unfilled. Null means listening, so a forgotten fill hides the state.
+- The event is sent without holding the wait map's lock.
+- The runner, the notifier and `wait` do nothing on the event.
+- `nextChangeAt` wakes the clock when the 10 s end, so the icon never waits for the next minute tick.
+- Focus, column places and row height are the same with the dot and the icon.
+
+## Risks / Trade-offs
+
+- **A crashed wait takes up to 25 s to show:** up to 15 s for the keep-alive to notice, then 10 s.
+- **A wake slower than 10 s shows the icon briefly.** The hands-on check measures real ones. The delay is one constant.
+- **More reads.** Each answer handed over adds two events, and each makes the open views and the menu read again, as a turn change does.
+- **After a clear,** the old session id may still have a wait running, so its pages could read as listening until the next answer ends it. The hands-on check looks at this.
+- **A closed session may still be reached** by Unattended Reopen, though its pages say not listening. The guide says so.
+- **The wait map keeps an entry per session** that had a wait since the service started, a few dozen bytes each.
+
+## Ordering and Overlap
+
+On 12/23/2026 `origin/main` was `823cfde`, with no open PRs. Four other changes are in progress. Whichever lands second merges `main` first.
+
+- **`fix-narrow-nav`** (approved) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The two mean different things in different places and each has its own words, so both stay; separate names in the map let either change alone. It also stacks list rows below 48 rem and starts the agent's tooltip at its cell's left edge. "Agent idle, not listening" is longer than any name it measured, so the second to land checks that tooltip at 320 px in `list_rows_stack_in_narrow_windows`. Both edit `app.css`, `map.ts`, `Icon.test.ts`, `DESIGN.md` and the roadmap.
+- **`add-session-reconnect`** reads the raw count through `Waiters::count`, which stays. Its "quiet" session is a narrower idea (an open page or a held answer, and no wait), so this change never uses that word. Either can land first.
+- **`add-comments-everywhere`** may also touch `events.rs`, `types.ts`, `live.ts` and `app.css`.
+- **`add-issue-parity`** shares only the roadmap.
+
+## Baseline
+
+Filled in by task 0.2.
+
+## Acceptance
+
+Filled in by task 4.1.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
