@@ -1,0 +1,58 @@
+# This file's name and the field ids are fixed: links can open the form with
+# its text fields filled in by id. web/src/repo/issueForms.test.ts pins them,
+# and keeps the areas matching the table in docs/development.md.
+name: Bug
+description: Something in Agent Office doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for reporting this. Issues are public, so leave out anything
+        private, such as tokens, file paths that name you, or what's on your
+        pages.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What Happened
+      description: What went wrong, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: how-to-see-it
+    attributes:
+      label: How to See It
+      description: The steps that lead to it. If it only happens sometimes, say how often.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What You Expected
+      description: What should have happened instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `agent-office --version` prints.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where you saw it. A best guess is fine.
+      options:
+        - Browser UI
+        - Service and CLI
+        - Claude Code plugin
+        - Mac app and menu bar
+        - Notifications
+        - Releases and updates
+        - Docs
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Screenshots, error messages or log lines, if you have any.
