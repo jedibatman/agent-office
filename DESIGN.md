@@ -787,7 +787,7 @@ The table keeps its own rules: it holds still under the pointer or any focus, an
 
 After Submit the form keeps your answer. While the agent works on it, the form is read-only: its choices are disabled at 60% opacity, Submit is off, and Change Answer sits beside it. Under the buttons, a full-width `muted` line starts with the Read Only tag and says when you submitted and whether the agent has taken it yet. The line is a polite live region, so the change from waiting to taken is announced without moving focus.
 
-Change Answer shows on every open question page that has your answer on any version, and is unavailable (see Buttons) unless the form is read-only. Pressing it unlocks the form and moves focus to its first control. While your work still equals what you sent, Submit stays off with "Nothing changed since you submitted" in `muted` beside it. On a closed page your answer shows greyed with its Submitted tags, with no Read Only tag and no Change Answer.
+Change Answer shows on every open question page that has your answer on any version, and is unavailable (see Buttons) unless the form is read-only. Pressing it unlocks the form and moves focus to the first choice or text box in sight, never to a button that shows content, such as a mock-up or Copy; with every question folded away, to the first group's toggle. While your work still equals what you sent, Submit stays off with "Nothing changed since you submitted" in `muted` beside it. On a closed page your answer shows greyed with its Submitted tags, with no Read Only tag and no Change Answer.
 
 ### Pros and Cons
 

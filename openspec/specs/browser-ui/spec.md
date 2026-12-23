@@ -736,11 +736,15 @@ The read-only state SHALL end when the state gains a `result` or `closed: true`,
 - **THEN** this tab shows the other tab's work as submitted in another tab, then that answer read-only, never an empty form; and this tab keeps its own in-flight work
 
 ### Requirement: Change Answer
-The read-only form SHALL offer a Change Answer button that unlocks it at once, starting from your submitted picks, and moves focus to the form's first control.
+The read-only form SHALL offer a Change Answer button that unlocks it at once, starting from your submitted picks, and moves focus to the first choice or text box in sight. A button that shows content, clears or resets SHALL NOT take it. With every one folded away, focus SHALL go to the first group's toggle, before the page's note.
 
 #### Scenario: Change Answer unlocks early (`change_answer_unlocks_the_form`)
 - **WHEN** the form is locked and you press Change Answer
 - **THEN** the choices are enabled with your picks still chosen and focus is on the first choice, Submit stays off until you change one, and after a change the Submitted tag stays on the pick you sent; pressing Change Answer while it is unavailable does nothing
+
+#### Scenario: Folded questions take focus (`change_answer_takes_the_group_when_every_input_is_folded`)
+- **WHEN** a block page opens with a code block, its only input is in a folded group, the page's note is on, and you press Change Answer
+- **THEN** focus is on that group's toggle, not the code block's Copy or the note
 
 ### Requirement: Submit Only for a Changed Answer
 While the form holds work whose payload equals your latest answer to the version on screen, and that answer isn't set aside, Submit SHALL be off with the reason "Nothing changed since you submitted". Such unchanged work SHALL NOT be kept in local storage: saving it, or loading it, clears the stored record. Work that differs SHALL be stored and turn Submit on.

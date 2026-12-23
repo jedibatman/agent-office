@@ -4,7 +4,7 @@
 
 When an agent asks the owner a UI or UX question, it renders a mock-up of each option, pastes the screenshots into chat, and publishes an options page that holds only words. The owner then has to match images in one window to option cards in another (owner, 12/17/2026). The mock-up should sit on the page, on the option it shows, and be big enough to judge.
 
-This is the [roadmap](../../../docs/roadmap.md)'s "Open-ended pages 3: visual mock-ups", reshaped by the owner on 12/17/2026: images now, agent HTML in a locked frame later.
+This is the [roadmap](../../../../docs/roadmap.md)'s "Open-ended pages 3: visual mock-ups", reshaped by the owner on 12/17/2026: images now, agent HTML in a locked frame later.
 
 **Goal:** an agent uploads image files once and points options, decisions-page asks and a new `image` block at them; the owner sees a thumbnail in each card, opens a full-size view that steps through the options and can pick from there, and nothing about the page's safety rules loosens.
 

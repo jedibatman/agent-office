@@ -116,3 +116,16 @@ Each drawn image SHALL be a canvas with `role="img"` named by its `alt`, except 
 #### Scenario: Keyboard path (`mockup_view_works_from_keyboard`)
 - **WHEN** you Tab to a thumbnail, press Enter, press Right, Tab to Pick This, press Space, then press Escape
 - **THEN** the view opened, stepped, picked the option, closed with focus on the thumbnail of the option shown last, every focused control showed a focus mark, and each element of Mock-Up Interface Text Marked's list that the path reached carries `data-ao-ui`
+
+## MODIFIED Requirements
+
+### Requirement: Change Answer
+The read-only form SHALL offer a Change Answer button that unlocks it at once, starting from your submitted picks, and moves focus to the first choice or text box in sight. A button that shows content, clears or resets SHALL NOT take it. With every one folded away, focus SHALL go to the first group's toggle, before the page's note.
+
+#### Scenario: Change Answer unlocks early (`change_answer_unlocks_the_form`)
+- **WHEN** the form is locked and you press Change Answer
+- **THEN** the choices are enabled with your picks still chosen and focus is on the first choice, Submit stays off until you change one, and after a change the Submitted tag stays on the pick you sent; pressing Change Answer while it is unavailable does nothing
+
+#### Scenario: Folded questions take focus (`change_answer_takes_the_group_when_every_input_is_folded`)
+- **WHEN** a block page opens with a code block, its only input is in a folded group, the page's note is on, and you press Change Answer
+- **THEN** focus is on that group's toggle, not the code block's Copy or the note
