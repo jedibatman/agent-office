@@ -122,6 +122,8 @@ impl Drop for WaitGuard {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::pin;
+    use std::task::{Context, Poll, Wake};
     use std::thread;
     use std::time::Duration;
 
@@ -159,6 +161,44 @@ mod tests {
         assert_eq!(waiters.count("b"), 1);
         drop(b);
         assert_eq!(waiters.count("b"), 0);
+    }
+
+    /// Notes session `a`'s count the moment it is woken, or `None` if the
+    /// map is locked then. The bus wakes a subscriber from inside the send,
+    /// so this sees what holds while the event goes out.
+    struct CountAtSend {
+        waiters: Waiters,
+        seen: Mutex<Vec<Option<usize>>>,
+    }
+
+    impl Wake for CountAtSend {
+        fn wake(self: Arc<Self>) {
+            let sessions = self.waiters.sessions.try_lock().ok();
+            let count = sessions.map(|s| s.get("a").map_or(0, |w| w.count));
+            self.seen.lock().unwrap().push(count);
+        }
+    }
+
+    #[test]
+    fn event_follows_the_count_and_the_lock() {
+        let bus = bus();
+        let waiters = Waiters::new(STARTED);
+        let at_send = Arc::new(CountAtSend {
+            waiters: waiters.clone(),
+            seen: Mutex::default(),
+        });
+        let waker = at_send.clone().into();
+        let mut cx = Context::from_waker(&waker);
+        let mut rx = bus.subscribe();
+        let mut guard = None;
+        for connect in [true, false] {
+            let mut next = pin!(rx.recv());
+            assert!(next.as_mut().poll(&mut cx).is_pending());
+            guard = connect.then(|| waiters.join(&sid("a"), &bus));
+            assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(Ok(_))));
+        }
+        assert!(guard.is_none());
+        assert_eq!(*at_send.seen.lock().unwrap(), [Some(1), Some(0)]);
     }
 
     #[test]
