@@ -27,18 +27,18 @@ JSON
 - It prints `{"id", "version", "took_over_from", "url"}`. Remember the version: it is the page's current version until you publish again. Give the owner the `url` every time (see Rounds, Links and Replies).
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
 
-A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`. Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a question whose meaning changed a new id. Option ids count inside their question; plan sections have no id and match by position. On block pages the same holds for input ids, option ids inside their input and row ids inside their `rows` block.
+A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?, "images"?}` (`images`: see Mock-Ups). Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a question whose meaning changed a new id. Option ids count inside their question; plan sections have no id and match by position. On block pages the same holds for input ids, option ids inside their input and row ids inside their `rows` block.
 
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
-| options | ask the owner to pick | `--type options` | `questions` (required), `allowNote` (default on) |
-| decisions | get approve, reject or defer per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "reason"?, "risk"?, "url"?, "choices"?}` (choices default to Approve, Reject, Defer); `allowPartial`, `notePlaceholder`, `emptyText` |
+| options | ask the owner to pick | `--type options` | `questions` (required; an option can carry `images`), `allowNote` (default on) |
+| decisions | get approve, reject or defer per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "reason"?, "risk"?, "url"?, "choices"?, "images"?}` (choices default to Approve, Reject, Defer); `allowPartial`, `notePlaceholder`, `emptyText` |
 | plan | get a plan approved, with choices inside it | `--type plan` | `sections`: `{"heading", "body", "questions"?: [question ids]}`; `questions` (required, may be `[]`) |
 | draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "why"?, "url"?}`; `questions` (optional) |
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
 | report | share a write-up the owner can comment on, with charts | `--type report` | `format` (`markdown` or `html`), `body`; Markdown bodies can hold chart blocks (see Charts in Reports) |
-| blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, code, diff, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
+| blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, code, diff, image, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
 
 Example:
 
@@ -55,7 +55,7 @@ JSON
 
 Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json`, `work.state.json` and `report.state.json` are `--state` to start from (live rows, or a report's live chart series).
 
-- **options:** one or more choices side by side, with trade-offs and a recommended pick. Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
+- **options:** one or more choices side by side, with trade-offs and a recommended pick. For a UI choice, attach a mock-up to each option (see Mock-Ups). Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
 - **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
 - **plan:** a plan with the decisions inside it shown in place, then Approve or Request Changes. A `changes` verdict means revise and publish the next round.
 - **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one. A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
@@ -77,6 +77,7 @@ Every block has `type`, and may have `id` and `showIf`. Labels, titles, text and
 | `table` | `columns` (1–20), `rows` (0–500 arrays of cells: text, a number or `null`), `caption` | none |
 | `code` | `language` (1 to 40 characters, such as `rust` or `sh`), `source`, `title` (up to 200 characters); `source` at most 256 KiB and 5,000 lines | none |
 | `diff` | `patch` (`git diff` output, at most 256 KiB and 5,000 lines), `title` (up to 200 characters) | none |
+| `image` | `images` (1 to 4 frames; see Mock-Ups), `caption` (1 to 200 characters) | none |
 | `group` | `title`, `blocks`, `folded` (default off); groups nest 3 deep | none |
 | `choice` | `options` (1–50, the options-page shape), `other` (default off) | an option id (Other text comes in `other` instead) |
 | `multi` | `options`, `min` (default 1), `max` (default all) | distinct option ids |
@@ -86,7 +87,7 @@ Every block has `type`, and may have `id` and `showIf`. Labels, titles, text and
 | `toggle` | `default` | `true` or `false` |
 | `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice", "note"?}}`, where `choice` is the text of one of `choices`, not its position; when required, every row |
 
-- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout, table, code and diff blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
+- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout, table, code, diff and image blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
 - **`showIf`** shows a block (a group: everything in it) only while one earlier input matches: `{"input": "<id>", "equals": <value>}` or `"in": [<values>]` on a `choice` (option ids), `number`, `date` or `toggle`; `"includes": "<option>"` on a `multi`; `"answered": true` or `false` on any input (Other text counts). One condition per block; put a `showIf` on a group too for an and. Hidden inputs are never answered, and a required one is needed only while shown.
 - **Defaults are not recommendations.** `number`, `date` and `toggle` start at their `default`, which counts for `showIf` and is sent unless the owner changes it, so keep defaults to sensible starting points. A consequential pick is a `choice` with a `recommended` option, which never starts picked. No `default` inside a `folded` group. An input that authorises an outward write says so in its label.
 - **Blank is absent.** An input left blank, including a default the owner cleared, has no key in `values`. In the next round, a new, changed or removed content block clears the owner's earlier answers to the inputs after it in its group.
@@ -181,6 +182,39 @@ diff --git a/web/app.ts b/web/app.ts
 - **Diffs:** the owner sees each file with its path and counts, Copy per file, and Split for old and new side by side. Hunks show only the lines in the patch, so make it with enough context (`git diff -U10`) when the surrounding code matters. A patch that isn't `git diff` or `diff -u` output shows as one block of code, coloured as a diff.
 - **Fences inside fences:** a line of three backticks in the patch or code, such as a Markdown file's own fence, closes a three-backtick fence early. Open the fence with more backticks than any run inside it (` ````diff `), or use a `diff` or `code` block.
 - **Line numbers and folding:** code blocks number their lines; fences don't. Long code folds after 20 lines, with Show All. An HTML report's code stays plain.
+
+## Mock-Ups
+
+When the owner has to see a UI or UX choice to judge it (a layout, a state, a before and after), render a mock-up of each option as an image and attach it to that option. A choice that words settle needs none. Attach them to the page and never paste them into chat instead: on the page the owner compares them full size and picks there.
+
+First add each file:
+
+```bash
+agent-office asset add side-nav.png
+agent-office asset add top-bar-after.png
+agent-office asset add top-bar-before.png
+```
+
+Each prints `{"asset", "media_type", "width", "height", "bytes", "existing"}`, where `asset` is the image's id, 64 hex characters (`-` in place of the file reads stdin). Then publish with those ids in `images`, in place of each `<id of …>` here:
+
+```bash
+agent-office publish --id nav-layout --type options --title "Where Should the Navigation Go?" --data - <<'JSON'
+{"questions": [{"id": "nav", "title": "Navigation", "options": [
+   {"id": "side", "name": "Side Bar", "recommended": true, "summary": "Room for every section.",
+    "images": [{"asset": "<id of side-nav.png>", "alt": "The page list with its sections in a bar down the left"}]},
+   {"id": "top", "name": "Top Bar", "summary": "Leaves the page its full width.",
+    "images": [{"asset": "<id of top-bar-after.png>", "label": "After", "alt": "The page list with its sections in a row across the top"},
+               {"asset": "<id of top-bar-before.png>", "label": "Before", "alt": "Today's page list, with no navigation"}]}]}]}
+JSON
+```
+
+- **Where:** `images` goes on any option (options pages, plan and draft questions, `choice` and `multi` inputs) and on any decisions ask. An `image` block shows an image on its own on a block page. Reports can't show these images, in Markdown or HTML; use a block page.
+- **Frames:** `images` holds 1 to 4 of `{"asset", "alt", "label"?}`. Use labelled frames for a change or a state of the same thing (Before and After, Hover), not for different options. `alt` (1 to 500 characters) says what the picture shows; the owner reads it under the full-size picture. `label` (1 to 40 characters) is required with two or more frames, each different. An option or ask shows its first frame small on the page, so put the one to compare first (After, not Before) and crop to the part that differs.
+- **Limits:** PNG, JPEG or WebP, whatever the file is called; at most 2 MiB and 4,096 px a side per image, and 16 MiB per page, counting each different image once across its kept versions (the last 10). Another type is refused with `invalid_data`, and anything too big with `too_large`: use smaller images, or a new page id once the kept versions fill a page.
+- **How long images last:** an image no page uses goes after 24 hours, so add the files when you are ready to publish. One in use goes at once when the last page or kept version using it goes.
+- **Refused for an unknown `asset`:** a publish refused with `invalid_data` and a path such as `questions[0].options[1].images[0].asset` names an image that isn't stored: the id is mistyped, or the image has gone, often because a page that used it was just deleted. Add the file again and publish again.
+- **Next rounds:** reuse the id of a picture that hasn't changed. A new picture has a new id and counts as a change to its question, ask or input, so the owner's unsent pick there is cleared.
+- **Pixels count as page text:** the owner sees them and the service stores them, so no secrets or local paths in a mock-up (see Page Rules); check the address bar, terminal and sample data in a screenshot.
 
 ## Rounds, Links and Replies
 

@@ -312,6 +312,91 @@ fn skill_covers_code_and_diffs() {
     }
 }
 
+/// The version data in the Mock-Ups section's `publish` example.
+fn mockup_example() -> Value {
+    let section = skill_section("Mock-Ups");
+    let (_, rest) = section
+        .split_once("--data - <<'JSON'\n")
+        .expect("Mock-Ups shows a publish");
+    let (data, _) = rest.split_once("\nJSON\n").expect("the data ends at JSON");
+    serde_json::from_str(data).unwrap_or_else(|e| panic!("the example is not JSON: {e}"))
+}
+
+#[test]
+fn skill_covers_mockups() {
+    let section = skill_section("Mock-Ups");
+    for phrase in [
+        "agent-office asset add",
+        "`images`",
+        "`alt`",
+        "`label`",
+        "never paste",
+        "chat",
+        "`image` block",
+        "secrets",
+        "local paths",
+        "Add the file again and publish again",
+    ] {
+        assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
+    }
+    // One option with a single frame, and one with After and Before: the
+    // first is what its card shows.
+    let data = mockup_example();
+    let frames: Vec<Vec<Option<&str>>> = data["questions"][0]["options"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .map(|option| {
+            let images = option["images"].as_array().expect("each option has images");
+            for image in images {
+                assert!(image["asset"].is_string(), "a frame names its asset");
+                assert!(image["alt"].is_string(), "a frame has alt text");
+            }
+            images.iter().map(|i| i["label"].as_str()).collect()
+        })
+        .collect();
+    assert_eq!(frames, [vec![None], vec![Some("After"), Some("Before")]]);
+}
+
+#[test]
+fn skill_gives_mockup_limits() {
+    let section = skill_section("Mock-Ups");
+    for phrase in [
+        "PNG",
+        "JPEG",
+        "WebP",
+        "2 MiB",
+        "4,096",
+        "16 MiB",
+        "1 to 4",
+        "1 to 500 characters",
+        "1 to 40",
+        "24 hours",
+        "unknown `asset`",
+        "Add the file again",
+    ] {
+        assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
+    }
+    let text = skill();
+    let row = |start: &str| {
+        text.lines()
+            .find(|l| l.starts_with(start))
+            .unwrap_or_else(|| panic!("the skill has a `{start}` row"))
+    };
+    for start in ["| options |", "| decisions |"] {
+        assert!(row(start).contains("images"), "`{start}` names `images`");
+    }
+    let image = row("| `image` |");
+    for field in ["`images`", "`caption`", "200 characters"] {
+        assert!(image.contains(field), "the `image` row says {field}");
+    }
+    let ids = row("- **Ids:**");
+    assert!(
+        ids.contains("diff and image blocks an `id`"),
+        "the Ids bullet names image blocks"
+    );
+}
+
 /// The skill's `## <heading>` section, up to the next `## ` heading.
 fn skill_section(heading: &str) -> String {
     let text = skill();
@@ -334,8 +419,8 @@ fn skill_covers_block_pages() {
         "the type table has a `blocks` row"
     );
     for block in [
-        "text", "callout", "table", "code", "diff", "group", "choice", "multi", "field", "number",
-        "date", "toggle", "rows",
+        "text", "callout", "table", "code", "diff", "image", "group", "choice", "multi", "field",
+        "number", "date", "toggle", "rows",
     ] {
         assert!(
             section.contains(&format!("| `{block}` |")),

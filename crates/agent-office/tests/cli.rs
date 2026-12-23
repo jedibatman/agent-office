@@ -1923,6 +1923,59 @@ fn plugin_skill_block_example_publishes() {
     assert_eq!(one_line(&out)["version"], 1);
 }
 
+/// Runs one of the skill's shell examples as written, from the service's
+/// temporary folder; returns what it printed.
+fn run_example(svc: &Service, script: &str) -> Vec<u8> {
+    let bin = Path::new(BIN).parent().unwrap().display();
+    let out = StdCommand::new("/bin/sh")
+        .args(["-ec", script])
+        .current_dir(svc.tmp())
+        .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .envs(envs(svc))
+        .env("PATH", format!("{bin}:/usr/bin:/bin"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{script}\n{out:?}");
+    out.stdout
+}
+
+/// The skill's two mock-up commands run as written: the first adds each
+/// file, and the second publishes once the ids it printed are filled in.
+#[test]
+fn plugin_skill_mockup_example_publishes() {
+    let skill =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/SKILL.md");
+    let skill = std::fs::read_to_string(skill).unwrap();
+    let (_, section) = skill.split_once("\n## Mock-Ups\n").unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    let scripts: Vec<&str> = section
+        .split("```bash\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    let [add, publish] = scripts[..] else {
+        panic!("two commands, got {scripts:?}");
+    };
+
+    let svc = Service::start();
+    let files: Vec<&str> = add
+        .lines()
+        .map(|l| l.strip_prefix("agent-office asset add ").unwrap())
+        .collect();
+    for (file, side) in files.iter().zip(1..) {
+        std::fs::write(svc.tmp().join(file), images::png(side, side, None)).unwrap();
+    }
+    let printed = String::from_utf8(run_example(&svc, add)).unwrap();
+    let mut publish = publish.to_owned();
+    for (file, line) in files.iter().zip(printed.lines()) {
+        let added: Value = serde_json::from_str(line).unwrap();
+        let place = format!("<id of {file}>");
+        assert!(publish.contains(&place), "the page names {file}");
+        publish = publish.replace(&place, added["asset"].as_str().unwrap());
+    }
+    assert_eq!(one_line(&run_example(&svc, &publish))["version"], 1);
+}
+
 /// Every page example in the plugin's skill publishes as written, and the
 /// checks, work and report pages keep the example state.
 #[test]

@@ -124,10 +124,10 @@ Review tier: T2 (a new block type and the decisions page drawn with images).
 
 Review tier: T1 (agent instructions and docs).
 
-- [ ] 8.1 Write the failing tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_mockups` and `skill_gives_mockup_limits`, as their scenarios say; `skill_covers_block_pages`'s block list gains `image`. Run `cargo test -p agent-office --test plugin_files` and expect FAIL.
-- [ ] 8.2 `plugin/skills/agent-office/SKILL.md`: the Mock-Ups section (D21) after Code and Diffs, with the two-command flow (`agent-office asset add`, then `images` on the option), an options example with one frame and one with Before and After frames, the never-paste rule, the limits, the 24-hour rule and the re-add rule (a publish refused for an unknown `asset` after a page delete: add the file again and publish again); the type table's options and decisions rows name `images`; the Block Pages table gains `image` (`images`, `caption`). Test: `skill_covers_mockups`, `skill_gives_mockup_limits`, `skill_covers_block_pages` and `plugin_skill_block_example_publishes` pass, and the other `plugin_files.rs` tests pass unchanged.
-- [ ] 8.3 `docs/architecture/README.md`: the Component Map's Web UI paragraph names `web/src/mockups/`; recheck Known Gaps against what groups 1–7 built and add any gap found. Recheck `docs/architecture/bindings/` (no change expected, D22). Test: the design checks pass.
-- [ ] 8.4 Run the Rust gate; commit "Teach agents to attach mock-ups".
+- [x] 8.1 Write the failing tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_mockups` and `skill_gives_mockup_limits`, as their scenarios say; `skill_covers_block_pages`'s block list gains `image`. Run `cargo test -p agent-office --test plugin_files` and expect FAIL.
+- [x] 8.2 `plugin/skills/agent-office/SKILL.md`: the Mock-Ups section (D21) after Code and Diffs, with the two-command flow (`agent-office asset add`, then `images` on the option), an options example with one frame and one with Before and After frames, the never-paste rule, the limits, the 24-hour rule and the re-add rule (a publish refused for an unknown `asset` after a page delete: add the file again and publish again); the type table's options and decisions rows name `images`; the Block Pages table gains `image` (`images`, `caption`). Test: `skill_covers_mockups`, `skill_gives_mockup_limits`, `skill_covers_block_pages` and `plugin_skill_block_example_publishes` pass, and the other `plugin_files.rs` tests pass unchanged.
+- [x] 8.3 `docs/architecture/README.md`: the Component Map's Web UI paragraph names `web/src/mockups/`; recheck Known Gaps against what groups 1–7 built and add any gap found. Recheck `docs/architecture/bindings/` (no change expected, D22). Test: the design checks pass.
+- [x] 8.4 Run the Rust gate; commit "Teach agents to attach mock-ups".
 
 ## 9. Acceptance
 
