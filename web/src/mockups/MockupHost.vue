@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import MockupViewer from './MockupViewer.vue'
-import { useMockupPage } from './scope'
+import { type MockupList, useMockupPage } from './scope'
 
 // The page's one full-size view, showing the list it was opened from
 // (`useMockupList`). It is drawn beside the page, as the confirm steps are,
@@ -9,11 +9,17 @@ import { useMockupPage } from './scope'
 const page = useMockupPage()
 const viewer = ref<InstanceType<typeof MockupViewer>>()
 const key = ref('')
-const list = computed(() => page?.lists.get(key.value))
+const openedFrom = shallowRef<MockupList>()
+/** The list it was opened from while that is drawn, else the newest under the same key. */
+const list = computed(() => {
+  const lists = page?.lists.get(key.value) ?? []
+  return lists.find((l) => l === openedFrom.value) ?? lists.at(-1)
+})
 
 if (page) {
-  page.open = async (from, id) => {
-    key.value = from
+  page.open = async (under, from, id) => {
+    key.value = under
+    openedFrom.value = from
     // The view reads the list it opens on.
     await nextTick()
     await viewer.value?.open(id)

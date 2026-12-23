@@ -359,6 +359,136 @@ test('full_size_view_outlives_its_question_and_its_page', async ({ page }) => {
   await expect(anyView(page)).toHaveCount(0)
 })
 
+const REMOVED = 'This mock-up was removed in a new version.'
+
+test('view_belongs_to_the_card_it_was_opened_from', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const questions = [{ id: 'q', title: 'Which layout?', options: [{ id: 'a', name: 'Option one', images: [frame(red, 'Red')] }, { id: 'b', name: 'Option two', images: [frame(green, 'Green')] }] }]
+  // One question listed in two sections: two cards for it.
+  const plan = (...lists: string[][]) => ({ sections: lists.map((list, i) => ({ heading: `Part ${i + 1}`, body: 'Text.', questions: list })), questions })
+  await publish(svc, 'twice', 'plan', 'Twice', plan(['q'], ['q']))
+  await pair(page, svc, '/pages/twice')
+  const thumbs = thumb(page, 'Option one')
+  await expect(thumbs).toHaveCount(2)
+  for (const nth of [0, 1]) {
+    await thumbs.nth(nth).click()
+    await expectDrawn(view(page, 'Option one'), RED)
+    await page.keyboard.press('Escape')
+    await expect(thumbs.nth(nth)).toBeFocused()
+  }
+
+  // The card it was opened from goes: the view follows the one that is left.
+  await thumbs.nth(1).click()
+  await publish(svc, 'twice', 'plan', 'Twice', plan(['q'], []))
+  await expect(page.locator('.mockup-open')).toHaveCount(2)
+  await expectDrawn(view(page, 'Option one'), RED)
+  await expect(anyView(page).getByText(REMOVED)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(thumbs).toBeFocused()
+  // And the card that is left still opens it.
+  await thumbs.click()
+  await expectDrawn(view(page, 'Option one'), RED)
+  await page.keyboard.press('ArrowRight')
+  await expectDrawn(view(page, 'Option two'), GREEN)
+})
+
+test('view_follows_a_question_moved_up', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const questions = [{ id: 'q', title: 'Which layout?', options: [{ id: 'a', name: 'Option one', images: [frame(red, 'Red')] }, { id: 'b', name: 'Option two', images: [frame(green, 'Green')] }] }]
+  const plan = (...lists: string[][]) => ({ sections: lists.map((list, i) => ({ heading: `Part ${i + 1}`, body: 'Text.', questions: list })), questions })
+  await publish(svc, 'up', 'plan', 'Up', plan([], ['q']))
+  await pair(page, svc, '/pages/up')
+  await thumb(page, 'Option one').click()
+  await expectDrawn(view(page, 'Option one'), RED)
+  // Its new card is drawn before the old one goes.
+  await publish(svc, 'up', 'plan', 'Up', plan(['q'], []))
+  await expect(page.locator('.plan-section').first().locator('.mockup-open')).toHaveCount(2)
+  await expect(page.locator('.plan-section').nth(1).locator('.mockup-open')).toHaveCount(0)
+  await expect(anyView(page).getByText(REMOVED)).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expectDrawn(view(page, 'Option two'), GREEN)
+  await page.keyboard.press('Escape')
+  await expect(thumb(page, 'Option two')).toBeFocused()
+})
+
+test('view_closes_when_the_browser_goes_back', async ({ page }) => {
+  await steppedPage('first')
+  await publish(svc, 'second', 'options', 'Second Page', oneQuestion([{ id: 'a', name: 'Option nine', images: [frame(await image(GOLD), 'Gold')] }]))
+  await pair(page, svc, '/pages/first')
+  // From page to page through the finder, so the same page view shows both.
+  await page.keyboard.press('ControlOrMeta+K')
+  await page.keyboard.type('Second')
+  await expect(page.getByRole('dialog', { name: 'Find a page' }).getByRole('option', { name: /Second Page/ })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await thumb(page, 'Option nine').click()
+  await expectDrawn(view(page, 'Option nine'), GOLD)
+  await page.goBack()
+  await expect(thumb(page, 'Option one')).toHaveCount(1)
+  await expect(anyView(page)).toHaveCount(0)
+})
+
+test('page_published_again_fetches_its_images_again', async ({ page }) => {
+  const data = async () => oneQuestion([{ id: 'a', name: 'Option one', images: [frame(await image(RED), 'Red')] }])
+  await publish(svc, 'again', 'options', 'Again', await data())
+  let reads = 0
+  page.on('request', (r) => {
+    if (r.url().includes('/api/pages/again/assets/')) reads += 1
+  })
+  await pair(page, svc, '/pages/again')
+  await expectDrawn(option(page, 'Option one'), RED)
+  expect(reads).toBe(1)
+  expect((await cli(svc, 'delete', 'again', '--session', SESSION)).code).toBe(0)
+  await expect(page.getByText('This page was deleted, or never existed.')).toBeVisible()
+  // A page that is gone keeps nothing: the one published in its place starts afresh.
+  await publish(svc, 'again', 'options', 'Again', await data())
+  await expectDrawn(option(page, 'Option one'), RED)
+  expect(reads).toBe(2)
+})
+
+test('full_size_view_grows_with_the_window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await publish(svc, 'grow', 'options', 'Grow', oneQuestion([{ id: 'a', name: 'Wide', images: [frame(await image(RED, 4000, 1000), 'A wide panel')] }]))
+  await pair(page, svc, '/pages/grow')
+  await thumb(page, 'Wide').click()
+  await expectDrawn(view(page, 'Wide'), RED)
+  const width = () => canvas(anyView(page)).evaluate((el) => [(el as HTMLCanvasElement).width, (el as HTMLElement).offsetWidth])
+  expect((await width())[1]).toBeLessThan(390)
+  // Decoded for the small window, it is decoded again for the large one, not left small.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(async () => Math.min(...(await width()))).toBeGreaterThan(1000)
+})
+
+test('full_size_view_opens_with_its_picture_in_sight', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 400 })
+  const blue = await image(BLUE)
+  await publish(svc, 'low', 'options', 'Low', oneQuestion([
+    { id: 'a', name: 'Option one', images: [frame(await image(RED), 'A long description. '.repeat(24).trim())] },
+    { id: 'b', name: 'Option two', images: [frame(blue, 'Another long description. '.repeat(18).trim())] },
+  ]))
+  let broken = true
+  await page.route(`**/api/pages/low/assets/${blue}`, (route) =>
+    broken ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","detail":"internal"}' }) : route.continue(),
+  )
+  await pair(page, svc, '/pages/low')
+  await thumb(page, 'Option one').click()
+  await expectDrawn(view(page, 'Option one'), RED)
+  const body = anyView(page).locator('.mockup-view-body')
+  // There is more than fits, and Close is below: it has focus without being scrolled to.
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(50)
+  await expect(press(anyView(page), 'Close')).toBeFocused()
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+  // Nor when Try Again hands its focus to Close.
+  await page.keyboard.press('ArrowRight')
+  await expect(view(page, 'Option two').getByText("Mock-up didn't load")).toBeVisible()
+  broken = false
+  await press(anyView(page), 'Try Again').focus()
+  await body.evaluate((el) => el.scrollTo(0, 0))
+  await page.keyboard.press('Enter')
+  await expectDrawn(view(page, 'Option two'), BLUE)
+  await expect(press(anyView(page), 'Close')).toBeFocused()
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+})
+
 test('pick_this_selects_the_option_from_the_view', async ({ page }) => {
   await steppedPage('choose')
   await pair(page, svc, '/pages/choose')
@@ -440,13 +570,44 @@ test('closed_page_still_opens_the_view', async ({ page }) => {
   await page.keyboard.press('Tab')
   await expect(press(anyView(page), 'Pick This')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  // Its picks are off, its mock-ups are not.
+  // Its picks are off, and look it; its mock-ups are not.
+  await expect(option(page, 'Option one').locator('.option-label')).toHaveCSS('opacity', '0.6')
+  await expect(option(page, 'Option one')).toHaveCSS('cursor', 'default')
   for (const radio of await main(page).getByRole('radio').all()) await expect(radio).toBeDisabled()
   await thumb(page, 'Option one').click()
   await expectDrawn(view(page, 'Option one'), RED)
   await expect(anyView(page).getByRole('button')).toHaveText(['Before', 'After', 'Previous', 'Next', 'Close'])
   await page.keyboard.press('ArrowRight')
   await expectDrawn(view(page, 'Option two'), GREEN)
+})
+
+// The options page is `closed_page_still_opens_the_view`; this is the block inputs' part.
+test('pick_this_hidden_when_not_answerable', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const options = (one: string, two: string) => [
+    { id: 'a', name: one, images: [frame(red, 'Red')] },
+    { id: 'b', name: two, images: [frame(green, 'Green')] },
+  ]
+  await publish(svc, 'blocks-shut', 'blocks', 'Shut Blocks', {
+    blocks: [
+      { type: 'choice', id: 'one', label: 'Which one?', options: options('Alpha', 'Beta') },
+      { type: 'multi', id: 'some', label: 'Which ones?', options: options('Gamma', 'Delta') },
+    ],
+  })
+  await pair(page, svc, '/pages/blocks-shut')
+  for (const [open, closed] of [['Alpha', false], ['Gamma', false], ['Alpha', true], ['Gamma', true]] as const) {
+    if (closed) {
+      await patchState(svc, 'blocks-shut', { closed: true })
+      await expect(page.locator('.option input:enabled')).toHaveCount(0)
+    }
+    await thumb(page, open).click()
+    await expectDrawn(view(page, open), RED)
+    await expect(press(anyView(page), 'Pick This')).toHaveCount(closed ? 0 : 1)
+    await page.keyboard.press('ArrowRight')
+    await expectDrawn(anyView(page), GREEN)
+    await expect(press(anyView(page), 'Pick This')).toHaveCount(closed ? 0 : 1)
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('each_image_is_fetched_once_per_page_view', async ({ page }) => {

@@ -2,8 +2,10 @@
 // images belong to, and its one full-size view. The view is the page's, not
 // a card's, so it outlives the card it was opened from: an agent may replace
 // or remove that card while you look (add-option-mockups D18). A list of
-// items (a question's options, say) registers under a key of its own, and
-// the view follows whichever component holds that key.
+// items (a question's options, say) registers under its key, once per card
+// that draws it: a plan can list one question in two sections. The view stays
+// with the card it was opened from, and follows another one of the same key
+// only once that card has gone.
 
 import {
   type InjectionKey,
@@ -39,9 +41,10 @@ export interface MockupList {
 
 export interface MockupPage {
   id: () => string
-  lists: ShallowReactive<Map<string, MockupList>>
-  /** Opens the view; set by the component that draws it. */
-  open?: (list: string, id: string) => void
+  /** Every list on the page by its key, oldest first. */
+  lists: ShallowReactive<Map<string, readonly MockupList[]>>
+  /** Opens the view on an item of `list`, registered under `key`; set by the component that draws it. */
+  open?: (key: string, list: MockupList, id: string) => void
 }
 
 const PAGE: InjectionKey<MockupPage> = Symbol('mockupPage')
@@ -50,7 +53,7 @@ const PAGE: InjectionKey<MockupPage> = Symbol('mockupPage')
 export function provideAssetPage(id: MaybeRefOrGetter<string>): void {
   // Kept by hand: by the time the component goes, its route may name another page.
   let current = toValue(id)
-  provide(PAGE, { id: () => toValue(id), lists: shallowReactive(new Map<string, MockupList>()) })
+  provide(PAGE, { id: () => toValue(id), lists: shallowReactive(new Map<string, readonly MockupList[]>()) })
   watch(
     () => toValue(id),
     (now) => {
@@ -72,17 +75,20 @@ export function useAssetPage(): string | undefined {
 }
 
 /**
- * Offers `list` to the page's full-size view under `key`, which no other
- * list on the page has. Returns what opens the view on an item: only the
- * person's own click or key press calls it.
+ * Offers `list` to the page's full-size view under `key`, which names the
+ * same items wherever they are drawn. Returns what opens the view on an item:
+ * only the person's own click or key press calls it.
  */
 export function useMockupList(key: string, list: MockupList): (id: string) => void {
   const page = useMockupPage()
   if (!page) return () => undefined
-  page.lists.set(key, list)
+  const others = () => (page.lists.get(key) ?? []).filter((other) => other !== list)
+  page.lists.set(key, [...others(), list])
   onScopeDispose(() => {
-    // A new card for the same list may have taken the key already.
-    if (page.lists.get(key) === list) page.lists.delete(key)
+    // Another card for the same items keeps its own.
+    const left = others()
+    if (left.length > 0) page.lists.set(key, left)
+    else page.lists.delete(key)
   })
-  return (id) => page.open?.(key, id)
+  return (id) => page.open?.(key, list, id)
 }

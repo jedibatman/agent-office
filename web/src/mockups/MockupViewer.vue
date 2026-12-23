@@ -66,7 +66,12 @@ async function open(itemId: string): Promise<void> {
   dialog.value.showModal()
   measure()
   document.addEventListener('keydown', onKeydown)
-  closeButton.value?.focus()
+  focusClose()
+}
+
+/** Focuses Close, which a low window has below the picture, without scrolling the picture away. */
+function focusClose(): void {
+  closeButton.value?.focus({ preventScroll: true })
 }
 
 function reset(): void {
@@ -167,7 +172,7 @@ function onFocusout(e: FocusEvent): void {
 
 /** Focus in the picture's place is on a Try Again that is about to go: Close takes it. */
 function keepFocus(): void {
-  if (stage.value?.contains(document.activeElement)) closeButton.value?.focus()
+  if (stage.value?.contains(document.activeElement)) focusClose()
 }
 watch(() => image.value?.asset, keepFocus)
 

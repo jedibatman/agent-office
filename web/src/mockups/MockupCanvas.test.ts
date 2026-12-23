@@ -95,6 +95,23 @@ describe('MockupCanvas', () => {
     expect(drawImage).not.toHaveBeenCalled()
   })
 
+  it('canvas_empties_while_its_next_image_loads', async () => {
+    const { w, own, state } = draw()
+    await flushPromises()
+    const el = w.get('canvas').element as HTMLCanvasElement
+    expect([el.width, el.height]).toEqual([40, 20])
+    let decoded!: (b: unknown) => void
+    make.mockReturnValueOnce(new Promise((done) => (decoded = done)))
+    own.value = { ...own.value, asset: 'a2' }
+    await flushPromises()
+    expect(state()).toBe('loading')
+    expect([el.width, el.height]).toEqual([0, 0])
+    decoded(bitmap(7, 7))
+    await flushPromises()
+    expect([el.width, el.height]).toEqual([7, 7])
+    w.unmount()
+  })
+
   it('canvas_shows_the_newest_image_only', async () => {
     let decoded!: (b: unknown) => void
     make.mockReturnValueOnce(new Promise((done) => (decoded = done)))

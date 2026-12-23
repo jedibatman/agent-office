@@ -83,6 +83,26 @@ async function pickBoth(page: Page): Promise<void> {
   await radio(page, 'GCP').check()
 }
 
+test('sent_other_answer_is_read_only', async ({ page }) => {
+  const options = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
+  await publish(svc, 'other-q', 'options', 'A Question', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await publish(svc, 'other-b', 'blocks', 'A Block', { blocks: [{ type: 'choice', id: 'q', label: 'Which?', options, other: true }] })
+  await pair(page, svc, '/pages/other-q')
+  for (const id of ['other-q', 'other-b']) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    const text = page.getByRole('textbox', { name: 'Other answer for Which?' })
+    await radio(page, 'Other').check()
+    await text.fill('Neither')
+    await expect(text).toBeEnabled()
+    await main(page).getByRole('button', { name: /^Submit/ }).click()
+    await expect(saved(page)).toBeVisible()
+    for (const name of ['Alpha', 'Beta', 'Other']) await expect(radio(page, name), `${id} ${name}`).toBeDisabled()
+    await expect(radio(page, 'Other')).toBeChecked()
+    await expect(text).toBeDisabled()
+    await expect(text).toHaveValue('Neither')
+  }
+})
+
 test('answers_each_question_type_end_to_end', async ({ page }) => {
   for (const name of ['options', 'decisions', 'plan', 'draft']) await publishFixture(svc, `e2e-${name}`, fixture(name))
   await pair(page, svc, '/pages/e2e-options')

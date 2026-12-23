@@ -192,6 +192,14 @@ describe('MockupViewer', () => {
     }
   })
 
+  it('viewer_picture_goes_ahead_of_the_thumbnails', async () => {
+    const asked: unknown[] = []
+    const Canvas = defineComponent({ props: { asset: String, front: Boolean }, setup: (p) => () => (asked.push([p.asset, p.front]), h('i')) })
+    const v = await open('b', {}, Canvas)
+    await v.key('ArrowRight')
+    expect(asked).toEqual([['b1', true], ['c1', true]])
+  })
+
   it('viewer_pick_this_follows_the_control', async () => {
     const picked = new Set(['b'])
     const v = await open('b', { picked: (id: string) => picked.has(id) })
