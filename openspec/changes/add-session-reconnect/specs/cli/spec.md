@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Quiet Sessions Command
-`agent-office quiet-sessions` SHALL print one JSON line per quiet session, in the service's order: `{"id", "label", "turn", "last_hook_ms", "held", "pages", "send_to", "message", "reason"}`. It SHALL read the list, and when the list isn't empty read it again after 5 s, printing only the sessions in both reads, as the second gave them. The session the command runs in SHALL be left out. With no quiet session it SHALL print nothing and exit 0. It SHALL send nothing and change nothing.
+`agent-office quiet-sessions` SHALL print one JSON line per quiet session, in the service's order: `{"id", "label", "turn", "last_hook_ms", "held", "pages", "send_to", "message", "reason"}`. It SHALL read the list and leave out the session it runs in; when any are left it SHALL read again after 5 s and print only the sessions in both reads, as the second gave them. With none it SHALL print nothing and exit 0. It SHALL send nothing and change nothing.
 
 #### Scenario: Quiet session printed (`quiet_sessions_prints_one_line_each`)
 - **WHEN** a session with a desktop id owns an open page and has no `wait`
@@ -17,7 +17,11 @@
 
 #### Scenario: The caller (`quiet_sessions_leaves_out_the_caller`)
 - **WHEN** the only quiet session is the one named by `CLAUDE_CODE_SESSION_ID`
-- **THEN** it prints nothing
+- **THEN** it prints nothing after one read
+
+#### Scenario: No session of its own (`quiet_sessions_runs_without_a_session_id`)
+- **WHEN** it runs with no `CLAUDE_CODE_SESSION_ID` and one session is quiet
+- **THEN** that session is printed and the exit code is 0
 
 ### Requirement: Quiet Sessions Say When They Can't Be Messaged
 A line SHALL have `send_to` and `message` null and a `reason` when the session can't be messaged: `no_address` when it has no `host_ref` or the agent-host binding gives no address for it, else `moved_on` when `ref_moved_on` is true. Otherwise `reason` SHALL be null and both others set.

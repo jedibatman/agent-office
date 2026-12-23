@@ -25,6 +25,7 @@ None.
 - `session-tracking`: which sessions are quiet.
 - `agent-socket-api`: `GET /quiet-sessions`.
 - `cli`: the `quiet-sessions` command.
+- `service-lifecycle`: one more timing override for tests.
 - `claude-code-plugin`: the reconnect message, and the skill's two new parts.
 
 ## Impact

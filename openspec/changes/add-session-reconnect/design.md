@@ -41,7 +41,7 @@ You ask any desktop session. Passed over: the first session to start after a res
 
 ### D2: Any Open Page or Undelivered Answer (Owner, 12/23/2026)
 
-Reports and checks pages count while they aren't closed, since you can comment or send a message on them. An undelivered answer counts on any page, closed ones included. This widens decision 0002, which said "an open page and no wait". Passed over: only pages waiting on you.
+Reports count while they aren't closed, since you can comment or send a message on them. A checks page can't be closed, so it counts until it is deleted, finished or not. An undelivered answer counts on any page, closed ones included. This widens decision 0002, which said "an open page and no wait". Passed over: only pages waiting on you.
 
 The Work Status board alone never counts. It stays open for good, so its owner would be messaged at every reconnect.
 
@@ -59,11 +59,11 @@ The service knows pages, answers and waits. It doesn't know whether the app stil
 
 ### D6: Two Reads, 5 s Apart (Planning, 12/23/2026)
 
-A service restart drops every count to zero, and waits retry at most 1 s apart. A wait also stops for a moment each time it hands over an answer. The second read keeps both off the list. It is skipped when the first finds nothing.
+A service restart drops every count to zero, and waits retry at most 1 s apart, so the second read keeps them off the list. It is skipped when the first finds nothing. It doesn't cover a session acting on an answer, whose wait stays gone until it starts another: the app shows that session as working, and the sender skips it.
 
 ### D7: A Shared Desktop Id Goes to the Latest Session (Planning, 12/23/2026)
 
-After a clear, the old session's pages stay with an id nobody runs any more, and the desktop session now holds another conversation. Messaging it would spend a turn for nothing. The old session is listed with `moved_on`; its pages need publishing again from a live session, or deleting.
+After a clear, the old session's pages stay with an id nobody runs any more, and the desktop session now holds another conversation. Messaging it would spend a turn for nothing. The old session is listed with `moved_on`; the owner opens the desktop session to see whether its pages need publishing again or deleting.
 
 A `claude -p` run inside a desktop session shares its id too. If it was heard from last, its parent reads `moved_on` until the parent's next turn. That errs towards not sending.
 
@@ -73,13 +73,15 @@ The text lives in the Claude Code binding beside the hooks' texts, and the comma
 
 It asks only for what the skill already tells every session to do, so it needs no authority of its own.
 
+The message starts a turn, and the prompt hook hands held answers over in that same turn, already marked taken. So it tells the agent to act on them, whichever conversation it reached; an agent told only to start a wait and stop would drop them (plan review, 12/23/2026). It also says a wait from before a restart is gone, because the transcript still shows one being started.
+
 ### D9: No Lock Between Two Reconnects (Planning, 12/23/2026)
 
 If two sessions reconnect at once, a session may get two messages. The second finds a wait running and does nothing, at the cost of one short turn.
 
 ### D10: Success Is a Session That Left the List (Planning, 12/23/2026)
 
-"Delivered" only means a turn started. The sender runs the command again after about a minute: a session no longer printed is listening; one still printed as busy is working on its answers; any other didn't respond. It isn't messaged again.
+"Delivered" only means a turn started, and an error means the session wasn't reached. The sender runs the command again after about a minute. A session no longer printed is listening, or has nothing left to wait for (its only claim was an answer it has now taken). One printed as busy counts as working only when its `last_hook_ms` is later than in the first run, since a turn cut off by a restart reads busy too. Any other didn't respond. None is messaged again, "unconfirmed" ones included.
 
 ## Interfaces
 
@@ -100,10 +102,11 @@ If two sessions reconnect at once, a session may get two messages. The second fi
 - No title, label or reference in a log line, and none in the message.
 - The route takes the wait count after the store read, so a wait that connects in between leaves the session out.
 - The skill never has an agent start, unarchive or message a session twice, and never runs a reconnect unasked.
-- The receiving agent can't read the message as approval for anything.
+- The receiving agent can't read the message as approval for anything, and never drops answers delivered in the same turn.
 
 ## Risks / Trade-offs
 
+- **Finished checks pages keep a session on the list** until someone deletes them (D2). The skill already tells agents to.
 - **Which sessions the app reports as running just after it restarts isn't known.** On 12/21/2026 six were and seven weren't. If most aren't, a reconnect right after a restart reaches few, and the report says so. The hands-on check records it.
 - **The app's session tools are undocumented** and may be renamed. The skill names them and what they do. The command doesn't depend on them.
 - **Coverage starts low.** A session gets an address at its next turn, so older ones read `no_address` until you use them.
@@ -134,3 +137,4 @@ After the merge, on the installed release: ask a session to reconnect after the 
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 (12/23/2026) | Fresh plan reviewer, `864adad` | 4: the message could make a session drop answers handed over in the same turn; the TCP scenario expected a 404 the app shell never gives; the help-text test wasn't named; success could be misreported | All fixed, with 10 minor: checks pages, the `service-lifecycle` delta, a recipe for the two-read tests, the caller, the app's tool names, a skill pointer, stale waits, `moved_on` wording, D6's reason, `runtime.md` |

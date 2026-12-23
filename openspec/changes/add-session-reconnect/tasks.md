@@ -20,22 +20,22 @@ Review tier: T1 (one read, no schema change).
 
 Review tier: T2 (a wire route and the host seam).
 
-- [ ] 2.1 `crates/agent-office/src/service/agent_api.rs`: `GET /quiet-sessions`, with the wait count read after the store. Tests in `crates/agent-office/tests/service.rs`: `quiet_sessions_route_leaves_out_connected_waits`, `quiet_sessions_route_is_socket_only`, `quiet_sessions_route_logs_a_count_only`
-- [ ] 2.2 `crates/agent-office/src/host/mod.rs`, `host/claude_code/mod.rs` and a new `host/claude_code/reconnect.rs`: `message_address` and `reconnect_message`. Unit tests in `reconnect.rs`: `reconnect_message_names_only_the_session`, `reconnect_message_asks_for_nothing_else`, `reconnect_address_only_for_desktop_ids`; `crates/agent-office/tests/seam.rs` still passes
-- [ ] 2.3 `crates/agent-office/src/cli/quiet.rs` and `cli/mod.rs`: the `quiet-sessions` command, with `RECHECK` and its test override. Tests in `crates/agent-office/tests/cli.rs`: `quiet_sessions_prints_one_line_each`, `quiet_sessions_drops_one_that_starts_listening`, `quiet_sessions_prints_nothing_when_all_listen`, `quiet_sessions_leaves_out_the_caller`, `quiet_sessions_give_a_reason_without_an_address`
+- [ ] 2.1 `crates/agent-office/src/service/agent_api.rs`: `GET /quiet-sessions`, with the wait count read after the store, logged as `route="quiet_sessions" sessions=n`. Tests in `crates/agent-office/tests/service.rs`: `quiet_sessions_route_leaves_out_connected_waits`, `quiet_sessions_route_is_socket_only`, `quiet_sessions_route_logs_a_count_only`
+- [ ] 2.2 `crates/agent-office/src/host/mod.rs`, `host/claude_code/mod.rs` and a new `host/claude_code/reconnect.rs`: `message_address` and `reconnect_message`. Unit tests in `reconnect.rs`: `reconnect_message_names_only_the_session`, `reconnect_message_keeps_answers_and_asks_for_nothing_else`, `reconnect_address_only_for_desktop_ids`; `crates/agent-office/tests/seam.rs` still passes
+- [ ] 2.3 `crates/agent-office/src/cli/quiet.rs` and `cli/mod.rs`: the `quiet-sessions` command after `Answers`, with the help line "List the sessions with open pages or undelivered answers and no wait running", `RECHECK` and its override, and the caller's id from `host::session_from_env`. In `crates/agent-office/tests/cli.rs`, `cli()`, `spawn()` and the third command that drops `AGENT_OFFICE_RECONNECT_MS` drop `AGENT_OFFICE_RECHECK_MS` too; `help_text_is_unchanged` expects the new line and its wider column. Reads are counted by the route's log lines; the drop test sets the override to 3000 ms, waits for the first line, then connects with `svc.events_for`. Tests there: `quiet_sessions_prints_one_line_each`, `quiet_sessions_drops_one_that_starts_listening`, `quiet_sessions_prints_nothing_when_all_listen`, `quiet_sessions_leaves_out_the_caller`, `quiet_sessions_runs_without_a_session_id`, `quiet_sessions_give_a_reason_without_an_address`
 
 ## 3. Skill
 
 Review tier: T2 (instructions that agents act on).
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Keep a Wait Running, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_covers_the_reconnect_report`, `skill_covers_getting_a_reconnect_message`
+- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Unattended Reopen, so Keep a Wait Running's "next section" stays right, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_names_the_apps_session_tools`, `skill_covers_the_reconnect_report`, `skill_covers_getting_a_reconnect_message`
 
 ## 4. Docs
 
 Review tier: T1.
 
 - [ ] 4.1 `docs/architecture/concepts.md`: Reconnect beside Wake, in neutral terms. `docs/architecture/bindings/agent-host/README.md`: an optional capability, Session Messaging (a way for one Agent Session to start a turn in another by its reference; without it the owner restarts each wait by opening the session). `claude-code.md`: its term and row, saying that the app's session tools are undocumented
-- [ ] 4.2 `docs/architecture/flows.md`: a short Reconnect a Quiet Session flow. `security.md`: what the route lists, and why the message holds no text written by agents. `docs/guide.md`: how to ask for a reconnect, what the report means and what to do for sessions it couldn't reach. `docs/decisions/0002-wake-by-session-push.md`: a dated note that the first route is built here and that D2 widens its rule
+- [ ] 4.2 `docs/architecture/flows.md`: a short Reconnect a Quiet Session flow. `runtime.md`: the command in the process table, and the override beside the others. `security.md`: what the route lists, and why the message holds no text written by agents. `docs/guide.md`: how to ask for a reconnect, what the report means and what to do for sessions it couldn't reach. `docs/decisions/0002-wake-by-session-push.md`: a dated note that the first route is built here and that D2 widens its rule
 - [ ] 4.3 Test for the group: `sh scripts/docs/check-links.sh` passes
 
 ## 5. Acceptance
