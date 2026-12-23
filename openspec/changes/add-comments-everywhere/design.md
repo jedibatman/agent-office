@@ -113,7 +113,7 @@ An image with no caption takes no comment: pictures are skipped (owner, 12/17/20
 
 The browser reads these from the page's data. The text used where a name is missing is the text as drawn.
 
-A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is its text; for a table, its column names joined with `, `; for a diff, its first file's path. Any item with a blank name uses its text the same way, or, with none, its kind ("Result").
+A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is its text; for a table, its column names joined with `, `; for a diff, its first file's path. Any item with a blank name uses its text the same way: its first part that isn't blank, in the table's order. With none, its kind ("Result").
 
 How it is cut, counting characters as Unicode code points, never UTF-16 units:
 
