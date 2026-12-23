@@ -186,6 +186,7 @@ Each new test, and each new pin or case in an old one, was seen to fail first.
 - [x] 12.12 An open card, box or sheet doesn't print. Test: `open_comment_surfaces_do_not_print`.
 - [x] 12.13 Words only: what an older build does with a comment on an item (Global Constraints, Migration Plan), what a comment never sent says in the list (`web/src/answer/CommentIndex.vue`), and the 300-block page's record (6.4).
 - [x] 12.14 Run the service, web and design checks; commit "Fix what the branch review found".
+- [x] 12.15 What the confirmation of 12 found on the service side: the note's outside writes name merging a pull request and live changes, and "deleting" means files or data; a kept page goes once the owner writes again; the line about more held answers is dropped when one answer fits only without it. Tests: `run_note_says_only_a_submit_is_a_yes`, `skill_covers_comments_around_a_submit`, `run_drops_the_held_line_when_one_answer_fits_only_without_it`.
 
 ## Acceptance
 

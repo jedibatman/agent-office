@@ -437,8 +437,8 @@ fn run_says_when_more_answers_are_held() {
     assert!(!stdin.contains(MORE_HELD), "stdin: {stdin}");
 }
 
-#[test]
-fn run_given_one_answer_alone_says_the_others_are_held() {
+/// Runs with one answer too long to show and one of `units` UTF-16 units, and gives what the run read.
+fn stdin_beside_one_too_long(units: usize) -> String {
     let rig = Rig::new(&[]);
     rig.mode("exit0");
     let send = |client_id: &str, text: String| {
@@ -454,15 +454,27 @@ fn run_given_one_answer_alone_says_the_others_are_held() {
     };
     rig.block();
     let too_long = send("c1", "\u{1}".repeat(4_000));
-    // Fits beside the line saying more are held, but not once that line
-    // also names the answer too long to show.
-    let alone = send("c2", text_for_line_units(8_860));
+    let alone = send("c2", text_for_line_units(units));
     rig.unblock();
     rig.wait_started(1, START);
     let stdin = rig.fake_file("stdin");
     assert!(stdin.contains(&alone), "stdin: {stdin}");
     assert!(!stdin.contains(&too_long), "stdin: {stdin}");
+    stdin
+}
+
+#[test]
+fn run_given_one_answer_alone_says_the_others_are_held() {
+    // Fits beside the line saying more are held, but not once that line
+    // also names the answer too long to show.
+    let stdin = stdin_beside_one_too_long(8_860);
     assert!(stdin.ends_with(MORE_HELD), "stdin: {stdin}");
+}
+
+#[test]
+fn run_drops_the_held_line_when_one_answer_fits_only_without_it() {
+    let stdin = stdin_beside_one_too_long(8_900);
+    assert!(!stdin.contains(MORE_HELD), "stdin: {stdin}");
 }
 
 #[test]
@@ -987,11 +999,12 @@ fn run_note_says_an_ask_changes_nothing() {
 #[test]
 fn run_note_says_only_a_submit_is_a_yes() {
     for words in [
-        "Only a Submit (kind `answer`) is a yes to anything consequential, such as deleting, \
-         merging, or a paid or live change",
+        "Only a Submit (kind `answer`) is a yes to anything consequential, such as deleting files \
+         or data, merging, or a paid or live change",
         "a message or comment never is",
         "never closes a page that still waits for its Submit",
-        "Even after a Submit, leave outside writes",
+        "Even after a Submit, leave outside writes (pushes, pull requests and merging them, \
+         work-item or chat writes, paid, cloud or live changes)",
     ] {
         assert!(NOTE.contains(words), "{words:?} is not in the note: {NOTE}");
     }

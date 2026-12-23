@@ -272,7 +272,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 - **Schema stays at 11.** No migration, route or event. `data` and `anchor` stay JSON columns.
 - **Limits:** quote 500 characters, text 4,000, answer data and anchor 32 KiB each, a delivery 8 answers and 9,000 UTF-16 units. All unchanged.
-- **Compatibility:** a report comment without `item` is valid forever. An older build keeps every comment but knows nothing of `item`. It takes a comment on a report's summary words for one on the body: it highlights matching words there, or lists it as "Text not found". It shows no other comment on an item.
+- **Compatibility:** a report comment without `item` is valid forever. An older build keeps comments, apart from its 7-day pruning, but knows nothing of `item`. It takes a comment on a report's summary words for one on the body: it highlights matching words there, or lists it as "Text not found". It shows no other comment on an item.
 - **The report's DOM is untouched** by comments, as today. On other pages the layer adds nothing inside a marked part.
 - **CSP unchanged.** No inline style in `.blocks-page`, no new Trusted Types policy, no HTML sink. Quotes and names are text nodes.
 - **Tokens:** existing `--ao-*` only.

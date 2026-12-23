@@ -12,7 +12,7 @@ The skill SHALL say: take until none are held, and read the comments before acti
 
 #### Scenario: Around a Submit (`skill_covers_comments_around_a_submit`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `where you replied in a thread since the owner last wrote to you` and `deleting it deletes your reply`
+- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `where you replied in a thread since the owner last wrote to you`, `deleting it deletes your reply` and `Once they write again, delete it if it's done`
 
 ## MODIFIED Requirements
 

@@ -37,6 +37,10 @@ When a run claimed 8 answers, so more may be waiting, or left some out for not f
 - **WHEN** two answers are held, one too long to show, and the other fits the text beside the line
 - **THEN** the run gives that one, followed by the line
 
+#### Scenario: Fits only without the line (`run_drops_the_held_line_when_one_answer_fits_only_without_it`)
+- **WHEN** two answers are held, one too long to show, and the other fits the text only without the line
+- **THEN** the run gives that one, with no line
+
 ### Requirement: Submits and Asks Are Claimed First
 Opening a run SHALL claim, within the limit of 8, first the answers that aren't plain comments or messages in a plain comment's thread, then those of these that may start a run, then the ones riding along, each group in delivery order, and SHALL open none without an answer that may start one. The first group present is the run's lead. If the run's text can hold none of its lead, the run SHALL give the others back before it ends `failed`, so no failure counts against them.
 

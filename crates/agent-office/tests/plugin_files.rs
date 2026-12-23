@@ -756,6 +756,7 @@ fn skill_covers_comments_around_a_submit() {
             "close the old page and delete it at once, unless you must keep it for a reply",
             "where you replied in a thread since the owner last wrote to you",
             "deleting it deletes your reply",
+            "Once they write again, delete it if it's done",
             "goes before every reason here to delete",
             "except any to keep",
         ],
