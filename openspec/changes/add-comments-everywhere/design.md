@@ -302,7 +302,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ## Review Focus
 
 - **Picking.** No comment gesture may change a staged pick, and no pick gesture may be lost: the icons' margin, highlighted words in a label, a drag that starts in a label, a locked form.
-- **The run rules.** Riders never start a run, never crowd out a starter, and never take a failure meant for a starter.
+- **The run rules.** Riders never start a run, never crowd out a starter, and take no failure when the lead can't be shown. Once the run has its text, a failure counts for every answer in it, as before.
 - **Same rules on both sides.** The Rust and TypeScript item lists agree through the fixture.
 - **What an old comment lands on.** Never on the wrong words: strict across versions, strict on live text.
 - **Nothing moves by itself.** Repaints, the pill and markers never scroll, open or take focus.
