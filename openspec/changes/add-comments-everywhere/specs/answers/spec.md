@@ -57,6 +57,13 @@ An `Answer`-kind submit to a checks, work or report page SHALL be refused with `
 
 ## MODIFIED Requirements
 
+### Requirement: Claim Order and Session Scope
+A claim SHALL return at most the requested number of Held answers for pages the session owns, in delivery order (`seq`), except when a run is opened (unattended-reopen, "Submits and Asks Are Claimed First").
+
+#### Scenario: Claims come back in delivery order (`claim_orders_by_seq`)
+- **WHEN** several answers are held for one session and it claims them
+- **THEN** they are returned in the order they were submitted
+
 ### Requirement: Messages and Comments
 A `Message` SHALL carry `{text, thread?}` of at most 4,000 characters. A `Comment` SHALL carry `{text, ask?}`, `text` of at most 4,000 characters, and an anchor `{item?, part?, start?, end?, quote, code?}`. `quote` is the exact text you selected, or a whole item's name, at most 500 characters. `start` and `end` are offsets in UTF-16 code units into the part's text (or the report's) as the UI draws it; they are hints, and the service checks only that `start <= end`.
 

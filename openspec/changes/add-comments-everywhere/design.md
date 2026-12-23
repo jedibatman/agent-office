@@ -78,7 +78,7 @@ The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then 
 
 ### D9. Drafts Open as Text (Owner)
 
-An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent.
+An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today.
 
 ### D10. Either Side Resolves (Owner)
 
@@ -92,7 +92,7 @@ You or the agent can resolve a thread. Built in `add-comment-resolve`.
 ```
 
 - `item` says what it is on, and `part` which of its texts. `start` and `end` count UTF-16 units in that part's text as drawn.
-- Without `part`, `start` and `end` the comment is on the whole item, and `quote` is its name. All three are there, or none.
+- Without `part`, `start` and `end` the comment is on the whole item, and `quote` is its name. All three are there, or none. No optional field may be `null`.
 - `code`, on code and diff text, is where the selection starts: `{"line": 41}` in a code block, `{"file": "web/app.ts", "side": "new", "line": 12}` in a diff, plus `last` when it ends on a later line of the same side. A removed line counts on the old side, any other on the new.
 - On a report, no `item` means the report's body, and `{start, end, quote}` is required. That is today's shape, so stored comments and older agents carry on.
 
@@ -105,19 +105,27 @@ You or the agent can resolve a thread. Built in `add-comment-resolve`.
 | `{"kind": "section", "index", "heading"}` | plan | `heading`, `body` |
 | `{"kind": "draft", "id"}` | draft | `name`, `why`, `text` |
 | `{"kind": "input", "id"}` | blocks | `label`, `help`, `cells` (a `rows` input) |
-| `{"kind": "block", "id"}` or `{"kind": "block", "path": [2, 0]}` (no id: its position in each group, from the top) | blocks | by type: `body` (text, callout), `caption` and `cells` (table), `title` and `source` (code), `title` and `patch` (diff), `caption` (image), `title` (group) |
+| `{"kind": "block", "id"}` or `{"kind": "block", "type": "table", "path": [2, 0]}` (no id: its type, and its position in each group from the top) | blocks | by type: `body` (text, callout), `caption` and `cells` (table), `source` (code), `patch` (diff), `caption` (image), none (group) |
 | `{"kind": "step", "id"}` | checks | `name`, `detail` |
 | `{"kind": "result"}` | options, decisions, plan, draft, blocks | `heading`, `text`, `rows` |
 
-An image with no caption takes no comment: pictures are skipped (owner, 12/17/2026).
+An image with no caption takes no comment: pictures are skipped (owner, 12/17/2026). A code, diff or group title sits among controls, so its words can't be selected. It is still the block's name.
 
-A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is the first 80 characters of its text; for a table, its column names; for a diff, its first file.
+The browser reads these from the page's data. The text used where a name is missing is the text as drawn.
+
+A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is the first 80 characters of its text; for a table, its column names; for a diff, its first file. Any item with a blank name uses its text the same way, or, with none, its kind ("Result"). Every quote is cut to 500 characters.
 
 Passed over: an opaque key such as `a:cache/disk` (the agent reads this, and shouldn't need a legend), and offsets over the whole item (one added pro would move everything after it).
 
 ### D12. What the Service Checks
 
-The item exists in the version named, the part belongs to that kind and is present in that item, offsets run forwards, the quote isn't blank for an item, and `code` sits only on a block's `source` or `patch`. A bad one fails with `InvalidData` at `anchor.item`, `anchor.part`, `anchor.end`, `anchor.quote` or `anchor.code`.
+The item exists in the version named, the part belongs to that kind and is present in that item, offsets run forwards, the quote isn't blank for an item, and `code` sits only on a block's `source` or `patch`. A bad one fails with `InvalidData` at `anchor.item`, `anchor.part`, `anchor.end`, `anchor.quote` or `anchor.code`; an error anywhere inside `item` or `code` is reported at that field.
+
+What is stored is the JSON as sent, so its form is checked strictly, and each case is in the fixture's `refused` list:
+
+- `item` and `code` are objects, never arrays (`objects_only!`), with no unknown field. `summary` and `result` are empty struct variants, not unit ones, which would ignore extra fields.
+- A block has either `id`, or `type` and `path`, the latter only when the block there has no id and is of that type.
+- An explicit `null` is refused for every optional anchor field and for `ask` (the `present` helper).
 
 It does not check the quote or offsets against the text. The browser draws Markdown, so its text differs from the source. `step` and `result` live in state, which changes under you, so the service checks only their form and page type.
 
@@ -131,22 +139,30 @@ One fixture, `crates/ao-core/tests/fixtures/comment_items.json`, holds a page of
 
 ### D14. Run Starters
 
-A second predicate, `starts_sql!`, is `eligible_sql!` and not a rider. A rider is a plain comment, or a message whose thread is one, on a page Waiting on You. The waiting test becomes one macro, `waiting_sql!`, shared with `waiting_on_you`.
+Two questions are kept apart, because a Submit takes its page off Waiting on You the moment it is stored: what may start a run, and what goes first in one.
 
-- `CANDIDATES_SQL` uses `starts_sql!`. Its settle time then follows the newest starter.
-- `open_run` claims starters first, then riders, each in `seq` order, and opens nothing without a starter. Eight older comments can't crowd out the Submit that started the run.
-- `OpenedRun` says how many are starters. If the run's text can't hold any of them (a very long Submit), the runner releases the riders and ends the run `failed` as today, so the failure cap counts against the starter alone.
+- **Plain** (`plain_sql!`) is a comment without `ask`, or a message whose thread is one, whatever its page. `json_extract` gives NULL for a missing `ask`, so the test is `IS NOT 1`.
+- **May start** (`starts_sql!`) is `eligible_sql!`, and not both plain and on a page Waiting on You. `CANDIDATES_SQL` uses it, so its settle time follows the newest starter. `open_run` opens nothing without one.
+- **Goes first:** `open_run` claims what isn't plain, then plain ones that may start, then riders, each in `seq` order. Eight older comments can't crowd out the Submit that started the run.
+- **The waiting test** becomes one macro, `waiting_sql!`, shared with `waiting_on_you`. It depends only on the page alias `p` and reads state through a subquery, since `s` is the session in `CANDIDATES_SQL`.
+- **The lead** is the first of those three classes present. `OpenedRun.lead` says how many of the claimed answers are in it. If the run's text can hold none of them (a very long Submit), the runner releases the rest and ends the run `failed` as today. The failure cap then counts against the lead alone. The fallback to the first answer that fits alone looks at the lead only.
+- **The run's fixed note** (`NOTE`, `runner.rs`) says "Do what the answers below ask". It gains: for a comment with `"ask": true`, answer in its thread with `agent-office reply` and change nothing because of it. A resumed conversation may hold an older copy of the skill.
 - Hooks inside a run keep claiming by `eligible_sql!`, so riders reach the agent there too.
 
 A comment made on a version just replaced is `on_requested = 0` and never rides or starts, as any answer today. It is delivered when the session is next used.
 
 ### D15. One Comment Surface, Moved Out of the Report
 
-`ReportView`'s comment behaviour moves to `web/src/comment/CommentSurface.vue`, mounted once by `PageView` for every page type, outside `.answer-form` and `.blocks-page`. It covers a list of roots: the page's own DOM, and a report's shadow root. The move is its own task group with no behaviour change, and the existing tests are its gate.
+`ReportView`'s comment behaviour moves to `web/src/comment/CommentSurface.vue`, mounted once by `PageView` for every page type, outside `.answer-form` and `.blocks-page`. The move is its own task group with no behaviour change, and the existing tests are its gate.
+
+- **Roots:** the page's `article` (light DOM) on every type, and a report's shadow root as well. Marks (D16) say what counts in the article, so the message box and lists in it are never read. Group 4 has the report's root alone; group 5 adds the article.
+- **Place in the DOM:** inside the article, right after the form or the report and before the submit row, so markers keep their Tab order on reports.
+- **One layer,** placed from a zero-height `position: relative` anchor as today, and covering the article's box from group 5 on (the report's until then). Neither the article nor the report is positioned: that changed how Chromium paints charts (12/17/2026 D17). Everything in it is placed from the anchor.
+- **When it places again:** a resize of the article or a root, D20's mutations, and today's scroll, fold and font events. A banner that arrives above a commented summary is a mutation of the article.
 
 ### D16. Text Is Marked, Never Guessed
 
-Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is offered only when it starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
+Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
 
 - A selection that spans several parts is cut to its first part.
 - Item attributes hold a key. The surface looks the item up in the page's item list, so page text can't name one. A report's body is one part and its attributes are never read.
@@ -165,7 +181,7 @@ Components mark an item's element with `data-ao-item` and each element holding o
 | Outdated | the item exists and is drawn, its words are gone | the item's dashed marker, and the list |
 | Gone | the item isn't in the version shown | list only, "Outdated" |
 
-Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches by its heading, and by position among equal headings. A block without an id matches by position and type.
+Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches the only section with its heading, or, among several, the one at its index. A block without an id matches the block without an id at its path, of its type.
 
 On the version it was made on, published text keeps today's rule (at its offsets, else the nearest occurrence). Live text (steps, the result) uses the strict rule always, because it changes within a version. Comments with no item follow the same rules over the report's body.
 
@@ -175,11 +191,11 @@ One marker sits on an item's top edge at its right end, in the comment layer, fo
 
 ### D19. Clicks on Highlighted Words
 
-Clicking a highlight inside an option or its label opens the thread and never picks. The surface listens in the capture phase and stops that click. Links and controls still work. The rest of the card picks.
+Clicking a highlight inside an option or its label opens the thread and never picks. The surface listens in the capture phase, and prevents the default and stops the event, for every click of a double-click too: an option's name is in a label, which would pick by itself. Links and controls still work. The rest of the card picks.
 
 ### D20. Repainting
 
-A `MutationObserver` on the page's roots schedules one repaint per frame, which finds every thread's place in one walk per part. The layer is outside those roots, so it never triggers itself. Nothing is repainted or shown while a pointer is down in a selection. The highlight rules move to a stylesheet both the document and the report's shadow root load.
+A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Changes inside the comment surface itself are ignored. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
 
 ### D21. Keyboard
 
@@ -187,7 +203,9 @@ Each item's icons form a toolbar. In a question (or a `choice` or `multi` input)
 
 While the selection control shows and focus isn't in a control or box, Tab goes to it first. In the report this came from DOM order, which a form can't give.
 
-Closing a box opened from an icon returns focus to that icon.
+The 6 px margin belongs to the toolbar element, so a click on it reaches no label.
+
+Closing a box opened from an icon, Send included, returns focus to that icon.
 
 ### D22. The Ask Pill
 
@@ -196,6 +214,7 @@ One pill, in this order: replies unseen, then waiting.
 - **Unseen, all from Asks:** "The agent answered", or "The agent answered in N threads". Any other mix keeps "The agent replied" wording.
 - **Waiting:** a person's Ask thread that awaits the agent and has no unseen reply. "Waiting for the agent's answer", or "Waiting for N answers".
 - An Ask's reply is seen when its card is open or Show is pressed. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
+- If the pill goes while focus is on Show or Hide, focus moves to the thread's list row, without scrolling, as Show's does today.
 - Hide, on both Ask forms, hides the pill in this tab until a new Ask is sent or a new reply arrives.
 - An Ask that is set aside or not sent stops the wait. The list says why.
 
@@ -215,7 +234,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - **The report's DOM is untouched** by comments, as today. On other pages the layer adds nothing inside a marked part.
 - **CSP unchanged.** No inline style in `.blocks-page`, no new Trusted Types policy, no HTML sink. Quotes and names are text nodes.
 - **Tokens:** existing `--ao-*` only.
-- **Words:** "Comment", "Ask", "Comment on <name>", "Ask about <name>", "Send", "Reply", "Previous", "Next", "Hide", "Made on version N", "Outdated", "Not shown now", "Waiting for the agent's answer", "Waiting for N answers", "The agent answered", "The agent answered in N threads", "The agent answers here and changes nothing.", "Edit Text", "Show Text". "On version N" and "Text not found" go.
+- **Words:** "Comment", "Ask", "Comment on <name>", "Ask about <name>", "Send", "Reply", "Previous", "Next", "Hide", "Made on version N", "Outdated", "Not shown now", "Waiting for the agent's answer", "Waiting for N answers", "The agent answered", "The agent answered in N threads", "The agent answers here and changes nothing.", "Edit Text", "Show Text", "Show Rendered". "On version N" and "Text not found" go.
 - **Logs hold ids only.** No quote, item name or comment text.
 - **No absolute local paths; unsigned commits; the clean-room rule.**
 
@@ -236,12 +255,12 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 3: What Starts a Run
 
 - Consumes: `data_json.$.ask`, `$.thread`.
-- Produces: `starts_sql!`, `waiting_sql!`; `claim_starters_first` for `open_run`; `OpenedRun {run, claimed, starters: usize, cut_off}`, with `claimed[..starters]` the starters.
+- Produces: `plain_sql!`, `starts_sql!`, `waiting_sql!`; `claim_for_run`, used by `open_run` in place of `claim_in`; `OpenedRun {run, claimed, lead: usize, cut_off}`, with `claimed[..lead]` the lead.
 
 ### Group 4: The Comment Surface
 
 - Produces, in `web/src/comment/`: `anchor.ts`, `threads.ts` (from `comments.ts`), `layer.ts`, `finish.ts`, `highlight.css`, `CommentSurface.vue` and the moved `CommentControl`, `CommentBox`, `CommentLayer`, `CommentSheet`, `CommentStatus`, `ThreadCard`.
-- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body.
+- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body. Group 4 passes the report's shadow root, group 5 the article too.
 - `ReportView` keeps the report body and emits `root(node, host)` and `drawn`.
 
 ### Group 5: Items, Parts and Places
@@ -249,20 +268,20 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - Consumes: Group 1's fixture; Group 4's surface.
 - Produces, in `web/src/comment/items.ts`: `type Item`, `itemKey(item)`, `itemsOf(page): ItemInfo[]` with `ItemInfo {key, item, name, parts, live}`.
 - Produces, in `anchor.ts`: `Anchor` with `item?, part?, start?, end?, code?`; `placeOfThread(thread, items, roots, shown): Place`.
-- Produces, in `context.ts`: `provideComments`, `useCommentItem(() => item | undefined)` returning `{attrs, part(name)}`, both empty without a provider.
+- Produces, in `context.ts`: `provideComments`, and `useComments()` returning `{item(item): attrs, part(name): attrs}`, both giving nothing without a provider. They take the item each call, since several components draw items in a loop.
 
 ### Group 6: Icons, Ask and the Keyboard
 
 - Produces: `CommentTools.vue` (`{item, name}`), `roving.ts`; the surface's `start(verb, target, opener)`.
-- `CommentThread.ask: boolean`.
+- `CommentThread.ask: boolean` and `byPerson: boolean` (from `made_by_person`; an outbox item is yours).
 
 ### Group 7: Item Markers and the List
 
-- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`.
+- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`; `BlocksPage` exposes `reveal(key)`, which opens the folded groups around a block, reached through `PageView`'s body component.
 
 ### Group 8: Drafts as Text
 
-- Produces: `editing` in `Draft.vue` starting from the staged edit.
+- Produces: `Draft.vue` works out its open boxes from D9's rule, plus those you opened with Edit Text.
 
 ### Group 9: The Ask Pill
 
@@ -318,3 +337,5 @@ Task 0.1 checks again before any code, and the last group again before the pull 
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1, 12/23/2026 | Service side, fresh | 4: a Submit turned riders into starters, so older comments could still crowd it out; two unmodified requirements contradicted the claim order; a run's fixed note told the agent to do what an Ask asks; the anchor's form let arrays, extra fields and `null` through | D14 keeps "may start" and "goes first" apart, with a lead; Run Input and Claim Order modified; the note covers Asks; D12 lists the strict form |
+| 1, 12/23/2026 | Browser side, fresh | 7: a block without an id couldn't be matched by type; code, diff and group titles can't be selected; a triple-click was refused; tests that change weren't named; a sent draft edit opened a disabled box; the pill left focus nowhere and couldn't tell whose Ask it was; roots and the layer's place were undefined | D11, D15, D16, D17, D9 and D22 say each; tasks name the tests; seven more requirements modified |

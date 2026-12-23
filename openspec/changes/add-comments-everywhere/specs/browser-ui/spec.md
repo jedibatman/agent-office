@@ -4,7 +4,7 @@
 On every page type a finished selection in the agent's text of an item SHALL offer the comment control, and send a comment whose anchor names the item, the part, the offsets in the part's text and the quote. The items and parts are the service's (answers, "Comment Items and Parts"). A selection across parts SHALL be cut to its first part. Labels, tags, counters, controls, the page's title, the status line, Work Status rows, agent replies, pictures and your own text SHALL offer nothing.
 
 #### Scenario: Every type (`comment_on_selected_words_on_every_page_type`)
-- **WHEN** you select words in an option's con, a decision's risk, a plan section's body, a draft's text, a block's table cell, a checks step's detail and a report's summary, and comment on each
+- **WHEN** you select words in an option's con, a decision's risk, a plan section's body, a draft's text, a block's table cell, a checks step's detail and a report's summary, one of them by a triple-click, and comment on each
 - **THEN** `take` prints each comment with its item, part and quote, and the words are highlighted
 
 #### Scenario: The same items as the service (`items_match_the_shared_cases`)
@@ -43,7 +43,7 @@ Pressing an item's icon, or within 6 px of it, and clicking highlighted words SH
 
 #### Scenario: Highlighted words (`clicking_a_highlight_in_an_option_never_picks`)
 - **WHEN** an option's name and a word of its summary are commented on, and you click each, then the word beside it
-- **THEN** each highlight's card is pinned with nothing picked, and the last click picks the option
+- **THEN** each highlight's card is pinned with nothing picked, a double-click on the name picks nothing, and the last click picks the option
 
 #### Scenario: A drag in a label (`selecting_words_in_a_label_never_picks`)
 - **WHEN** you drag across an option's name and let go
@@ -61,7 +61,7 @@ Ask SHALL open the compose box headed "Ask", with its text box named "Ask" and t
 - **THEN** `take` prints both with `"ask":true`, and their cards and rows show the Ask tag
 
 ### Requirement: Comments Carry Across Versions
-A comment from another version SHALL sit on the version shown when its item and part are there and its quote is at its offsets, or exactly once, in that part; a whole-item comment while its item is there; a report comment by the same rule over the report. Its card SHALL say "Made on version N". A plan section matches by its heading, by position among equal ones; a block without an id by position and type. Live text SHALL follow this rule on its own version too.
+A comment from another version SHALL sit on the version shown when its item and part are there and its quote is at its offsets, or exactly once, in that part; a whole-item comment while its item is there; a report comment by the same rule over the report. Its card SHALL say "Made on version N". A plan section matches by its heading (among equal ones, at its index); a block without an id by position and type. Live text SHALL follow this rule on its own version too.
 
 #### Scenario: Its words are still there (`comment_carries_to_a_version_that_keeps_its_words`)
 - **WHEN** an option's con and its name are commented on, and the agent publishes a version that rewrites the option's summary and moves the option last
@@ -132,11 +132,11 @@ While a person's Ask on the page awaits the agent, the bottom pill SHALL say "Wa
 - **THEN** the pill goes, is back after the reload, goes again, and comes back with the answer
 
 ### Requirement: Drafts Open as Text
-An editable draft SHALL be shown as text, drawn as Markdown where it is Markdown, with an Edit Text button that opens the text box and moves focus into it, and Show Text to go back. It SHALL open in the box when it holds an edit you haven't sent. While the text shown is your edit rather than the agent's, it SHALL offer no comment on its words.
+An editable draft SHALL be shown as text, drawn as Markdown where it is Markdown, with Edit Text, which opens the text box with focus in it, and Show Text (Show Rendered for Markdown) to go back. It SHALL show the current text, your edit included, and open in the box only when the form isn't read-only and holds an edit you haven't sent. While the text shown is your edit rather than the agent's, it SHALL offer no comment on its words.
 
 #### Scenario: Text first (`draft_opens_as_text_with_edit_text`)
 - **WHEN** you open a plain draft, press Edit Text, change a word, and reload
-- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change
+- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; once submitted and reloaded, your text is shown as text
 
 #### Scenario: Your words aren't the agent's (`edited_draft_text_offers_no_comment`)
 - **WHEN** you edit a draft, press Show Text and select words in it
@@ -168,11 +168,11 @@ Once a comment is stored, its card SHALL offer Reply, which opens in the card a 
 - **THEN** the card has no Reply and then has one, and `take` prints the comment and then the message naming it as `thread`
 
 ### Requirement: Comments List Notes and Show
-The index row of a comment made on another version SHALL say "Version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its words are in; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
+The index row of a comment made on another version SHALL say "Made on version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its words are in; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
 
 #### Scenario: Listed, not highlighted (`older_version_comment_is_listed_not_highlighted`)
 - **WHEN** you comment on version 1 of a report and the agent publishes version 2 without the quoted text, and you press Show on its row
-- **THEN** no highlight is painted for it, its row says "Version 1" and "Outdated", and its card opens pinned beside the row with its thread
+- **THEN** no highlight is painted for it, its row says "Made on version 1" and "Outdated", and its card opens pinned beside the row with its thread
 
 #### Scenario: Not before the report is drawn (`index_says_outdated_only_once_the_page_is_drawn`)
 - **WHEN** a report with code and a comment on its text is opened while its colours are held back, and then let through
@@ -214,6 +214,100 @@ A selection that is collapsed, only white space, not starting and ending in comm
 - **WHEN** you select the page title, and a stretch of white space between two paragraphs of the report
 - **THEN** no control is offered either time
 
+### Requirement: What Clears the Pill
+Show SHALL scroll the oldest waiting reply into view (at least half, or its end if taller than the window) and focus its thread (for a comment, see "Comment Threads and the Reply Pill"). A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once none is waiting and no Ask awaits. If it goes while focus is in it, focus SHALL move to that thread, without scrolling. Only your own input SHALL scroll or move focus.
+
+#### Scenario: Show (`show_scrolls_to_thread_and_focuses_it`)
+- **WHEN** the pill shows for a reply out of view and you press Show
+- **THEN** the thread is in view, focus is on the thread, and the pill is gone
+
+#### Scenario: A tall thread (`show_brings_the_waiting_reply_into_view_in_a_tall_thread`)
+- **WHEN** a reply waits at the end of a thread taller than the window and you press Show
+- **THEN** at least half the waiting reply is in view and focus is on its thread
+
+#### Scenario: Focus on Hide (`ask_pill_gives_focus_to_the_thread_when_it_goes`)
+- **WHEN** focus is on the waiting pill's Hide and the agent sets the Ask aside, and, on another Ask, you press Hide from the keyboard
+- **THEN** each time the pill goes, focus is on that Ask's list row, and nothing scrolls
+
+#### Scenario: Scrolling there yourself (`pill_goes_when_thread_scrolled_into_view`)
+- **WHEN** the pill shows and you scroll until the reply is in view
+- **THEN** the pill goes away without being pressed, and focus is where you left it
+
+### Requirement: Compose Box in Place
+Pressing Comment SHALL open a compact compose box in place of the control, anchored under the selection's end on Elevation 3 and kept inside the window, with focus in its text box. It SHALL hold the quote on one line, cut with "…" to fit, a text box named "Comment" (or "Ask"), a counter of the 4,000-character limit, Cancel and Send, and the hint "Enter to send, Shift with Enter for a new line", which describes the text box.
+
+#### Scenario: Write and send in place (`compose_box_opens_in_place_and_enter_sends`)
+- **WHEN** you select a sentence, press Comment, type "One", press Shift+Enter, type "two" and press Enter
+- **THEN** the box sat under the selection's end showing the quote and the hint, focus was in its text box, one comment was sent whose text is "One" and "two" on two lines, and the box is gone
+
+### Requirement: Focus When a Comment Surface Closes
+Closing the compose box SHALL return focus to where it was before Comment was pressed, or to the text, as Keyboard Comment Returns to the Text says, and always to an item's icon that opened it. Closing a reply box SHALL return it to its card's Reply, and closing a pinned card to its marker when focus was in the card.
+
+#### Scenario: Focus back from the compose box (`compose_box_cancel_and_escape_send_nothing`)
+- **WHEN** Escape closes a compose box opened while focus was on Message, and then one opened from Comment's own button
+- **THEN** focus is back on Message the first time, and on Comment, with the selection back, the second
+
+### Requirement: Rings and Markers Stay on the Comment's Text
+Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the page's column. A marker that draws nothing SHALL let the pointer through, and no marker SHALL cover the middle of the next character, except one kept down at the layer's top edge.
+
+#### Scenario: Clipped to a scrolled code view (`markers_clip_to_a_scrolled_code_view`)
+- **WHEN** a comment sits on the end of a long line in a code view that scrolls sideways, and the view is scrolled to its start and then to its end
+- **THEN** at the start no ring box lies outside the view's box and the marker is hidden; at the end the marker shows within 4 px of the highlight's end
+
+#### Scenario: A press beside a highlight selects (`selection_from_just_after_a_highlight_finishes`)
+- **WHEN** you drag from the middle of the first letter after a highlight, once with its marker idle and once with its card pinned
+- **THEN** both times the text is selected and the Comment control shows
+
+#### Scenario: No ring over a chart (`ring_skips_a_chart_host`)
+- **WHEN** the pointer rests on a comment that quotes text before and after a chart
+- **THEN** no ring box intersects the chart host's box
+
+### Requirement: Comment Layer Beside the Report
+Markers, rings, the Comment control, the compose box and thread cards SHALL be drawn outside the report's shadow root, so they change neither its DOM nor its text. Markers and rings SHALL follow the text when the report's layout changes (resize, folds, Split, a new fill, recolouring, a chart redrawn from live state, a font that loads late, a banner arriving above it), without moving the page.
+
+#### Scenario: Report DOM untouched (`comment_layer_leaves_the_report_dom_alone`)
+- **WHEN** a Markdown report with no code and three comments is drawn, each card is opened and pinned in turn, and one is replied to
+- **THEN** a mutation observer on the report's shadow root records no change, and the anchor walker's text is unchanged
+
+#### Scenario: Markers follow the text (`markers_follow_the_text_on_resize`)
+- **WHEN** the window is narrowed so a highlighted phrase rewraps, a folded code view holding another highlight is opened, and a live state patch redraws a chart above a third highlight with more rows in its open table, changing its height
+- **THEN** each marker stays within 4 px of the end of its highlight's last line box, and the page's scroll position is unchanged
+
+#### Scenario: A banner arrives (`markers_follow_a_banner_that_arrives`)
+- **WHEN** a checks page's summary and a step hold comments, and the page starts an unattended run, whose banner shows above them
+- **THEN** each marker and ring stays on its text within 1 px
+
+#### Scenario: Rings follow a late font (`rings_follow_a_late_font`)
+- **WHEN** a pinned comment's text grows, as a late web font would make it, with the report's height held so nothing is resized, and the document's fonts report `loadingdone`
+- **THEN** the ring lies on the text's new line box within 1 px
+
+### Requirement: Comment Anchors Over Code
+Comment anchor offsets and quotes SHALL count only the code's own text, which SHALL be exactly the fence's text as drawn before code views existed. Line numbers, file headers, Copy, Show All, Split, collapse toggles, "unchanged lines" markers and Split's second copy of context lines SHALL be left out. A selection that starts or ends in them SHALL offer no Comment control. A comment highlight that touches folded lines or a collapsed file SHALL open that view or file.
+
+#### Scenario: Offsets skip the view's parts (`anchor_offsets_skip_code_view_parts`)
+- **WHEN** a report has a paragraph, a 45-line fence drawn as a folded code view, then another paragraph, and the second paragraph's first word is anchored
+- **THEN** its `start` equals the length of the first paragraph's text plus the fence's text, and `rangeOf` of that anchor selects the same word
+
+#### Scenario: An old anchor still lands (`comment_anchor_on_report_code_keeps_its_offsets`)
+- **WHEN** a comment made with offsets and a quote computed over a report's plain fence text, as it was drawn before code views existed, is shown on that report
+- **THEN** the text at its offsets equals its quote, and the highlight covers exactly that text
+
+#### Scenario: A diff keeps offsets (`diff_in_report_keeps_comment_offsets`)
+- **WHEN** a comment anchored on an added line of a report's ` ```diff ` fence, by its offsets over the plain fence text, is shown, and the file is switched to Split and back
+- **THEN** the highlight covers exactly that text each time
+
+#### Scenario: No comment on controls (`selection_in_code_controls_offers_no_comment`)
+- **WHEN** a selection in a report ends on a code view's Copy button, or starts on a diff's "unchanged lines" marker
+- **THEN** no Comment control is offered
+
+#### Scenario: Highlights skip the view's parts (`comment_highlight_skips_code_view_parts`)
+- **WHEN** `web/src/comment/highlight.css` is read
+- **THEN** `[data-ao-ui]` and its descendants set `::highlight(ao-comment)` and `::highlight(ao-comment-pinned)` `background-color: transparent`, as chart hosts do
+
+#### Scenario: A comment opens folded code (`comment_on_folded_code_unfolds_its_view`)
+- **WHEN** a report whose comments sit on line 30 of a folded 45-line fence and on a line of the sixth file of a seven-file ` ```diff ` fence is opened
+- **THEN** the code view shows all its lines with its toggle reading "Show first 20 lines", the sixth file is open, and each highlight covers its quoted text
+
 ### Requirement: Comment Highlight States
 A comment that sits on words of the version shown SHALL be highlighted in `highlight` with `ink` text. The pointer over it SHALL draw a 2 px `waiting` ring around its line boxes; while its card is pinned it SHALL also be underlined in `ink`, so hover and pinned read apart. A comment awaiting the agent SHALL carry a clock marker at its end in `waiting`, and one with an unseen reply an accent dot in `primary`. A comment the outbox gave up on SHALL not be highlighted.
 
@@ -223,7 +317,7 @@ A comment that sits on words of the version shown SHALL be highlighted in `highl
 
 #### Scenario: Hover and pinned differ (`hover_rings_and_pinned_underlines`)
 - **WHEN** the pointer rests on one highlight while another's card is pinned
-- **THEN** the first shows the ring and is not in `ao-comment-pinned`, the second shows the ring and is in `ao-comment-pinned`, and `report.css` underlines `::highlight(ao-comment-pinned)` in `ink`
+- **THEN** the first shows the ring and is not in `ao-comment-pinned`, the second shows the ring and is in `ao-comment-pinned`, and `highlight.css` underlines `::highlight(ao-comment-pinned)` in `ink`
 
 ### Requirement: Thread Card on Hover
 Resting the pointer on a highlight, or keyboard focus on its marker, SHALL show its thread in a floating preview card on Elevation 3: "On" and the quote on one line, your comment, the agent's replies (marked Agent, drawn as Markdown) and your reply-backs in the order made, Reply once the comment is stored, and a pin button named "Pin thread". It SHALL sit below the highlight's last line, or above its first when there is more room there, never over the highlight.
