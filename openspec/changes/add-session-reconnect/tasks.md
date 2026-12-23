@@ -40,7 +40,7 @@ Review tier: T1.
 
 ## 5. Acceptance
 
-- [ ] 5.1 Run and record in `design.md`:
+- [x] 5.1 Run and record in `design.md`:
   - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
   - `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, then `cargo build`
   - `pnpm --dir web e2e` (nothing in `web/` changes; it guards the service)

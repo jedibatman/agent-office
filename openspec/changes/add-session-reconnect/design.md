@@ -129,7 +129,7 @@ On 12/23/2026, on `1a95c0cb` plus this plan: `cargo fmt --check` and `cargo clip
 
 ## Acceptance
 
-Filled in by task 5.1.
+On 12/23/2026, at `7ffc348e`: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean; `cargo test` 956 passed, 3 ignored; web typecheck and build clean, 463 unit tests passed; e2e 384 passed, run in two halves; docs links and strict validation pass. An earlier run at `cfc96a22`, with the machine overloaded, missed one web speed test by 0.17 s (2.17 s against 2 s); it passed in this run, and nothing in `web/` changed.
 
 ## Hands-On Check
 
