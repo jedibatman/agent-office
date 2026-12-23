@@ -562,3 +562,13 @@ How the top bar, page header and page list fit windows from 320 px wide.
 | D5 | The Overflow Test Covers Every Top-Level View, and Can't Be Fooled by Clipping |
 | D6 | The Reconnecting Status Shows as an Icon Below 49 Rem (Owner, 12/23/2026) |
 | D7 | Below 48 Rem a Page List Row Stacks (Owner, 12/23/2026) |
+
+### [`fix-deleted-page-still-listed`](../../openspec/changes/archive/2026-12-23-fix-deleted-page-still-listed/design.md)
+
+Why a page deleted from its header could show on the list, and how it leaves at once.
+
+| Number | Decision |
+|---|---|
+| D1 | The Deleted Page Is Never on the List You Land On (Owner, 12/23/2026) |
+| D2 | The Tab Drops the Page From Its Own Copy of the List When the Service Confirms |
+| D3 | A Listing Read From Before the Delete Can't Bring the Page Back |
