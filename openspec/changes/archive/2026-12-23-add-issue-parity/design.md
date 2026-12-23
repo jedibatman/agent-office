@@ -144,3 +144,12 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 - `sh scripts/docs/test.sh`: all passed. `sh scripts/docs/check-links.sh`: no broken link.
 - `openspec validate add-issue-parity --strict`: valid. `openspec instructions proposal` shows the new rule. `git grep -n 'one place status lives' -- AGENTS.md docs` prints nothing.
 - Seven deliberate breaks each failed the expected test: an area missing from one form, a required field made optional, a renamed id, a capability unmapped, a capability mapped twice, blank issues on, and a renamed PR heading.
+
+## After the Merge (12/23/2026)
+
+- **Merged** in [pull request 23](https://github.com/jedibatman/agent-office/pull/23) (`1a95c0cb`). The labels `planned` and `in progress` were created and read back.
+- **Release:** the merge's run was cancelled before it started, because GitHub had no macOS runner free. Nothing was published, so the release comes with the next merge.
+- **The New Issue page,** seen signed in as the owner, without filing an issue: it offers Bug Report, Request, a "Maintainers only" blank issue, GitHub's own "Report a security vulnerability" and our "Report a security problem". Both forms show their fields, required marks and label. A link fills in text fields (`version`, `problem`). `area=Not sure` in a link didn't select that area.
+- **Two flaws, fixed in a follow-up** (owner, 12/23/2026), which amends D2 and D6:
+  - Request opened with Area set to Browser UI, while Bug Report opened with None, though the two fields differ only in their help text. The cause wasn't found. Both forms now set `default` to Not sure, and the test checks it.
+  - Security reporting was listed twice, because GitHub lists it itself while private vulnerability reporting is on. `config.yml` no longer has a contact link, and the test checks that.
