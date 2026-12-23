@@ -35,7 +35,7 @@ Every item SHALL carry two icon buttons inside its top right corner, named "Comm
 - **THEN** every item's icons show, each at least 40 px square
 
 #### Scenario: Nothing under them (`nothing_lies_under_the_item_icons`)
-- **WHEN** at 1280, 600 and 375 px, you click a link, and then a highlighted word, that ends the first line of a summary and of a text block, and a highlighted table header
+- **WHEN** at 1280, 600, 375 and 320 px, with a mouse and on touch, you click a link, and then a highlighted word, that ends the first line of a summary and of a text block, and a highlighted table header
 - **THEN** each link opens, each highlight pins its thread, and no compose box opens
 
 ### Requirement: Commenting Never Picks

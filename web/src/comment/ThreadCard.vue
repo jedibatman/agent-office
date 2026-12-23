@@ -33,11 +33,13 @@ import type { Box } from './layer'
 // sheet is the dialog, named as the pinned card would be, and holds the close
 // button.
 //
-// Pinned from an item's marker that stands for several threads (`step`), it
-// starts with which one this is and Previous and Next, which show another in
-// the same card (add-comments-everywhere D18). They stay for as long as the
-// card is open, and are never `disabled`, so what the agent does to the other
-// threads can't take focus from them.
+// Pinned from an item's marker that stands for several threads (`step`), the
+// quote's line also says which one this is, with Previous and Next, which show
+// another in the same card (add-comments-everywhere D18). They can come while
+// the card is open, when the agent makes another thread Outdated, so that line
+// is as tall without them and the quote, cut to one line, gives them the room:
+// nothing under it moves. They stay for as long as the card is open, and are
+// never `disabled`, so what the agent does can't take focus from them.
 //
 // Reply shows once a comment of yours is stored, beside its state until the
 // agent has replied; an agent's comment has the state alone, since the
@@ -244,16 +246,25 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
     @pointerenter="emit('enter')"
     @pointerleave="emit('leave')"
   >
-    <div v-if="steps && step" class="thread-card-steps">
-      <span class="muted" aria-live="polite">{{ step.at }} of {{ step.of }}</span>
-      <button type="button" :aria-disabled="step.at <= 1 ? 'true' : undefined" @click="onStep(-1)">Previous</button>
-      <button type="button" :aria-disabled="step.at >= step.of ? 'true' : undefined" @click="onStep(1)">Next</button>
-    </div>
-    <section v-for="t in threads" :key="t.clientId" class="thread-card-thread">
+    <!-- A pinned card keeps its one section as it steps, and so focus on Previous or Next. -->
+    <section v-for="t in threads" :key="pinned ? 'pinned' : t.clientId" class="thread-card-thread">
       <div class="thread-card-head">
         <p class="thread-card-quote" :title="t.anchor.quote">
           <span class="thread-card-on">On</span> “{{ t.anchor.quote }}”
         </p>
+        <div v-if="steps && step" class="thread-card-steps">
+          <span class="muted" aria-live="polite">{{ step.at }} of {{ step.of }}</span>
+          <Tip text="Previous">
+            <button type="button" class="icon-button previous" aria-label="Previous" :aria-disabled="step.at <= 1 ? 'true' : undefined" @click="onStep(-1)">
+              <Icon name="expand" />
+            </button>
+          </Tip>
+          <Tip text="Next">
+            <button type="button" class="icon-button" aria-label="Next" :aria-disabled="step.at >= step.of ? 'true' : undefined" @click="onStep(1)">
+              <Icon name="expand" />
+            </button>
+          </Tip>
+        </div>
         <!-- In the bottom sheet, the sheet is the dialog and holds the close button. -->
         <Tip v-if="!sheet" :text="pinned ? 'Close thread' : 'Pin thread'">
           <button
@@ -301,6 +312,7 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
         <template v-if="takesReply(t)">
           <CommentBox
             v-if="pinned && replying"
+            :key="t.clientId"
             v-model="replyText"
             quote=""
             label="Reply"

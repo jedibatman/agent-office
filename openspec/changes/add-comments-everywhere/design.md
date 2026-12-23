@@ -207,6 +207,7 @@ As built (group 7):
 - The summary, a step and a text block have no room on their top edge: it is 2 px above their words and 10 px or less below the line before. Their marker stands beside the icons, on the first line, in 32 px always kept there.
 - A highlight's marker never moves for an item's. The item's slides left along the edge, or up or down beside the icons.
 - `app.css` gives each kind of item its height (`--comment-marker-top`), next to where it puts the icons; `CommentLayer.vue` reads it.
+- The count, Previous and Next (icon buttons) are on the line of the quote and Close, 32 px high with or without them. A new version can bring them to an open card, and must move nothing in it. "Made on version N", which comes the same way, is cut short on its line and never wraps.
 - Previous and Next stay for as long as the card is open, and the card is keyed by the thread it was opened for, so stepping, or a thread leaving the marker, keeps focus.
 - A marker with focus that goes, as when its words become Outdated, hands focus to its thread's new marker or row, without scrolling.
 

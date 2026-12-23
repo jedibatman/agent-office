@@ -100,6 +100,10 @@ Review tier: T1 (drawing over existing state).
   - `ThreadCard.vue` marks a comment an agent made with the Agent tag, not "You". Test: `no_reply_on_an_agents_comment` checks it.
   - A text that opens with code or a table inside a list or a quote starts below the icons. Test: `code_in_a_list_starts_below_the_icons`, which also checks that code later in a text isn't pushed down.
   - A long unbroken word in a summary wraps. Test: `long_word_in_a_summary_wraps`; `laptop_layout_unchanged` passes unchanged.
+- [x] 7.6 From review:
+  - The count, Previous and Next move to the quote's line, so an open card doesn't grow when a new version brings them. Test: `open_card_stays_put_when_its_item_gains_a_thread`, at 1280, 375 and 320 px.
+  - At 320 px on touch nothing lies under the icons: a diff's header takes two lines in a narrow window, and a wrapped heading in Markdown has lines as tall as its letters. Test: `nothing_lies_under_the_item_icons` at 320 px and on touch, `narrow_diff_header_keeps_its_path`.
+  - `item_marker_steps_through_its_threads` checks an unseen reply; `refused_whole_item_comment_draws_no_marker`.
 
 ## 8. Drafts Open as Text
 

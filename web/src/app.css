@@ -1380,6 +1380,11 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /* Fences are code views (code/code.css); inline code spans keep this. */
+/* As tall as their letters, so a wrapped one's lines don't run into each other or into the item icons beside them. */
+.md :is(h1, h2) {
+  line-height: 1.25;
+}
+
 .md :not(pre) > code {
   font-size: 0.9em;
 }
@@ -1798,6 +1803,26 @@ button.comment-index-dismiss:hover:not(:disabled) {
   clear: right;
 }
 
+/* In a narrow window a diff's header has no room for its path, buttons and these on one line: the path takes theirs, and the rest the next. */
+@media (width < 29rem) {
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 0 var(--ao-spacing-xs) var(--ao-spacing-xs);
+  }
+
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-toggle {
+    flex: none;
+    width: calc(100% - var(--comment-tools-room));
+    margin: var(--ao-spacing-xs) var(--comment-tools-room) var(--ao-spacing-xs) 0;
+  }
+
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-counts {
+    flex: 1;
+    padding-left: var(--ao-spacing-xs);
+  }
+}
+
 /* Where the main pointer can't hover they always show, each a full touch target. */
 @media (hover: none) {
   [data-ao-item] {
@@ -1852,6 +1877,12 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
   .block:is([data-type='code'], [data-type='diff']) > .comment-tools {
     top: 1px;
+  }
+
+  @media (width < 29rem) {
+    [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-toggle {
+      margin-block: var(--ao-spacing-sm);
+    }
   }
 
   /* An item with no head is at least as tall as they are, and a picture starts below them. */
@@ -2037,10 +2068,12 @@ button.comment-index-dismiss:hover:not(:disabled) {
   border-top: 1px solid var(--ao-line);
 }
 
+/* As tall as its buttons, with or without them. */
 .thread-card-head {
   display: flex;
   align-items: center;
   gap: var(--ao-spacing-sm);
+  min-height: 32px;
 }
 
 /* "On" and the quote, on one line, cut with "…"; the whole quote is its title. */
@@ -2111,23 +2144,27 @@ button.thread-card-dismiss {
   font-size: 13px;
 }
 
-/* Which of an item's threads this is, with Previous and Next at the right. */
+/* Which of an item's threads this is, with Previous and Next, on the quote's line. */
 .thread-card-steps {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--ao-spacing-xs);
-  margin-bottom: var(--ao-spacing-xs);
   font-size: 13px;
+  white-space: nowrap;
 }
 
-.thread-card-steps > span {
-  flex: 1;
+.thread-card-steps .previous .icon {
+  transform: rotate(180deg);
 }
 
-.thread-card-steps button {
-  min-height: 24px;
-  padding: 0 var(--ao-spacing-sm);
-  font-size: 13px;
+/* Cut short rather than wrapped: it can come while the card is open, and moves nothing. */
+.thread-card-made {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The reply box, in the card's flow. */

@@ -526,13 +526,15 @@ const CORNERS: Record<string, { type: string; data: unknown; state?: unknown }> 
   },
 }
 
-test('nothing_lies_under_the_item_icons', async ({ page, context }) => {
+for (const touch of [false, true]) test(`nothing_lies_under_the_item_icons${touch ? ' on touch' : ''}`, async ({ browser }) => {
   test.setTimeout(120_000)
+  const context = await browser.newContext({ hasTouch: touch, isMobile: touch })
+  const page = await context.newPage()
   await context.route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Linked</title>' }))
   for (const [id, { type, data, state }] of Object.entries(CORNERS)) await publish(svc, id, type, `Page ${id}`, data, state)
   await pair(page, svc, '/pages/links')
 
-  for (const width of [1280, 600, 375]) {
+  for (const width of [1280, 600, 375, 320]) {
     await page.setViewportSize({ width, height: 900 })
     for (const id of Object.keys(CORNERS)) {
       await page.goto(`${svc.origin}/pages/${id}`)
@@ -574,6 +576,24 @@ test('nothing_lies_under_the_item_icons', async ({ page, context }) => {
     }
     await page.evaluate(() => document.getSelection()?.removeAllRanges())
   }
+  await context.close()
+})
+
+test('narrow_diff_header_keeps_its_path', async ({ page }) => {
+  await publish(svc, 'path', 'blocks', 'Path', {
+    blocks: [{ type: 'diff', patch: 'diff --git a/src/x.ts b/src/x.ts\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2\n' }],
+  })
+  await pair(page, svc, '/pages/path')
+  await page.setViewportSize({ width: 320, height: 900 })
+  const head = article(page).locator('.diff-head')
+  await expect(head.locator('.diff-path')).toHaveText(/src\/x\.ts/)
+  // The whole path reads, on the icons' line; the counts and buttons are on the next.
+  expect(await head.locator('.diff-path').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  const [path, copy, tools] = [await head.locator('.diff-path').boundingBox(), await head.locator('.code-copy').boundingBox(), await article(page).locator('.block .comment-tools').boundingBox()]
+  if (!path || !copy || !tools) throw new Error('not drawn')
+  expect(copy.y).toBeGreaterThanOrEqual(tools.y + tools.height - 0.5)
+  expect(path.y + path.height).toBeLessThanOrEqual(copy.y)
+  expect(copy.x + copy.width).toBeLessThanOrEqual(320 - 24)
 })
 
 test('item_icons_skip_what_takes_no_comment', async ({ page }) => {
@@ -1401,6 +1421,12 @@ test('item_marker_steps_through_its_threads', async ({ page }) => {
   await expect(rows(page).locator('.comment-index-text')).toHaveText(['On all of it', 'On its name', 'Who runs it?'])
   expect(await page.locator('.comment-layer button').evaluateAll((all) => all.map((b) => b.className.split(' ')[0]))).toEqual(['item-marker', 'comment-marker'])
 
+  // The agent answers one: the marker says so before anything else.
+  await reply(svc, 'step', whole, 'Yes, it is.')
+  await expect(mark).toHaveAttribute('data-mark', 'unseen')
+  await expect(mark).toHaveAccessibleName('Comment: On Disk, 2 comments, Replied, Not Delivered, new reply')
+  await expect(mark.locator('.comment-dot')).toBeVisible()
+
   // Focus shows both; a press pins the first.
   await mark.focus()
   await expect(page.locator('[data-card="preview"] .thread-card-thread')).toHaveCount(2)
@@ -1441,6 +1467,92 @@ test('item_marker_steps_through_its_threads', async ({ page }) => {
   await expect(card).toHaveCount(0)
   await expect(mark).toBeFocused()
   await expect(page.locator('[data-card="preview"]')).toHaveCount(0)
+})
+
+for (const width of [1280, 375, 320]) {
+  test(`open_card_stays_put_when_its_item_gains_a_thread at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await publish(svc, 'put', 'options', 'Put', CACHE)
+    await pair(page, svc, '/pages/put')
+    await expect(option(page, 'On Disk')).toBeVisible()
+    await commentAt(page, 'put', 1, on(DISK, 'cons', 'clean-up job', 8), 'Who runs it?')
+    // Asked about the whole option: on one line with its tag, its time and, soon, its version. The name is a long one.
+    await page.evaluate(
+      async ([item, quote]) => {
+        const body = { kind: 'comment', version: 1, client_id: '01J00000000000000000000000', data: { text: 'Is it the default?', ask: true }, anchor: { item, quote } }
+        const headers = { 'X-Agent-Office': '1', 'Content-Type': 'application/json' }
+        const out = await fetch('/api/pages/put/answers', { method: 'POST', headers, body: JSON.stringify(body) })
+        if (!out.ok) throw new Error(`${out.status} ${await out.text()}`)
+      },
+      [DISK, title] as const,
+    )
+    const mark = page.locator('.item-marker')
+    await expect(mark).toHaveCount(1)
+    const card = pinnedCard(page)
+    const surface = width < 896 ? page.locator('.comment-sheet') : card
+    const [close, replies, box] = [surface.getByRole('button', { name: /^Close/ }), card.getByRole('button', { name: 'Reply', exact: true }), card.getByRole('textbox', { name: 'Reply' })]
+    const quote = card.locator('.thread-card-quote')
+    const next = card.getByRole('button', { name: 'Next' })
+    /** Where each part of the open card is, on the page, once it is no longer growing in. */
+    const places = async (parts: Locator[]) => {
+      await surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+      return Promise.all(parts.map((part) => part.evaluate((el) => (({ x, y, width: w, height: h }) => [x + scrollX, y + scrollY, w, h])(el.getBoundingClientRect()))))
+    }
+
+    // With Reply showing.
+    await mark.click()
+    await expect(card).toContainText('Is it the default?')
+    await expect(next).toHaveCount(0)
+    const parts = [close, replies, card.locator('.thread-card-text').first()]
+    const before = await places(parts)
+    const quoteHeight = (await places([quote]))[0]?.[3]
+    await publish(svc, 'put', 'options', 'Put', rewritten)
+    await expect(next).toBeVisible()
+    await expect(card).toContainText('Made on version 1')
+    expect(await places(parts)).toEqual(before)
+    expect((await places([quote]))[0]?.[3]).toBe(quoteHeight)
+    // Room for some words of a long name, and every control on its line.
+    expect((await places([quote]))[0]?.[2]).toBeGreaterThanOrEqual(width === 320 ? 110 : 160)
+    const tops = await places([close, next, card.getByRole('button', { name: 'Previous' })])
+    expect(new Set(tops.map(([, y]) => y)).size).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+
+    // With a line half typed.
+    await publish(svc, 'put', 'options', 'Put', CACHE)
+    await expect.poll(() => highlighted(page)).toEqual(['clean-up job'])
+    await mark.click()
+    await expect(next).toHaveCount(0)
+    await replies.click()
+    await page.keyboard.type('Half a line')
+    await page.keyboard.press('ArrowLeft')
+    const typing = [close, box, card.getByRole('button', { name: 'Send' })]
+    const typed = await places(typing)
+    await publish(svc, 'put', 'options', 'Put', rewritten)
+    await expect(next).toBeVisible()
+    expect(await places(typing)).toEqual(typed)
+    await expect(box).toBeFocused()
+    await page.keyboard.type('X')
+    await expect(box).toHaveValue('Half a linXe')
+  })
+}
+
+test('refused_whole_item_comment_draws_no_marker', async ({ page }) => {
+  await publish(svc, 'no', 'options', 'No', CACHE)
+  await pair(page, svc, '/pages/no')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await page.route('**/api/pages/no/answers', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' })
+      : route.continue(),
+  )
+  await option(page, 'On Disk').hover()
+  await icon(page, 'Comment on On Disk').click()
+  await page.keyboard.type('Refused.')
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toContainText('Not Sent (version_gone)')
+  await frames(page)
+  await expect(page.locator('.item-marker')).toHaveCount(0)
 })
 
 test('index_show_unfolds_the_group_of_a_comment', async ({ page }) => {
@@ -1538,7 +1650,7 @@ const articlePlaces = (page: Page): Promise<string> =>
       .join('\n'),
   )
 
-for (const [width, touch] of [[1280, false], [600, false], [375, false], [375, true]] as const) {
+for (const [width, touch] of [[1280, false], [600, false], [375, false], [375, true], [320, false], [320, true]] as const) {
   test(`item_markers_cover_nothing_and_move_nothing at ${width}${touch ? ' on touch' : ''}`, async ({ browser }) => {
     test.setTimeout(120_000)
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
