@@ -1,0 +1,320 @@
+# Design: Add Comments Everywhere
+
+## Context
+
+See the proposal for why. What the code does, read on `main` at `823cfde`:
+
+- **Service.** `check_answer` (`crates/ao-core/src/shapes.rs`) takes a `Comment` on a report only, with `data` `{text}` and `anchor` `{start, end, quote}`, unknown fields refused. It already receives the data of the version the comment names.
+- **Threads.** `Entry::role` (`replies.rs`) lets a comment start a thread on a report only. `check_reply_back` wants an agent reply first.
+- **Pruning.** `prune` (`answers.rs`) drops Taken and SetAside answers after 7 days, except thread entries and the answer that keeps a page off Waiting on You.
+- **Runs.** One predicate, `eligible_sql!`, decides both what starts a run (`CANDIDATES_SQL`, `runs.rs`) and what an open run may claim (`CLAIM_SQL`). `open_run` claims up to 8 in `seq` order. The runner looks again on answer, page, setting, session and run events.
+- **Browser.** `web/src/report/ReportView.vue` (1,133 lines) holds all comment behaviour, over one shadow root. `anchor.ts` counts text nodes outside `[data-ao-chart]` and `[data-ao-ui]`. `AnswerList` drops comments from its rows on every type and is given comment threads only on reports.
+- **Forms.** A click anywhere on an option card picks it (`pickCard`, `OptionCard.vue`), except on controls and links, or when it ends a text selection. Previews draw the same components with `interactive` off.
+- **Drafts.** A plain editable draft is always a text box. A Markdown one shows its text, with Edit Text.
+- **Item ids.** `stage.ts` and `blocks/items.ts` already key items for carry-over. Plan sections and blocks without an id go by position.
+
+## Goals and Non-Goals
+
+**Goals:** comment and ask on every page type, on words or a whole item; tell the agent what the comment is on; keep comments with their words across versions; show an Ask's answer where the owner waits; nothing the agent does moves the screen.
+
+**Non-goals:**
+
+- Resolve: `add-comment-resolve`, next. The state model leaves room for it.
+- A "+" on code and diff lines, moving by line from the keyboard, and selecting in Split's copied lines: `add-line-comments`, after that. Selected code and diff text works here, and its line is recorded.
+- Comments on pictures, on Work Status rows, on the status line, on agent replies, on your own text (notes, Other, your edit to a draft), on the page's own title, or on labels the UI draws.
+- Compact and standard layout settings: an idea for the roadmap.
+- Telling the owner whether a session is listening, and grouping a burst when waking a session: the reconnect work.
+
+## Decisions
+
+D1 to D10 are the owner's, 12/23/2026, on the decisions page (two rounds). D11 onward are planning's.
+
+### D1. Three Changes (Owner)
+
+This change, then `add-comment-resolve`, then `add-line-comments`. Each is reviewable alone, and only the second needs a migration.
+
+### D2. Ask Means Answer Me, Change Nothing (Owner)
+
+Two verbs. **Comment** is feedback the agent may act on, in its own work. **Ask** wants an answer in the thread and nothing changed because of it. A reply-back such as "yes, do that" may then be acted on. Neither ever authorises an outward write. Only a Submit does.
+
+It is stored as `ask: true` in the comment's `data`. The thread keeps an Ask tag.
+
+### D3. Icons Inside the Card, and the Rest Still Picks (Owner)
+
+Every item carries two icon buttons, Comment and Ask, inside its top right corner. They show while the pointer is over the item or focus is in them, and always where the main pointer can't hover. Each has a tooltip with its word.
+
+- The icons and a small margin around them never pick an option. Everything else on the card picks as today. The owner wants that click area kept generous.
+- Only the innermost item under the pointer shows its icons, so an option shows its own and not its question's.
+- The selection control uses the same two icons.
+- From the keyboard, a question and its options are one Tab stop. Arrow keys move between them.
+
+Passed over: icons always shown, icons outside the card, focus selecting a card first (the owner saw it clash with picking), and the printed word.
+
+### D4. A Comment Carries While Its Quote Is Still There (Owner; Amends D12 of 12/17/2026)
+
+A comment from an earlier version sits on the version shown when its item still exists, the same part still exists, and the quote is at its offsets or found exactly once in that part. A comment on a whole item sits while the item exists. Its card says "Made on version N".
+
+D12 also wanted the item unchanged. A report is one item, so one fixed typo would have outdated every comment on it.
+
+### D5. Outdated: a Marker on the Item, and the List (Owner)
+
+An Outdated comment's words are gone, so nothing can be underlined, which was D7's earlier idea. Its item carries one dashed marker with the count. When the item itself is gone, the comment is in the list only.
+
+### D6. Live Text: Steps, Results and Summaries (Owner)
+
+Checks steps, the result box and every page's summary can be commented on. The status line, Work Status rows and agent replies can't.
+
+### D7. Which Comments Start an Unattended Run (Owner; Amends D14 of 12/17/2026)
+
+- An Ask, and a reply in an Ask's thread, can start a run.
+- A plain comment, and a reply in its thread, ride along while the page is Waiting on You. Once the page isn't waiting, they can start one.
+- Reports, checks and work pages never wait on you, so comments there can start a run, as reports' do today.
+
+Why: ten comments made while reading would start the agent on the first, then make the Submit wait out the 5-minute gap.
+
+### D8. The Pill, From Ask to Answer (Owner)
+
+The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then "The agent answered" with Show. It is for Asks, on that page. No toast and no macOS notification. The owner is tired of notifications, and is usually looking at the page.
+
+### D9. Drafts Open as Text (Owner)
+
+An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent.
+
+### D10. Either Side Resolves (Owner)
+
+You or the agent can resolve a thread. Built in `add-comment-resolve`.
+
+### D11. The Anchor
+
+```json
+{"item": {"kind": "option", "of": "cache", "id": "disk"}, "part": "cons",
+ "start": 0, "end": 14, "quote": "Needs clean-up"}
+```
+
+- `item` says what it is on, and `part` which of its texts. `start` and `end` count UTF-16 units in that part's text as drawn.
+- Without `part`, `start` and `end` the comment is on the whole item, and `quote` is its name. All three are there, or none.
+- `code`, on code and diff text, is where the selection starts: `{"line": 41}` in a code block, `{"file": "web/app.ts", "side": "new", "line": 12}` in a diff, plus `last` when it ends on a later line of the same side. A removed line counts on the old side, any other on the new.
+- On a report, no `item` means the report's body, and `{start, end, quote}` is required. That is today's shape, so stored comments and older agents carry on.
+
+| `item` | Pages | Parts |
+|---|---|---|
+| `{"kind": "summary"}` | every type, when it has a summary | `summary` |
+| `{"kind": "question", "id"}` | options, plan, draft | `title`, `why` |
+| `{"kind": "option", "of", "id"}` (`of` is the question, or a block page's input) | options, plan, draft, blocks | `name`, `summary`, `pros`, `cons`, `cost` |
+| `{"kind": "ask", "id"}` | decisions | `name`, `change`, `reason`, `risk` |
+| `{"kind": "section", "index", "heading"}` | plan | `heading`, `body` |
+| `{"kind": "draft", "id"}` | draft | `name`, `why`, `text` |
+| `{"kind": "input", "id"}` | blocks | `label`, `help`, `cells` (a `rows` input) |
+| `{"kind": "block", "id"}` or `{"kind": "block", "path": [2, 0]}` (no id: its position in each group, from the top) | blocks | by type: `body` (text, callout), `caption` and `cells` (table), `title` and `source` (code), `title` and `patch` (diff), `caption` (image), `title` (group) |
+| `{"kind": "step", "id"}` | checks | `name`, `detail` |
+| `{"kind": "result"}` | options, decisions, plan, draft, blocks | `heading`, `text`, `rows` |
+
+An image with no caption takes no comment: pictures are skipped (owner, 12/17/2026).
+
+A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is the first 80 characters of its text; for a table, its column names; for a diff, its first file.
+
+Passed over: an opaque key such as `a:cache/disk` (the agent reads this, and shouldn't need a legend), and offsets over the whole item (one added pro would move everything after it).
+
+### D12. What the Service Checks
+
+The item exists in the version named, the part belongs to that kind and is present in that item, offsets run forwards, the quote isn't blank for an item, and `code` sits only on a block's `source` or `patch`. A bad one fails with `InvalidData` at `anchor.item`, `anchor.part`, `anchor.end`, `anchor.quote` or `anchor.code`.
+
+It does not check the quote or offsets against the text. The browser draws Markdown, so its text differs from the source. `step` and `result` live in state, which changes under you, so the service checks only their form and page type.
+
+One fixture, `crates/ao-core/tests/fixtures/comment_items.json`, holds a page of each type with its items and parts, and bad anchors. The Rust check and the browser's item list are both tested against it, as show-if is.
+
+### D13. Threads, Reply and Retention
+
+- A person's comment starts a thread on any page type.
+- A reply-back may name a comment that has no agent reply yet. A message still needs one: another message does the same job.
+- **Comments are never pruned while their page lives.** The owner's rule of 12/10/2026 drops an unthreaded one after 7 days. With carrying (D4) that would make a marker vanish from text it still sits on, and with Reply at once a reply-back could point at a pruned comment. Open Question 1 asks the owner to confirm the reversal. Unthreaded messages keep the 7-day rule.
+
+### D14. Run Starters
+
+A second predicate, `starts_sql!`, is `eligible_sql!` and not a rider. A rider is a plain comment, or a message whose thread is one, on a page Waiting on You. The waiting test becomes one macro, `waiting_sql!`, shared with `waiting_on_you`.
+
+- `CANDIDATES_SQL` uses `starts_sql!`. Its settle time then follows the newest starter.
+- `open_run` claims starters first, then riders, each in `seq` order, and opens nothing without a starter. Eight older comments can't crowd out the Submit that started the run.
+- `OpenedRun` says how many are starters. If the run's text can't hold any of them (a very long Submit), the runner releases the riders and ends the run `failed` as today, so the failure cap counts against the starter alone.
+- Hooks inside a run keep claiming by `eligible_sql!`, so riders reach the agent there too.
+
+A comment made on a version just replaced is `on_requested = 0` and never rides or starts, as any answer today. It is delivered when the session is next used.
+
+### D15. One Comment Surface, Moved Out of the Report
+
+`ReportView`'s comment behaviour moves to `web/src/comment/CommentSurface.vue`, mounted once by `PageView` for every page type, outside `.answer-form` and `.blocks-page`. It covers a list of roots: the page's own DOM, and a report's shadow root. The move is its own task group with no behaviour change, and the existing tests are its gate.
+
+### D16. Text Is Marked, Never Guessed
+
+Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is offered only when it starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
+
+- A selection that spans several parts is cut to its first part.
+- Item attributes hold a key. The surface looks the item up in the page's item list, so page text can't name one. A report's body is one part and its attributes are never read.
+- A `rows` input marks its Pick column and note rows `data-ao-ui`.
+- A draft's text is marked only while it shows the agent's text, not your edit.
+- In a preview there is no surface to inject, so no marks, icons or listeners are drawn.
+
+### D17. Where a Thread Sits
+
+`placeOfThread` gives one of:
+
+| Place | When | Drawn |
+|---|---|---|
+| Placed | its words are found (D4), or it is on a whole item | highlight and marker, or the item's marker |
+| Hidden | the item exists but isn't drawn (`showIf`, a draft being edited or showing your edit) | list only, "Not shown now" |
+| Outdated | the item exists and is drawn, its words are gone | the item's dashed marker, and the list |
+| Gone | the item isn't in the version shown | list only, "Outdated" |
+
+Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches by its heading, and by position among equal headings. A block without an id matches by position and type.
+
+On the version it was made on, published text keeps today's rule (at its offsets, else the nearest occurrence). Live text (steps, the result) uses the strict rule always, because it changes within a version. Comments with no item follow the same rules over the report's body.
+
+### D18. Markers on Items
+
+One marker sits on an item's top edge at its right end, in the comment layer, for threads that have no highlight: comments on the whole item, and Outdated ones. It shows their state as other markers do, and the count when there are two or more. It is dashed and `muted` when all of them are Outdated. Pressing it pins the first thread. The card then offers Previous and Next.
+
+### D19. Clicks on Highlighted Words
+
+Clicking a highlight inside an option or its label opens the thread and never picks. The surface listens in the capture phase and stops that click. Links and controls still work. The rest of the card picks.
+
+### D20. Repainting
+
+A `MutationObserver` on the page's roots schedules one repaint per frame, which finds every thread's place in one walk per part. The layer is outside those roots, so it never triggers itself. Nothing is repainted or shown while a pointer is down in a selection. The highlight rules move to a stylesheet both the document and the report's shadow root load.
+
+### D21. Keyboard
+
+Each item's icons form a toolbar. In a question (or a `choice` or `multi` input), the question's and its options' toolbars share one roving Tab stop: Left and Right move between Comment and Ask, Up and Down between the question and its options, Home and End to the ends. Every other item is one Tab stop.
+
+While the selection control shows and focus isn't in a control or box, Tab goes to it first. In the report this came from DOM order, which a form can't give.
+
+Closing a box opened from an icon returns focus to that icon.
+
+### D22. The Ask Pill
+
+One pill, in this order: replies unseen, then waiting.
+
+- **Unseen, all from Asks:** "The agent answered", or "The agent answered in N threads". Any other mix keeps "The agent replied" wording.
+- **Waiting:** a person's Ask thread that awaits the agent and has no unseen reply. "Waiting for the agent's answer", or "Waiting for N answers".
+- An Ask's reply is seen when its card is open or Show is pressed. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
+- Hide, on both Ask forms, hides the pill in this tab until a new Ask is sent or a new reply arrives.
+- An Ask that is set aside or not sent stops the wait. The list says why.
+
+### D23. What the Agent Is Told
+
+The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
+
+### D24. Comments Don't Touch the Form
+
+A comment never blocks Submit, changes Waiting on You, stages anything or unlocks a read-only form (D13 of 12/17/2026). Icons and selections work while the form is read-only and on a closed page.
+
+## Global Constraints
+
+- **Schema stays at 11.** No migration, route or event. `data` and `anchor` stay JSON columns.
+- **Limits:** quote 500 characters, text 4,000, answer data and anchor 32 KiB each, a delivery 8 answers and 9,000 UTF-16 units. All unchanged.
+- **Compatibility:** a report comment without `item` is valid forever. An older build ignores comments it can't read and keeps them.
+- **The report's DOM is untouched** by comments, as today. On other pages the layer adds nothing inside a marked part.
+- **CSP unchanged.** No inline style in `.blocks-page`, no new Trusted Types policy, no HTML sink. Quotes and names are text nodes.
+- **Tokens:** existing `--ao-*` only.
+- **Words:** "Comment", "Ask", "Comment on <name>", "Ask about <name>", "Send", "Reply", "Previous", "Next", "Hide", "Made on version N", "Outdated", "Not shown now", "Waiting for the agent's answer", "Waiting for N answers", "The agent answered", "The agent answered in N threads", "The agent answers here and changes nothing.", "Edit Text", "Show Text". "On version N" and "Text not found" go.
+- **Logs hold ids only.** No quote, item name or comment text.
+- **No absolute local paths; unsigned commits; the clean-room rule.**
+
+## Interfaces per Task Group
+
+### Group 1: Anchors and Ask in the Service
+
+- Consumes: `check_answer(page_type, version_data, kind, data, anchor)`.
+- Produces, in `shapes.rs`: `CommentAnswer {text, ask: Option<bool>}` (only `true` accepted); `Anchor {item: Option<CommentItem>, part: Option<String>, start: Option<u64>, end: Option<u64>, quote, code: Option<CodeAt>}`.
+- Produces, in `comment_items.rs`: `CommentItem` (an enum tagged by `kind`), `CodeAt {file, side, line, last}`, `check_item(page_type, &PageData, &CommentItem, part: Option<&str>) -> Result<(), Error>`.
+- Fixture: `comment_items.json`, `[{type, data, state, items: [{item, name, parts}], refused: [{anchor, path}]}]`.
+
+### Group 2: Threads and Retention
+
+- Consumes: Group 1's comment data.
+- Produces: `ThreadEntry.ask: Option<bool>`; `Entry::role` without the page type.
+
+### Group 3: What Starts a Run
+
+- Consumes: `data_json.$.ask`, `$.thread`.
+- Produces: `starts_sql!`, `waiting_sql!`; `claim_starters_first` for `open_run`; `OpenedRun {run, claimed, starters: usize, cut_off}`, with `claimed[..starters]` the starters.
+
+### Group 4: The Comment Surface
+
+- Produces, in `web/src/comment/`: `anchor.ts`, `threads.ts` (from `comments.ts`), `layer.ts`, `finish.ts`, `highlight.css`, `CommentSurface.vue` and the moved `CommentControl`, `CommentBox`, `CommentLayer`, `CommentSheet`, `CommentStatus`, `ThreadCard`.
+- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body.
+- `ReportView` keeps the report body and emits `root(node, host)` and `drawn`.
+
+### Group 5: Items, Parts and Places
+
+- Consumes: Group 1's fixture; Group 4's surface.
+- Produces, in `web/src/comment/items.ts`: `type Item`, `itemKey(item)`, `itemsOf(page): ItemInfo[]` with `ItemInfo {key, item, name, parts, live}`.
+- Produces, in `anchor.ts`: `Anchor` with `item?, part?, start?, end?, code?`; `placeOfThread(thread, items, roots, shown): Place`.
+- Produces, in `context.ts`: `provideComments`, `useCommentItem(() => item | undefined)` returning `{attrs, part(name)}`, both empty without a provider.
+
+### Group 6: Icons, Ask and the Keyboard
+
+- Produces: `CommentTools.vue` (`{item, name}`), `roving.ts`; the surface's `start(verb, target, opener)`.
+- `CommentThread.ask: boolean`.
+
+### Group 7: Item Markers and the List
+
+- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`.
+
+### Group 8: Drafts as Text
+
+- Produces: `editing` in `Draft.vue` starting from the staged edit.
+
+### Group 9: The Ask Pill
+
+- Consumes: `CommentThread.ask`, `awaiting`; `replyNotes.ts`.
+- Produces: `pillOf(notes, threads, hidden): Pill`, `Pill = {kind: 'none'} | {kind: 'waiting', count} | {kind: 'answered' | 'replied', count}`.
+
+## Review Focus
+
+- **Picking.** No comment gesture may change a staged pick, and no pick gesture may be lost: the icons' margin, highlighted words in a label, a drag that starts in a label, a locked form.
+- **The run rules.** Riders never start a run, never crowd out a starter, and never take a failure meant for a starter.
+- **Same rules on both sides.** The Rust and TypeScript item lists agree through the fixture.
+- **What an old comment lands on.** Never on the wrong words: strict across versions, strict on live text.
+- **Nothing moves by itself.** Repaints, the pill and markers never scroll, open or take focus.
+- **The extraction (Group 4)** changes no behaviour.
+
+## Risks and Trade-Offs
+
+- **Many buttons on big block pages** (300 blocks make 600). They are plain buttons with one shared tooltip, not a component each. Group 6 measures a 300-block page before and after and records it. The bar is 200 ms p95, as for page load.
+- **Highlighted words don't pick.** On an option commented heavily, less of the card picks. The rest and the radio still do.
+- **Positions shift.** A section or block without an id can shift. The quote rule then makes the comment Outdated, not wrong; a whole-item comment on a block by position can land on a neighbour of the same type. The skill already asks for ids.
+- **An Ask nobody answers** keeps its waiting pill each time the page opens. Hide covers it. The reconnect work and `add-comment-resolve` shorten it.
+- **Bursts.** Each comment can wake an idle session. The skill says to take until none are held. The reconnect work was told.
+
+## Migration Plan
+
+- No data step. Report comments made before show as before, and older-version ones start carrying.
+- Going back a release is clean: the older build hides comments with an `item`, and prunes unthreaded ones after 7 days again.
+- After the merge, with the owner's yes: install the release and run the hands-on check (`tasks.md`, Workflow Follow-Up).
+
+## Ordering and Overlap
+
+Checked 12/23/2026: `origin/main` is `823cfde`, this branch's base. No pull request is open.
+
+| Work | Shared Files | Order |
+|---|---|---|
+| `fix-narrow-nav` (planned; its own branch) | `web/src/app.css`, `DESIGN.md`, `web/src/icons/map.ts`, `web/e2e/{layout,a11y}.spec.ts`, `docs/architecture/README.md`, `docs/roadmap.md`, the `browser-ui` spec (other requirements) | Merge it first. It is small and restyles the page header, whose summary gets icons here |
+| `add-issue-parity` (planned; its own branch) | `docs/roadmap.md` | Either order |
+| `add-session-reconnect` (branch open, no commits yet) | likely `runs.rs`, the skill, `concepts.md`, `flows.md` | Either order; whichever lands second rechecks. No shared requirement known |
+
+Task 0.1 checks again before any code, and the last group again before the pull request.
+
+## Assumptions
+
+- The owner reads pages in a Chromium browser, as `add-comment-popover` assumed (`getComposedRanges`, CSS highlights).
+- Comments on `work` pages reach only the summary (D6), so the Work Status board gets nothing on its rows.
+- An agent may post comments with `agent-office answer --kind comment`, `ask` included. They never start a run or raise the pill, because they aren't person-made.
+
+## Open Questions
+
+1. **Are comments kept as long as their page?** Today one that nobody replied to goes after 7 days (your rule, 12/10/2026). Recommended: keep them (D13). Asked on the plan page.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|

@@ -1,0 +1,152 @@
+# Tasks: Add Comments Everywhere
+
+Work test first: write a group's failing tests, see them fail, build, see them pass, tick the boxes in the commit that makes them true. Commits are unsigned. D1 to D24 are in `design.md`.
+
+- **The web checks:** `pnpm --dir web build`, `cargo build`, then `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e`.
+- **The service checks:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`.
+- **The design checks:** `pnpm --dir web design:lint` and `sh scripts/docs/check-links.sh`.
+
+## 0. Baseline
+
+Review tier: T0 (no code).
+
+- [ ] 0.1 Fetch, and check overlap again (`design.md`, Ordering and Overlap): `git branch -r`, `gh pr list`, the sibling worktrees. If `fix-narrow-nav` has merged, merge `origin/main` with one merge commit. If it hasn't, ask before going ahead of it. Record it in `design.md`. Test: `openspec validate add-comments-everywhere --strict` passes.
+- [ ] 0.2 Run every Acceptance command and record the counts in `design.md` under Baseline. Test: any failure is listed as pre-existing.
+
+## 1. Anchors and Ask in the Service
+
+Review tier: T2 (a public shape every client sends, and input checks).
+
+- [ ] 1.1 New `crates/ao-core/tests/fixtures/comment_items.json` (Interfaces, Group 1): a page of each of the eight types, with every item kind and part of D11, blocks nested and without ids, a `rows` input, an image with and without a caption, and the refused anchors of D12. Test: read by 1.2's `comment_items_match_the_shared_cases`.
+- [ ] 1.2 Write the failing tests in `crates/ao-core/tests/answers.rs`: `comment_items_match_the_shared_cases`, `comment_item_is_checked_in_the_version_named`, `comment_part_and_offsets_come_together`, `comment_on_a_step_not_in_state_is_accepted`, `comment_code_line_only_on_code`, `ask_is_stored_and_delivered`, `ask_accepts_only_true`, and `comment_kind_accepted_on_every_page_type` in place of `comment_kind_only_on_report_pages`. `comment_offsets_beyond_report_are_accepted`, `comment_quote_over_500_chars_rejected` and `comment_with_thread_is_refused` stay unchanged and pass. Expect FAIL.
+- [ ] 1.3 New `crates/ao-core/src/comment_items.rs` (`CommentItem`, `CodeAt`, `check_item`; D11, D12). `crates/ao-core/src/shapes.rs`: `CommentAnswer`, the wider `Anchor`, `check_answer` taking a comment on every type. Test: 1.2 passes.
+- [ ] 1.4 `crates/agent-office/tests/cli.rs`: extend `answer_comment_with_anchor` with an option on an options page; `crates/agent-office/src/cli/answer.rs` and `mod.rs`: help text for the anchor. `crates/agent-office/tests/browser_api.rs`: a paired browser posts an Ask on an options page and reads it back (`browser_posts_an_ask_on_an_item`). Test: they pass.
+- [ ] 1.5 Docs. `docs/architecture/flows.md`: the anchor, its item table and Ask, which the `answers` spec points at. `docs/architecture/concepts.md`: Answer's glossary entry, and a comment's two verbs. Test: `sh scripts/docs/check-links.sh` passes.
+- [ ] 1.6 Run the service checks; commit "Accept comments and Asks on every page type".
+
+## 2. Threads and Retention
+
+Review tier: T2 (what is deleted, and who may name a thread).
+
+- [ ] 2.1 Write the failing tests: in `crates/ao-core/tests/replies.rs` or `answers.rs`, beside today's, `reply_back_to_an_unanswered_comment`, `reply_to_comment_on_every_page_type`, `prune_keeps_unanswered_comments`; in `crates/agent-office/tests/cli.rs`, `thread_prints_ask_on_an_ask`. `reply_back_refused_for_a_bad_thread` keeps its case of a message with no reply. `prune_removes_only_old_taken_and_set_aside` and `prune_keeps_threads_until_page_delete` pass unchanged, or lose only an unthreaded comment they expect to go. Expect FAIL.
+- [ ] 2.2 `crates/ao-core/src/replies.rs`: `Entry::role` without the page type, `check_reply_back` asking for a reply only of a message, `ThreadEntry.ask` (D13). `crates/ao-core/src/answers.rs`: `prune` keeps comments. `crates/agent-office/src/cli/{mod,reply,thread}.rs`: "comment" for "report comment" in the help. Test: 2.1 passes.
+- [ ] 2.3 Docs. `docs/architecture/flows.md` (replies, the lifecycle diagram's notes, thread entries), `storage.md` (`answers`, `replies`), `concepts.md` (Replies, Reply, Thread). Test: `sh scripts/docs/check-links.sh` passes.
+- [ ] 2.4 Run the service checks; commit "Keep comments with their page and let them be replied to at once".
+
+## 3. What Starts a Run
+
+Review tier: T3 (starts a process with nobody watching).
+
+- [ ] 3.1 Write the failing tests. `crates/ao-core/tests/runs.rs`: `plain_comment_rides_until_the_page_stops_waiting`, `ask_starts_a_run_while_the_page_waits`, `plain_comment_starts_a_run_on_a_report_or_closed_page`, `open_run_claims_starters_before_riders`. `crates/agent-office/tests/runner.rs`: `riders_take_no_failure_for_a_starter_too_long_to_show`. Every existing test in both files passes unchanged. Expect FAIL.
+- [ ] 3.2 `crates/ao-core/src/answers.rs`: `waiting_sql!`, used by `waiting_on_you`, and `starts_sql!` (D14). `crates/ao-core/src/runs.rs`: `CANDIDATES_SQL` by `starts_sql!`; `open_run` claims starters first, opens nothing without one, and returns `OpenedRun.starters`. Test: the `runs.rs` tests pass, and `waiting_on_you_*` pass unchanged.
+- [ ] 3.3 `crates/agent-office/src/service/runner.rs`: when the text holds no starter, narrow the run to its starters, release the riders, and end `failed` without spawning. Test: `riders_take_no_failure_for_a_starter_too_long_to_show`, `oversized_batch_narrows_to_an_answer_that_fits_alone` and `answer_too_long_to_show_never_spawns` pass.
+- [ ] 3.4 Docs. `docs/architecture/flows.md` (Unattended Reopen), `concepts.md` (the Reopen Policy), `docs/guide.md` (what can reopen a session). Test: `sh scripts/docs/check-links.sh` passes.
+- [ ] 3.5 Run the service checks; commit "Let an Ask start a run and plain comments ride along".
+
+## 4. The Comment Surface
+
+Review tier: T2 (a large move that must change nothing).
+
+- [ ] 4.1 Move `web/src/report/{anchor,layer,finish}.ts`, `comments.ts` (as `threads.ts`), their tests, and `Comment{Control,Box,Layer,Sheet,Status}.vue` and `ThreadCard.vue` to `web/src/comment/` with `git mv`; fix imports only. Test: `pnpm --dir web typecheck` and `test` pass with no assertion changed.
+- [ ] 4.2 New `web/src/comment/CommentSurface.vue` from `ReportView.vue`'s comment code (D15; Interfaces, Group 4), mounted by `web/src/views/PageView.vue` right after `ReportView`, on report pages only for now. `ReportView.vue` keeps the body. `web/src/comment/highlight.css` takes the `::highlight` rules, loaded by `report.css` and `app.css` (D20). Test: every test in `web/e2e/{comments,report,chart,code,replies,a11y,preview}.spec.ts` passes with no assertion changed, except paths in `comment_highlight_skips_code_view_parts` and any that read the moved CSS.
+- [ ] 4.3 Run the web checks; commit "Move report comments into one comment surface".
+
+## 5. Items, Parts and Places
+
+Review tier: T2 (marks across every page type, and which words a comment lands on).
+
+- [ ] 5.1 Write the failing tests.
+  - `web/src/comment/items.test.ts`: `items_match_the_shared_cases`, `item_keys_are_unique_and_stable`.
+  - `web/src/comment/anchor.test.ts`: `part_offsets_count_only_the_part`, `place_is_strict_across_versions_and_on_live_text`, `section_matches_by_heading_then_position`, `code_line_comes_from_the_selected_rows`.
+  - `web/e2e/item-comments.spec.ts` (new): `comment_on_selected_words_on_every_page_type`, `selection_across_parts_is_cut_to_the_first`, `unmarked_text_offers_no_comment`, `clicking_a_highlight_in_an_option_never_picks`, `selecting_words_in_a_label_never_picks`, `comments_work_on_locked_and_closed_pages`, `comment_carries_to_a_version_that_keeps_its_words`, `comment_with_an_ambiguous_quote_is_outdated`, `report_comment_carries_past_an_edit`, `step_comment_is_outdated_when_the_step_is_rewritten`, `preview_draws_no_comment_controls`.
+
+  Expect FAIL.
+- [ ] 5.2 New `web/src/comment/items.ts` and `context.ts` (Interfaces, Group 5). `web/src/comment/anchor.ts`: the wider `Anchor`, `anchorOf` over marked parts, `placeOfThread` (D17), `code` from rows. Test: the unit tests pass.
+- [ ] 5.3 Mark items and parts: `web/src/pages/{PageHeader,QuestionCard,OptionCard,Decisions,Plan,Draft,Checks,ResultBox}.vue`; `web/src/blocks/{BlockList,InputFrame,GroupBlock,TextBlock,CalloutBlock,TableBlock,CodeBlock,DiffBlock,ImageBlock,RowsInput}.vue`; `web/src/code/{CodeView,DiffView}.vue` (the title as a part, a `data-ao-file` on each file). Nothing is marked without a provider (D16). Test: `preview_draws_no_comment_controls` passes, and `anchor_offsets_skip_code_view_parts` passes unchanged.
+- [ ] 5.4 `CommentSurface.vue`: the page's own DOM as a root on every type, repainting by `MutationObserver` (D20), the capture-phase click (D19), carried comments (D4). `web/src/views/PageView.vue` mounts it on every type and gives `AnswerList` its threads. `web/src/answer/CommentIndex.vue`: "Version N" with "Outdated" or "Not shown now"; `index_says_outdated_only_once_the_page_is_drawn` replaces its old name; `older_version_comment_is_listed_not_highlighted` and `comments_index_follows_the_report_then_older_versions` take the spec's wording. Test: 5.1 passes, and `web/e2e/comments.spec.ts` passes but for those three.
+- [ ] 5.5 Docs. `DESIGN.md` Comments (where comments work, clicks on highlighted words), `docs/guide.md` (commenting on any page, what carries), `docs/architecture/README.md` (Web UI). Test: the design checks pass.
+- [ ] 5.6 Run the web checks; commit "Comment on selected words on every page type".
+
+## 6. Icons, Ask and the Keyboard
+
+Review tier: T2 (controls inside every form, focus rules).
+
+- [ ] 6.1 Write the failing tests.
+  - `web/src/comment/roving.test.ts`: `roving_moves_between_items_and_verbs`.
+  - `web/src/answer/firstControl.test.ts`: `item_icons_never_take_change_answer_focus`.
+  - `web/e2e/item-comments.spec.ts`: `item_icons_show_for_the_innermost_item`, `comment_on_a_whole_item`, `item_icons_always_show_on_touch`, `item_icons_never_pick_the_option`, `ask_sends_a_comment_that_wants_an_answer`, `item_icons_take_one_tab_stop_per_question`, `whole_item_comment_works_from_keyboard`, `tab_from_a_form_selection_reaches_comment`.
+  - `web/e2e/comments.spec.ts`: `thread_card_offers_reply_before_the_agent_replies` replaces `thread_card_offers_no_reply_before_the_agent_replies`; `comment_control_sits_at_the_selection_end` checks both icons.
+
+  Expect FAIL.
+- [ ] 6.2 New `web/src/comment/CommentTools.vue` and `roving.ts` (D3, D21), placed in the components of 5.3 with room kept in each head, one shared tooltip for them all; `web/src/pages/OptionCard.vue`'s `pickCard` leaves them and their margin alone; `web/src/answer/firstControl.ts` skips them; `web/src/icons/map.ts` gains Ask. Test: the icon and keyboard tests pass.
+- [ ] 6.3 `CommentControl.vue` (two icons), `CommentBox.vue` (the Ask heading, name and line), `ThreadCard.vue` (Ask tag, "Made on version N", Reply once stored), `CommentIndex.vue` (Ask tag), `threads.ts` (`ask`), `CommentSurface.vue` (`start`, focus back to the icon). Test: the rest of 6.1 passes.
+- [ ] 6.4 Measure a 300-block page's load against group 5's commit, and record both p95s in `design.md`. Test: `page_load_p95_under_200ms` passes, and the 300-block page stays under 200 ms.
+- [ ] 6.5 Docs. `DESIGN.md` (item icons, the two-icon control, Ask, the Icons section), `docs/guide.md` (icons, Ask, the keyboard), `docs/architecture/README.md` (the Known Gap on caret browsing goes). Test: the design checks pass.
+- [ ] 6.6 Run the web checks; commit "Comment on or ask about a whole item".
+
+## 7. Item Markers and the List
+
+Review tier: T1 (drawing over existing state).
+
+- [ ] 7.1 Write the failing tests in `web/e2e/item-comments.spec.ts`: `outdated_comment_marks_its_item`, `comment_on_a_removed_item_is_listed_only`, `hidden_item_comment_is_not_outdated`, `item_marker_steps_through_its_threads`, `index_show_unfolds_the_group_of_a_comment`; and in `web/src/answer/CommentIndex.test.ts`, `index_orders_items_before_their_words`. Expect FAIL.
+- [ ] 7.2 New `web/src/comment/ItemMarker.vue` (D18), drawn by `CommentLayer.vue`; `ThreadCard.vue` Previous and Next; `CommentsShown.places` in place of `located`, through `PageView.vue`, `AnswerList.vue` and `CommentIndex.vue`; Show opens a folded group through `BlocksPage.vue`'s own toggle. Test: 7.1 passes.
+- [ ] 7.3 Docs. `DESIGN.md` (the item marker, Outdated), `docs/guide.md` (Outdated comments). Test: the design checks pass.
+- [ ] 7.4 Run the web checks; commit "Mark items that have comments and list Outdated ones".
+
+## 8. Drafts Open as Text
+
+Review tier: T1 (one page type; the staged edit must survive).
+
+- [ ] 8.1 Write the failing tests in `web/e2e/item-comments.spec.ts`: `draft_opens_as_text_with_edit_text`, `edited_draft_text_offers_no_comment`. In `web/e2e/{answer,layout}.spec.ts`, tests that type into a plain draft press Edit Text first; `reload_keeps_staged_choices_and_draft_edits`, `changed_draft_edit_goes_to_earlier_edits` and `edit_text_sits_on_the_title_row` keep their assertions. Expect FAIL.
+- [ ] 8.2 `web/src/pages/Draft.vue`: every editable draft opens as text (D9), with Edit Text and Show Text, in the box when a staged edit differs from the agent's text; the text part is marked only for the agent's text (D16). Test: 8.1 passes, and `change_answer_unlocks_the_form` passes unchanged.
+- [ ] 8.3 Docs. `DESIGN.md` (draft cards), `docs/guide.md` (drafts). Test: the design checks pass.
+- [ ] 8.4 Run the web checks; commit "Open drafts as text".
+
+## 9. The Ask Pill
+
+Review tier: T2 (the reply pill's rules change).
+
+- [ ] 9.1 Write the failing tests. `web/src/answer/replyNotes.test.ts`: `ask_pill_states`. `web/e2e/replies.spec.ts`: `ask_pill_waits_then_shows_the_answer`, `ask_pill_hides_until_something_new`. Every existing pill test passes unchanged. Expect FAIL.
+- [ ] 9.2 `web/src/answer/replyNotes.ts`: `pillOf`, and an Ask's reply seen only by its card or Show (D22). `web/src/answer/ReplyPill.vue`: the waiting and answered words and Hide. `web/src/views/PageView.vue`: wires them. Test: 9.1 passes.
+- [ ] 9.3 Docs. `DESIGN.md` (the pill's states), `docs/guide.md` (waiting for an answer). Test: the design checks pass.
+- [ ] 9.4 Run the web checks; commit "Show an Ask waiting and answered in the pill".
+
+## 10. The Skill, Accessibility and Docs
+
+Review tier: T2 (the skill tells agents what a comment authorises).
+
+- [ ] 10.1 Write the failing tests. `crates/agent-office/tests/plugin_files.rs`: `skill_covers_comments_and_asks`; `skill_covers_message_replies` and `skill_states_required_rules` pass unchanged. `web/e2e/a11y.spec.ts`: `a11y_item_comments_light_and_dark`. `web/src/design/tokens.test.ts`: `design_md_covers_comments` checks the new names. Expect FAIL.
+- [ ] 10.2 `plugin/skills/agent-office/SKILL.md` (D23): the anchor, Ask, answering comments, older versions, comments with a Submit, bursts, in Rounds, Links and Replies, How Answers Reach You, Answer Rules, Approval Rules and When You Are Reopened. Test: `skill_covers_comments_and_asks` passes, and an agent that reads only the skill answers an Ask correctly in the group review.
+- [ ] 10.3 Fix what axe finds; finish `DESIGN.md`. Test: the other tests of 10.1 pass.
+- [ ] 10.4 `docs/roadmap.md`: this change's row, rows for `add-comment-resolve` and `add-line-comments`, and compact and standard layouts as a later idea. `docs/architecture/README.md`: Known Gaps rechecked. Test: `sh scripts/docs/check-links.sh` passes.
+- [ ] 10.5 Run the service, web and design checks; commit "Teach agents about comments and Asks".
+
+## 11. Acceptance
+
+Review tier: T0 (integration checks; no new behaviour).
+
+- [ ] 11.1 Run every Acceptance command and record the date, commit and counts in `design.md` under Baseline.
+- [ ] 11.2 Fetch; if `origin/main` moved, merge it with one merge commit and run the Acceptance commands again; record it under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+
+## Acceptance
+
+From the repo root, all must pass (see `docs/development.md`):
+
+- `cargo fmt --check`
+- `cargo clippy --all-targets -- -D warnings`
+- `cargo test --workspace`
+- `pnpm --dir web typecheck`
+- `pnpm --dir web test`
+- `pnpm --dir web build` (then `cargo build`, so the service embeds the new UI)
+- `pnpm --dir web e2e`
+- `pnpm --dir web design:lint` (no errors)
+- `sh scripts/docs/check-links.sh` (no broken links)
+- `openspec validate add-comments-everywhere --strict`
+
+## Workflow Follow-Up
+
+- Plan review before group 0, recorded in `design.md`'s Review Record; the owner answers Open Question 1 at plan approval.
+- Branch review at T3, because group 3 starts runs with nobody watching: six reviewers and a verifier, recorded in the Review Record.
+- Then the archive on the branch, as the plan's approval covers: `openspec archive add-comments-everywhere --yes`, the roadmap row to Done, D1 to D24 in `docs/decisions/README.md`, `openspec validate --all --strict` and `sh scripts/docs/check-links.sh` clean.
+- Then the pull request, on the owner's yes.
+- After the merge, with the owner's yes (it changes the machine): install the release, publish closed test pages under fresh ids so nothing notifies, and in the owner's browser check, in light and dark: a comment and an Ask on an option by icon and by selection; that the card still picks everywhere else; an Ask's pill through to its answer; a carried and an Outdated comment after a new version; a draft opened as text; the keyboard path; a narrow window. Delete the pages, and record it.
