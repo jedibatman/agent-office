@@ -1,0 +1,651 @@
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type Locator, type Page, expect, test } from '@playwright/test'
+import { ulid } from 'ulid'
+import {
+  FAKE_CLAUDE,
+  FAKE_OSASCRIPT,
+  SESSION,
+  type Service,
+  cli,
+  commentControl,
+  pair,
+  patchState,
+  publish,
+  selectInReport,
+  socket,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
+
+// Comments on what a page draws from its data (add-comments-everywhere):
+// words selected in an item's parts, on every page type, and where a comment
+// goes when the page changes. A report's body is in comments.spec.ts.
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+interface Anchor {
+  item?: Record<string, unknown>
+  part?: string
+  start?: number
+  end?: number
+  quote: string
+}
+
+/** The answers the agent takes, as `take` prints them. */
+async function take(): Promise<{ kind: string; anchor?: Anchor }[]> {
+  const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(out.code).toBe(0)
+  return out.stdout
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as { kind: string; anchor?: Anchor })
+}
+
+/** Posts a comment on `version` of page `id` from the paired page, as its browser would. */
+async function commentAt(page: Page, id: string, version: number, anchor: Anchor, text: string): Promise<string> {
+  const out = await page.evaluate(
+    async ([pageId, body]) => {
+      const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/answers`, {
+        method: 'POST',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      return { status: res.status, body: (await res.json()) as { id: string } }
+    },
+    [id, { kind: 'comment', version, client_id: ulid(), data: { text }, anchor }] as const,
+  )
+  expect(out.status, JSON.stringify(out.body)).toBeLessThan(300)
+  return out.body.id
+}
+
+/** The anchor on `quote`, which starts at `start` in `part` of `item`. */
+const on = (item: Record<string, unknown>, part: string, quote: string, start = 0): Anchor => ({
+  item,
+  part,
+  start,
+  end: start + quote.length,
+  quote,
+})
+
+/** The ranges of a highlight, as text, in its order. */
+const highlighted = (page: Page, name = 'ao-comment'): Promise<string[]> =>
+  page.evaluate((n) => [...(CSS.highlights.get(n) ?? [])].map((r) => r.toString()), name)
+
+const article = (page: Page) => page.getByRole('article')
+const pinnedCard = (page: Page) => page.getByRole('dialog', { name: /^Thread: / })
+const rows = (page: Page) => page.locator('.comment-index [data-comment-thread]')
+const markers = (page: Page) => page.locator('.comment-layer .comment-marker')
+const marker = (page: Page, quote: string) => page.locator(`.comment-layer .comment-marker[aria-label^=${JSON.stringify(`Comment: ${quote},`)}]`)
+
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** The box of `words` where they are first drawn inside `scope`, scrolled clear of the sticky top bar. */
+async function boxOf(scope: Locator, words: string): Promise<Box> {
+  return scope.first().evaluate((el, wanted) => {
+    const { top, bottom } = el.getBoundingClientRect()
+    if (top < 80 || bottom > innerHeight - 20) el.scrollIntoView({ block: 'center' })
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = (node.nodeValue ?? '').indexOf(wanted)
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + wanted.length)
+      const { left, top, right, bottom } = range.getBoundingClientRect()
+      return { left, top, right, bottom }
+    }
+    throw new Error(`text not found: ${wanted}`)
+  }, words)
+}
+
+/** Drags the mouse over `words` in `scope`, or from there to the end of `to`. */
+async function select(page: Page, scope: Locator, words: string, to?: { scope: Locator; words: string }): Promise<void> {
+  const from = await boxOf(scope, words)
+  const end = to ? await boxOf(to.scope, to.words) : from
+  await page.mouse.move(from.left + 1, (from.top + from.bottom) / 2)
+  await page.mouse.down()
+  await page.mouse.move(end.right - 1, (end.top + end.bottom) / 2, { steps: 8 })
+  await page.mouse.up()
+}
+
+const selectedText = (page: Page) => page.evaluate(() => document.getSelection()?.toString() ?? '')
+
+/** Comments on what is selected, through the control and the compose box, which names what the words are in. */
+async function send(page: Page, form: string, text: string): Promise<void> {
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const box = page.getByRole('form', { name: form, exact: true })
+  await box.getByRole('textbox', { name: 'Comment' }).fill(text)
+  await box.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(box).toHaveCount(0)
+}
+
+/** Clicks the middle of `words` in `scope`, `count` times. */
+async function clickWords(page: Page, scope: Locator, words: string, count = 1): Promise<void> {
+  const box = await boxOf(scope, words)
+  await page.mouse.click((box.left + box.right) / 2, (box.top + box.bottom) / 2, { clickCount: count })
+}
+
+/** Two frames: a repaint waits for one. */
+const frames = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
+const CACHE = {
+  summary: 'Two choices block the plan.',
+  questions: [
+    {
+      id: 'cache',
+      title: 'Where Does the Cache Live?',
+      why: 'It is cold after every restart.',
+      options: [
+        {
+          id: 'disk',
+          name: 'On Disk',
+          summary: 'Survives a restart without help.',
+          pros: ['No new service'],
+          cons: ['Needs a clean-up job'],
+          cost: 'About two hours',
+        },
+        { id: 'memory', name: 'In Memory', summary: 'Gone after each restart.' },
+      ],
+    },
+  ],
+}
+const DISK = { kind: 'option', of: 'cache', id: 'disk' }
+
+const option = (page: Page, name: string) => article(page).locator('.option', { has: page.getByRole('radio', { name, exact: true }) })
+
+test('comment_on_selected_words_on_every_page_type', async ({ page }) => {
+  test.setTimeout(90_000)
+  const problems = await watchForScript(page)
+  const cases: {
+    type: string
+    data: unknown
+    state?: unknown
+    scope: string
+    quote: string
+    form: string
+    anchor: Anchor
+    triple?: boolean
+  }[] = [
+    {
+      type: 'options',
+      data: CACHE,
+      scope: '.cons li',
+      quote: 'clean-up job',
+      form: 'Comment on On Disk',
+      anchor: on(DISK, 'cons', 'clean-up job', 8),
+    },
+    {
+      type: 'decisions',
+      data: { asks: [{ id: 'volume', name: 'Delete the Old Volume', change: 'Delete the data claim.', risk: 'Saved data is lost.' }] },
+      scope: '.ask .field:last-of-type',
+      quote: 'data is lost',
+      form: 'Comment on Delete the Old Volume',
+      anchor: on({ kind: 'ask', id: 'volume' }, 'risk', 'data is lost', 6),
+    },
+    {
+      type: 'plan',
+      data: { sections: [{ heading: 'Gate the Ingress', body: 'Add the gate to one ingress.' }], questions: [] },
+      scope: '.plan-section p',
+      quote: 'Add the gate to one ingress.',
+      form: 'Comment on Gate the Ingress',
+      anchor: on({ kind: 'section', index: 0, heading: 'Gate the Ingress' }, 'body', 'Add the gate to one ingress.'),
+      triple: true,
+    },
+    {
+      type: 'draft',
+      data: {
+        drafts: [{ id: 'pr', target: 'PR Description', name: 'Lower the Sampling', markdown: true, text: 'Drops **sampling** to one in ten.' }],
+      },
+      scope: '.draft-text',
+      quote: 'one in ten',
+      form: 'Comment on Lower the Sampling',
+      anchor: on({ kind: 'draft', id: 'pr' }, 'text', 'one in ten', 18),
+    },
+    {
+      type: 'blocks',
+      data: { blocks: [{ type: 'table', id: 'runs', caption: 'Final Numbers', columns: ['Run', 'Loss'], rows: [['baseline run', 3]] }] },
+      scope: 'td',
+      quote: 'baseline run',
+      form: 'Comment on Final Numbers',
+      anchor: on({ kind: 'block', id: 'runs' }, 'cells', 'baseline run', 7),
+    },
+    {
+      type: 'checks',
+      data: {},
+      state: { order: ['build'], steps: { build: { name: 'Build', state: 'pass', detail: 'Took forty seconds.' } } },
+      scope: '.step-detail',
+      quote: 'forty seconds',
+      form: 'Comment on Build',
+      anchor: on({ kind: 'step', id: 'build' }, 'detail', 'forty seconds', 5),
+    },
+    {
+      type: 'report',
+      data: { summary: 'The nightly run was slower.', format: 'markdown', body: 'One query took most of it.' },
+      scope: '.summary',
+      quote: 'nightly run',
+      form: 'Comment on The nightly run was slower.',
+      anchor: on({ kind: 'summary' }, 'summary', 'nightly run', 4),
+    },
+  ]
+  for (const c of cases) await publish(svc, `on-${c.type}`, c.type, `On ${c.type}`, c.data, c.state)
+  await pair(page, svc, '/')
+  for (const c of cases) {
+    await page.goto(`${svc.origin}/pages/on-${c.type}`)
+    const scope = article(page).locator(c.scope)
+    await expect(scope.first()).toContainText(c.quote)
+    if (c.triple) await clickWords(page, scope, c.quote, 3)
+    else await select(page, scope, c.quote)
+    await send(page, c.form, `About ${c.type}`)
+    await expect.poll(() => highlighted(page), c.type).toEqual([c.quote])
+    await expect(marker(page, c.quote)).toHaveCount(1)
+    const taken = await take()
+    expect(taken.map((a) => a.kind)).toEqual(['comment'])
+    expect(taken[0]?.anchor, c.type).toEqual(c.anchor)
+    await expect(rows(page)).toContainText(c.quote)
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('selection_across_parts_is_cut_to_the_first', async ({ page }) => {
+  await publish(svc, 'cut', 'options', 'Cut', CACHE)
+  await pair(page, svc, '/pages/cut')
+  const card = option(page, 'On Disk')
+  const summary = card.getByText('Survives a restart without help.')
+  await select(page, summary, 'restart without help.', { scope: card.locator('.cons li'), words: 'clean-up' })
+  const control = commentControl(page)
+  await expect(control).toBeVisible()
+  // At the end of the words that are quoted, not of the whole selection.
+  const at = await control.evaluate((el) => el.getBoundingClientRect().top)
+  const end = await boxOf(summary, 'help.')
+  const cons = await boxOf(card.locator('.cons li'), 'clean-up')
+  expect(Math.abs(at - end.bottom)).toBeLessThan(Math.abs(at - cons.bottom))
+  await send(page, 'Comment on On Disk', 'Which part?')
+  await expect.poll(() => highlighted(page)).toEqual(['restart without help.'])
+  expect((await take())[0]?.anchor).toEqual(on(DISK, 'summary', 'restart without help.', 11))
+})
+
+test('unmarked_text_offers_no_comment', async ({ page }) => {
+  await publish(svc, 'plain', 'options', 'Plain', CACHE, { status: 'Waiting on you' })
+  await publish(svc, 'plain-draft', 'draft', 'Plain Draft', {
+    drafts: [{ id: 'pr', target: 'PR Description', name: 'Lower It', markdown: true, text: 'Drops it.' }],
+  })
+  await publish(svc, 'plain-rows', 'blocks', 'Plain Rows', {
+    blocks: [
+      {
+        type: 'rows',
+        id: 'cases',
+        label: 'Which Cases?',
+        columns: ['Case'],
+        rows: [{ id: 'one', cells: ['First case'] }],
+        choices: ['Keep it', 'Drop it'],
+        note: true,
+      },
+    ],
+  })
+  await pair(page, svc, '/pages/plain')
+  const nothing = async (scope: Locator, words: string) => {
+    await select(page, scope, words)
+    expect((await selectedText(page)).trim(), words).not.toBe('')
+    await frames(page)
+    await expect(commentControl(page), words).toHaveCount(0)
+    await page.evaluate(() => document.getSelection()?.removeAllRanges())
+  }
+  await nothing(article(page).locator('.status'), 'Waiting on you')
+  await nothing(option(page, 'On Disk').locator('.pros .field-label'), 'Pros')
+  // The words beside them do offer one.
+  await select(page, option(page, 'On Disk').locator('.pros li'), 'new service')
+  await expect(commentControl(page)).toBeVisible()
+  await page.evaluate(() => document.getSelection()?.removeAllRanges())
+  await page.getByRole('radio', { name: 'On Disk', exact: true }).check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await nothing(option(page, 'On Disk').locator('.tag.submitted'), 'Submitted')
+
+  await page.goto(`${svc.origin}/pages/plain-draft`)
+  await nothing(article(page).locator('.counter'), 'characters')
+
+  await page.goto(`${svc.origin}/pages/plain-rows`)
+  await expect(article(page)).toContainText('First case')
+  await nothing(article(page).locator('label', { hasText: 'Keep it' }), 'Keep it')
+  const note = article(page).locator('textarea').first()
+  if ((await note.count()) === 0) await article(page).getByRole('button', { name: /note/i }).first().click()
+  await note.fill('My own words')
+  await note.selectText()
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+})
+
+test('clicking_a_highlight_in_an_option_never_picks', async ({ page }) => {
+  await publish(svc, 'clicks', 'options', 'Clicks', CACHE)
+  await pair(page, svc, '/pages/clicks')
+  const card = option(page, 'On Disk')
+  const radio = page.getByRole('radio', { name: 'On Disk', exact: true })
+  await expect(card).toBeVisible()
+  await commentAt(page, 'clicks', 1, on(DISK, 'name', 'On Disk'), 'About the name')
+  await commentAt(page, 'clicks', 1, on(DISK, 'summary', 'restart', 11), 'About the restart')
+  await expect.poll(() => highlighted(page)).toEqual(['On Disk', 'restart'])
+
+  for (const [scope, words] of [
+    [card.locator('.option-name'), 'On Disk'],
+    [card, 'restart'],
+  ] as const) {
+    await clickWords(page, scope, words)
+    await expect(pinnedCard(page)).toHaveCount(1)
+    await expect(pinnedCard(page)).toContainText(words)
+    await expect(radio).not.toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+    // Longer than a double-click's gap, so the next press starts a click of its own.
+    await page.waitForTimeout(600)
+    await clickWords(page, scope, words, 2)
+    await frames(page)
+    await expect(radio).not.toBeChecked()
+    await expect(pinnedCard(page)).toHaveCount(0)
+    await page.evaluate(() => document.getSelection()?.removeAllRanges())
+    await page.waitForTimeout(600)
+  }
+
+  // The word beside the highlight picks, as the whole card does.
+  await clickWords(page, card, 'Survives')
+  await expect(radio).toBeChecked()
+  // And the control itself still works, on another option.
+  await page.getByRole('radio', { name: 'In Memory', exact: true }).click()
+  await expect(radio).not.toBeChecked()
+})
+
+test('selecting_words_in_a_label_never_picks', async ({ page }) => {
+  await publish(svc, 'label', 'options', 'Label', CACHE)
+  await pair(page, svc, '/pages/label')
+  const name = option(page, 'On Disk').locator('.option-name')
+  await expect(name).toBeVisible()
+  await select(page, name, 'On Disk')
+  expect(await selectedText(page)).toContain('Disk')
+  await expect(commentControl(page)).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).not.toBeChecked()
+  await send(page, 'Comment on On Disk', 'Which disk?')
+  await expect.poll(() => highlighted(page)).toEqual(['On Disk'])
+  await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).not.toBeChecked()
+})
+
+test('comments_work_on_locked_and_closed_pages', async ({ page }) => {
+  await publish(svc, 'locked', 'options', 'Locked', CACHE)
+  await pair(page, svc, '/pages/locked')
+  const card = option(page, 'On Disk')
+  await page.getByRole('radio', { name: 'On Disk', exact: true }).check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).toBeDisabled()
+  // Saved, so the page has stopped growing.
+  await expect(article(page).locator('.lock-line')).toBeVisible()
+  await select(page, card.locator('.cons li'), 'clean-up')
+  await send(page, 'Comment on On Disk', 'While locked')
+  await expect.poll(() => highlighted(page)).toEqual(['clean-up'])
+
+  await patchState(svc, 'locked', { closed: true })
+  await expect(article(page).locator('.tag.closed')).toBeVisible()
+  await select(page, card.locator('.pros li'), 'new service')
+  await send(page, 'Comment on On Disk', 'While closed')
+  await expect.poll(() => highlighted(page)).toEqual(['new service', 'clean-up'])
+  await expect(markers(page)).toHaveCount(2)
+})
+
+test('comments_in_a_report_and_around_it_show_together', async ({ page }) => {
+  const data = (last: string) => ({ summary: 'The nightly run was slower.', format: 'markdown', body: `One query took most of it.\n\n${last}` })
+  await publish(svc, 'both', 'report', 'Both', data('First version.'))
+  await pair(page, svc, '/pages/both')
+  await expect(page.locator('.report-host')).toContainText('One query')
+  await selectInReport(page, 'One query')
+  await send(page, 'Comment on the Report', 'Which one?')
+  await select(page, article(page).locator('.summary'), 'nightly run')
+  await send(page, 'Comment on The nightly run was slower.', 'Which night?')
+  await expect.poll(() => highlighted(page)).toEqual(['nightly run', 'One query'])
+  // The summary stands above the body, so its comment comes first, though it was made last.
+  await expect(rows(page).locator('.comment-index-text')).toHaveText(['Which night?', 'Which one?'])
+  await expect(markers(page)).toHaveCount(2)
+  const anchors = (await take()).map((a) => a.anchor)
+  expect(anchors).toEqual([{ start: 0, end: 9, quote: 'One query' }, on({ kind: 'summary' }, 'summary', 'nightly run', 4)])
+
+  await publish(svc, 'both', 'report', 'Both', data('Second version.'))
+  await expect(page.locator('.report-host')).toContainText('Second version.')
+  await expect.poll(() => highlighted(page)).toEqual(['nightly run', 'One query'])
+  await expect(rows(page).locator('.comment-index-note')).toHaveText(['Made on version 1', 'Made on version 1'])
+})
+
+test('comment_carries_to_a_version_that_keeps_its_words', async ({ page }) => {
+  await publish(svc, 'carry', 'options', 'Carry', CACHE)
+  await pair(page, svc, '/pages/carry')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'carry', 1, on(DISK, 'summary', 'restart', 11), 'On the summary')
+  await commentAt(page, 'carry', 1, on(DISK, 'cons', 'clean-up', 8), 'On the con')
+  await expect.poll(() => highlighted(page)).toEqual(['restart', 'clean-up'])
+
+  // Another question comes first now, and the con's words moved along.
+  const [cache] = CACHE.questions
+  await publish(svc, 'carry', 'options', 'Carry', {
+    summary: 'Three choices block the plan.',
+    questions: [
+      { id: 'when', title: 'When?', options: [{ id: 'now', name: 'Now' }] },
+      { ...cache, options: [{ ...cache?.options[0], cons: ['It also needs a clean-up job'] }, cache?.options[1]] },
+    ],
+  })
+  await expect(article(page)).toContainText('When?')
+  await expect.poll(() => highlighted(page)).toEqual(['restart', 'clean-up'])
+  for (const quote of ['restart', 'clean-up']) {
+    await marker(page, quote).focus()
+    await page.keyboard.press('Enter')
+    await expect(pinnedCard(page)).toContainText('Made on version 1')
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+  }
+})
+
+test('comment_with_an_ambiguous_quote_is_outdated', async ({ page }) => {
+  await publish(svc, 'twice', 'plan', 'Twice', { sections: [{ heading: 'Read Back', body: 'Prove the check.' }], questions: [] })
+  await pair(page, svc, '/pages/twice')
+  await expect(article(page)).toContainText('Prove the check.')
+  const section = { kind: 'section', index: 0, heading: 'Read Back' }
+  await commentAt(page, 'twice', 1, on(section, 'body', 'the check', 6), 'Which check?')
+  await expect.poll(() => highlighted(page)).toEqual(['the check'])
+  await publish(svc, 'twice', 'plan', 'Twice', {
+    sections: [{ heading: 'Read Back', body: 'First run the check, then prove the check.' }],
+    questions: [],
+  })
+  await expect(article(page)).toContainText('First run')
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
+  expect(await highlighted(page)).toEqual([])
+  await expect(markers(page)).toHaveCount(0)
+})
+
+test('report_comment_carries_past_an_edit', async ({ page }) => {
+  await publish(svc, 'edit', 'report', 'Edit', { format: 'markdown', body: 'The slow query is here.' })
+  await pair(page, svc, '/pages/edit')
+  await expect(page.locator('.report-host')).toContainText('slow query')
+  await commentAt(page, 'edit', 1, { start: 4, end: 14, quote: 'slow query' }, 'Which?')
+  await expect.poll(() => highlighted(page)).toEqual(['slow query'])
+  await publish(svc, 'edit', 'report', 'Edit', { format: 'markdown', body: 'A new opening paragraph.\n\nThe slow query is here.' })
+  await expect(page.locator('.report-host')).toContainText('A new opening')
+  await expect.poll(() => highlighted(page)).toEqual(['slow query'])
+  await expect(marker(page, 'slow query')).toHaveCount(1)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1')
+})
+
+test('step_comment_is_outdated_when_the_step_is_rewritten', async ({ page }) => {
+  await publish(svc, 'steps', 'checks', 'Steps', {}, { steps: { build: { name: 'Build', state: 'running', detail: 'Took forty seconds.' } } })
+  await pair(page, svc, '/pages/steps')
+  await expect(article(page).locator('.step-detail')).toContainText('forty')
+  await commentAt(page, 'steps', 1, on({ kind: 'step', id: 'build' }, 'detail', 'forty seconds', 5), 'Why so long?')
+  await expect.poll(() => highlighted(page)).toEqual(['forty seconds'])
+  await page.evaluate(() => ((window as unknown as { __aoSame: boolean }).__aoSame = true))
+
+  await patchState(svc, 'steps', { steps: { build: { detail: 'Failed at once.', state: 'fail' } } })
+  await expect(article(page).locator('.step-detail')).toHaveText('Failed at once.')
+  // Still version 1, so the note names no version.
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Outdated')
+  await expect.poll(() => highlighted(page)).toEqual([])
+  await expect(markers(page)).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __aoSame?: boolean }).__aoSame), 'no reload').toBe(true)
+})
+
+test('nothing_is_repainted_while_a_selection_is_dragged', async ({ page }) => {
+  await publish(svc, 'drag', 'checks', 'Drag', { summary: 'The merge checks so far.' }, {
+    steps: { build: { name: 'Build', state: 'running', detail: 'Took forty seconds.' } },
+  })
+  await pair(page, svc, '/pages/drag')
+  await expect(article(page).locator('.step-detail')).toContainText('forty')
+  await commentAt(page, 'drag', 1, on({ kind: 'step', id: 'build' }, 'detail', 'forty seconds', 5), 'Why so long?')
+  await expect(marker(page, 'forty seconds')).toHaveCount(1)
+  const words = await boxOf(article(page).locator('.summary'), 'merge checks')
+  await page.mouse.move(words.left + 1, (words.top + words.bottom) / 2)
+  await page.mouse.down()
+  await page.mouse.move(words.right - 1, (words.top + words.bottom) / 2, { steps: 4 })
+  await patchState(svc, 'drag', { steps: { build: { detail: 'Failed at once.' } } })
+  await expect(article(page).locator('.step-detail')).toHaveText('Failed at once.')
+  await frames(page)
+  await expect(marker(page, 'forty seconds'), 'still down').toHaveCount(1)
+  expect(await selectedText(page)).toBe('merge checks')
+  await page.mouse.up()
+  await expect(marker(page, 'forty seconds')).toHaveCount(0)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Outdated')
+  await expect(commentControl(page)).toBeVisible()
+})
+
+test('preview_draws_no_comment_controls', async ({ page }) => {
+  await publish(svc, 'open', 'options', 'Open Page', CACHE)
+  await publish(svc, 'other', 'options', 'Other Page', CACHE)
+  await pair(page, svc, '/pages/open')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'open', 1, on(DISK, 'summary', 'restart', 11), 'About it')
+  await expect.poll(() => highlighted(page)).toEqual(['restart'])
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Other Page')
+  const preview = page.getByRole('dialog', { name: 'Find a page' }).getByRole('region', { name: 'Preview' })
+  await expect(preview.locator('.card-title')).toHaveText('Other Page')
+  await expect(preview.locator('.preview-frame')).toContainText('Survives a restart')
+  await expect(preview.locator('[data-ao-item], [data-ao-part], .comment-marker, .comment-layer, .comment-surface')).toHaveCount(0)
+  expect(await highlighted(page)).toEqual(['restart'])
+  await page.keyboard.press('Escape')
+  expect(await highlighted(page)).toEqual(['restart'])
+  await expect(marker(page, 'restart')).toHaveCount(1)
+})
+
+test.describe('with a run', () => {
+  /** The process groups of the fake runs this test started, as they wrote them down. */
+  function fakeGroups(): number[] {
+    const dir = join(svc.tmp, 'fake')
+    return readdirSync(dir)
+      .filter((n) => n.endsWith('.pgids'))
+      .flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').map(Number))
+      .filter((pid) => Number.isInteger(pid) && pid > 1)
+  }
+
+  // The fake dialog and the fake `claude`, through the debug build's test hooks, as in unattended.spec.ts.
+  test.beforeEach(async () => {
+    await stopService(svc)
+    svc = await startService({
+      hooks: true,
+      env: (tmp) => {
+        mkdirSync(join(tmp, 'fake'), { recursive: true })
+        return {
+          AGENT_OFFICE_OSASCRIPT: FAKE_OSASCRIPT,
+          AO_DIALOG_LOG: join(tmp, 'dialog.log'),
+          AO_DIALOG_MODE: join(tmp, 'dialog.mode'),
+          AGENT_OFFICE_RESUME_PROGRAM: FAKE_CLAUDE,
+          AO_FAKE_DIR: join(tmp, 'fake'),
+          AGENT_OFFICE_RUN_QUIET_MS: '300',
+          AGENT_OFFICE_RUN_SETTLE_MS: '100',
+          AGENT_OFFICE_RUN_GAP_MS: '2000',
+          AGENT_OFFICE_RUN_CAP_MS: '60000',
+          AGENT_OFFICE_RUN_GRACE_MS: '3000',
+          AGENT_OFFICE_RUN_RENEW_MS: '1000',
+          CLAUDE_PROJECT_DIR: '',
+        }
+      },
+    })
+  })
+
+  test.afterEach(() => {
+    for (const pgid of fakeGroups()) {
+      try {
+        process.kill(-pgid, 'SIGKILL')
+      } catch {
+        // Already gone.
+      }
+    }
+  })
+
+  test('markers_follow_a_banner_that_arrives', async ({ page }) => {
+    const project = join(svc.tmp, 'proj')
+    const config = join(svc.tmp, 'config')
+    mkdirSync(project, { recursive: true })
+    mkdirSync(join(config, 'projects/p'), { recursive: true })
+    mkdirSync(join(config, 'sessions'), { recursive: true })
+    const transcript = join(config, `projects/p/${SESSION}.jsonl`)
+    writeFileSync(transcript, '{}\n')
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(transcript, old, old)
+    const who = { session: SESSION, folder: project, records_dir: config }
+    expect((await socket(svc, 'POST', '/signals', { ...who, signal: 'stop_idle', path: '/usr/bin:/bin' })).status).toBe(204)
+    writeFileSync(join(svc.tmp, 'fake/mode'), 'stubborn 60')
+    const published = await socket(svc, 'POST', '/pages', {
+      ...who,
+      id: 'run-page',
+      page_type: 'checks',
+      title: 'Run Page',
+      data: { summary: 'The merge checks so far.' },
+      state: { steps: { build: { name: 'Build', state: 'pass', detail: 'Took forty seconds.' } } },
+      unattended_requested: true,
+    })
+    expect(published.status).toBe(200)
+    await pair(page, svc, '/pages/run-page')
+    await expect(article(page).locator('.step-detail')).toContainText('forty')
+    // Reopening is off until both comments are in, so the banner arrives after they are drawn.
+    await commentAt(page, 'run-page', 1, on({ kind: 'summary' }, 'summary', 'merge checks', 4), 'Which?')
+    await commentAt(page, 'run-page', 1, on({ kind: 'step', id: 'build' }, 'detail', 'forty seconds', 5), 'Why?')
+    await expect(markers(page)).toHaveCount(2)
+    await marker(page, 'forty seconds').click()
+    await expect(page.locator('.comment-layer .comment-ring')).toHaveCount(1)
+
+    /** How far each marker and the ring are from their words' boxes. */
+    const places = () =>
+      page.evaluate(() => {
+        const ranges = [...(CSS.highlights.get('ao-comment') ?? [])] as Range[]
+        const boxes = ranges.map((r) => r.getBoundingClientRect())
+        const marks = [...document.querySelectorAll('.comment-layer .comment-marker')].map((m) => m.getBoundingClientRect())
+        const ring = document.querySelector('.comment-layer .comment-ring')?.getBoundingClientRect()
+        const last = boxes[1]
+        if (!ring || !last) throw new Error('missing box')
+        return { tops: boxes.map((b) => b.top), marks: marks.map((m, i) => m.top - (boxes[i]?.top ?? 0)), ring: ring.top - last.top }
+      })
+    const before = await places()
+    expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: true })).status).toBe(200)
+    await page.evaluate(async () => {
+      await fetch('/api/pages/run-page/answers', {
+        method: 'POST',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, kind: 'message', client_id: 'e2e-run-1', data: { text: 'Do the thing' } }),
+      })
+    })
+    await expect(page.locator('.run-banner')).toBeVisible({ timeout: 20_000 })
+    await frames(page)
+    const after = await places()
+    // The banner comes under the summary and moved the step's words, and what is drawn on them moved along.
+    expect(Math.abs((after.tops[1] ?? 0) - (before.tops[1] ?? 0))).toBeGreaterThan(10)
+    for (const [i, off] of after.marks.entries()) expect(Math.abs(off - (before.marks[i] ?? 0))).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.ring - before.ring)).toBeLessThanOrEqual(1)
+  })
+})

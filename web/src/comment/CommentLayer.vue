@@ -2,36 +2,38 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
-import { textNodes } from './anchor'
-import { type CommentThread, stateWord } from './threads'
-import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers } from './layer'
+import { type Box, type Lines, type Painted, type Scrollers, hitTest, lineBoxes, spreadMarkers } from './layer'
+import type { Root } from './roots'
+import { stateWord } from './threads'
 
-// The comment layer (add-comment-popover D7, D17): a box laid over the
-// report's host from a zero-height anchor just after it, beside its shadow
-// root, never in it, so the report's DOM
-// and text are untouched. It draws a ring around each line box of the
+// The comment layer (add-comment-popover D7, D17; add-comments-everywhere
+// D15): a box laid over the page's article from a zero-height anchor after
+// the form or the report, never in a report's shadow root, so the report's
+// DOM and text are untouched. It draws a ring around each line box of the
 // hovered and pinned comments, and a marker at the end of every painted
 // comment: a clock while it awaits the agent, a dot for an unseen reply, or
 // (idle) nothing until it is focused or its highlight has the pointer. The
-// markers are the highlights' keyboard handles, in document order, after
-// the report's own content in the tab order. A marker is named by its quote
+// markers are the highlights' keyboard handles, in page order, after the
+// form's or the report's own content in the tab order. A marker is named by its quote
 // and state, adding "new reply" for a reply you haven't seen, says whether
 // its thread is pinned (`aria-expanded`), names the card showing its thread
 // (`aria-controls`), and is described by the hover card while that shows it
 // (D29).
 //
-// It places again, once per animation frame, when the report is filled,
-// recoloured or charted (the view calls `place`), when the host changes
-// size, when a fold opens or a view's control is clicked, when a view
-// inside scrolls, and when fonts load, the first time or later. It never
-// scrolls or moves focus.
+// It places again when the comments are painted again, and, once per
+// animation frame, when a report is charted (the view calls `place`), when
+// the article or a report changes size, when a fold opens or a view's control
+// is clicked, when a view inside scrolls, and when fonts load, the first time
+// or later. It never scrolls or moves focus.
 
 const props = defineProps<{
-  root: ShadowRoot | undefined
-  host: HTMLElement | undefined
-  /** The comments painted on the version shown, in document order, with their ranges. */
-  painted: readonly { thread: CommentThread; range: Range }[]
-  /** The threads under the pointer, in document order. */
+  /** The page's article, once drawn: the layer covers it. */
+  frameHost: HTMLElement | undefined
+  /** What comments can be made in: the article, and a report's body. */
+  roots: readonly Root[]
+  /** The comments painted on the version shown, in page order. */
+  painted: readonly Painted[]
+  /** The threads under the pointer, in page order. */
   hovered: readonly string[]
   pinned?: string
   /** Threads with a reply you haven't seen. */
@@ -62,11 +64,17 @@ const MARKER = 16
  */
 const RAISE = 8
 
-/** The host's box, relative to the anchor the layer is placed from. */
-const frame = shallowRef<Box>()
+/**
+ * The article's edges, from the anchor the layer is placed from. Left and
+ * right are both held, not a width, so the layer narrows with the article at
+ * once: a width measured before would widen a page made narrow.
+ */
+const frame = shallowRef<{ left: number; right: number; top: number; height: number }>()
+/** Each root's box, relative to the article: a comment's marker stays inside its own root's. */
+const bounds = shallowRef<ReadonlyMap<Root, Box>>(new Map())
 const anchor = shallowRef<HTMLElement>()
 /**
- * Each painted thread's line boxes, relative to the host, by client id: a
+ * Each painted thread's line boxes, relative to the article, by client id: a
  * comment keeps its boxes, and so its marker's place, when the stored comment
  * replaces the sent one.
  */
@@ -85,20 +93,27 @@ function sameLines(a: ReadonlyMap<string, Lines>, b: ReadonlyMap<string, Lines>)
 
 /** Measures every painted comment now. */
 function measure(): void {
-  const { host, root } = props
-  if (!host || !root || !anchor.value) {
+  const host = props.frameHost
+  if (!host || !anchor.value) {
     frame.value = undefined
     lines.value = new Map()
     return
   }
   const origin = host.getBoundingClientRect()
   const from = anchor.value.getBoundingClientRect()
-  const box = { left: origin.left - from.left, top: origin.top - from.top, width: origin.width, height: origin.height }
+  const box = { left: origin.left - from.left, right: from.right - origin.right, top: origin.top - from.top, height: origin.height }
   if (JSON.stringify(box) !== JSON.stringify(frame.value)) frame.value = box
-  // One walk of the report's text and one scroller cache serve every comment.
-  const nodes = textNodes(root)
+  bounds.value = new Map(
+    props.roots.map((root) => {
+      const r = root.host.getBoundingClientRect()
+      return [root, { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height }] as const
+    }),
+  )
+  // One scroller cache serves every comment: no element is in two roots.
   const scrollers: Scrollers = new Map()
-  const next = new Map(props.painted.map((p) => [p.thread.clientId, lineBoxes(root, p.range, origin, nodes, scrollers)] as const))
+  const next = new Map(
+    props.painted.map((p) => [p.thread.clientId, lineBoxes(p.text.root.node, p.range, origin, p.text.nodes, scrollers)] as const),
+  )
   if (!sameLines(next, lines.value)) lines.value = next
 }
 
@@ -114,13 +129,13 @@ function place(): void {
 }
 
 /**
- * The painted threads under a point in client coordinates, in document
- * order. It tests the line boxes last placed, which are placed again on
- * every change that moves the text in the host (see above); the host's own
+ * The painted threads under a point in client coordinates, in page order.
+ * It tests the line boxes last placed, which are placed again on every
+ * change that moves the text in the article (see above); the article's own
  * box is read now, so a scrolled page is allowed for.
  */
 function hitAt(clientX: number, clientY: number): string[] {
-  const origin = props.host?.getBoundingClientRect()
+  const origin = props.frameHost?.getBoundingClientRect()
   if (!origin) return []
   const ranges = props.painted.map((p) => ({ id: p.thread.id, boxes: lines.value.get(p.thread.clientId)?.boxes ?? [] }))
   return hitTest(clientX - origin.left, clientY - origin.top, ranges)
@@ -141,23 +156,32 @@ type Mark = 'awaiting' | 'unseen' | 'idle'
 const previewed = (id: string) => props.previewCard !== undefined && (props.previewing?.includes(id) ?? false)
 
 const markers = computed(() => {
-  const ends: { id: string; x: number; y: number }[] = []
-  for (const { thread } of props.painted) {
-    const end = lines.value.get(thread.clientId)?.end
-    if (end) ends.push({ id: thread.id, x: end.x, y: end.y })
+  const none: Box = { left: 0, top: 0, width: 0, height: 0 }
+  const boxOf = (p: Painted) => bounds.value.get(p.text.root) ?? none
+  // Spread inside each root, so the clamp below never puts two markers on one place.
+  const at = new Map<string, { x: number; y: number }>()
+  for (const root of props.roots) {
+    const box = bounds.value.get(root) ?? none
+    const ends = props.painted.flatMap((p) => {
+      const end = p.text.root === root ? lines.value.get(p.thread.clientId)?.end : undefined
+      return end ? [{ id: p.thread.id, x: end.x, y: end.y }] : []
+    })
+    for (const [id, place] of spreadMarkers(ends, MARKER, box.left + box.width - MARKER)) at.set(id, place)
   }
-  const width = frame.value?.width ?? 0
-  // Spread inside the layer, so the clamp below never puts two markers on one place.
-  const at = spreadMarkers(ends, MARKER, width - MARKER)
-  return props.painted.map(({ thread }) => {
+  return props.painted.map((p) => {
+    const { thread } = p
+    const box = boxOf(p)
     const end = at.get(thread.id)
     const mark: Mark = props.unseen.has(thread.id) ? 'unseen' : thread.awaiting ? 'awaiting' : 'idle'
     return {
       thread,
       mark,
-      // Kept whole inside the layer, which clips: a marker cut off at the right edge or above the
-      // first line would still take focus.
-      at: end && { x: Math.max(0, Math.min(end.x, width - MARKER)), y: Math.max(0, end.y - RAISE) },
+      // Kept whole inside its root, and so inside the layer, which clips: a marker cut off at the
+      // right edge or above the first line would still take focus.
+      at: end && {
+        x: Math.max(box.left, Math.min(end.x, box.left + box.width - MARKER)),
+        y: Math.max(box.top, end.y - RAISE),
+      },
       lit: props.hovered.includes(thread.id) || props.pinned === thread.id,
       // A reply you haven't seen is said in words too, not only drawn as the dot (D29).
       name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}${mark === 'unseen' ? ', new reply' : ''}`,
@@ -190,45 +214,52 @@ function onMarkerClick(id: string, e: MouseEvent): void {
   emit('pin', id, keyboard)
 }
 
-/** Places again when the report's layout changes under the layer. */
+/** Places again when a root's layout changes under the layer. */
 function onRootEvent(e: Event): void {
-  if (e.type !== 'click') return place()
   const target = e.composedPath()[0]
+  // The comment surface's own cards open and scroll in the article too, and move no text.
+  if (target instanceof Element && target.closest('.comment-surface')) return
+  if (e.type !== 'click') return place()
   if (target instanceof Element && target.closest('[data-ao-ui]')) place()
 }
 
 const ROOT_EVENTS = ['ao-unfold', 'toggle', 'scroll', 'click'] as const
 let resizes: ResizeObserver | undefined
-let listening: ShadowRoot | undefined
+let listening: readonly Root[] = []
 
-function listen(root: ShadowRoot | undefined): void {
-  if (listening === root) return
-  for (const type of ROOT_EVENTS) listening?.removeEventListener(type, onRootEvent, true)
-  listening = root
-  for (const type of ROOT_EVENTS) root?.addEventListener(type, onRootEvent, true)
+/** Hears each root's own events and size, and no longer those of a root that has gone. */
+function listen(roots: readonly Root[]): void {
+  for (const root of listening) {
+    if (roots.includes(root)) continue
+    for (const type of ROOT_EVENTS) root.node.removeEventListener(type, onRootEvent, true)
+    resizes?.unobserve(root.host)
+  }
+  for (const root of roots) {
+    if (listening.includes(root)) continue
+    for (const type of ROOT_EVENTS) root.node.addEventListener(type, onRootEvent, true)
+    resizes?.observe(root.host)
+  }
+  listening = roots
 }
 
 let disposed = false
 onMounted(() => {
   resizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => place())
-  if (props.host) resizes?.observe(props.host)
-  listen(props.root)
+  listen(props.roots)
   void document.fonts?.ready.then(() => {
     if (!disposed) place()
   })
-  // A font that loads later (a weight first used after the report drew) rewraps the text too.
+  // A font that loads later (a weight first used after the page drew) rewraps the text too.
   document.fonts?.addEventListener('loadingdone', place)
 })
 
 watch(
-  () => props.host,
-  (host, old) => {
-    if (old) resizes?.unobserve(old)
-    if (host) resizes?.observe(host)
+  () => props.roots,
+  (roots) => {
+    listen(roots)
     place()
   },
 )
-watch(() => props.root, listen)
 // New comments are measured at once, before they are drawn, so a marker never shows a frame without its place.
 watch(() => props.painted, measure)
 
@@ -237,7 +268,7 @@ onBeforeUnmount(() => {
   document.fonts?.removeEventListener('loadingdone', place)
   if (frameId !== 0) cancelAnimationFrame(frameId)
   resizes?.disconnect()
-  listen(undefined)
+  listen([])
 })
 
 defineExpose({ place, hitAt })
@@ -248,7 +279,7 @@ defineExpose({ place, hitAt })
     <div
       v-if="frame"
       class="comment-layer"
-      :style="{ left: px(frame.left), top: px(frame.top), width: px(frame.width), height: px(frame.height) }"
+      :style="{ left: px(frame.left), right: px(frame.right), top: px(frame.top), height: px(frame.height) }"
     >
       <div
         v-for="ring in rings"

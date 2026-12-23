@@ -7,7 +7,15 @@
 // anchor walker counts is measured on its own, and its boxes are clipped to
 // the box that scrolls it (a code view scrolled sideways).
 
-import { textNodes } from './anchor'
+import { type PartText, textNodes } from './anchor'
+import type { CommentThread } from './threads'
+
+/** A comment drawn on its words: their range, and the text they are in. */
+export interface Painted {
+  thread: CommentThread
+  range: Range
+  text: PartText
+}
 
 export interface Box {
   left: number
@@ -80,11 +88,11 @@ function liveRange(doc: Document, range: AbstractRange): Range {
 /** The scrolling ancestor found for each element so far: one cache can serve many comments. */
 export type Scrollers = Map<Element, Element | null>
 
-/** The nearest element between `node` and the shadow root that clips its overflow, if any. */
-function scrollerOf(node: Node, cache: Scrollers): Element | null {
+/** The nearest element between `node` and `root` that clips its overflow, if any. */
+function scrollerOf(node: Node, root: Node, cache: Scrollers): Element | null {
   const seen: Element[] = []
   let found: Element | null = null
-  for (let el = node.parentElement; el; el = el.parentElement) {
+  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
     const known = cache.get(el)
     if (known !== undefined) {
       found = known
@@ -119,16 +127,17 @@ function firstAt(nodes: readonly Text[], live: Range): number {
 }
 
 /**
- * Per text node `textNodes` yields, the node's part of the range (a
+ * Per text node of `nodes`, the node's part of the range (a
  * StaticRange made live first), zero-width rects dropped, merged per line,
  * relative to `origin`, each clipped to the node's nearest scrolling ancestor
- * inside `root` (D17). `nodes` is `textNodes(root)`, and `scrollers` a
- * scroller cache: a caller measuring many comments passes both, read once.
+ * inside `root` (D17). `nodes` is the text the range is in, all of
+ * `textNodes(root)` unless given, and `scrollers` a scroller cache for that
+ * root: a caller measuring many comments passes both, read once.
  * Only the nodes from the range's start to its end are measured or have
  * their ancestors' styles read.
  */
 export function lineBoxes(
-  root: ShadowRoot,
+  root: ShadowRoot | HTMLElement,
   range: AbstractRange,
   origin: DOMRect,
   nodes: readonly Text[] = textNodes(root),
@@ -148,7 +157,7 @@ export function lineBoxes(
     if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)
     if (live.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(live.endContainer, live.endOffset)
     if (part.collapsed) continue
-    const scroller = scrollerOf(node, scrollers)
+    const scroller = scrollerOf(node, root, scrollers)
     const clip = scroller ? asBox(scroller.getBoundingClientRect()) : undefined
     for (const r of Array.from(part.getClientRects())) {
       if (r.width <= 0 || r.height <= 0) continue

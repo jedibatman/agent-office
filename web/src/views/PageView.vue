@@ -30,6 +30,7 @@ import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
 import CommentSurface from '../comment/CommentSurface.vue'
+import { provideComments } from '../comment/context'
 import type { Root } from '../comment/roots'
 import type { CommentsShown } from '../comment/threads'
 import { usePage } from '../live'
@@ -62,6 +63,8 @@ const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
 // The page's images: fetched under its id, let go of when a new version drops them or you leave it.
 provideAssetPage(id, page)
+// The page's items and their texts are marked, so comments can be made on them.
+provideComments()
 
 const BODIES: Partial<Record<PageType, Component>> = {
   options: Options,
@@ -223,8 +226,12 @@ const commentSurface = ref<InstanceType<typeof CommentSurface>>()
 const pageKey = computed(() => page.value && `${page.value.id}:${page.value.created_ms}`)
 /** The report's body, once drawn, and the page it is of. */
 const reportRoot = shallowRef<{ key: string | undefined; root: Root }>()
-/** What comments can be made in on the page shown. */
-const commentRoots = computed<Root[]>(() => (reportRoot.value && reportRoot.value.key === pageKey.value ? [reportRoot.value.root] : []))
+const articleRoot = computed<Root | undefined>(() => article.value && { node: article.value, host: article.value, body: false })
+/** What comments can be made in on the page shown: its article, and a report's body. */
+const commentRoots = computed<Root[]>(() => [
+  ...(articleRoot.value ? [articleRoot.value] : []),
+  ...(reportRoot.value && reportRoot.value.key === pageKey.value ? [reportRoot.value.root] : []),
+])
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -796,7 +803,7 @@ async function stopPageRun(): Promise<void> {
 // comes into view, or its Show is pressed. Nothing here scrolls or moves
 // focus except Show. The notes start again for a new page id or `created_ms`.
 //
-// A reply to a report comment has no row of its own outside its card (a
+// A reply to a comment has no row of its own outside its card (a
 // card's copy is never watched): it is in view while its card is open, or by
 // its thread's row in the Comments index (`data-comment-thread`), which the
 // observer watches too (add-comment-popover D22). That row is usually watched
@@ -812,7 +819,7 @@ const threadInView = new Map<string, boolean>()
 /** The row the observer watches for each reply id, and for each comment's index row. */
 const watched = new Map<string, Element>()
 const watchedThreads = new Map<string, Element>()
-/** The report's comments as the comment surface last handed them over: the index's threads and the open cards. */
+/** The page's comments as the comment surface last handed them over: the index's threads and the open cards. */
 const comments = shallowRef<CommentsShown>()
 const noOpenCards: ReadonlySet<string> = new Set()
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
@@ -1064,18 +1071,23 @@ async function confirmDelete(heldShown: number): Promise<void> {
         @stage="stage"
       />
     </div>
-    <template v-if="page.page_type === 'report'" :key="pageKey">
-      <ReportView :page="page" @root="onReportRoot" @drawn="commentSurface?.drawn($event)" />
-      <!-- Right after the report, so its markers follow the report in the tab order. -->
-      <CommentSurface
-        ref="commentSurface"
-        :page="page"
-        :roots="commentRoots"
-        :unseen="unseenThreads"
-        @comments="onComments"
-        @seen="onSeen"
-      />
-    </template>
+    <ReportView
+      v-if="page.page_type === 'report'"
+      :key="`report:${pageKey}`"
+      :page="page"
+      @root="onReportRoot"
+      @drawn="commentSurface?.drawn($event)"
+    />
+    <!-- Right after the form or the report, so its markers follow them in the tab order. -->
+    <CommentSurface
+      ref="commentSurface"
+      :key="`comments:${pageKey}`"
+      :page="page"
+      :roots="commentRoots"
+      :unseen="unseenThreads"
+      @comments="onComments"
+      @seen="onSeen"
+    />
     <div v-if="data" class="submit-row">
       <button
         type="button"
@@ -1112,8 +1124,9 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :version="page.version"
       :type="page.page_type"
       :data="data"
-      :comments="page.page_type === 'report' ? comments?.threads : undefined"
+      :comments="comments?.threads"
       :located="comments?.located"
+      :hidden="comments?.hidden"
       :ready="comments?.ready"
       :unseen="unseenThreads"
       @reply="messageBox?.replyTo($event)"

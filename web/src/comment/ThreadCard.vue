@@ -12,7 +12,8 @@ import type { Box } from './layer'
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
 // placed in page coordinates, so it scrolls with its text. Each thread shows
-// "On" and its quote on one line, your comment, the agent's replies (marked
+// "On" and its quote on one line, your comment (saying "Made on version N"
+// when that isn't the one shown), the agent's replies (marked
 // Agent, drawn as Markdown, each carrying `data-reply-id` for the reply
 // pill) and your reply-backs with their state, in the order made. An entry
 // still in the outbox has no time yet, so it shows its state instead.
@@ -47,6 +48,8 @@ const props = defineProps<{
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
+  /** The version shown: a comment made on another says which. */
+  shown?: number
 }>()
 
 const emit = defineEmits<{
@@ -233,6 +236,10 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
           <li v-else class="thread-card-entry">
             <span class="thread-card-who">You</span>
             <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
+            <!-- On the line that is there already: a new version arriving grows no open card. -->
+            <span v-if="e.kind === 'comment' && shown !== undefined && t.version !== shown" class="muted thread-card-made">
+              Made on version {{ t.version }}
+            </span>
             <span v-if="showsState(e) && e.state" class="muted thread-card-state">{{ stateWord(e.state) }}</span>
             <button
               v-if="e.state?.kind === 'not_sent'"

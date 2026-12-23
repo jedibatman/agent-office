@@ -208,8 +208,8 @@ describe('comments', () => {
       [out('new', 'sending', { body: { version: 1, kind: 'comment', client_id: 'new', data: { text: 'x' }, anchor: anchor(0) } })],
     )
     expect(indexOrder(more, 3, new Map()).map((t) => t.id)).toEqual(['lost', 'v1-early', 'v1-late', 'out:new'])
-    // A located start for a thread on another version is ignored.
-    expect(indexOrder(threads, 3, new Map([['v1', 0]])).map((t) => t.id)).toEqual(['last', 'first', 'v2', 'v1'])
+    // A comment made on another version that sits on the one shown takes its place there (add-comments-everywhere D4).
+    expect(indexOrder(threads, 3, new Map([['v1', 0]])).map((t) => t.id)).toEqual(['v1', 'last', 'first', 'v2'])
   })
 
   it('state_words_match_the_design', () => {

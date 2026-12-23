@@ -1427,10 +1427,18 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
- * The comment layer's place in the flow, just after the report's host: no
- * height, and positioned, so the layer inside is placed from it and moves
- * with the report. `.report` itself stays unpositioned: positioning it
- * changes how Chromium paints a chart under a comment highlight.
+ * The layer covers the whole article, so the browser would hold on to it when
+ * something above the window grows, and let what you are reading move.
+ */
+.comment-surface {
+  overflow-anchor: none;
+}
+
+/*
+ * The comment layer's place in the flow, just after the form or the report:
+ * no height, and positioned, so the layer inside is placed from it and moves
+ * with the article. The article and `.report` stay unpositioned: positioning
+ * the report changes how Chromium paints a chart under a comment highlight.
  */
 .comment-anchor {
   position: relative;
@@ -1438,10 +1446,9 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
- * Beside the report's shadow root, over its host: rings and markers, placed
- * through the CSSOM. It takes no pointer except on its markers, and draws
- * nothing outside the report but a focused marker's ring, which the clip
- * leaves room for at the edges.
+ * Over the article: rings and markers, placed through the CSSOM. It takes no
+ * pointer except on its markers, and draws nothing outside the article but a
+ * focused marker's ring, which the clip leaves room for at the edges.
  */
 .comment-layer {
   position: absolute;

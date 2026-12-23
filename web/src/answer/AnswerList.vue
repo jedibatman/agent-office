@@ -18,7 +18,7 @@ import type { PageData } from './types'
 // the message box. Each agent reply carries `data-reply-id`, which the page's
 // reply pill watches.
 //
-// A report's comments and their threads are not rows here (add-comment-popover
+// Comments and their threads are not rows here (add-comment-popover
 // D8): when the page has comments, the section starts with the Comments index,
 // then the message rows under "Messages". Without them it is drawn as before.
 const props = defineProps<{
@@ -27,13 +27,15 @@ const props = defineProps<{
   version?: number
   type: PageType
   data: PageData | undefined
-  /** The report's comment threads, stored or on their way, for the Comments index. */
+  /** The page's comment threads, stored or on their way, for the Comments index. */
   comments?: CommentThread[]
-  /** The comments painted on the version shown, by their place in the report. */
+  /** The comments that sit on the version shown, by their place on the page. */
   located?: ReadonlyMap<string, number>
+  /** The comments whose item is on the version shown but isn't drawn now. */
+  hidden?: ReadonlySet<string>
   /** Threads with a reply you haven't seen. */
   unseen?: ReadonlySet<string>
-  /** Whether the report has been drawn, so `located` is complete. */
+  /** Whether the page has been drawn, so `located` is complete. */
   ready?: boolean
 }>()
 
@@ -59,6 +61,7 @@ const comments = computed(() => props.comments ?? [])
         :threads="comments"
         :shown="version ?? 0"
         :located="located ?? none"
+        :hidden="hidden"
         :unseen="unseen ?? noneUnseen"
         :ready="ready ?? false"
         @show="(id: string, row: HTMLElement) => emit('show', id, row)"

@@ -5,13 +5,15 @@ import Icon from '../icons/Icon.vue'
 import { chipQuote, threadDomId } from './threads'
 
 // The Comments index (add-comment-popover D8, D9, D25): every comment on the
-// page, stored or still in the outbox, one row each, in report order, then
-// the comments on other versions, newest version first. A row holds the
-// quote and the comment on one line each, the state in words (the clock
-// while the agent has it to answer, the dot for a reply you haven't seen),
-// and Show, which opens the thread: pinned at its highlight, or beside this
-// row when it has none, as the note beside the state says ("On version N",
-// "Text not found", once the report is drawn and its text looked for). An
+// page, stored or still in the outbox, one row each: those that sit on the
+// version shown in page order, then the rest, newest version first. A row
+// holds the quote and the comment on one line each, the state in words (the
+// clock while the agent has it to answer, the dot for a reply you haven't
+// seen), and Show, which opens the thread: pinned at its highlight, or beside
+// this row when it has none. A note beside the state says "Made on version N"
+// for another version's, and, once the page is drawn and its text looked for,
+// "Outdated" for one that sits nowhere on it, or "Not shown now" for one
+// whose item isn't drawn (add-comments-everywhere D5, D17). An
 // unseen reply is said in words too (", new reply", as the marker's name
 // says it). A comment the outbox gave up on has Dismiss, named for its quote
 // as Show is. Each row
@@ -22,11 +24,13 @@ const props = defineProps<{
   threads: CommentThread[]
   /** The version shown. */
   shown: number
-  /** The threads painted on the version shown, by their place in the report. */
+  /** The threads that sit on the version shown, by their place on the page. */
   located: ReadonlyMap<string, number>
   /** Threads with a reply you haven't seen. */
   unseen: ReadonlySet<string>
-  /** Whether the report has been drawn: before then nothing is located, and no row says its text wasn't found. */
+  /** The threads whose item is on the version shown but isn't drawn now. */
+  hidden?: ReadonlySet<string>
+  /** Whether the page has been drawn, its report too: before then not everything is located, and no row says it is Outdated. */
   ready: boolean
 }>()
 
@@ -35,14 +39,15 @@ const emit = defineEmits<{ show: [id: string, row: HTMLElement]; dismiss: [clien
 const rows = computed(() => indexOrder(props.threads, props.shown, props.located))
 
 /**
- * Why a thread has no highlight, if it has none: another version, or its
- * quote isn't found here. A comment never sent is neither; a refused
- * reply-back leaves its stored comment as it was.
+ * What a row says of where its comment is: the version it was made on, if
+ * another, and why it sits nowhere on this one, if it doesn't. A comment
+ * never sent sits nowhere and says only its state; a refused reply-back
+ * leaves its stored comment as it was.
  */
-function note(t: CommentThread): string | undefined {
-  if (t.version !== props.shown) return `On version ${t.version}`
-  if (t.entries[0]?.state?.kind === 'not_sent' || props.located.has(t.id) || !props.ready) return undefined
-  return 'Text not found'
+function note(t: CommentThread): string {
+  const made = t.version === props.shown ? [] : [`Made on version ${t.version}`]
+  const lost = props.ready && !props.located.has(t.id) && t.entries[0]?.state?.kind !== 'not_sent'
+  return [...made, ...(lost ? [props.hidden?.has(t.id) ? 'Not shown now' : 'Outdated'] : [])].join(' · ')
 }
 
 function show(t: CommentThread, e: MouseEvent): void {

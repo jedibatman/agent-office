@@ -2148,7 +2148,7 @@ test('comments_index_lists_every_comment', async ({ page }) => {
   await expect(rows.nth(1).locator('.comment-index-state')).toHaveText('Taken')
   await expect(rows.nth(2)).toContainText('old phrase')
   await expect(rows.nth(2).locator('.comment-index-state')).toHaveText('Taken')
-  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   for (let i = 0; i < 3; i++) await expect(rows.nth(i).getByRole('button', { name: /^Show: / })).toBeVisible()
 
   // Under Messages, the message alone: no comment, and no agent reply to one.
@@ -2264,8 +2264,8 @@ test('comments_index_follows_the_report_then_older_versions', async ({ page }) =
   const rows = page.locator('.comment-index [data-comment-thread]')
   await expect(rows).toHaveCount(4)
   await expect(rows.locator('.comment-index-text')).toHaveText(['On the first', 'On the last', 'On version two', 'On version one'])
-  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 2')
-  await expect(rows.nth(3).locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('Made on version 2 · Outdated')
+  await expect(rows.nth(3).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   expect(await problems()).toEqual([])
 })
 
@@ -2282,7 +2282,7 @@ test('older_version_comment_is_listed_not_highlighted', async ({ page }) => {
   await expect(page.locator('.report-host')).toContainText('Something else entirely.')
 
   const row = indexRow(page, 'vanishing phrase')
-  await expect(row.locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(row.locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
   expect(await highlighted(page)).toEqual([])
 
@@ -2432,7 +2432,7 @@ test('closing_a_card_whose_quote_went_returns_to_its_row', async ({ page }) => {
 
   await publish(svc, 'gone', 'report', 'Gone', { format: 'markdown', body: `Different words now.\n\n${FILLER}` })
   await expect(page.locator('.report-host')).toContainText('Different words now.')
-  await expect(indexRow(page, 'going phrase').locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(indexRow(page, 'going phrase').locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   await expect(card).toBeVisible()
   await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
 
@@ -2784,14 +2784,14 @@ test('sheet_keeps_the_pill_toasts_and_focus_clear', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
-test('index_says_text_not_found_only_once_the_report_is_drawn', async ({ page }) => {
+test('index_says_outdated_only_once_the_page_is_drawn', async ({ page }) => {
   const problems = await watchForScript(page)
-  // Whether a row ever said "Text not found", from the very first paint.
+  // Whether a row ever said "Outdated", from the very first paint.
   await page.addInitScript(() => {
-    const w = window as unknown as { __aoNotFound: boolean }
-    w.__aoNotFound = false
+    const w = window as unknown as { __aoOutdated: boolean }
+    w.__aoOutdated = false
     new MutationObserver(() => {
-      for (const el of document.querySelectorAll('.comment-index-note')) if (el.textContent?.includes('Text not found')) w.__aoNotFound = true
+      for (const el of document.querySelectorAll('.comment-index-note')) if (el.textContent?.includes('Outdated')) w.__aoOutdated = true
     }).observe(document, { childList: true, subtree: true, characterData: true })
   })
   // A report with code is drawn only once its colours are ready: held back here, the index lists
@@ -2814,11 +2814,11 @@ test('index_says_text_not_found_only_once_the_report_is_drawn', async ({ page })
     .poll(() => page.locator('.report-host').evaluate((el) => !!el.shadowRoot?.querySelector('[data-ao-colour="pending"]')))
     .toBe(true)
   await page.waitForTimeout(300)
-  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound), 'before the report was drawn').toBe(false)
+  expect(await page.evaluate(() => (window as unknown as { __aoOutdated: boolean }).__aoOutdated), 'before the report was drawn').toBe(false)
   release()
   await expect(marker(page, 'found phrase')).toHaveCount(1, { timeout: 15_000 })
   await frames(page)
-  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound)).toBe(false)
+  expect(await page.evaluate(() => (window as unknown as { __aoOutdated: boolean }).__aoOutdated)).toBe(false)
   await expect(indexRow(page, 'found phrase').locator('.comment-index-note')).toHaveCount(0)
   expect(await problems()).toEqual([])
 })

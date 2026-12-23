@@ -13,27 +13,32 @@ import CommentLayer from './CommentLayer.vue'
 import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ThreadCard from './ThreadCard.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, textNodes, walk } from './anchor'
+import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
-import { type Box, type Scrollers, lineBoxes } from './layer'
+import { itemKey, itemsOf } from './items'
+import { type Box, type Painted, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
 import { type CommentThread, type CommentsShown, commentThreads } from './threads'
 
 // Comments on what you select in a page's roots (add-comments-everywhere
-// D15): today a report's body, in the shadow root `ReportBody` draws it in.
-// The page mounts this right after the report, so its markers follow the
-// report in the tab order, and says each time the report is drawn (`drawn`).
+// D15): the page's article, whose components mark the text that takes
+// comments (`context.ts`), and a report's body, in the shadow root
+// `ReportBody` draws it in. The page mounts this right after the form or the
+// report, so its markers follow them in the tab order, and says each time the
+// report is drawn (`drawn`).
 //
-// Comments on the version shown are highlighted with the CSS Custom Highlight
-// API, which leaves the report's DOM alone. A highlight inside folded code
-// would never show, so each fill or recolour opens the folds the comments
-// touch (add-code-blocks D15); a later repaint leaves a fold the reader
-// closed again alone.
+// Comments that sit on the version shown, whichever version they were made
+// on (D4), are highlighted with the CSS Custom Highlight API, which leaves
+// the page's DOM alone. Any change to the page paints them again, once per
+// frame (D20). A highlight inside folded code would never show, so a comment
+// newly placed there opens the fold, as each fill or recolour of a report
+// does (add-code-blocks D15); a later repaint leaves a fold the reader closed
+// again alone.
 //
 // Comments still in the outbox are painted too, from when they are sent,
 // except one the outbox has given up on (add-comment-popover D23). The
-// comment layer beside the report draws rings and markers; the pointer over
-// the report hovers every highlight under it (D18), and a marker pins its
+// comment layer over the article draws rings and markers; the pointer over
+// the page hovers every highlight under it (D18), and a marker pins its
 // comment, underlined through a second highlight (D7, D20).
 //
 // A comment starts at a finished selection (D2): `selectionchange` only
@@ -57,14 +62,14 @@ import { type CommentThread, type CommentsShown, commentThreads } from './thread
 // the compose box there too. Nothing here prevents `contextmenu` or
 // `selectstart`, so the system's own selection menu works.
 //
-// The page lists every comment in the Comments index under the report (D8):
-// this view hands it the threads, their order in the report and the threads
+// The page lists every comment in the Comments index under the page (D8):
+// this view hands it the threads, their order on the page and the threads
 // a card shows now (`comments`), says when a card has stayed open long
 // enough to count as read (`seen`, D22), and opens a thread for the index's
 // or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
-  /** What comments can be made in; a report's body once it has been drawn. */
+  /** What comments can be made in: the article, and a report's body once it has been drawn. */
   roots: readonly Root[]
   /** Threads with a reply you haven't seen (the reply pill's notes). */
   unseen?: ReadonlySet<string>
@@ -81,21 +86,26 @@ const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsSho
 const HIGHLIGHT = 'ao-comment'
 /** The pinned comment, painted over the others: highlight.css underlines `::highlight(ao-comment-pinned)`. */
 const PINNED = 'ao-comment-pinned'
-/** The report's shadow root, once its body has been drawn in it, and its host. */
-const root = shallowRef<ShadowRoot>()
-const host = shallowRef<HTMLElement>()
+/** The page's article, and a report's body once it has been drawn. */
+const articleRoot = computed(() => props.roots.find((r) => !r.body))
+const reportRoot = computed(() => props.roots.find((r) => r.body))
+/** The page's items: what a comment can be on. */
+const items = computed(() => itemsOf(props.page))
+/** This surface's own elements: what changes in them changes no text. */
+const own = ref<HTMLElement>()
+const inSurface = (node: EventTarget | null) => node instanceof Node && !!own.value?.contains(node)
 const layer = ref<InstanceType<typeof CommentLayer>>()
 const status = ref<InstanceType<typeof CommentStatus>>()
 const noneUnseen: ReadonlySet<string> = new Set()
 
-/** What a selection in the report quotes, on the version it was made on, and whether that is over the limit. */
+/** What a selection quotes, on the version it was made on, and whether that is over the limit. */
 interface Picked {
-  anchor: Anchor
+  anchor: WordsAnchor
   version: number
   tooLong: boolean
 }
 
-/** The current selection in the report, recorded on every `selectionchange`; undefined when there is none to comment on. */
+/** The current selection, recorded on every `selectionchange`; undefined when there is none to comment on. */
 let selected: Picked | undefined
 /** The Comment control: what it offers to quote, and the end of the selection's last line box in page coordinates. */
 const control = shallowRef<Picked & { at: { x: number; y: number; height: number } }>()
@@ -115,8 +125,10 @@ let spent: Anchor | undefined
  * once a new window width moves it (focus then goes back to whatever had it).
  */
 interface Draft {
-  anchor: Anchor
+  anchor: WordsAnchor
   version: number
+  /** What the box is named: "Comment on" and what the words are in. */
+  name: string
   at: { x: number; y: number }
   text: string
   key: number
@@ -172,46 +184,83 @@ function dismiss(clientId: string): void {
 
 /** Every comment thread on the page, stored or on its way. */
 const threads = computed(() => commentThreads(props.page.answers, props.page.replies, inFlight.value))
-/** The comments painted on the version shown, in document order, with their ranges. */
-const painted = shallowRef<{ thread: CommentThread; range: Range }[]>([])
+/** The comments painted on the version shown, in page order. */
+const painted = shallowRef<Painted[]>([])
+/** The threads as last painted, so the index never lists one before its place is known. */
+const listed = shallowRef<CommentThread[]>(threads.value)
+/** Every comment that sits on the version shown, by its place on the page, for the index's order. */
+const located = shallowRef<ReadonlyMap<string, number>>(new Map())
+/** The comments whose item is on the version shown but isn't drawn now. */
+const hidden = shallowRef<ReadonlySet<string>>(new Set())
+/** The page has been painted once, its report's body too, so `located` says what is found on it (D25). */
+const ready = ref(false)
 /** The pinned comment, by client id: it keeps its pin when the stored comment replaces the sent one. */
 const pinnedClient = ref<string>()
 const byClient = (clientId: string) => threads.value.find((t) => t.clientId === clientId)
 const pinnedThread = computed(() => (pinnedClient.value === undefined ? undefined : byClient(pinnedClient.value)))
 const pinned = computed(() => pinnedThread.value?.id)
-/** The comments under the pointer, in document order. */
+/** The comments under the pointer, in page order. */
 const hovered = shallowRef<string[]>([])
 
+/** Page order: a report's body where its host stands in the article, then by range within a root (D20). */
+function inPageOrder(a: Range, b: Range): number {
+  const report = reportRoot.value
+  const inReport = (r: Range) => !!report?.node.contains(r.startContainer)
+  if (!report || inReport(a) === inReport(b)) {
+    return a.compareBoundaryPoints(Range.START_TO_START, b) || a.compareBoundaryPoints(Range.END_TO_END, b)
+  }
+  // Ranges in different roots can't be compared: the one in the article is, with the report's host.
+  const before = (r: Range) => (r.startContainer.compareDocumentPosition(report.host) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  return inReport(a) ? (before(b) ? 1 : -1) : before(a) ? -1 : 1
+}
+
+const sameEntries = (a: Iterable<unknown>, b: Iterable<unknown>) => JSON.stringify([...a]) === JSON.stringify([...b])
+
 /**
- * Draws the comments on the version shown, stored or on their way (older
- * ones are listed only; one the outbox gave up on isn't drawn), and returns
- * their ranges, in document order.
+ * Finds every comment's place on the version shown and draws those on words,
+ * stored or on their way (one the outbox gave up on isn't drawn). Returns
+ * them in page order.
  */
-function paint(): Range[] {
-  const shown = root.value
-  if (!shown || typeof Highlight === 'undefined') return []
-  const found: { thread: CommentThread; range: Range }[] = []
-  // One walk of the report's text serves every comment.
-  const walked = walk(shown)
+function paint(): Painted[] {
+  listed.value = threads.value
+  if (!articleRoot.value || typeof Highlight === 'undefined') return []
+  // What is painted now is the page as it stands: changes to it until now need no repaint.
+  changes?.takeRecords()
+  cancelRepaint()
+  const texts = readTexts(props.roots)
+  const placed: { thread: CommentThread; at: Range; text?: PartText }[] = []
+  const unseenNow = new Set<string>()
   for (const thread of threads.value) {
     // Only the comment itself counts: a refused reply-back leaves its stored comment painted.
-    if (thread.version !== props.page.version || thread.entries[0]?.state?.kind === 'not_sent') continue
-    const range = locate(shown, thread.anchor, walked)
-    if (range) found.push({ thread, range })
+    if (thread.entries[0]?.state?.kind === 'not_sent') continue
+    const place = placeOfThread(thread, items.value, texts, props.page.version)
+    if (place.kind === 'hidden') unseenNow.add(thread.id)
+    if (place.kind !== 'placed') continue
+    if (place.range) placed.push({ thread, at: place.range, text: place.text })
+    else {
+      const at = document.createRange()
+      at.setStartBefore(place.element)
+      placed.push({ thread, at })
+    }
   }
-  found.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range) || a.range.compareBoundaryPoints(Range.END_TO_END, b.range))
+  placed.sort((a, b) => inPageOrder(a.at, b.at))
+  const order = new Map(placed.map((p, i) => [p.thread.id, i]))
+  if (!sameEntries(order, located.value)) located.value = order
+  if (!sameEntries(unseenNow, hidden.value)) hidden.value = unseenNow
+  ready.value = props.page.page_type !== 'report' || reportRoot.value !== undefined
+  const found = placed.flatMap(({ thread, at, text }) => (text ? [{ thread, range: at, text }] : []))
   const old = painted.value
   // The same text as painted (a state changed, or the stored comment replaced the sent one): the
   // highlight is left as it is, so nothing is drawn again.
   const same = found.length === old.length && found.every((p, i) => sameRange(p.range, old[i]?.range))
-  painted.value = same ? found.map((p, i) => ({ thread: p.thread, range: old[i]?.range ?? p.range })) : found
-  const ranges = painted.value.map((p) => p.range)
+  painted.value = same ? found.map((p, i) => ({ ...p, range: old[i]?.range ?? p.range })) : found
   if (!same) {
+    const ranges = painted.value.map((p) => p.range)
     if (ranges.length > 0) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
     else CSS.highlights.delete(HIGHLIGHT)
   }
   paintPinned()
-  return ranges
+  return painted.value
 }
 
 function sameRange(a: Range, b: Range | undefined): boolean {
@@ -253,7 +302,7 @@ const SEEN_AFTER_MS = 500
 const PREVIEW_ID = 'comment-card-preview'
 const PINNED_ID = 'comment-card-pinned'
 
-/** Where a card hangs: its highlights' line boxes and the report column, in page coordinates (D19). */
+/** Where a card hangs: its highlights' line boxes and its column (the article, or the report), in page coordinates (D19). */
 interface CardPlace {
   boxes: Box[]
   column: DOMRect
@@ -299,21 +348,21 @@ const previewIds = computed(() => previewThreads.value.map((t) => t.id))
 
 /** Measures where a card for `ids` hangs now: their highlights' line boxes, or, with none, the thread's row. */
 function placeOf(ids: readonly string[]): CardPlace | undefined {
-  const shown = root.value
-  const box = host.value?.getBoundingClientRect()
-  if (!shown || !box) return undefined
+  const first = ids[0]
+  // A comment on a report's body keeps to the report's own column.
+  const onItem = threads.value.find((t) => t.id === first)?.anchor.item !== undefined
+  const box = ((onItem ? undefined : reportRoot.value) ?? articleRoot.value)?.host.getBoundingClientRect()
+  if (!box) return undefined
   const sx = window.scrollX
   const sy = window.scrollY
-  const nodes = textNodes(shown)
   const scrollers: Scrollers = new Map()
   const boxes: Box[] = []
   for (const p of painted.value) {
     if (!ids.includes(p.thread.id)) continue
-    for (const b of lineBoxes(shown, p.range, new DOMRect(), nodes, scrollers).boxes) {
+    for (const b of lineBoxes(p.text.root.node, p.range, new DOMRect(), p.text.nodes, scrollers).boxes) {
       boxes.push({ left: b.left + sx, top: b.top + sy, width: b.width, height: b.height })
     }
   }
-  const first = ids[0]
   const row = boxes.length === 0 && first !== undefined ? document.getElementById(threadDomId(first)) : null
   return { boxes, column: new DOMRect(box.left + sx, box.top + sy, box.width, box.height), dockTo: row ?? undefined }
 }
@@ -494,7 +543,7 @@ function onMarkerPin(id: string, keyboard: boolean): void {
   else pinThread(id, { focus: keyboard })
 }
 
-/** Where the pointer last really moved over the report, waiting for the next frame's hover test. */
+/** Where the pointer last really moved over the page, waiting for the next frame's hover test. */
 let pointer: { x: number; y: number } | undefined
 let pointerFrame = 0
 
@@ -504,6 +553,9 @@ let pointerFrame = 0
  * rest again.
  */
 function onPointerMove(e: PointerEvent): void {
+  // A release the page never heard of (it went to a menu or another window).
+  if (pressed && e.buttons === 0) onRelease()
+  if (inSurface(e.target)) return
   if (e.pointerType === 'touch' || e.buttons !== 0 || !realMove(e)) return
   pointer = { x: e.clientX, y: e.clientY }
   clearRest()
@@ -517,9 +569,8 @@ function onPointerMove(e: PointerEvent): void {
   })
 }
 
-/** The pointer left the report; onto a hovered thread's marker it still hovers, so the marker stays lit and takes its click. */
-function onPointerLeave(e: PointerEvent): void {
-  const to = e.relatedTarget
+/** The pointer left the page's text for `to`; onto a hovered thread's marker it still hovers, so the marker stays lit and takes its click. */
+function leaveText(to: EventTarget | null): void {
   const marker = to instanceof Element ? to.closest<HTMLElement>('.comment-marker') : null
   if (marker && hovered.value.includes(marker.dataset.thread ?? '')) return
   pointer = undefined
@@ -527,19 +578,30 @@ function onPointerLeave(e: PointerEvent): void {
   if (hovered.value.length > 0) hovered.value = []
 }
 
-/** The pointer left a marker: back onto the report it goes on hovering there; anywhere else, nothing is hovered. */
-function onMarkerLeave(e: PointerEvent): void {
-  const to = e.relatedTarget
-  if (to instanceof Node && host.value?.contains(to)) return
-  onPointerLeave(e)
+/** The pointer came onto a card or a marker, which lie over the text. */
+function onPointerOver(e: PointerEvent): void {
+  if (inSurface(e.target)) leaveText(e.target)
 }
 
-/** Where the last pointer went down on the report: a click pins only if it hardly moved. */
+function onPointerLeave(e: PointerEvent): void {
+  leaveText(e.relatedTarget)
+}
+
+/** The pointer left a marker: back onto the page's text it goes on hovering there; anywhere else, nothing is hovered. */
+function onMarkerLeave(e: PointerEvent): void {
+  const to = e.relatedTarget
+  if (to instanceof Node && articleRoot.value?.host.contains(to) && !inSurface(to)) return
+  leaveText(to)
+}
+
+/** Where the last pointer went down on the page's text: a click pins only if it hardly moved. */
 let downAt: { x: number; y: number } | undefined
 /** What the last single click on a highlight changed, so a double-click it turns out to start can put it back. */
 let undoClick: { client: string | undefined; place: CardPlace | undefined; reply: string | undefined } | undefined
 
 function onPointerDown(e: PointerEvent): void {
+  if (inSurface(e.target)) return
+  pressed = e.button === 0
   downAt = { x: e.clientX, y: e.clientY }
   // A press ends any rest: a browser that sends no move before it opens no card under a drag.
   clearRest()
@@ -557,15 +619,29 @@ function undoSingleClick(): void {
   undoClick = undefined
 }
 
+/** What a click does something else on: a highlight under it leaves it alone. */
+const CONTROLS = 'a, button, input, textarea, select'
+
 /**
  * A single click on a highlight pins its card, or closes it if pinned (D5):
  * where highlights overlap, the shortest quote's. Not a drag, not a click on
- * a link or button, not one that leaves a selection. The first click of a
+ * a link or a control, not one that leaves a selection. The first click of a
  * double-click pinned before the second came, so the second press puts it
  * back (its click, where the press didn't count), and the double-click only
  * selects its word; the card shows for that moment.
+ *
+ * Heard before anything on the page hears it: a click on a highlight in the
+ * article, each one of a double-click, goes no further, so the option or the
+ * label it is in never picks (add-comments-everywhere D19).
  */
 function onClick(e: MouseEvent): void {
+  if (inSurface(e.target)) return
+  const onControl = e.composedPath().some((t) => t instanceof Element && t.matches(CONTROLS))
+  const under = onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
+  if (under.length > 0 && !(e.target instanceof Node && reportRoot.value?.host.contains(e.target))) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
   if (e.detail > 1) {
     // Where the second press didn't say it was one (its `detail`), its click does.
     undoSingleClick()
@@ -574,10 +650,9 @@ function onClick(e: MouseEvent): void {
   undoClick = undefined
   const from = downAt
   if (e.detail !== 1 || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP) return
-  if (e.composedPath().some((t) => t instanceof Element && (t.localName === 'a' || t.localName === 'button'))) return
-  if (readSelection()) return
+  if (onControl || readSelection()) return
   const length = (id: string) => Array.from(threads.value.find((t) => t.id === id)?.anchor.quote ?? '').length
-  const shortest = (layer.value?.hitAt(e.clientX, e.clientY) ?? []).reduce<string | undefined>(
+  const shortest = under.reduce<string | undefined>(
     (best, id) => (best === undefined || length(id) < length(best) ? id : best),
     undefined,
   )
@@ -609,19 +684,88 @@ function showThread(id: string): void {
   pinThread(id, { focus: true })
 }
 
-/** Paints, then opens the folded code the comments touch. Opening changes no text, so the ranges stay valid. */
-function paintAndUnfold(body: ShadowRoot): void {
-  unfoldTouched(body, paint())
+/**
+ * Opens the folded code that comments are in, each root's with its own
+ * comments: ranges in different roots can't be compared. Opening changes no
+ * text, so the ranges stay valid.
+ */
+function unfoldFor(shown: readonly Painted[]): void {
+  for (const root of props.roots) {
+    unfoldTouched(
+      root.node,
+      shown.filter((p) => p.text.root === root).map((p) => p.range),
+    )
+  }
+}
+
+/** The comments painted on the version in `placedOn` so far, by client id: a repaint opens no fold for them (D20). */
+let placedBefore = new Set<string>()
+let placedOn: number | undefined
+
+/** The changes to the page's roots that ask for a repaint. */
+let changes: MutationObserver | undefined
+/** The repaint asked for, waiting for the next frame. */
+let repaintFrame = 0
+/** A pointer is down on the page's text, maybe selecting: nothing is painted until it is up (D20). */
+let pressed = false
+/** Something asked for a repaint while a pointer was down. */
+let waiting = false
+/** The report was filled or recoloured since the last paint, which opens every fold its comments touch (add-code-blocks D15). */
+let refilled = false
+
+function cancelRepaint(): void {
+  if (repaintFrame !== 0) cancelAnimationFrame(repaintFrame)
+  repaintFrame = 0
+}
+
+/** Paints now, and opens the folds that comments newly placed are in. */
+function repaint(): void {
+  if (pressed) {
+    waiting = true
+    return
+  }
+  if (placedOn !== props.page.version) placedBefore = new Set()
+  placedOn = props.page.version
+  const shown = paint()
+  unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId)))
+  refilled = false
+  for (const p of shown) placedBefore.add(p.thread.clientId)
+}
+
+/** The page changed: paint in the next frame, once for every change until then. */
+function askRepaint(): void {
+  if (repaintFrame !== 0) return
+  repaintFrame = requestAnimationFrame(() => {
+    repaintFrame = 0
+    repaint()
+  })
+}
+
+/** The pointer is up, or its gesture has become something else: what waited for that is painted. */
+function onRelease(): void {
+  pressed = false
+  if (!waiting) return
+  waiting = false
+  askRepaint()
+}
+
+/** Watches the roots for changes, leaving out the surface's own, which would repaint for ever. */
+function watchChanges(roots: readonly Root[]): void {
+  changes?.disconnect()
+  if (typeof MutationObserver === 'undefined') return
+  changes = new MutationObserver((records) => {
+    if (records.some((r) => !inSurface(r.target))) askRepaint()
+  })
+  for (const { node } of roots) {
+    changes.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
+  }
 }
 
 /** `ReportBody` has written the report (again): the comments are drawn anew, and the selection read again. */
 function filled(): void {
-  const report = props.roots.find((r) => r.body)
-  if (!(report?.node instanceof ShadowRoot)) return
-  root.value = report.node
-  host.value = report.host
+  refilled = true
   onSelection()
-  paintAndUnfold(report.node)
+  repaint()
 }
 
 /**
@@ -631,14 +775,15 @@ function filled(): void {
  * Comment control stays where it is, for the same quote.
  */
 function recoloured(): void {
-  const body = root.value
-  if (!body) return
+  const report = reportRoot.value
+  if (!report) return
   const anchor = selected?.anchor
-  const range = anchor ? rangeOf(body, anchor.start, anchor.end) : null
+  const range = anchor && !anchor.item ? rangeOf(report.node, anchor.start, anchor.end) : null
   if (range) {
     document.getSelection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
   }
-  paintAndUnfold(body)
+  refilled = true
+  repaint()
 }
 
 /** Set once this view is gone: a drawing it was told of just before is left alone. */
@@ -658,32 +803,52 @@ function drawn(how: Drawn): void {
   })
 }
 
-/** The report's pointer events are heard on its host, where they come out of the shadow root. */
-watch(host, (el, _, onCleanup) => {
-  if (!el) return
-  el.addEventListener('pointermove', onPointerMove)
-  el.addEventListener('pointerleave', onPointerLeave)
-  el.addEventListener('pointerdown', onPointerDown)
-  el.addEventListener('click', onClick)
-  onCleanup(() => {
-    el.removeEventListener('pointermove', onPointerMove)
-    el.removeEventListener('pointerleave', onPointerLeave)
-    el.removeEventListener('pointerdown', onPointerDown)
-    el.removeEventListener('click', onClick)
-  })
-})
+/** The page's pointer events are heard on the article, where a report's come out of its shadow root. */
+watch(
+  () => articleRoot.value?.host,
+  (el, _, onCleanup) => {
+    if (!el) return
+    el.addEventListener('pointermove', onPointerMove)
+    el.addEventListener('pointerover', onPointerOver)
+    el.addEventListener('pointerleave', onPointerLeave)
+    el.addEventListener('pointerdown', onPointerDown)
+    el.addEventListener('click', onClick, true)
+    onCleanup(() => {
+      el.removeEventListener('pointermove', onPointerMove)
+      el.removeEventListener('pointerover', onPointerOver)
+      el.removeEventListener('pointerleave', onPointerLeave)
+      el.removeEventListener('pointerdown', onPointerDown)
+      el.removeEventListener('click', onClick, true)
+    })
+  },
+  { immediate: true },
+)
 
 const sameAnchor = (a: Anchor | undefined, b: Anchor | undefined) =>
-  a !== undefined && b !== undefined && a.start === b.start && a.end === b.end && a.quote === b.quote
+  a !== undefined &&
+  b !== undefined &&
+  a.start === b.start &&
+  a.end === b.end &&
+  a.quote === b.quote &&
+  a.part === b.part &&
+  (a.item && itemKey(a.item)) === (b.item && itemKey(b.item))
 
-/** The selection in the report, through `getComposedRanges`, which sees into the shadow root. */
-function readSelection(): (Picked & { range: StaticRange }) | undefined {
-  const shown = root.value
-  const selection = document.getSelection()
-  const range = shown && selection ? selection.getComposedRanges({ shadowRoots: [shown] })[0] : undefined
-  const anchor = shown && range && !range.collapsed ? anchorOf(shown, range) : null
-  if (!range || !anchor || anchor.quote.trim() === '') return undefined
-  return { anchor, version: props.page.version, tooLong: !quoteFits(anchor.quote), range }
+/** The selection, if a comment can be made on it, through `getComposedRanges`, which sees into a report's shadow root. */
+function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | undefined {
+  const shadowRoots = props.roots.flatMap((r) => (r.node instanceof ShadowRoot ? [r.node] : []))
+  const range = document.getSelection()?.getComposedRanges({ shadowRoots })[0]
+  const read = range && !range.collapsed ? selectionAnchor(readTexts(props.roots), items.value, range) : null
+  if (!read) return undefined
+  const { anchor, text } = read
+  return { anchor, version: props.page.version, tooLong: !quoteFits(anchor.quote), range: read.range, text }
+}
+
+/** Where words are on the page now, whichever version they were selected on: the nearest to where they were. */
+function find(anchor: Anchor): { range: Range; text: PartText } | undefined {
+  const texts = readTexts(props.roots)
+  const text = anchor.item ? texts.part(itemKey(anchor.item), anchor.part ?? '') : texts.body()
+  const range = text && locate(text.root.node, anchor, text)
+  return text && range ? { range, text } : undefined
 }
 
 /** Records the selection; a changed one takes the Comment control away (it is offered again once finished). */
@@ -694,11 +859,9 @@ function onSelection(): void {
   if (control.value && !sameAnchor(control.value.anchor, selected?.anchor)) control.value = undefined
 }
 
-/** The end of a range's last line box in the report, in page coordinates. */
-function endOf(range: AbstractRange): { x: number; y: number; height: number } | undefined {
-  const shown = root.value
-  if (!shown) return undefined
-  const lines = lineBoxes(shown, range, new DOMRect())
+/** The end of a range's last line box, in page coordinates. */
+function endOf({ range, text }: { range: AbstractRange; text: PartText }): { x: number; y: number; height: number } | undefined {
+  const lines = lineBoxes(text.root.node, range, new DOMRect(), text.nodes)
   const last = lines.boxes[lines.boxes.length - 1]
   const end = lines.end ?? (last && { x: last.left + last.width, y: last.top, height: last.height })
   return end && { x: end.x + window.scrollX, y: end.y + window.scrollY, height: end.height }
@@ -712,7 +875,7 @@ function onFinish(): void {
     return
   }
   if (sameAnchor(spent, now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
-  const at = endOf(now.range)
+  const at = endOf(now)
   if (!at) return
   control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
   status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
@@ -722,12 +885,11 @@ function onFinish(): void {
 function onResize(): void {
   const c = control.value
   const now = c && readSelection()
-  const at = c && now && sameAnchor(now.anchor, c.anchor) ? endOf(now.range) : undefined
+  const at = c && now && sameAnchor(now.anchor, c.anchor) ? endOf(now) : undefined
   if (c && at) control.value = { ...c, at }
   const d = draft.value
-  const shown = root.value
-  const range = d && shown && d.version === props.page.version ? locate(shown, d.anchor) : null
-  const end = range ? endOf(range) : undefined
+  const words = d && d.version === props.page.version ? find(d.anchor) : undefined
+  const end = words && endOf(words)
   if (d && end) draft.value = { ...d, at: { x: end.x, y: end.y + end.height } }
   // The cards follow their text, measured again; one whose text isn't shown keeps its place.
   const p = preview.value
@@ -764,7 +926,9 @@ function startComment(): void {
   fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
   const kept = draft.value?.text.trim() ? draft.value.text : ''
   const at = { x: c.at.x, y: c.at.y + c.at.height }
-  draft.value = { anchor: c.anchor, version: c.version, at, text: kept, key: ++drafts, autofocus: true }
+  const { item } = c.anchor
+  const name = item ? chipQuote(items.value.find((i) => i.key === itemKey(item))?.name ?? '') : 'the Report'
+  draft.value = { anchor: c.anchor, version: c.version, name: `Comment on ${name}`, at, text: kept, key: ++drafts, autofocus: true }
   closeControl()
   // Under 40 rem the box opens in the sheet, in place of a thread pinned there (whose reply, if
   // any, is kept for when it is pinned again).
@@ -775,7 +939,7 @@ function startComment(): void {
  * Closes the compose box and gives focus back to where it was before Comment
  * was pressed; or, when that was the control, which went with the box, to
  * the text (D3). Only while focus is still in the box and nothing newer is
- * selected in the report: a newer selection, its control and focus are left
+ * selected: a newer selection, its control and focus are left
  * alone.
  */
 function closeDraft(sent = false): void {
@@ -795,18 +959,17 @@ function closeDraft(sent = false): void {
  * Cancelled with the quote still where it was selected: the selection and
  * the control come back, with focus on Comment (a further Escape closes the
  * control, D28). Sent, or with the quote gone from there: a caret at the
- * quote's end, where it is still in the report, so caret browsing goes on
+ * quote's end, where it is still on the page, so caret browsing goes on
  * from there.
  */
 function backToText(d: Draft, sent: boolean): void {
-  const shown = root.value
   const selection = document.getSelection()
-  const found = shown ? locate(shown, d.anchor) : null
+  const found = find(d.anchor)?.range
   if (!selection || !found) return
   if (!sent && d.version === props.page.version) {
     selection.setBaseAndExtent(found.startContainer, found.startOffset, found.endContainer, found.endOffset)
     const now = readSelection()
-    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now.range) : undefined
+    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
     if (now && at) {
       spent = undefined
       control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
@@ -839,7 +1002,7 @@ function sendComment(text: string): void {
       version: d.version,
       client_id: clientId,
       data: { text },
-      anchor: { start: d.anchor.start, end: d.anchor.end, quote: d.anchor.quote },
+      anchor: d.anchor,
     },
   })
   closeDraft(true)
@@ -977,13 +1140,18 @@ onMounted(() => {
   trackPointer()
   document.addEventListener('selectionchange', onSelection)
   document.addEventListener('keydown', onKeydown)
-  const coarse = window.matchMedia('(pointer: coarse)')
-  stopFinishing = selectionFinisher(document, onFinish, { coarse: () => coarse.matches })
-  narrowQuery = window.matchMedia('(width < 40rem)')
-  mediumQuery = window.matchMedia('(width < 56rem)')
+  // Captured, so a control that stops the event still lets the waiting repaint go.
+  document.addEventListener('pointerup', onRelease, true)
+  document.addEventListener('pointercancel', onRelease, true)
+  // Absent under a DOM that lays nothing out: the window counts as wide there.
+  const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : undefined)
+  const coarse = media('(pointer: coarse)')
+  stopFinishing = selectionFinisher(document, onFinish, { coarse: () => coarse?.matches ?? false })
+  narrowQuery = media('(width < 40rem)')
+  mediumQuery = media('(width < 56rem)')
   onWidth()
-  narrowQuery.addEventListener('change', onWidth)
-  mediumQuery.addEventListener('change', onWidth)
+  narrowQuery?.addEventListener('change', onWidth)
+  mediumQuery?.addEventListener('change', onWidth)
   window.addEventListener('resize', onResize)
 })
 
@@ -991,6 +1159,10 @@ onBeforeUnmount(() => {
   disposed = true
   document.removeEventListener('selectionchange', onSelection)
   document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('pointerup', onRelease, true)
+  document.removeEventListener('pointercancel', onRelease, true)
+  changes?.disconnect()
+  cancelRepaint()
   stopFinishing?.()
   narrowQuery?.removeEventListener('change', onWidth)
   mediumQuery?.removeEventListener('change', onWidth)
@@ -1003,14 +1175,20 @@ onBeforeUnmount(() => {
     CSS.highlights.delete(HIGHLIGHT)
     CSS.highlights.delete(PINNED)
   }
-  root.value = undefined
 })
 
-watch([threads, () => props.page.version], () => paint())
+// After the update that brings a change, so the page is drawn with it.
+watch(
+  () => props.roots,
+  (roots) => {
+    watchChanges(roots)
+    repaint()
+  },
+  { flush: 'post', immediate: true },
+)
+watch([threads, items, () => props.page.version], repaint, { flush: 'post' })
 watch(pinned, paintPinned)
 
-/** The painted threads by their place in the report, for the index's order. */
-const located = computed<ReadonlyMap<string, number>>(() => new Map(painted.value.map((p, i) => [p.thread.id, i])))
 /** What the bottom sheet holds (D15): the compose box under 40 rem, else the pinned thread under 56 rem. */
 const sheetHolds = computed<'box' | 'thread' | undefined>(() => {
   if (draft.value && narrow.value) return 'box'
@@ -1032,11 +1210,9 @@ const openThreads = computed<ReadonlySet<string>>(() => {
   if (pinned.value !== undefined && pinnedShown.value) open.add(pinned.value)
   return open
 })
-/** The report has been drawn, so `located` says what is found in it (D25). */
-const ready = computed(() => root.value !== undefined)
 watch(
-  [threads, located, openThreads, ready],
-  ([t, l, o, r]) => emit('comments', { threads: t, located: l, open: o, ready: r }),
+  [listed, located, hidden, openThreads, ready],
+  ([t, l, h, o, r]) => emit('comments', { threads: t, located: l, hidden: h, open: o, ready: r }),
   { immediate: true },
 )
 
@@ -1044,115 +1220,121 @@ defineExpose({ showThread, drawn })
 </script>
 
 <template>
-  <!--
-    The Comment control and the compose box come right after the report in the tab order, so the
-    first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
-    top-layer popovers placed in page coordinates, so this order changes nothing on screen.
-  -->
-  <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
-  <CommentBox
-    v-if="draft && !narrow"
-    ref="composeView"
-    :key="draft.key"
-    v-model="draftText"
-    role="form"
-    aria-label="Comment on the Report"
-    :quote="draft.anchor.quote"
-    label="Comment"
-    verb="Comment"
-    :at="draft.at"
-    :sheet="false"
-    :autofocus="draft.autofocus"
-    @send="sendComment"
-    @cancel="closeDraft()"
-  />
-  <CommentLayer
-    ref="layer"
-    :root="root"
-    :host="host"
-    :painted="painted"
-    :hovered="hovered"
-    :pinned="pinned"
-    :unseen="unseen ?? noneUnseen"
-    :previewing="previewIds"
-    :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
-    :pinned-card="pinnedShown ? PINNED_ID : undefined"
-    @pin="onMarkerPin"
-    @focus-marker="onMarkerFocus"
-    @blur-marker="onFocusLeaves"
-    @leave-marker="onMarkerLeave"
-  />
-  <ThreadCard
-    v-if="preview && previewThreads.length > 0"
-    :id="PREVIEW_ID"
-    ref="previewCard"
-    :key="preview.clients.join(' ')"
-    :threads="previewThreads"
-    :pinned="false"
-    :anchor-boxes="preview.place.boxes"
-    :column="preview.place.column"
-    :sheet="false"
-    @pin="(id: string, reply: boolean) => pinThread(id, { focus: false, reply })"
-    @enter="onCardEnter"
-    @leave="onCardLeave"
-    @focusout="onFocusLeaves"
-    @dismiss="dismiss"
-  />
-  <ThreadCard
-    v-if="pinnedThread && pinnedPlace && !medium"
-    :id="PINNED_ID"
-    ref="pinnedCard"
-    :key="pinnedThread.clientId"
-    :threads="[pinnedThread]"
-    :pinned="true"
-    :anchor-boxes="pinnedPlace.boxes"
-    :dock-to="pinnedPlace.dockTo"
-    :column="pinnedPlace.column"
-    :sheet="false"
-    v-model:reply="pinnedReplyText"
-    @close="unpin"
-    @reply="sendReply"
-    @dismiss="dismiss"
-  />
-  <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
-  <CommentSheet
-    v-if="sheetHolds"
-    :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
-    ref="sheetView"
-    :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
-    :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : 'Comment on the Report'"
-    :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
-    @close="closeSheet"
-  >
+  <div ref="own" class="comment-surface">
+    <!--
+      The Comment control and the compose box come right after the form or the report in the tab order, so the
+      first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
+      top-layer popovers placed in page coordinates, so this order changes nothing on screen.
+    -->
+    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
     <CommentBox
-      v-if="sheetHolds === 'box' && draft"
+      v-if="draft && !narrow"
       ref="composeView"
       :key="draft.key"
       v-model="draftText"
       role="form"
-      aria-label="Comment on the Report"
+      :aria-label="draft.name"
       :quote="draft.anchor.quote"
       label="Comment"
       verb="Comment"
-      :sheet="true"
+      :at="draft.at"
+      :sheet="false"
       :autofocus="draft.autofocus"
       @send="sendComment"
       @cancel="closeDraft()"
     />
+    <CommentLayer
+      ref="layer"
+      :frame-host="articleRoot?.host"
+      :roots="roots"
+      :painted="painted"
+      :hovered="hovered"
+      :pinned="pinned"
+      :unseen="unseen ?? noneUnseen"
+      :previewing="previewIds"
+      :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
+      :pinned-card="pinnedShown ? PINNED_ID : undefined"
+      @pin="onMarkerPin"
+      @focus-marker="onMarkerFocus"
+      @blur-marker="onFocusLeaves"
+      @leave-marker="onMarkerLeave"
+    />
     <ThreadCard
-      v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
+      v-if="preview && previewThreads.length > 0"
+      :id="PREVIEW_ID"
+      ref="previewCard"
+      :key="preview.clients.join(' ')"
+      :threads="previewThreads"
+      :shown="page.version"
+      :pinned="false"
+      :anchor-boxes="preview.place.boxes"
+      :column="preview.place.column"
+      :sheet="false"
+      @pin="(id: string, reply: boolean) => pinThread(id, { focus: false, reply })"
+      @enter="onCardEnter"
+      @leave="onCardLeave"
+      @focusout="onFocusLeaves"
+      @dismiss="dismiss"
+    />
+    <ThreadCard
+      v-if="pinnedThread && pinnedPlace && !medium"
+      :id="PINNED_ID"
       ref="pinnedCard"
       :key="pinnedThread.clientId"
       :threads="[pinnedThread]"
+      :shown="page.version"
       :pinned="true"
       :anchor-boxes="pinnedPlace.boxes"
+      :dock-to="pinnedPlace.dockTo"
       :column="pinnedPlace.column"
-      :sheet="true"
+      :sheet="false"
       v-model:reply="pinnedReplyText"
       @close="unpin"
       @reply="sendReply"
       @dismiss="dismiss"
     />
-  </CommentSheet>
-  <CommentStatus ref="status" />
+    <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
+    <CommentSheet
+      v-if="sheetHolds"
+      :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
+      ref="sheetView"
+      :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
+      :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : (draft?.name ?? '')"
+      :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
+      @close="closeSheet"
+    >
+      <CommentBox
+        v-if="sheetHolds === 'box' && draft"
+        ref="composeView"
+        :key="draft.key"
+        v-model="draftText"
+        role="form"
+        :aria-label="draft.name"
+        :quote="draft.anchor.quote"
+        label="Comment"
+        verb="Comment"
+        :sheet="true"
+        :autofocus="draft.autofocus"
+        @send="sendComment"
+        @cancel="closeDraft()"
+      />
+      <ThreadCard
+        v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
+        ref="pinnedCard"
+        :key="pinnedThread.clientId"
+        :threads="[pinnedThread]"
+        :shown="page.version"
+        :pinned="true"
+        :anchor-boxes="pinnedPlace.boxes"
+        :column="pinnedPlace.column"
+        :sheet="true"
+        v-model:reply="pinnedReplyText"
+        @close="unpin"
+        @reply="sendReply"
+        @dismiss="dismiss"
+      />
+    </CommentSheet>
+    <!-- Outside the page, beside the reply pill's own status, so it never reads as something the page says. -->
+    <Teleport to="body"><CommentStatus ref="status" /></Teleport>
+  </div>
 </template>

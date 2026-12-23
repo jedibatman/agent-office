@@ -1,4 +1,4 @@
-// A report's comment threads, as its highlights, cards and Comments index
+// A page's comment threads, as its highlights, cards and Comments index
 // draw them (add-comment-popover D6, D8, D9, D23). A thread is a comment with
 // the agent's replies and your reply-backs, in time order, stored or still in
 // the outbox. Its state follows its newest entry: an agent reply makes it
@@ -40,15 +40,17 @@ export interface CommentThread {
   hasReply: boolean
 }
 
-/** What the Comments index and the reply pill need of a report's comments (D8, D22). */
+/** What the Comments index and the reply pill need of a page's comments (D8, D22). */
 export interface CommentsShown {
   /** Every comment thread on the page, stored or on its way. */
   threads: CommentThread[]
-  /** The threads painted on the version shown, by their place in the report (0 first). */
+  /** The threads that sit on the version shown, whichever version they were made on, by their place on the page (0 first). */
   located: ReadonlyMap<string, number>
+  /** The threads whose item is on the version shown but not drawn now (add-comments-everywhere D17). */
+  hidden: ReadonlySet<string>
   /** The threads a card shows now, hover or pinned. */
   open: ReadonlySet<string>
-  /** Whether the report has been drawn, so `located` says what is found in it; until then a thread missing from it isn't yet known to be missing. */
+  /** Whether the page has been drawn, a report's body included, so `located` says what is found on it; until then a thread missing from it isn't yet known to be missing. */
   ready: boolean
 }
 
@@ -155,24 +157,25 @@ export function commentThreads(answers: AnswerView[], replies: ReplyView[], outb
 }
 
 /**
- * Index order (D8): comments on the version shown whose start `located`
- * holds, in report order; then the rest by version, newest first, and
+ * Index order (D8; add-comments-everywhere D4): the comments that sit on the
+ * version shown, whose place `located` holds, in page order; then the rest,
+ * those made on the version shown first, then by version, newest first, and
  * oldest first within one. Ties keep the order given.
  */
 export function indexOrder(threads: CommentThread[], shown: number, located: ReadonlyMap<string, number>): CommentThread[] {
-  const startOf = (t: CommentThread) => (t.version === shown ? located.get(t.id) : undefined)
-  const inReport: { thread: CommentThread; start: number }[] = []
+  const placed: { thread: CommentThread; start: number }[] = []
   const rest: CommentThread[] = []
   for (const t of threads) {
-    const start = startOf(t)
+    const start = located.get(t.id)
     if (start === undefined) rest.push(t)
-    else inReport.push({ thread: t, start })
+    else placed.push({ thread: t, start })
   }
-  inReport.sort((a, b) => a.start - b.start)
+  placed.sort((a, b) => a.start - b.start)
   // Two outbox entries are both Infinity; their difference is NaN, which `sort` takes as a tie.
   const made = (t: CommentThread) => t.entries[0]?.madeMs ?? Number.POSITIVE_INFINITY
-  rest.sort((a, b) => b.version - a.version || made(a) - made(b))
-  return [...inReport.map((x) => x.thread), ...rest]
+  const elsewhere = (t: CommentThread) => (t.version === shown ? 0 : 1)
+  rest.sort((a, b) => elsewhere(a) - elsewhere(b) || b.version - a.version || made(a) - made(b))
+  return [...placed.map((x) => x.thread), ...rest]
 }
 
 /** The words for a state: Not Delivered, Taken, Replied, Set Aside (with its reason), Not Sent (code). */
