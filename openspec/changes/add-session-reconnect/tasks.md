@@ -8,7 +8,7 @@ Branch review tier: **T2** (a new socket route, a command, and text that agents 
 
 Review tier: T0 (no code).
 
-- [ ] 0.1 Fetch; if `origin/main` has moved, merge it with one merge commit and record it, with any branch touching the same files, under Ordering and Overlap in `design.md`. Run the Acceptance commands and record counts and any existing failure there under Baseline. In `docs/roadmap.md`, mark the row in progress. Test: `openspec validate add-session-reconnect --strict` and `sh scripts/docs/check-links.sh` pass
+- [x] 0.1 Fetch; if `origin/main` has moved, merge it with one merge commit and record it, with any branch touching the same files, under Ordering and Overlap in `design.md`. Run the Acceptance commands and record counts and any existing failure there under Baseline. In `docs/roadmap.md`, mark the row in progress. Test: `openspec validate add-session-reconnect --strict` and `sh scripts/docs/check-links.sh` pass
 
 ## 1. Store
 

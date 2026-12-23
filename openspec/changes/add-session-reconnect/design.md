@@ -115,15 +115,15 @@ If two sessions reconnect at once, a session may get two messages. The second fi
 
 ## Ordering and Overlap
 
-On 12/23/2026 there were no open PRs and `origin/main` was `823cfde`. Four other changes are in progress in their own worktrees:
+On 12/23/2026 there were no open PRs. `origin/main` was `823cfde`, then `1a95c0cb` when `add-issue-parity` merged; it is merged here and shares only `docs/roadmap.md`. Three other changes are in progress in their own worktrees:
 
-- `fix-narrow-nav` and `add-issue-parity` share only `docs/roadmap.md` with this one, and `docs/development.md` if its list of commands changes.
+- `fix-narrow-nav` shares only `docs/roadmap.md` with this one.
 - `add-listening-display` reads the same wait count and adds a delay to it for the browser. This change reads the raw count, as the Stop hook does, so either can land first.
 - `add-comments-everywhere` may change which answers and pages exist, and edits `SKILL.md`. Whichever lands second merges `main` first.
 
 ## Baseline
 
-Filled in by task 0.1.
+On 12/23/2026, on `1a95c0cb` plus this plan: `cargo fmt --check` and `cargo clippy` clean; `cargo test` 929 passed, 3 ignored; web typecheck and build clean, 463 unit tests passed; e2e 384 passed. No existing failure.
 
 ## Acceptance
 
