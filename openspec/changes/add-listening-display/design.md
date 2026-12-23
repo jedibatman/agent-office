@@ -16,7 +16,7 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 ## Goals / Non-Goals
 
 **Goals**
-- Show an idle session that nothing can wake, wherever the agent's state shows.
+- Show an idle session that nothing can wake: on its pages, and in lists for open pages.
 - Never show it for a gap that closes by itself.
 - Keep it live, with no polling.
 
@@ -75,10 +75,10 @@ Nothing is stored, so there is no commit to follow. `EventBus` gets one public m
 The owner asked for "open pages by default, with maybe some option or argument to get all pages if truly needed", unsure whether this was about the API or the screen. It is about the screen, and only about lists:
 
 - **Rows and cards** of a closed page (`closed` in its summary) keep the plain idle dot, named "Agent idle". A closed page asks nothing, and marking every old page would bury the few that matter.
-- **The page header and the page card** say "Idle, not listening" for any page, closed or not. So pointing at a closed page's title, or opening it, is the way to find out, with no new control.
+- **The page header and the page card** say "Idle, not listening" for any page, closed or not. So the way to find out needs no new control: in List, point at a closed page's title; in Cards, open it; in either, look at it in the finder's preview.
 - **The API** needs no argument: `not_listening_since_ms` is there for every page's session, and leaving the mark out is the browser's choice.
 
-Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers. A closed page with an undelivered answer is not marked either; its row already says the answer is undelivered.
+Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers. A closed page with an undelivered answer is not marked either. Its card and page card say the answer is undelivered; its row does not, so in List only the page card or the page shows it. Whether to mark these too is with the owner.
 
 ### D8: One Component Draws the Mark (Planning, 12/23/2026)
 
@@ -141,3 +141,4 @@ Filled in by task 4.1.
 |---|---|---|---|
 | Plan 1 (12/23/2026, `83dcb57d`) | Fresh plan reviewer | 4: a test that allows no other SVG would meet the new icon on a slow run; the live test's fast-forward put the browser ahead of the service's clock; no delta for the previews route; the Agent Indicator delta contradicted the new state | All fixed, with 9 minor: the sibling opening for the new event, a sharper read-after-event test, the right test files, the second feed test, one fill helper, the blink in Risks, when the start time is taken, the menu, and the comments and Wake row to update. The live test checks at 5 s, not the 9 s suggested, for room on a slow run |
 | Plan 2 (12/23/2026, `1c2e9532`) | Same reviewer | None: "No further material findings" | 2 minor applied: the stale-turn wording, and the feed tests skip the new event by type |
+| Plan 3 (12/23/2026, `b30a5b71`) | Fresh reviewer, for the owner's answer on closed pages | 1: D7 said a closed page's row already shows an undelivered answer, and it doesn't | Reason corrected and the choice put to the owner. 3 minor applied: how to find out in Cards, leftovers of "every page", and the narrow tooltip on cards |

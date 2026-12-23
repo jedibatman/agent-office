@@ -4,7 +4,7 @@
 
 An idle session hears about your answer only through a background `agent-office wait`. When that wait has stopped, your answer is kept but nothing wakes the session, and nothing on screen says so: the page reads "Idle" either way. On 12/21/2026 six sessions were in that state, and it took a hunt to find them ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)).
 
-**Goal:** you can tell from a page, a row or a card whether an answer will reach its session now or sit until the session next runs. For a closed page, the page and its page card tell you, not the list.
+**Goal:** you can tell from a page, a row or a card whether an answer will reach its session now or sit until the session next runs. For a closed page, the page, its page card and the finder's preview tell you, not the list.
 
 ## What Changes
 
