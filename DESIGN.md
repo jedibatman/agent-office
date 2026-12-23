@@ -669,7 +669,7 @@ These values live in `theme.css` as `--ao-motion-fast`, `--ao-motion-medium` and
 
 ## Voice & Content Strategy
 
-Short, plain words, the way a colleague would say them. Title Case for headings and buttons; sentence case for everything else.
+Short, plain words, the way a colleague would say them. Title Case for headings, buttons and, in the menu bar menu, every short label of its own: items, states, badges and status lines. Sentence case for everything else, including a menu line that explains what happened or what to do. A page's title stays as its agent wrote it. In Title Case, write "Up To Date".
 
 - Column headings: Page, Repo, State, Agent, Age.
 - Pills: Waiting, Closed.
@@ -969,7 +969,9 @@ The browser icons fill their canvas edge to edge; the notifier's `.icns` follows
 
 The menu bar item is a one-colour template image of Lucide's `lamp-desk`, at 18 pt: `web/src/assets/menu-icon.svg`, which `macos/notifier/make-icon.sh` renders to `macos/notifier/MenuIcon.png` (18 px) and `MenuIcon@2x.png` (36 px). macOS tints it to suit the menu bar, light or dark, so it carries no Blueprint colour and none of the app icon's detail. While pages wait, their count sits beside it as the item's title in the system font ("99+" above 99), with nothing at 0; while the service isn't running the image is greyed and the count goes. Its accessibility label is "Agent Office, N waiting" or "Agent Office, not running".
 
-The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, light and dark look, keyboard use and VoiceOver are the system's. Agent Office gives it only plain text: section headers, items with check marks, a trailing badge (a page's age, and Check Now's "checked …"), a second line under the last install, and one coloured line, "<version> is available", in the system orange. On macOS 13, which has no menu badges, subtitles or section headers, the badge and second line are appended to the item's title and headers are plain greyed items. There are no custom item views, and no Blueprint tokens apply. Agent-written page titles are cleaned to one plain line before they become item titles. Its Quit confirm and error alerts are macOS alerts too.
+The menu follows macOS, not Blueprint: it has the system's font, colours, highlight, and light and dark look, and no Blueprint tokens apply. Every item but Check Now is a standard one, which macOS draws and makes work with the keyboard and VoiceOver. Agent Office gives these only plain text: section headers, items with check marks, a page's age as a trailing badge, and a second line under the last install. Before macOS 14, ages are appended to the title and headers are plain greyed items; before 14.4, the second line is appended too. Agent-written page titles are cleaned to one plain line before they become item titles. The Quit confirm and error alerts are macOS alerts too.
+
+Agent Office draws Check Now itself, because choosing a standard item closes the menu, and Check Now keeps it open to show the result in place. It shows its "Checked …" time where a badge would sit, on every macOS version. A drawn item must pass for a standard one: the same font, colours, spacing and highlight, in light and dark; greyed when disabled; reached with the arrow keys and chosen with Return or Space; and read and pressed by VoiceOver as one item. Draw another only with the owner's yes, and only when a standard item can't do the job, never for looks; name it here with its reason.
 
 ## Do's and Don'ts
 

@@ -51,6 +51,9 @@ final class CheckNowItem: NSMenuItem {
         choose()
         return true
     }
+
+    /// A standard item answers this as it does a press.
+    override func accessibilityPerformPick() -> Bool { accessibilityPerformPress() }
 }
 
 /// How the running macOS lays out a menu row (D9). The height and the check

@@ -14,15 +14,15 @@ agent-office open
 
 ## The Menu Bar
 
-Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their count shows beside it ("99+" above 99); the lamp greys out while the service isn't running. Click it for the menu, which macOS draws in its own light or dark look:
+Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their count shows beside it ("99+" above 99); the lamp greys out while the service isn't running. Click it for the menu, which follows macOS's own light or dark look:
 
-- **Header.** The version and the service's state: Running; Running · reconnecting… (the menu lost its live link but the service still runs, so the rest keeps what it last showed); Restarting… while an update install restarts the service; Starting…; or Not Running, when the menu holds only Start Service and Quit Agent Office.
+- **Header.** The version and the service's state: Running; Running · Reconnecting… (the menu lost its live link but the service still runs, so the rest keeps what it last showed); Restarting… while an update install restarts the service; Starting…; or Not Running, when the menu holds only Start Service and Quit Agent Office.
 - **Waiting on You.** The five most recently changed of the pages waiting on you, each with how long ago it changed. Choose one to open it in your browser. Open Waiting on You… and Open All Pages… open those views.
-- **Updates.** Whether an update is available, installing, or couldn't be checked; Install Now when one is available (if it can't start, the line says why); Check Now, with when it last checked; how the last install went; and the Updates (Off, Notify, Install Automatically) and Channel (Stable, Prerelease) submenus, with the current choice checked. While an install runs, these are greyed.
+- **Updates.** Check Now, with when it last checked. Choosing it leaves the menu open: it reads Checking…, and the line under it shows the result. That line reads Up To Date, says what is installing or why the check failed, or becomes Install and the version when there is an update; choose it to install. If an install can't start, or a check fails while an update is known, a second line says why. Then how the last install went, and the Updates (Off, Notify, Install Automatically) and Channel (Stable, Prerelease) submenus, with the current choice checked. While an install runs, these are greyed.
 - **Unattended Reopen.** Checked while it's on ([Unattended Reopen](#unattended-reopen)).
 - **Quit Agent Office** (⌘Q).
 
-**Turning things on asks on your Mac.** Choosing Install Automatically, or turning Unattended Reopen on, shows the same macOS dialog as the command line. The item reads "Confirm on your Mac…" until you answer, and only the dialog's Turn On switches it on. Turning either off asks nothing.
+**Turning things on asks on your Mac.** Choosing Install Automatically, or turning Unattended Reopen on, shows the same macOS dialog as the command line. The item reads "Confirm on Your Mac…" until you answer, and only the dialog's Turn On switches it on. Turning either off asks nothing.
 
 **Quit stops Agent Office.** Quit Agent Office asks first, then stops the service along with the menu: agents can't publish pages or get your answers until you open Agent Office again. Open it from Spotlight, Finder or the Dock to start both; `agent-office service start` in a terminal, and the next login, do the same. Opening Agent Office while it runs opens the menu. If the service stops some other way while the menu still runs, choose Start Service.
 
@@ -167,7 +167,7 @@ If the app's own session tools are missing, nothing is sent and every session is
 
 Off by default. When it's on, the service can reopen a Claude Code session that has closed and hand it your answers, so the work goes on without you watching.
 
-**Turning it on.** Choose Unattended Reopen in the Agent Office menu in the menu bar. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. While the dialog is up, the menu item reads "Confirm on your Mac…". The item is checked while the setting is on; choose it again to turn it off, which needs no confirm. Off stops new runs but doesn't end one already going.
+**Turning it on.** Choose Unattended Reopen in the Agent Office menu in the menu bar. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. While the dialog is up, the menu item reads "Confirm on Your Mac…". The item is checked while the setting is on; choose it again to turn it off, which needs no confirm. Off stops new runs but doesn't end one already going.
 
 **Settings.** Settings, linked from the header, shows the setting but doesn't change it: "On since" the day it was last turned on, or "Off", and a reminder that it is changed from the menu.
 
