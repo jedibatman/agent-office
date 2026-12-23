@@ -40,6 +40,7 @@ With six runners at once the test failed 14 of 120 runs. All 14 failed on the sa
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
 | Branch, T1 | Fresh reviewer over the build commit | None; 4 minor | The spec sentence covers the list the UI goes to; two risks written down; the browser test's late read carries a new title, so its check waits for that read; `flows.md` and `live.ts` name the exception to reading again. Clearing entries on a restart was left out (Risks) |
+| Confirmation | The same reviewer over the review fixes | None; 1 minor | The record says which version of the browser test its counts are for |
 
 ## Validation Record
 
@@ -48,7 +49,7 @@ With six runners at once the test failed 14 of 120 runs. All 14 failed on the sa
 | Check | Result |
 |---|---|
 | `delete_page_from_header_with_confirm`, 240 runs, six runners at once | 240 passed (before the change: 14 of 120 failed) |
-| `deleted_page_is_gone_from_the_list_you_land_on` | Fails 5 of 5 runs with `PageView.vue` as on `main`; 40 of 40 pass with the change |
+| `deleted_page_is_gone_from_the_list_you_land_on` | Fails 5 of 5 runs with `PageView.vue` as on `main`; 40 of 40 pass with the change (both on the test as it stands after the review fixes) |
 | `pnpm --dir web typecheck` | No errors |
 | `pnpm --dir web test` | 465 passed |
 | `pnpm --dir web build`, `cargo build` | Built |
