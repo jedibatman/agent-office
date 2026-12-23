@@ -28,7 +28,7 @@ Review tier: T2 (a wire route and the host seam).
 
 Review tier: T2 (instructions that agents act on).
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Unattended Reopen, so Keep a Wait Running's "next section" stays right, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_names_the_apps_session_tools`, `skill_covers_the_reconnect_report`, `skill_covers_failed_reconnect_sends`, `skill_covers_getting_a_reconnect_message`
+- [x] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Unattended Reopen, so Keep a Wait Running's "next section" stays right, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_names_the_apps_session_tools`, `skill_covers_the_reconnect_report`, `skill_covers_failed_reconnect_sends`, `skill_covers_getting_a_reconnect_message`
 
 ## 4. Docs
 
