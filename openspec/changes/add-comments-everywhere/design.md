@@ -317,13 +317,15 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 ## Ordering and Overlap
 
-Checked 12/23/2026: `origin/main` is `823cfde`, this branch's base. No pull request is open.
+Checked 12/23/2026: `origin/main` is `1a95c0cb`, merged into this branch. `add-issue-parity` is in it. No pull request is open.
 
 | Work | Shared Files | Order |
 |---|---|---|
-| `fix-narrow-nav` (planned; its own branch) | `web/src/app.css`, `DESIGN.md`, `web/src/icons/map.ts`, `web/e2e/{layout,a11y}.spec.ts`, `docs/architecture/README.md`, `docs/roadmap.md`, the `browser-ui` spec (other requirements) | Merge it first. It is small and restyles the page header, whose summary gets icons here |
-| `add-issue-parity` (planned; its own branch) | `docs/roadmap.md` | Either order |
-| `add-session-reconnect` (branch open, no commits yet) | likely `runs.rs`, the skill, `concepts.md`, `flows.md` | Either order; whichever lands second rechecks. No shared requirement known |
+| `fix-narrow-nav` (being built on its own branch) | `web/src/app.css`, `DESIGN.md`, `web/src/icons/map.ts`, `web/e2e/{layout,a11y}.spec.ts`, `docs/architecture/README.md`, `docs/roadmap.md`, the `browser-ui` spec (other requirements) | Merge it first. It is small and restyles the page header, whose summary gets icons here |
+| `add-session-reconnect` (being built on its own branches) | `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs`, `crates/agent-office/src/cli/mod.rs`, `docs/`, the `claude-code-plugin` and `cli` specs (other requirements) | Either order; whichever lands second rechecks |
+| `add-listening-display` (planned on its own branch) | `web/src/app.css`, `web/src/icons/map.ts`, `DESIGN.md`, `crates/agent-office/src/service/{runner,browser_api}.rs`, `crates/agent-office/tests/browser_api.rs`, `docs/`, the `browser-ui` spec (other requirements) | Either order; whichever lands second rechecks |
+
+None of them adds a migration.
 
 Task 0.1 checks again before any code, and the last group again before the pull request.
 
