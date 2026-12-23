@@ -1753,6 +1753,27 @@ for (const [width, touch] of [[1280, false], [375, true], [320, false]] as const
   })
 }
 
+test('focused_quote_stays_a_button_once_it_fits', async ({ page }) => {
+  const words = 'It survives a restart, a power cut and a move to another rack.'
+  await page.setViewportSize({ width: 375, height: 900 })
+  await publish(svc, 'wide', 'options', 'Wide', { questions: [{ id: 'cache', title: 'Where?', options: [{ id: 'disk', name: 'On Disk', summary: words }] }] })
+  await pair(page, svc, '/pages/wide')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'wide', 1, on(DISK, 'summary', words), 'Even twice?')
+  await expect.poll(() => highlighted(page)).toEqual([words])
+  await rows(page).getByRole('button', { name: /^Show: / }).click()
+  const line = pinnedCard(page).locator('.thread-card-words')
+  const quote = pinnedCard(page).locator('.thread-card-quote').getByRole('button')
+  await expect(quote).toBeVisible()
+  await quote.focus()
+  // The same sheet, under 40 rem still, now with room for all of it.
+  await page.setViewportSize({ width: 620, height: 900 })
+  await expect.poll(() => isCut(line)).toBe(false)
+  await frames(page)
+  await expect(quote).toBeFocused()
+  await expect(quote).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('refused_whole_item_comment_draws_no_marker', async ({ page }) => {
   await publish(svc, 'no', 'options', 'No', CACHE)
   await pair(page, svc, '/pages/no')

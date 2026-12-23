@@ -81,7 +81,7 @@ The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then 
 
 An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today. On a read-only form Edit Text still opens the box, disabled, as today.
 
-As built (group 8): an edit picked again from your answer to an earlier version was sent already, so it opens as text until you change something on the form. A form that becomes read-only while focus is in a box puts it on that draft's Edit Text, without scrolling. A new version that moves a card or rewrites the text of an open box puts focus, caret and scroll back.
+As built (group 8): an edit picked again from your answer to an earlier version was sent already, so it opens as text until you change something on the form. A form that becomes read-only while focus is in a box puts it on that draft's Edit Text, without scrolling. A new version that moves a card or rewrites the text of an open box puts focus and scroll back. The caret goes back too while the words before it are the same; when they were rewritten it goes to the end, so what you type next never lands in the middle of a word. The buttons are named with their draft: "Edit Text of <name>", "Show Text of <name>", "Show Rendered Text of <name>", "Reset to Agent Text of <name>".
 
 ### D10. Either Side Resolves (Owner)
 

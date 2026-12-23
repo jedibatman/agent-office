@@ -57,6 +57,8 @@ const text = (d: Draft) => (d.editable ? props.staged.drafts[draftKey(d.id)]?.te
 const textMark = (d: Draft) => (text(d) === d.text ? comments.part('text') : {})
 const showsBox = (d: Draft) => d.editable && editing.has(d.id)
 const toggleLabel = (d: Draft) => (!editing.has(d.id) ? 'Edit Text' : draftIsMarkdown(d) ? 'Show Rendered' : 'Show Text')
+/** The button's name for a screen reader: its words, and whose text. */
+const toggleName = (d: Draft) => `${toggleLabel(d)}${toggleLabel(d) === 'Show Rendered' ? ' Text' : ''} of ${d.name}`
 
 /** Whether a draft holds an edit you haven't sent: not the one in your answer, nor one picked again from an earlier answer. */
 function unsent(d: Draft): boolean {
@@ -103,22 +105,28 @@ async function toggle(d: Draft, e: Event): Promise<void> {
 }
 
 // A new version can move a card or rewrite the text in an open box, and the
-// browser then drops focus or moves the caret: both are put back.
-let held: { box: HTMLTextAreaElement; start: number; end: number; way: HTMLTextAreaElement['selectionDirection']; top: number } | undefined
+// browser then drops focus or moves the caret. Focus is put back, and the
+// caret too while the words before it are the same; in others it goes to the
+// end, so what you type next never lands in the middle of a new word.
+let held:
+  | { box: HTMLTextAreaElement; text: string; start: number; end: number; way: HTMLTextAreaElement['selectionDirection']; top: number }
+  | undefined
 onBeforeUpdate(() => {
   const box = document.activeElement
   held =
     box instanceof HTMLTextAreaElement && cardOf(box)
-      ? { box, start: box.selectionStart, end: box.selectionEnd, way: box.selectionDirection, top: box.scrollTop }
+      ? { box, text: box.value, start: box.selectionStart, end: box.selectionEnd, way: box.selectionDirection, top: box.scrollTop }
       : undefined
 })
 onUpdated(() => {
   if (!held?.box.isConnected || held.box.disabled) return
-  const { box, start, end, way, top } = held
+  const { box, text: before, start, end, way, top } = held
   const lost = document.activeElement === document.body
   if (!lost && document.activeElement !== box) return
   if (lost) box.focus({ preventScroll: true })
-  if (box.selectionStart !== start || box.selectionEnd !== end) box.setSelectionRange(start, end, way)
+  const same = box.value === before || box.value.startsWith(before.slice(0, end))
+  const [from, to] = same ? [start, end] : [box.value.length, box.value.length]
+  if (box.selectionStart !== from || box.selectionEnd !== to) box.setSelectionRange(from, to, way)
   if (box.scrollTop !== top) box.scrollTop = top
 })
 
@@ -167,7 +175,7 @@ function typeNote(d: Draft, e: Event): void {
     </div>
     <div class="draft-title">
       <h3><SafeLink :href="d.url" v-bind="comments.part('name')">{{ d.name }}</SafeLink></h3>
-      <button v-if="d.editable" type="button" @click="toggle(d, $event)">{{ toggleLabel(d) }}</button>
+      <button v-if="d.editable" type="button" :aria-label="toggleName(d)" @click="toggle(d, $event)">{{ toggleLabel(d) }}</button>
     </div>
     <Markdown v-if="d.why" class="why" :text="d.why" v-bind="comments.part('why')" />
     <textarea
@@ -190,7 +198,13 @@ function typeNote(d: Draft, e: Event): void {
       <span class="counter" :class="{ over: d.limit !== undefined && draftLength(text(d)) > d.limit }">
         {{ d.limit !== undefined ? `${draftLength(text(d))} / ${d.limit}` : `${draftLength(text(d))} characters` }}
       </span>
-      <button v-if="d.editable" type="button" :disabled="closed" @click="emit('stage', resetDraft(staged, draftKey(d.id)))">
+      <button
+        v-if="d.editable"
+        type="button"
+        :aria-label="`Reset to Agent Text of ${d.name}`"
+        :disabled="closed"
+        @click="emit('stage', resetDraft(staged, draftKey(d.id)))"
+      >
         Reset to Agent Text
       </button>
     </div>

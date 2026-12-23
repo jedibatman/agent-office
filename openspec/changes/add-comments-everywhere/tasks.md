@@ -117,6 +117,10 @@ Review tier: T1 (one page type; the staged edit must survive).
   - "Made on version N" is whole on an Ask's card at 320 px: the time is cut short first. Test: `version_note_is_whole_in_a_narrow_card`, for your own Ask and an agent's; `open_card_stays_put_when_its_item_gains_a_thread` passes unchanged.
   - A cut quote on a thread card is a button that shows it whole, and cuts it again on the next press (`CardQuote.vue`); one that fits stays plain text, and nothing an agent does opens or cuts it. Test: `cut_quote_is_whole_on_a_press` at 1280, 375 (touch) and 320 px, and `quote_is_a_button_only_when_cut`.
   - In `app.css` the comment on fences stands above the inline code rule again.
+- [x] 8.6 From review:
+  - After a new version rewrites the words before the caret in an open box, the caret goes to the end, not into the middle of a new word. Test: `typing_goes_on_at_the_end_of_a_rewritten_draft`.
+  - Edit Text, Show Text, Show Rendered and Reset to Agent Text are named with their draft. Test: `draft_buttons_are_named_for_their_draft`.
+  - A quote that fits once the window widens stays a button while it has focus. Test: `focused_quote_stays_a_button_once_it_fits`.
 
 ## 9. The Ask Pill
 

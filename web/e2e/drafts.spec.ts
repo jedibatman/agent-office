@@ -18,7 +18,7 @@ const main = (page: Page) => page.locator('main')
 const cardOf = (page: Page, name: string) => main(page).locator('section.draft', { has: page.getByRole('heading', { name, exact: true }) })
 const boxOf = (page: Page, name: string) => page.getByRole('textbox', { name: `Text of ${name}`, exact: true })
 const edit = (card: Locator) => card.getByRole('button', { name: 'Edit Text' })
-const show = (card: Locator) => card.getByRole('button', { name: /^Show (Text|Rendered)$/ })
+const show = (card: Locator) => card.getByRole('button', { name: /^Show (Text|Rendered) / })
 const approve = (card: Locator) => card.getByRole('radio', { name: 'Approve', exact: true })
 const submit = (page: Page) => page.getByRole('button', { name: 'Submit Review' })
 const lockLine = (page: Page) => main(page).locator('.lock-line')
@@ -248,6 +248,51 @@ test('new_version_moves_nothing_in_an_open_draft_box', async ({ page }) => {
   await expect(box).toHaveValue(`${lines}\nOne more`)
   await expect(box).toBeFocused()
   expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.scrollTop])).toEqual([100, 100, 150])
+})
+
+test('typing_goes_on_at_the_end_of_a_rewritten_draft', async ({ page }) => {
+  // New words from the agent have no place for your caret: what you type next never lands in the middle of one.
+  const data = (text: string) => ({ drafts: [{ ...pr, text }] })
+  await publish(svc, 'rewrite', 'draft', 'Rewrite', data('Old words.'))
+  await pair(page, svc, '/pages/rewrite')
+  const card = cardOf(page, 'The PR')
+  const box = boxOf(page, 'The PR')
+  await edit(card).click()
+  await page.keyboard.type('Mine ')
+  await expect(box).toHaveValue('Mine Old words.')
+  await publish(svc, 'rewrite', 'draft', 'Rewrite', data('Completely new words here.'))
+  await expect(box).toHaveValue('Completely new words here.')
+  await expect(box).toBeFocused()
+  await page.keyboard.type(' And mine.')
+  await expect(box).toHaveValue('Completely new words here. And mine.')
+  await expect(card.locator('.earlier-edit .draft-text')).toHaveText('Mine Old words.')
+
+  // The words before the caret stay as they were: it stays after them, and so does what you type.
+  await page.getByRole('button', { name: 'Reset to Agent Text' }).click()
+  await box.focus()
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(10, 10))
+  await publish(svc, 'rewrite', 'draft', 'Rewrite', data('Completely other words here.'))
+  await expect(box).toHaveValue('Completely other words here.')
+  await expect(box).toBeFocused()
+  await page.keyboard.type(',')
+  await expect(box).toHaveValue('Completely, other words here.')
+})
+
+test('draft_buttons_are_named_for_their_draft', async ({ page }) => {
+  await publish(svc, 'names', 'draft', 'Names', { drafts: [pr, { ...pr, id: 'md', name: 'Rendered', markdown: true }] })
+  await pair(page, svc, '/pages/names')
+  // The visible words come first in the name, so it can still be said to press it.
+  for (const [name, back] of [['The PR', 'Show Text'], ['Rendered', 'Show Rendered']] as const) {
+    const toggle = cardOf(page, name).locator('.draft-title > button')
+    await expect(toggle).toHaveText('Edit Text')
+    await expect(toggle).toHaveAccessibleName(`Edit Text of ${name}`)
+    await toggle.click()
+    await expect(toggle).toHaveText(back)
+    await expect(toggle).toHaveAccessibleName(back === 'Show Text' ? `Show Text of ${name}` : `Show Rendered Text of ${name}`)
+    const reset = cardOf(page, name).locator('.draft-tools > button')
+    await expect(reset).toHaveText('Reset to Agent Text')
+    await expect(reset).toHaveAccessibleName(`Reset to Agent Text of ${name}`)
+  }
 })
 
 test('read_only_form_closes_the_draft_box', async ({ page }) => {
