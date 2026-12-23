@@ -34,7 +34,7 @@ Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their
 
 The list has two layouts, List and Cards. The Layout switch at the end of the toolbar, in the page list and in Waiting on You, flips between them, and the browser remembers the choice (List until you pick).
 
-In List, the list is a table with column headings and one line per page. Its columns: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, Open in Claude (empty when there is no session to open), a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped.
+In List, the list is a table with column headings and one line per page; in a window under 48 rem (768 pixels at the usual text size) the headings go and each page takes a few lines, with every field kept. Its columns: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, Open in Claude (empty when there is no session to open), a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped.
 
 Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
 
@@ -131,6 +131,37 @@ agent-office update --mode auto   # let updates install on their own
 **Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 
 An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+
+## Reconnecting Your Sessions
+
+An open session hears about your answers through a wait it keeps running in the background. Restarting the Claude desktop app stops those waits, and a session starts a new one only when it next runs. Until then your answers are kept, but the session doesn't know about them. To get your sessions listening again, tell any session in the desktop app:
+
+> Reconnect my sessions.
+
+Just after an update, ask a new session, or run `/reload-plugins` in the one you ask first: a session that was already open doesn't know the steps yet.
+
+It messages each session that has an open page or an undelivered answer and nothing listening. The message asks that session to act on any answers it is given and start its wait again, which takes one turn there. It doesn't pick up work that was stopped or cut off; tell that session yourself if you want it to carry on. About a minute later, the session you asked checks who is listening and reports by name. Reports count as open until they are closed. A checks page counts only while a step is pending or running, and the Work Status board alone never does.
+
+Nothing runs by itself: no session is messaged until you ask, and none is opened, started or unarchived for you.
+
+| In the Report | What It Means | What to Do |
+|---|---|---|
+| Listening again, or nothing left to wait for | Your answers reach it as usual | Nothing |
+| Still working | It got the message and its turn is still going | Nothing |
+| Didn't respond | The message went out, but nothing is listening yet; the app may be holding it for your approval | Open the session and send it any message |
+| Not reached | It wasn't messaged, the message failed, or it reached another conversation; the report gives its pages and the reason | See below |
+| New on the list | It went quiet after the first check | Ask again |
+
+For most sessions it couldn't reach, open the session and send it any message. That hands over your answers and gets its wait started again. By reason:
+
+- **It runs in a terminal, or has no known desktop session** (`no_address`). The app can't message terminal sessions, so type any message in its terminal. If you closed that terminal, resume the conversation with `claude --resume` in its folder and send it a message, or [delete its pages](#deleting-pages) if you no longer need them. A desktop session that hasn't run since Agent Office began recording where to reach it shows this too; after one message from you, the next reconnect can reach it.
+- **It is waiting for you in the app.** Answer its question there, and it carries on.
+- **It is working.** If its turn is still going, leave it; it is reminded to start its wait when the turn ends. The app also shows a session as working when only something it left in the background is running, such as a dev server. If its turn is over, send it any message.
+- **It isn't running, or is archived.** Open the ones you care about and send each a message. The rest keep their answers until you do.
+- **Its desktop session now holds another conversation** (`moved_on`), usually because you cleared it. The new conversation can't see the old one's pages or get their answers. If you still need something from an old page, tell the new conversation what it was about, ask for a new page and answer there. Then [delete the old pages](#deleting-pages). If you find the conversation that made the pages still there, send it any message instead.
+- **The app doesn't list it.** You may have deleted it. If you still need something from its pages, tell another session what they were about and ask for a new page. Then delete the old ones.
+
+If the app's own session tools are missing, nothing is sent and every session is reported as not reached.
 
 ## Unattended Reopen
 

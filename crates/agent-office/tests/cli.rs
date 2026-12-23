@@ -38,6 +38,7 @@ fn cli(svc: &Service) -> Command {
     let mut cmd = Command::new(BIN);
     cmd.current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .env_remove("AGENT_OFFICE_RECHECK_MS")
         .envs(envs(svc));
     cmd
 }
@@ -47,6 +48,7 @@ fn spawn(svc: &Service, args: &[&str], extra: &[(&str, &str)]) -> Child {
     let mut cmd = StdCommand::new(BIN);
     cmd.current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .env_remove("AGENT_OFFICE_RECHECK_MS")
         .envs(envs(svc))
         .args(args)
         .stdin(Stdio::null())
@@ -368,22 +370,23 @@ fn help_text_is_unchanged() {
                 "Usage: agent-office <COMMAND>",
                 "",
                 "Commands:",
-                "  publish  Publish a page, or a new version of one",
-                "  state    Apply a JSON merge patch to a page's live state",
-                "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
-                "  asset    Store an image and print its id, for page data to name",
-                "  answer   Submit an answer, message or comment to a page (never person-made)",
-                "  reply    Reply to a person's message or report comment, in its thread",
-                "  thread   Print a thread: its first message or comment, then the replies and reply-backs",
-                "  take     Take the session's held answers: print them, then mark them taken",
-                "  wait     Wait until the session has held answers, without taking them",
-                "  answers  Show how many answers the session has held, and on which pages",
-                "  hook     Run a Claude Code hook: record it and deliver held answers. Always exits 0",
-                "  open     Open the browser UI, paired, at the page list or one page",
-                "  update   Install the newest release on the update channel, or only check for one",
-                "  service  Manage the service",
-                "  menu     Start the menu bar app, leaving a running one alone",
-                "  help     Print this message or the help of the given subcommand(s)",
+                "  publish         Publish a page, or a new version of one",
+                "  state           Apply a JSON merge patch to a page's live state",
+                "  delete          Delete one of the session's pages; refused while it has answers not yet taken",
+                "  asset           Store an image and print its id, for page data to name",
+                "  answer          Submit an answer, message or comment to a page (never person-made)",
+                "  reply           Reply to a person's message or report comment, in its thread",
+                "  thread          Print a thread: its first message or comment, then the replies and reply-backs",
+                "  take            Take the session's held answers: print them, then mark them taken",
+                "  wait            Wait until the session has held answers, without taking them",
+                "  answers         Show how many answers the session has held, and on which pages",
+                "  quiet-sessions  List the sessions with open pages or undelivered answers and no wait running",
+                "  hook            Run a Claude Code hook: record it and deliver held answers. Always exits 0",
+                "  open            Open the browser UI, paired, at the page list or one page",
+                "  update          Install the newest release on the update channel, or only check for one",
+                "  service         Manage the service",
+                "  menu            Start the menu bar app, leaving a running one alone",
+                "  help            Print this message or the help of the given subcommand(s)",
                 "",
                 "Options:",
                 "  -h, --help     Print help",
@@ -1250,6 +1253,202 @@ fn waiting_counts_again_after_wait_reconnects() {
     assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
 }
 
+/// A session with a desktop id and a report page of its own, last heard
+/// from now.
+fn quiet_session(svc: &Service, session: &str, host_ref: Option<&str>) {
+    signal_with_ref(svc, session, host_ref);
+    open_report(svc, &format!("page-of-{session}"), session);
+}
+
+fn signal_with_ref(svc: &Service, session: &str, host_ref: Option<&str>) {
+    let reply = svc.post(
+        "/signals",
+        &json!({"session": session, "folder": "/work/project", "records_dir": "/work/config",
+                "signal": "stop_idle", "host_ref": host_ref}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+}
+
+fn open_report(svc: &Service, page: &str, session: &str) {
+    let data = json!({"format": "markdown", "body": "B"});
+    let reply = svc.publish_page(page, "report", data, session);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// `quiet-sessions` with a short pause between its reads.
+fn quiet_cli(svc: &Service) -> Command {
+    let mut cmd = cli(svc);
+    cmd.arg("quiet-sessions")
+        .env("AGENT_OFFICE_RECHECK_MS", "50");
+    cmd
+}
+
+/// How many times the service's quiet list was read.
+fn quiet_reads(svc: &Service) -> usize {
+    svc.log().matches("route=\"quiet_sessions\"").count()
+}
+
+fn wait_for_first_read(svc: &Service) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while quiet_reads(svc) == 0 {
+        assert!(Instant::now() < deadline, "no first read: {}", svc.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn last_hook_ms(svc: &Service, session: &str) -> Value {
+    svc.get(&format!("/sessions/{session}")).body["last_hook_ms"].clone()
+}
+
+#[test]
+fn quiet_sessions_prints_one_line_each() {
+    let svc = Service::start();
+    quiet_session(&svc, "session-b", Some("local_b-1"));
+    svc.message("page-of-session-b", "c1");
+    // Quiet too, but it's the caller.
+    quiet_session(&svc, SESSION, Some("local_a-1"));
+    let output = quiet_cli(&svc).assert().code(0).get_output().clone();
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        one_line(&output.stdout),
+        json!({
+            "id": "session-b",
+            "label": "project",
+            "turn": "idle",
+            "last_hook_ms": last_hook_ms(&svc, "session-b"),
+            "held": 1,
+            "pages": [{"id": "page-of-session-b", "title": "A Page"}],
+            "send_to": "local_b-1",
+            "message": agent_office::host::reconnect_message("session-b"),
+            "reason": null,
+        })
+    );
+    assert_eq!(quiet_reads(&svc), 2);
+    // It took nothing.
+    assert_eq!(
+        svc.get("/answers/held?session=session-b").body["count"],
+        json!(1)
+    );
+
+    // One line each, in the service's order: the latest first.
+    thread::sleep(Duration::from_millis(5));
+    quiet_session(&svc, "session-c", Some("local_c-1"));
+    let output = quiet_cli(&svc).assert().code(0).get_output().clone();
+    let ids: Vec<Value> = lines(&output.stdout)
+        .iter()
+        .map(|l| l["id"].clone())
+        .collect();
+    assert_eq!(ids, ["session-c", "session-b"]);
+}
+
+#[test]
+fn quiet_sessions_drops_one_that_starts_listening() {
+    let svc = Service::start();
+    quiet_session(&svc, "session-b", Some("local_b-1"));
+    quiet_session(&svc, "session-c", Some("local_c-1"));
+    let child = spawn(
+        &svc,
+        &["quiet-sessions"],
+        &[("AGENT_OFFICE_RECHECK_MS", "8000")],
+    );
+    wait_for_first_read(&svc);
+    let _wait = svc.events_for("session-b");
+    // Another becomes quiet between the reads: it is in one read only.
+    quiet_session(&svc, "session-d", Some("local_d-1"));
+    // What is printed is what the second read gave.
+    open_report(&svc, "second-page", "session-c");
+    assert_eq!(quiet_reads(&svc), 1, "the pause was over too soon");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    let line = one_line(out.as_bytes());
+    assert_eq!(line["id"], "session-c");
+    assert_eq!(line["pages"].as_array().unwrap().len(), 2, "{line}");
+    assert_eq!(quiet_reads(&svc), 2);
+}
+
+#[test]
+fn quiet_sessions_prints_nothing_when_the_second_read_fails() {
+    let mut svc = Service::start();
+    quiet_session(&svc, "session-b", Some("local_b-1"));
+    let child = spawn(
+        &svc,
+        &["quiet-sessions"],
+        &[("AGENT_OFFICE_RECHECK_MS", "8000")],
+    );
+    wait_for_first_read(&svc);
+    svc.stop();
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 4, "{err}");
+    assert!(out.is_empty(), "{out}");
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "unreachable");
+}
+
+#[test]
+fn quiet_sessions_prints_nothing_when_all_listen() {
+    let svc = Service::start();
+    quiet_session(&svc, "session-b", Some("local_b-1"));
+    let _wait = svc.events_for("session-b");
+    let output = quiet_cli(&svc).assert().code(0).get_output().clone();
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(quiet_reads(&svc), 1);
+}
+
+#[test]
+fn quiet_sessions_leaves_out_the_caller() {
+    let svc = Service::start();
+    quiet_session(&svc, SESSION, Some("local_a-1"));
+    let output = quiet_cli(&svc).assert().code(0).get_output().clone();
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(quiet_reads(&svc), 1);
+}
+
+#[test]
+fn quiet_sessions_runs_without_a_session_id() {
+    let svc = Service::start();
+    quiet_session(&svc, SESSION, Some("local_a-1"));
+    let output = quiet_cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .assert()
+        .code(0)
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout)["id"], SESSION);
+}
+
+#[test]
+fn quiet_sessions_give_a_reason_without_an_address() {
+    let svc = Service::start();
+    quiet_session(&svc, "session-none", None);
+    quiet_session(&svc, "session-other-form", Some("other_1"));
+    quiet_session(&svc, "session-moved", Some("local_1"));
+    // Later sessions with the same references, owning no page. A reference
+    // not in the host's form has no address, moved on or not.
+    thread::sleep(Duration::from_millis(5));
+    signal_with_ref(&svc, "later-1", Some("local_1"));
+    signal_with_ref(&svc, "later-2", Some("other_1"));
+    let output = quiet_cli(&svc).assert().code(0).get_output().clone();
+    let mut found = lines(&output.stdout);
+    found.sort_by_key(|l| l["id"].to_string());
+    let reasons: Vec<(&str, &str)> = found
+        .iter()
+        .map(|l| {
+            assert_eq!(l["send_to"], Value::Null, "{l}");
+            assert_eq!(l["message"], Value::Null, "{l}");
+            (l["id"].as_str().unwrap(), l["reason"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("session-moved", "moved_on"),
+            ("session-none", "no_address"),
+            ("session-other-form", "no_address"),
+        ]
+    );
+}
+
 #[test]
 fn wait_ignores_session_and_pin_events() {
     let svc = Service::start();
@@ -1931,6 +2130,7 @@ fn run_example(svc: &Service, script: &str) -> Vec<u8> {
         .args(["-ec", script])
         .current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .env_remove("AGENT_OFFICE_RECHECK_MS")
         .envs(envs(svc))
         .env("PATH", format!("{bin}:/usr/bin:/bin"))
         .output()

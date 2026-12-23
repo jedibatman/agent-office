@@ -531,3 +531,34 @@ How GitHub issues relate to OpenSpec changes and the roadmap, and the forms and 
 | D7 | No Issues for Existing Roadmap Rows (Owner, 12/23/2026) |
 | D8 | The Merge Cuts a Release, and That's Accepted (Owner, 12/23/2026) |
 | D9 | Reporting From Agent Office Is Its Own Change (Owner, 12/23/2026) |
+
+### [`add-session-reconnect`](../../openspec/changes/archive/2026-12-23-add-session-reconnect/design.md)
+
+How sessions that stopped listening for answers are found, messaged and reported.
+
+| Number | Decision |
+|---|---|
+| D1 | You Start It (Owner, 12/23/2026) |
+| D2 | Any Open Page or Undelivered Answer (Owner, 12/23/2026) |
+| D3 | List What Isn't Running, Don't Start It (Owner, 12/23/2026) |
+| D4 | The Service Decides Who Is Quiet, the App Who Is Running (Planning, 12/23/2026) |
+| D5 | A Command With One Job (Planning, 12/23/2026) |
+| D6 | Two Reads, 5 s Apart (Planning, 12/23/2026) |
+| D7 | A Shared Desktop Id Goes to the Latest Session (Planning, 12/23/2026) |
+| D8 | The Command Writes the Message (Planning, 12/23/2026) |
+| D9 | No Lock Between Two Reconnects (Planning, 12/23/2026) |
+| D10 | Success Is a Session That Left the List (Planning, 12/23/2026) |
+
+### [`fix-narrow-nav`](../../openspec/changes/archive/2026-12-23-fix-narrow-nav/design.md)
+
+How the top bar, page header and page list fit windows from 320 px wide.
+
+| Number | Decision |
+|---|---|
+| D1 | Icon-Only Nav Links When the Labels Don't Fit (Owner, 12/23/2026) |
+| D2 | An Icon-Only Link Shows Its Label in a Tooltip |
+| D3 | Three Measured Breakpoints, and the Status Goes First |
+| D4 | The Page Header Stacks Below 40 Rem (Owner, 12/23/2026) |
+| D5 | The Overflow Test Covers Every Top-Level View, and Can't Be Fooled by Clipping |
+| D6 | The Reconnecting Status Shows as an Icon Below 49 Rem (Owner, 12/23/2026) |
+| D7 | Below 48 Rem a Page List Row Stacks (Owner, 12/23/2026) |

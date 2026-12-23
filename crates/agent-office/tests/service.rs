@@ -1578,6 +1578,126 @@ fn waiting_is_zero_after_service_restart() {
     assert!(waiting(&svc, SESSION));
 }
 
+// ---- Quiet sessions ----
+
+/// Publishes an open report for `session`, titled `title`.
+fn open_report(svc: &Service, page: &str, session: &str, title: &str) {
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": page, "page_type": "report", "title": title,
+                "data": {"format": "markdown", "body": "B"}, "session": session,
+                "folder": "/work/project", "records_dir": "/work/config"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// The ids `GET /quiet-sessions` returns, in its order.
+fn quiet_ids(svc: &Service) -> Vec<String> {
+    let reply = svc.get("/quiet-sessions");
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let sessions = reply.body["sessions"].as_array().unwrap();
+    sessions
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn quiet_sessions_route_leaves_out_connected_waits() {
+    let svc = Service::start();
+    assert_eq!(svc.get("/quiet-sessions").body, json!({"sessions": []}));
+    open_report(&svc, "p1", SESSION, "A Page");
+    open_report(&svc, "p2", "session-b", "A Page");
+    assert_eq!(quiet_ids(&svc), [SESSION, "session-b"]);
+
+    let events = svc.events_for(SESSION);
+    assert_eq!(
+        svc.get("/quiet-sessions").body,
+        json!({"sessions": [{
+            "id": "session-b", "label": "project", "turn": "idle", "last_hook_ms": null,
+            "held": 0, "host_ref": null, "pages": [{"id": "p2", "title": "A Page"}],
+            "ref_moved_on": false,
+        }]})
+    );
+    // An `/events` stream that names no session is no wait.
+    let _plain = svc.events();
+    assert_eq!(quiet_ids(&svc), ["session-b"]);
+
+    drop(events);
+    wait_for_waiting(&svc, SESSION, false, Duration::from_secs(25));
+    assert_eq!(quiet_ids(&svc), [SESSION, "session-b"]);
+}
+
+/// Waits are counted after the store read: one that connects while the
+/// read is held up counts.
+#[cfg(debug_assertions)]
+#[test]
+fn quiet_sessions_route_counts_waits_after_the_read() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    open_report(&svc, "p1", SESSION, "A Page");
+    open_report(&svc, "p2", "session-b", "A Page");
+    let held = svc.post("/test-hooks/hold-store", &json!({"ms": 4000}));
+    assert_eq!(held.status, 200, "{}", held.body);
+    std::thread::scope(|scope| {
+        let read = scope.spawn(|| quiet_ids(&svc));
+        std::thread::sleep(Duration::from_millis(1000));
+        let _events = svc.events_for(SESSION);
+        assert!(!read.is_finished(), "the read wasn't held up");
+        assert_eq!(read.join().unwrap(), ["session-b"]);
+    });
+}
+
+#[test]
+fn quiet_sessions_route_is_socket_only() {
+    let svc = Service::start();
+    open_report(&svc, "p1", "session-nobody-shows", "Title Nobody Shows");
+    let reply = svc.request("GET", "/quiet-sessions", None, None);
+    assert_eq!(reply.status, 401);
+    assert_eq!(reply.body["code"], "unauthorized");
+
+    let cookie = svc.pair_browser();
+    let shell = svc.browser("GET", "/quiet-sessions", Some(&cookie), &json!({}));
+    assert_eq!(shell.status, 200);
+    let content_type = shell.header("content-type").unwrap_or_default();
+    assert!(content_type.starts_with("text/html"), "{content_type}");
+    for private in ["session-nobody-shows", "Title Nobody Shows"] {
+        assert!(!shell.text().contains(private), "{}", shell.text());
+    }
+    let api = svc.browser("GET", "/api/quiet-sessions", Some(&cookie), &json!({}));
+    assert_eq!(api.status, 404);
+    assert_eq!(api.json()["code"], "not_found");
+}
+
+#[test]
+fn quiet_sessions_route_logs_a_count_only() {
+    let svc = Service::start();
+    let reply = svc.post(
+        "/signals",
+        &json!({"session": SESSION, "folder": "/work/label-nobody-logs",
+                "records_dir": "/work/config", "signal": "start",
+                "host_ref": "local_ref-nobody-logs"}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    open_report(&svc, "p1", SESSION, "Title Nobody Logs");
+    let session = svc.get("/quiet-sessions").body["sessions"][0].clone();
+    assert_eq!(session["label"], "label-nobody-logs");
+    assert_eq!(session["host_ref"], "local_ref-nobody-logs");
+    assert_eq!(session["pages"][0]["title"], "Title Nobody Logs");
+
+    let log = svc.log();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("route=\"quiet_sessions\""))
+        .collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(lines[0].contains("INFO"), "{}", lines[0]);
+    assert!(lines[0].contains("sessions=1"), "{}", lines[0]);
+    assert!(!lines[0].contains(SESSION), "{}", lines[0]);
+    for private in ["Title Nobody Logs", "ref-nobody-logs", "label-nobody-logs"] {
+        assert!(!log.contains(private), "{private} in the log: {log}");
+    }
+}
+
 // ---- Replies and threads ----
 
 /// An options page with one question, so a Submit can be made on it.

@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: Idle, Not Listening
-An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and in rows and cards alone, named "Agent idle, not listening" with that name as its tooltip. The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
+An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in the rows and cards of open pages, named "Agent idle, not listening" with that name as its tooltip. The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
 
 #### Scenario: Nothing listening (`idle_session_without_a_wait_shows_unplugged`)
-- **WHEN** an idle session has had no wait for 11 seconds, and its page is open and listed as a row and as a card
+- **WHEN** an idle session has had no wait for 11 seconds, and its page, not closed, is open in one tab and listed in another as a row and as a card
 - **THEN** the header shows the unplugged icon and "Idle, not listening", the row and the card show the icon named "Agent idle, not listening" with that tooltip, and the page card says "Idle, not listening"
 
 #### Scenario: Follows the wait (`indicator_follows_the_wait_live`)
@@ -22,6 +22,13 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 #### Scenario: Service restart (`restart_with_a_wait_running_stays_idle`)
 - **WHEN** the service restarts while `agent-office wait` runs for an idle session whose page is open
 - **THEN** once `wait` has reconnected the page reads "Idle", and still does 11 seconds later
+
+### Requirement: Closed Pages Keep the Dot in Lists
+As the one exception to "Agent Indicator", in the row and the card of a closed page a session that isn't listening SHALL show the plain idle dot, named "Agent idle". The closed page's header and page card SHALL still say "Idle, not listening", and Working and Running Unattended SHALL show as for any page.
+
+#### Scenario: A closed page and an open one (`closed_pages_keep_the_dot_in_lists`)
+- **WHEN** an idle session with no wait for 11 seconds owns an open page and a closed one, and the list, the cards, the closed page's page card and the closed page itself are viewed
+- **THEN** only the open page's row and card show the unplugged icon, the closed page's row and card show the dot named "Agent idle", and its page card and header say "Idle, not listening"
 
 ## MODIFIED Requirements
 

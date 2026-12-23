@@ -48,7 +48,7 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
   - The two file names and the field ids are a contract. GitHub fills a form's text fields from a link's query (`issues/new?template=bug.yml&version=…`), which is how the app will open a report (D9). The test pins them, and a comment at the top of each form says so.
   - The forms are named Bug Report and Request. (The approved plan said Bug; GitHub's docs ask for a name longer than 3 characters, so it was lengthened in the branch review, 12/23/2026.) `version` is an `input`, `area` a single-choice `dropdown`, and the rest are `textarea`s.
   - The required fields are the ones a proposal can't be written without: `what-happened`, `how-to-see-it` and `area` for Bug; `problem` and `area` for Request.
-  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`. Its `name` is "Report a security problem" and its `about` is "Report it privately, not in a public issue."
+  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`. Its `name` is "Report a security problem" and its `about` is "Report it privately, not in a public issue." (Removed after the merge; see After the Merge.)
   - GitHub still shows people with write access a "Blank issue" choice marked "Maintainers only", whatever `config.yml` says. The setting hides it from everyone else.
   - Why forms rather than Markdown templates: forms make the fields required and keep answers in labelled sections that are easy to copy into a proposal.
 - **D3: areas are broad, and docs map them to capabilities.** The dropdown offers:
@@ -92,7 +92,7 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
   - `.github/ISSUE_TEMPLATE/` holds exactly `bug.yml`, `request.yml` and `config.yml`;
   - each form parses and has `name`, `description` and `body`; its `labels` are exactly `[bug]` for `bug.yml` and `[enhancement]` for `request.yml`; its field ids are exactly D2's, and the ones marked required are exactly D2's required ones;
   - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and the capabilities in that table are exactly the folders in `openspec/specs/`, each once, so a new capability can't go unmapped;
-  - `config.yml` turns off blank issues and its contact link is the address in `SECURITY.md`;
+  - `config.yml` turns off blank issues and its contact link is the address in `SECURITY.md` (amended; see After the Merge);
   - the PR template has the D5 headings.
 
   Why a web unit test: it is the one test runner that already parses YAML and runs on every change, and tests there already read files outside `web/` (`design/tokens.test.ts` reads `DESIGN.md` with `yaml`; `blocks/constants.test.ts`, `code/seam.test.ts`). A shell script would need a YAML parser the repo doesn't have.
@@ -144,3 +144,13 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 - `sh scripts/docs/test.sh`: all passed. `sh scripts/docs/check-links.sh`: no broken link.
 - `openspec validate add-issue-parity --strict`: valid. `openspec instructions proposal` shows the new rule. `git grep -n 'one place status lives' -- AGENTS.md docs` prints nothing.
 - Seven deliberate breaks each failed the expected test: an area missing from one form, a required field made optional, a renamed id, a capability unmapped, a capability mapped twice, blank issues on, and a renamed PR heading.
+
+## After the Merge (12/23/2026)
+
+- **Merged** in [pull request 23](https://github.com/jedibatman/agent-office/pull/23) (`1a95c0cb`). The labels `planned` and `in progress` were created and read back.
+- **Release:** the merge's release run failed before any step ran, because GitHub had no macOS runner free. Nothing was published, so the release comes with the next merge.
+- **The New Issue page,** seen signed in as the owner, without filing an issue: it offers Bug Report, Request, a "Maintainers only" blank issue, GitHub's own "Report a security vulnerability" and our "Report a security problem". Both forms show their fields, required marks and label. A link fills in text fields (`version`, `problem`). `area=Not sure` in a link didn't select that area.
+- **Two flaws, fixed in a follow-up** (owner, 12/23/2026), which amends D2 and D6:
+  - Request opened with Area set to Browser UI, while Bug Report opened with None, though the two fields differ only in their help text. The cause wasn't found. Both forms now set `default` to Not sure, and the test checks it.
+  - Security reporting was listed twice, because GitHub lists it itself while private vulnerability reporting is on. `config.yml` no longer has a contact link, and the test checks that.
+  - GitHub reads these files from `main`, so both are checked once the follow-up merges, and the result goes in a comment on its pull request.

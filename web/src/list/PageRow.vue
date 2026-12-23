@@ -11,20 +11,21 @@ import { useRowCard } from '../preview/rowCard'
 import type { OwnerStatus, PageSummary } from '../types'
 import { type PinAct, useListedPage } from './listedPage'
 
-// One page in a list table, one line high, a cell per column
-// (add-visual-identity D6): the type as a named icon, the title (cut short on
-// screen, whole for assistive technology), owner, Waiting or Closed, the agent
-// as a named dot, age, a button that opens the owner's session (its cell is
-// empty where there is none to open), a Pin toggle whose pressed state says
-// pinned, and Delete. Each icon cell is its tooltip's anchor, so the whole cell answers
-// the pointer and no clipping cell sits around the tip. A `gone` row's page
-// was deleted while the list was held: it is greyed and can't be used. It
-// turns inert only once focus is outside it and its page card is shut, since
-// making a focused row inert would drop focus to the page body, and the card,
-// drawn inside the row, must still say the page was deleted and close. The
-// row's page card opens on the person's rest, focus or click (`rowCard.ts`)
-// and lives in the title cell. The fields, Pin and the gone guard are shared
-// with the card grid's tile (`listedPage.ts`).
+// One page in a list table, one line high (stacked in a narrow window,
+// fix-narrow-nav D7), a cell per column (add-visual-identity D6): the type as
+// a named icon, the title (cut short on screen, whole for assistive
+// technology), owner, Waiting or Closed, the agent as a named dot, age, a
+// button that opens the owner's session (its cell is empty where there is none
+// to open), a Pin toggle whose pressed state says pinned, and Delete. Each
+// icon cell is its tooltip's anchor, so the whole cell answers the pointer and
+// no clipping cell sits around the tip. A `gone` row's page was deleted while
+// the list was held: it is greyed and can't be used. It turns inert only once
+// focus is outside it and its page card is shut, since making a focused row
+// inert would drop focus to the page body, and the card, drawn inside the row,
+// must still say the page was deleted and close. The row's page card opens on
+// the person's rest, focus or click (`rowCard.ts`) and lives in the title
+// cell. The fields, Pin and the gone guard are shared with the card grid's
+// tile (`listedPage.ts`).
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */

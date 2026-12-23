@@ -70,9 +70,15 @@ The event goes out when a session's first wait connects and when its last one en
 
 Nothing is stored, so there is no commit to follow. `EventBus` gets one public method that sends this event and no other. Two orderings keep a reader from missing a change: the count changes before the event is sent, and a reply reads the count after its position. So a reply that missed a change has a lower position than that change's event, and the browser reads again.
 
-### D7: Every Page of the Session Shows It, Closed Ones Too (Planning, 12/23/2026)
+### D7: Lists Mark Open Pages Only (Owner, 12/23/2026)
 
-The mark is about the session, so all its pages agree. A list with many old, closed pages will show the icon on most of them. Showing it only on open pages is a one-line change in the row and card if that proves noisy.
+The owner asked for "open pages by default, with maybe some option or argument to get all pages if truly needed", unsure whether this was about the API or the screen. It is about the screen, and only about lists:
+
+- **Rows and cards** of a closed page (`closed` in its summary) keep the plain idle dot, named "Agent idle". A closed page asks nothing, and marking every old page would bury the few that matter.
+- **The page header and the page card** say "Idle, not listening" for any page, closed or not. So pointing at a closed page's title, or opening it, is the way to find out, with no new control.
+- **The API** needs no argument: `not_listening_since_ms` is there for every page's session, and leaving the mark out is the browser's choice.
+
+Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers. A closed page with an undelivered answer is not marked either; its row already says the answer is undelivered.
 
 ### D8: One Component Draws the Mark (Planning, 12/23/2026)
 
@@ -89,6 +95,7 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 **Group 2 consumes** the field and the event, and **produces** (`web/src`)
 - `Indicator` gains `'not-listening'`, in `INDICATOR_WORDS` and `INDICATOR_NAMES`
 - `agent/AgentMark.vue`, prop `state: Indicator`
+- `agent/AgentDot.vue` gains the prop `closed?: boolean`, passed by `list/PageRow.vue` and `list/PageTile.vue`: when set, `not-listening` is drawn and named as `idle` (D7). `indicatorState` doesn't know about pages
 - `listen(svc, session?)` in `web/e2e/harness.ts`: opens a wait stream on the socket and returns a function that closes it
 
 ## Review Focus
@@ -98,6 +105,7 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 - The event is sent without holding the wait map's lock.
 - The runner, the notifier and `wait` do nothing on the event.
 - `nextChangeAt` wakes the clock when the 10 s end, so the icon never waits for the next minute tick.
+- `closed` changes only the not-listening mark: Working and Running Unattended show on a closed page's row as before. The header and `CardDetails.vue` never pass it.
 - Focus, column places and row height are the same with the dot and the icon.
 
 ## Risks / Trade-offs
@@ -112,10 +120,11 @@ The mark is about the session, so all its pages agree. A list with many old, clo
 
 ## Ordering and Overlap
 
-`origin/main` was `1a95c0cb` on 12/23/2026 and is merged here. It brought `add-issue-parity`: issue forms, a pull request template and conventions, with no code this change touches. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. Three other changes are in progress. Whichever lands second merges `main` first.
+`origin/main` was `ec545267` on 12/23/2026 and is merged here. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. What landed since the plan was written, and what is still in progress:
 
-- **`fix-narrow-nav`** (approved) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The two mean different things in different places and each has its own words, so both stay; separate names in the map let either change alone. It also stacks list rows below 48 rem and starts the agent's tooltip at its cell's left edge. "Agent idle, not listening" is longer than any name it measured, so the second to land checks that tooltip at 320 px in `list_rows_stack_in_narrow_windows`. Both edit `app.css`, `map.ts`, `Icon.test.ts`, `DESIGN.md` and the roadmap.
-- **`add-session-reconnect`** reads the raw count through `Waiters::count`, which stays. Its "quiet" session is a narrower idea (an open page or a held answer, and no wait), so this change never uses that word. Either can land first.
+- **`fix-narrow-nav`** (merged) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The owner was asked and keeps both (12/23/2026): they mean different things in different places and each has its own words. Separate names in the map let either change alone. List rows now stack below 48 rem and the agent's tooltip starts at its cell's left edge. "Agent idle, not listening" is longer than any name it measured, so task 2.6 checks that tooltip at 320 px in `list_rows_stack_in_narrow_windows`.
+- **`add-session-reconnect`** (merged) reads the raw count through `Waiters::count`, in `quiet_sessions` of `agent_api.rs`, which stays. Its "quiet" session is a narrower idea (an open page or an undelivered answer, and no wait), so this change never uses that word. The guide's Reconnecting Your Sessions is what the owner can do about the icon.
+- **`add-issue-parity`** (merged) brought issue forms, a pull request template and conventions, with no code this change touches.
 - **`add-comments-everywhere`** (planned at `2b178bd6`) also edits `app.css`, `map.ts`, `DESIGN.md`, the `browser-ui` spec and `crates/agent-office/tests/browser_api.rs`. Its tasks name none of the event, live-read or indicator files.
 
 ## Baseline

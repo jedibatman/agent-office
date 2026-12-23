@@ -4,12 +4,13 @@
 
 An idle session hears about your answer only through a background `agent-office wait`. When that wait has stopped, your answer is kept but nothing wakes the session, and nothing on screen says so: the page reads "Idle" either way. On 12/21/2026 six sessions were in that state, and it took a hunt to find them ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)).
 
-**Goal:** you can tell from a page, a row or a card whether an answer will reach its session now or sit until the session next runs.
+**Goal:** you can tell from a page, a row or a card whether an answer will reach its session now or sit until the session next runs. For a closed page, the page and its page card tell you, not the list.
 
 ## What Changes
 
 - **A different agent icon** (owner, 12/23/2026). For an idle session with nothing listening, an unplugged icon takes the idle dot's place in rows and cards. Its tooltip says "Agent idle, not listening".
 - **Words on the page** (owner, 12/23/2026). The made-by line reads "By web-shop · Idle, not listening · changed 5 min ago", with the same icon.
+- **Lists mark open pages only** (owner, 12/23/2026). A closed page keeps the plain dot in rows and cards; its header and page card still say "Idle, not listening".
 - **Working and unattended sessions never show it** (owner, 12/23/2026). They pick up answers as they go.
 - **No flicker.** A wait stops for a moment each time it hands over an answer, and all of them drop when the service restarts. The icon changes only after 10 seconds with nothing listening, and changes back at once.
 
