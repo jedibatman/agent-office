@@ -428,7 +428,16 @@ The canvas path stands (D7), and the CSP doesn't change.
 
 ## Hands-On Check
 
-To be filled after the merge (`tasks.md`, Hands-On Check).
+Passed on 12/23/2026 on `0.1.0-pre.1035`, in the owner's Chrome.
+
+- **Install:** the updater installed the release by itself (from `0.1.0-pre.1002`). A read-only query showed schema 11 and a clean integrity check. `agent-office service check` wasn't run, since it is refused while the service holds the home.
+- **Images:** two PNGs, a JPEG and a WebP were added and drew, on an options page, a decisions page and a blocks page.
+- **Options:** thumbnails sat under the option names and the cards stayed stacked. Enlarging picked nothing. Right went from the first option to the third, passing the one without an image; 1 and 2 switched frames; Pick This picked and showed as pressed; Escape put focus on the last option's thumbnail.
+- **Closed pages, the ask and the image block:** mock-ups opened, without Pick This.
+- **Previews:** the page grid and the finder showed the icon and fetched no image.
+- **Dark and light:** dark was checked on all three pages. Light was checked on the options page and its full-size view only, by removing the dark styles in the test tab.
+- **Not tried by hand:** Pick This on the block page's `choice` input, whose page was published closed so it wouldn't notify. The browser tests cover it.
+- **Clean-up:** after the three pages were deleted, no images were left in the database.
 
 ## Review Record
 
