@@ -29,10 +29,11 @@ These are recommended. The owner confirms them at plan approval when the change 
   - When work starts, an OpenSpec change is proposed with the issue linked in its Why, and the issue stays open until the PR that archives the change merges and closes it (`Closes #n` in the PR body).
   - The issue holds no status beyond open or closed. Why: two status trackers drift, and the roadmap already has the owner's trust and the decisions index behind it.
 - **D2: two issue forms, Bug and Request, and no blank issues.**
-  - Bug asks for: what happened, how to see it, what you expected, the version (`agent-office --version`), the area, and evidence (screenshots, log lines).
-  - Request asks for: the problem, what you want, what done looks like, and the area.
-  - The required fields are the ones a proposal can't be written without: what happened or the problem, the area, and for Bug how to see it.
-  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting.
+  - Bug asks for (field ids in brackets): What Happened (`what-happened`), How to See It (`how-to-see-it`), What You Expected (`expected`), Version (`version`, from `agent-office --version`), Area (`area`) and Evidence (`evidence`: screenshots, log lines).
+  - Request asks for: The Problem (`problem`), What You Want (`want`), What Done Looks Like (`done`) and Area (`area`).
+  - The required fields are the ones a proposal can't be written without: `what-happened`, `how-to-see-it` and `area` for Bug; `problem` and `area` for Request.
+  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`.
+  - GitHub still shows people with write access a "Blank issue" choice marked "Maintainers only", whatever `config.yml` says. The setting hides it from everyone else.
   - Why forms rather than Markdown templates: forms make the fields required and keep answers in labelled sections that are easy to copy into a proposal.
 - **D3: areas are broad, and docs map them to capabilities.** The dropdown offers:
   - Browser UI
@@ -44,7 +45,20 @@ These are recommended. The owner confirms them at plan approval when the change 
   - Docs
   - Not sure
 
-  A table in `docs/development.md` maps each area to its spec capabilities (Browser UI to `browser-ui`, `browser-api`, `browser-access`, `live-updates`, `visual-identity`, and so on). Why not list the 19 capabilities: a person filing a bug doesn't know them, and the list would change with every new capability.
+  A table in `docs/development.md` maps each area to its spec capabilities. Each capability has one area:
+
+  | Area | Capabilities |
+  |---|---|
+  | Browser UI | `browser-ui`, `browser-api`, `browser-access`, `live-updates`, `visual-identity` |
+  | Service and CLI | `service-lifecycle`, `cli`, `agent-socket-api`, `page-store`, `answers`, `unattended-reopen` |
+  | Claude Code plugin | `claude-code-plugin`, `session-tracking`, `session-wake` |
+  | Mac app and menu bar | `mac-app`, `status-menu` |
+  | Notifications | `notifications` |
+  | Releases and updates | `release-delivery`, `self-update` |
+  | Docs | None |
+  | Not sure | None |
+
+  Why not list the 19 capabilities: a person filing a bug doesn't know them, and the list would change with every new capability.
 - **D4: links run both ways, by convention, with no automation.**
   - **Proposal to issue:** `openspec/config.yaml` gains `rules.proposal`: "If a GitHub issue started this change, link it in the first paragraph of Why." So `openspec instructions proposal` tells every agent to do it.
   - **PR to issue:** the PR template's `Closes` line.
@@ -60,8 +74,8 @@ These are recommended. The owner confirms them at plan approval when the change 
   These are the sections the workflow's PR pages already draft, with a `Closes` line under OpenSpec Change, and HTML comments saying what goes in each. Agents still draft PR text on a `draft` page; the template is the default for anyone opening a PR by hand.
 - **D6: a unit test keeps them in step.** `web/src/repo/issueForms.test.ts` runs in `pnpm --dir web test`, which every change runs, and uses the `yaml` package already in `web/`. It checks that:
   - each form parses and has `name`, `description`, `labels` and its required field ids;
-  - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and every folder in `openspec/specs/` appears in that table, so a new capability can't go unmapped;
-  - `config.yml` turns off blank issues and links to the repository's security advisories page;
+  - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and the capabilities in that table are exactly the folders in `openspec/specs/`, each once, so a new capability can't go unmapped;
+  - `config.yml` turns off blank issues and its contact link is the address in `SECURITY.md`;
   - the PR template has the D5 headings.
 
   Why a web unit test: it is the one test runner that already parses YAML and runs on every change, and tests there already read files outside `web/` (`design/tokens.test.ts` reads `DESIGN.md` with `yaml`; `blocks/constants.test.ts`, `code/seam.test.ts`). A shell script would need a YAML parser the repo doesn't have.
@@ -71,7 +85,8 @@ These are recommended. The owner confirms them at plan approval when the change 
 
 ## Risks / Trade-offs
 
-- **People may skip the forms.** Contributors can still file by API or by `gh issue create` without a form. That's acceptable for a one-owner repo; an agent filing an issue reads `docs/development.md` and uses the form's fields.
+- **People may skip the forms.** Contributors can still file by API or by `gh issue create`, and maintainers can open a blank issue. That's acceptable for a one-owner repo.
+- **Agents can't use the forms from the command line.** `gh issue create --template` sees only Markdown templates (see Assumptions). The Issues entry in `docs/development.md` tells an agent to write the form's field labels as `###` headings in the body, which is how GitHub renders a filed form, and to pass the form's label with `--label`. Filing still needs the owner's yes.
 - **The test reaches across the repo.** A test under `web/` reading `.github/` and `docs/` follows the precedent D6 cites; its header comment says why it lives there.
 
 ## Migration Plan
@@ -86,7 +101,8 @@ New files and docs only. It reverts by deleting them. Merging it cuts a prerelea
 ## Assumptions
 
 - GitHub reads issue forms from the default branch only. They take effect when the change merges to `main`.
-- `gh issue create --template` works with forms, so agents can file through the CLI.
+- `gh issue create --template` doesn't work with YAML forms. The first plan assumed it did. `gh` 2.108.0 reads templates from GitHub's `issueTemplates` API, which returned an empty list for three public repositories that use only forms (checked 12/23/2026).
+- GitHub's docs say people with write access keep a "Maintainers only" blank issue option (read 12/23/2026).
 
 ## Review Record
 
@@ -94,3 +110,5 @@ New files and docs only. It reverts by deleting them. Merging it cuts a prerelea
 |---|---|---|---|
 | Plan 1 (12/18/2026, `fcf5e7f`) | Fresh plan reviewer, shared with `fix-narrow-nav` | 1: group 1 ended with `issue_form_areas_match_the_docs_table` failing until group 2 | The area table moved into task 1.5; minors: D8 (the merge cuts a release, accepted), the test also checks every spec capability is in the area table, cross-repo test precedent cited |
 | Plan 2 (12/18/2026, `3436b00`) | Same reviewer, confirmation pass | None | No further material findings. |
+
+**Drift check (12/23/2026, against `823cfde`).** Main moved by four merged changes since the plan. Nothing overlaps: still 19 capabilities, the same `release.yml` path filter, no issues or templates. Two facts about GitHub were wrong and are corrected above: `gh` can't use forms, and maintainers keep a blank issue option. The area map, field ids and security address are now written out in full.

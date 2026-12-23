@@ -8,7 +8,7 @@
 
 ## 2. Conventions and Docs (Review Tier T1)
 
-- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1, D4) above the area table, and add the new files to Repo Layout. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web test` still passes.
+- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1, D4, and how an agent files one with `gh`, from the design's Risks) above the area table, and add the new files to Repo Layout. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web test` still passes.
 - [ ] 2.2 Add `rules.proposal` to `openspec/config.yaml` (D4). Test: `openspec instructions proposal --change add-issue-parity --json` shows the rule.
 - [ ] 2.3 Add one line on issues to `AGENTS.md` Conventions, linking `docs/development.md`, and note the issue link in the roadmap's OpenSpec Change column in `docs/roadmap.md` (D4). Test: `sh scripts/docs/check-links.sh` prints no broken link.
 
@@ -20,4 +20,4 @@
   - `sh scripts/docs/test.sh`
   - `sh scripts/docs/check-links.sh`
   - `openspec validate add-issue-parity --strict`
-- [ ] 3.2 After the merge, open the repository's New Issue page and check that it offers Bug, Request and the security link, with no blank issue. Record what was seen in the archived `design.md`.
+- [ ] 3.2 After the merge, open the repository's New Issue page and check that it offers Bug, Request and the security link, and no blank issue other than GitHub's "Maintainers only" one. Don't create an issue. Record what was seen in the archived `design.md`.

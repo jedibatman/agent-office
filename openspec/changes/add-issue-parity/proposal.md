@@ -11,13 +11,13 @@ The owner wants parity between the two: a bug or request can start as a GitHub i
   - `request.yml`: the problem, what you want, what done looks like, the area.
 
   Each applies its label: `bug` or `enhancement`.
-- **`config.yml`** turns off blank issues and links security reports to GitHub's private vulnerability reporting, as `SECURITY.md` says.
+- **`config.yml`** turns off blank issues (maintainers still see the option; GitHub always shows it to them) and links security reports to GitHub's private vulnerability reporting, as `SECURITY.md` says.
 - **A pull request template** (`.github/pull_request_template.md`) with the sections the workflow's PR descriptions already use: what changed and why, the OpenSpec change, how it was tested, later work, after merge. It also has a `Closes` line for an issue.
 - **The links run both ways:**
   - A proposal names its issue in Why. `openspec/config.yaml` gains a proposal rule, so `openspec instructions` tells agents to do this.
   - The PR closes the issue.
   - A roadmap row whose change is "Not yet proposed" can link its issue in the OpenSpec Change column.
-- **Docs.** `docs/development.md` Conventions gets an Issues entry and the table mapping each form's areas to spec capabilities. `AGENTS.md` gets one line, and `docs/roadmap.md` describes the column's new use.
+- **Docs.** `docs/development.md` Conventions gets an Issues entry, including how an agent files one from the command line, and the table mapping each form's areas to spec capabilities. `AGENTS.md` gets one line, and `docs/roadmap.md` describes the column's new use.
 - **A unit test** keeps the forms, the area table and the PR template in step (`web/src/repo/issueForms.test.ts`).
 
 ## Capabilities
