@@ -12,25 +12,39 @@
 **Goals:**
 - A bug or request can start as a GitHub issue whose fields map onto an OpenSpec proposal.
 - An issue and the change that picks it up link to each other, and the merge closes the issue.
-- The roadmap stays the one place status lives.
+- Someone who files an issue can see where it stands from the issue itself.
+- The roadmap stays the full list of work and its status.
 - The forms and the docs that describe them can't drift apart silently.
 
 **Non-Goals:**
 - Automation: no bot or workflow that opens changes from issues, syncs labels or comments on issues.
 - Moving planned work out of the roadmap into issues.
-- GitHub Projects, milestones or new labels.
+- GitHub Projects, milestones, or labels beyond the two in D1.
+- Reporting from inside Agent Office (D9).
 
 ## Decisions
 
-These are recommended. The owner confirms them at plan approval when the change is picked up.
+The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 confirmed D2 to D8 as recommended, and round 2 settled D1 and D9.
 
-- **D1: issues are intake, changes are plans, the roadmap is status.**
-  - An issue records a bug or request in the words of whoever found it.
-  - When work starts, an OpenSpec change is proposed with the issue linked in its Why, and the issue stays open until the PR that archives the change merges and closes it (`Closes #n` in the PR body).
-  - The issue holds no status beyond open or closed. Why: two status trackers drift, and the roadmap already has the owner's trust and the decisions index behind it.
+- **D1: issues are the public front door and show their own status; the roadmap stays the full list of work.** (Changed by the owner at plan approval, 12/23/2026; the first draft kept issues to intake only.)
+  - An issue records a bug or request in the words of whoever found it. It is also where people outside the project report things.
+  - When work starts, an OpenSpec change is proposed with the issue linked in its Why. The issue stays open until the PR that archives the change merges and closes it (`Closes #n` in the PR body).
+  - An issue shows where it stands, so its reporter needn't read the roadmap:
+
+    | Issue | Means | Set When |
+    |---|---|---|
+    | Open, neither label | Received | It is filed |
+    | `planned` | It has a roadmap row or a proposed change | The row or change is added |
+    | `in progress` (replaces `planned`) | Its plan is approved and it is being built | The plan is approved |
+    | Closed | Done, or won't be done | The PR merges, or the owner closes it |
+
+  - Labels are moved by hand, with the owner's yes like any other issue write. Why labels: they can be read and filtered from the issue list. Their risk is going stale, so they change only at steps where the owner is already approving something.
+  - The roadmap lists all work, including work with no issue. If the two disagree, the roadmap is right.
 - **D2: two issue forms, Bug and Request, and no blank issues.**
   - Bug asks for (field ids in brackets): What Happened (`what-happened`), How to See It (`how-to-see-it`), What You Expected (`expected`), Version (`version`, from `agent-office --version`), Area (`area`) and Evidence (`evidence`: screenshots, log lines).
   - Request asks for: The Problem (`problem`), What You Want (`want`), What Done Looks Like (`done`) and Area (`area`).
+  - The forms are worded for people who don't know the project: each opens with a line of plain text, and each field's description says what to write without assuming OpenSpec.
+  - The two file names and the field ids are a contract. GitHub fills a form's text fields from a link's query (`issues/new?template=bug.yml&version=…`), which is how the app will open a report (D9). The test pins them, and a comment at the top of each form says so.
   - The forms are named Bug and Request. `version` is an `input`, `area` a single-choice `dropdown`, and the rest are `textarea`s.
   - The required fields are the ones a proposal can't be written without: `what-happened`, `how-to-see-it` and `area` for Bug; `problem` and `area` for Request.
   - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`. Its `name` is "Report a security problem" and its `about` is "Report it privately, not in a public issue."
@@ -64,7 +78,7 @@ These are recommended. The owner confirms them at plan approval when the change 
   - **Proposal to issue:** `openspec/config.yaml` gains `rules.proposal`: "If a GitHub issue started this change, link it in the first paragraph of Why." So `openspec instructions proposal` tells every agent to do it.
   - **PR to issue:** the PR template's `Closes` line.
   - **Roadmap to issue:** a "Not yet proposed" row may link its issue in the OpenSpec Change column, for example "Not yet proposed ([issue](…))". Once proposed, the row links the change, and the change links the issue.
-  - **Issue to change:** the issue gets no comment. The PR's `Closes` line shows on the issue's timeline, which is enough.
+  - **Issue to change:** the issue gets no comment. Its label shows the stage (D1), and the PR's `Closes` line shows on its timeline.
 - **D5: a PR template that matches the workflow's descriptions.** Its headings are:
   - What Changed
   - OpenSpec Change
@@ -83,6 +97,7 @@ These are recommended. The owner confirms them at plan approval when the change 
 - **D7: no backfill.** Existing roadmap rows don't get issues. The first real issue is the next bug or request someone files. Why: backfilled issues would only copy the roadmap. Parity matters from intake onward.
 
 - **D8: the merge cuts a release, and that's accepted.** `release.yml` builds a prerelease for any change outside `docs/`, `openspec/` and Markdown, so the new YAML forms and the test file trigger one, and the installed service in auto mode updates itself to a build with no product change. Excluding `.github/ISSUE_TEMPLATE/**` would still leave the test file, and excluding test files from releases is a wider choice than this change should make. One no-op update is harmless.
+- **D9: reporting from Agent Office is its own change.** The owner wants the app to help others give feedback ("report an issue" or "request a feature"), landing in these issues. This change adds a roadmap row for it, "Report an issue from Agent Office", and keeps the forms ready for it (D2). Why separate: it needs UI, mock-ups and its own design. The starting idea is a control that opens the right form with the version filled in, so the person submits it on GitHub under their own account and the app sends nothing itself.
 
 ## Risks / Trade-offs
 
@@ -92,12 +107,11 @@ These are recommended. The owner confirms them at plan approval when the change 
 
 ## Migration Plan
 
-New files, docs and one planning rule. Revert the merge commit to undo it. Merging it cuts a prerelease (D8).
+The labels `planned` and `in progress` are created on GitHub right after the merge, on the same approval as the PR. New files, docs and one planning rule. Revert the merge commit to undo it. Merging it cuts a prerelease (D8).
 
 ## Open Questions
 
-- D1 to D8 are confirmed by the owner at plan approval. The one most worth a look is D1, which keeps the roadmap as status rather than using issues.
-- The `personal-dev-workflow` skill already says what D1 and D4 say. If the owner wants it to name the issue forms at intake ("read the linked issue"), that is an edit to the skill, outside this repo.
+- The `personal-dev-workflow` skill already covers D4's links, but not D1's labels. Until the owner edits it, `docs/development.md` is what tells agents to move them.
 
 ## Assumptions
 
