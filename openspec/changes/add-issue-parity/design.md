@@ -31,8 +31,9 @@ These are recommended. The owner confirms them at plan approval when the change 
 - **D2: two issue forms, Bug and Request, and no blank issues.**
   - Bug asks for (field ids in brackets): What Happened (`what-happened`), How to See It (`how-to-see-it`), What You Expected (`expected`), Version (`version`, from `agent-office --version`), Area (`area`) and Evidence (`evidence`: screenshots, log lines).
   - Request asks for: The Problem (`problem`), What You Want (`want`), What Done Looks Like (`done`) and Area (`area`).
+  - The forms are named Bug and Request. `version` is an `input`, `area` a single-choice `dropdown`, and the rest are `textarea`s.
   - The required fields are the ones a proposal can't be written without: `what-happened`, `how-to-see-it` and `area` for Bug; `problem` and `area` for Request.
-  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`.
+  - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`. Its `name` is "Report a security problem" and its `about` is "Report it privately, not in a public issue."
   - GitHub still shows people with write access a "Blank issue" choice marked "Maintainers only", whatever `config.yml` says. The setting hides it from everyone else.
   - Why forms rather than Markdown templates: forms make the fields required and keep answers in labelled sections that are easy to copy into a proposal.
 - **D3: areas are broad, and docs map them to capabilities.** The dropdown offers:
@@ -71,9 +72,9 @@ These are recommended. The owner confirms them at plan approval when the change 
   - Not in This Change
   - After Merge
 
-  These are the sections the workflow's PR pages already draft, with a `Closes` line under OpenSpec Change, and HTML comments saying what goes in each. Agents still draft PR text on a `draft` page; the template is the default for anyone opening a PR by hand.
+  These settle on one set of the headings recent PRs have used, with a `Closes` line under OpenSpec Change, and HTML comments saying what goes in each. Agents still draft PR text on a `draft` page; the template is the default for anyone opening a PR by hand.
 - **D6: a unit test keeps them in step.** `web/src/repo/issueForms.test.ts` runs in `pnpm --dir web test`, which every change runs, and uses the `yaml` package already in `web/`. It checks that:
-  - each form parses and has `name`, `description`, `labels` and its required field ids;
+  - each form parses and has `name`, `description` and `body`; its `labels` are exactly its one label; its field ids are exactly D2's, and the ones marked required are exactly D2's required ones;
   - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and the capabilities in that table are exactly the folders in `openspec/specs/`, each once, so a new capability can't go unmapped;
   - `config.yml` turns off blank issues and its contact link is the address in `SECURITY.md`;
   - the PR template has the D5 headings.
@@ -91,7 +92,7 @@ These are recommended. The owner confirms them at plan approval when the change 
 
 ## Migration Plan
 
-New files and docs only. It reverts by deleting them. Merging it cuts a prerelease (D8).
+New files, docs and one planning rule. Revert the merge commit to undo it. Merging it cuts a prerelease (D8).
 
 ## Open Questions
 
@@ -112,3 +113,7 @@ New files and docs only. It reverts by deleting them. Merging it cuts a prerelea
 | Plan 2 (12/18/2026, `3436b00`) | Same reviewer, confirmation pass | None | No further material findings. |
 
 **Drift check (12/23/2026, against `823cfde`).** Main moved by six merged pull requests since the plan. Nothing overlaps: still 19 capabilities, the same `release.yml` path filter, no issues or templates. Two facts about GitHub were wrong and are corrected above: `gh` can't use forms, and maintainers keep a blank issue option. The area map, field ids and security address are now written out in full.
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
+| Plan 3 (12/23/2026, `317e013`) | Fresh plan reviewer, on the drift corrections | None | No further material findings. Five minors taken: the test checks the exact fields and which are required, form control types and the contact link's wording, the New Issue page check moved out of the tracked tasks, D5's source of headings, the rollback note |

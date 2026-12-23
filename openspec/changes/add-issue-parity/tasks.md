@@ -20,4 +20,7 @@
   - `sh scripts/docs/test.sh`
   - `sh scripts/docs/check-links.sh`
   - `openspec validate add-issue-parity --strict`
-- [ ] 3.2 After the merge, open the repository's New Issue page and check that it offers Bug, Request and the security link, and no blank issue other than GitHub's "Maintainers only" one. Don't create an issue. Record what was seen in the archived `design.md`.
+
+## Hands-On Check (After Merge)
+
+Not tracked: it runs after the archive and merge. Open the repository's New Issue page and check that it offers Bug, Request and the security link, and no blank issue other than GitHub's "Maintainers only" one. Don't create an issue. Record what was seen in the archived `design.md`.
