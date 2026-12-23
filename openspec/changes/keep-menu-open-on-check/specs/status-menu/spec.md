@@ -38,7 +38,7 @@ While a turn-on request is out, its item SHALL read "Confirm on Your Mac…" and
 - **THEN** the bodies are `{"mode":"off"}`, `{"mode":"notify"}`, `{"channel":"stable"}`, `{"channel":"prerelease"}` and `{"on":false}`, each with a 30 s limit and none shown as pending
 
 ### Requirement: Updates Section Status
-The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line ("Last Install: None Yet", or "Last Install, <ago>:" with the outcome in the words `add-self-update` set for it), and the "finish updating" line when `plist_outdated`.
+The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line and, when `plist_outdated`, the "finish updating" line.
 
 #### Scenario: Status lines (`testUpdateStatusLines`)
 - **WHEN** the model is built for installing `0.2.0`, for `0.2.0` available, for a `fetch_failed` error with no update known, and for up to date with no error
@@ -50,7 +50,7 @@ The line under Check Now SHALL be the first that applies of "Installing <to>…"
 
 #### Scenario: Last Install wording (`testLastInstallTextMatchesWordingTable`)
 - **WHEN** `LastInstallText` is given no install and each outcome in the wording table, including a null `to`
-- **THEN** each text equals the table's, with "the update" for a null `to`, after "Last Install: None Yet" or "Last Install, 5m Ago:"
+- **THEN** each text equals the table's (the words `add-self-update` set for it), with "the update" for a null `to`, after "Last Install: None Yet" or "Last Install, 5m Ago:"
 
 #### Scenario: Refusal shown (`testInstallRefusalReasons`)
 - **WHEN** the install item gets 409 `run_open`, 409 `update_running`, and 500 `download_failed`
