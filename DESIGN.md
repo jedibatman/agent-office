@@ -695,7 +695,7 @@ The bar stays one line high and gives way in steps as the window narrows, the ra
 |---|---|
 | Below 49 rem | The status shows as the `reconnecting` icon, in `on-bar` (amber is for work that needs the person). It takes keyboard focus for its tooltip; at 49 rem and wider the words take none |
 | Below 45 rem | Each nav link shows its icon only, with its label as a tooltip; a link that shows its label has no tooltip |
-| Below 29 rem | The brand shows its mark only, and the bar's side padding and gap drop from `xl` to `md` |
+| Below 29 rem | The brand shows its mark only (a logo, not an icon, so it has no tooltip; All Pages beside it opens the same view), and the bar's side padding and gap drop from `xl` to `md` |
 
 The Waiting count never gives way. Hidden words stay for assistive technology, so every link keeps its name and the status is still announced.
 
