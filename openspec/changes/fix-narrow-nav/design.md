@@ -31,7 +31,7 @@ The row doesn't wrap, and its parts shrink only until their words wrap. Measured
 
 ## Decisions
 
-- **D1: icon-only nav links when the labels don't fit (recommended; owner to confirm at plan approval).** Each link hides its label visually (the `sr-only` pattern, so the accessible name stays) and keeps its icon. The Waiting count stays visible because it is the bar's loudest signal (`DESIGN.md`: "Waiting is the loudest thing").
+- **D1: icon-only nav links when the labels don't fit (owner, 12/23/2026).** Each link hides its label visually (the `sr-only` pattern, so the accessible name stays) and keeps its icon. The Waiting count stays visible because it is the bar's loudest signal (`DESIGN.md`: "Waiting is the loudest thing").
   - Why not wrap the bar onto two lines: it doubles the bar's height on a phone, where height is scarcest, and the underline for the active view no longer lines up with a single row.
   - Why not a menu button: three links don't need hiding behind a tap, and a menu adds a popover, focus handling and tests for no gain.
 - **D2: an icon-only link shows its label in a tooltip.** The link is wrapped in the existing `Tip` component (`web/src/icons/Tip.vue`), which shows on pointer rest or keyboard focus, is hidden from assistive technology and repeats the accessible name. The tip always gets the label as its text; the same `@media` rule that shows the labels hides `.nav .tip` (`display: none`), so the breakpoint lives in CSS only and a wide window never shows a tip that repeats a visible label.
@@ -44,20 +44,20 @@ The row doesn't wrap, and its parts shrink only until their words wrap. Measured
   | 29 rem (464 px) | The brand's words hide; the bar's side padding and gap drop from `xl` to `md` | 455 px |
 
   At 320 px the narrowest bar needs about 302 px. The status is rare, so it gives way before the labels: a window half as wide as a 1,440 px screen (720 px) keeps its labels. They are `@media (width < …)` rules in `app.css`. Task 1.2 measures again with the real markup and corrects this table if a number moved.
-- **D4: the page header stacks below 40 rem (recommended; owner to confirm at plan approval).** `.head-row` wraps; the title takes the whole row (`flex-basis: 100%`, no right margin) and the buttons follow at the right, with `sm` space under them. `overflow-wrap: anywhere` stays, so a single word longer than the column (a long id) still breaks rather than overflow. 40 rem matches the width at which comments switch to tap (`add-comment-popover` D15), so the two narrow layouts change together.
+- **D4: the page header stacks below 40 rem (owner, 12/23/2026).** `.head-row` wraps; the title takes the whole row (`flex-basis: 100%`, no right margin) and the buttons follow at the right, with `sm` space under them. `overflow-wrap: anywhere` stays, so a single word longer than the column (a long id) still breaks rather than overflow. 40 rem matches the width at which comments switch to tap (`add-comment-popover` D15), so the two narrow layouts change together.
 - **D5: the overflow test covers every top-level view, and can't be fooled by clipping.** `top_bar_fits_narrow_windows` checks the page list and Waiting on You (each as List and as Cards), a page view and Settings at 320, 375 and 414 px, with rows and cards that have an Open button and a long title, with the Reconnecting status shown (`/api/events` aborted with `page.route`, set up before the first navigation, since an open stream isn't cut). On each it asserts:
   - `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, which catches any wide element and doesn't let a scrollbar's width through as `innerWidth` would;
   - every nav link's, the brand's and the status's box lies within `[0, clientWidth]`, so an `overflow: hidden` that clips Settings still fails;
   - the status icon is visible.
 
   `narrow_top_bar_keeps_the_status` runs the first two again with the status's tooltip open. `list_rows_stack_in_narrow_windows` covers what a width check can't: that titles can be read.
-- **D6: the Reconnecting status shows as an icon below 49 rem (recommended; owner to confirm at plan approval).** Its words alone are 94 px, more than a 320 px bar has left.
+- **D6: the Reconnecting status shows as an icon below 49 rem (owner, 12/23/2026).** Its words alone are 94 px, more than a 320 px bar has left.
   - The words stay in the `role="status"` element, visually hidden, so screen readers get them as they do today.
   - Beside that element, not inside it, a `Tip` wraps the icon: a `span` with `role="img"`, the name "Reconnecting…", `tabindex="0"` and `sm` padding around the 18 px icon, so the bar's inside focus ring clears it. At 49 rem and wider this part is `display: none`, so a wide window gets no extra tab stop and no tooltip. When the connection returns the icon goes, and focus on it falls back to the page; that is accepted, since nothing can be done from it.
   - The tooltip lines up with the icon's right edge instead of its centre. Centred, it would run past the window and bring the sideways scroll back.
   - The icon is Lucide's `Unplug`, named `reconnecting` in `web/src/icons/map.ts`, in `on-bar`, not amber: `DESIGN.md` keeps amber for work that needs the person, and it would sit beside the Waiting count.
   - Why not a strip under the bar with the words: it pushes the page down and up again each time the connection drops and returns.
-- **D7: below 48 rem a page list row stacks (recommended; owner to confirm at plan approval).** It is CSS only, so the row's cells, reading order and tab order stay as they are:
+- **D7: below 48 rem a page list row stacks (owner, 12/23/2026).** It is CSS only, so the row's cells, reading order and tab order stay as they are:
 
   ```css
   grid-template-columns: 1.5rem minmax(0, 1fr) 2rem 2rem 2rem;
@@ -90,7 +90,7 @@ This is styling only. It ships in the next release and reverts cleanly.
 
 ## Open Questions
 
-- D1, D4, D6 and D7 are the choices the owner makes at plan approval, each with a mock-up of every option at 375 px (D6 at 320 px, D7 at both).
+None. The owner approved the plan on 12/23/2026 and picked D1, D4, D6 and D7 as recommended, from a mock-up of every option at 375 px (D6 at 320 px, D7 at both).
 
 ## Assumptions
 
