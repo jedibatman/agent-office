@@ -729,3 +729,47 @@ test('top_bar_gives_way_in_order', async ({ page }) => {
     }
   }
 })
+
+test('icon_only_nav_shows_its_label', async ({ page }) => {
+  await pair(page, svc, '/settings')
+  const tip = bar(page).getByRole('navigation').locator('.tip')
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.locator('.brand').focus()
+    for (const [i, label] of ['All Pages', 'Waiting on You', 'Settings'].entries()) {
+      await page.keyboard.press('Tab')
+      await expect(navLinks(page).nth(i)).toBeFocused()
+      // One tip at a time: drawn when the link is only an icon, never beside its label.
+      await expect(tip, `tip at ${width}`).toHaveText([label])
+      await expect(tip, `tip at ${width}`).toBeVisible({ visible: width === 375 })
+      if (width === 375) await expectInWindow(page, tip, `tip at ${width}`)
+    }
+    await expect(bar(page).locator('.nav-count'), `count at ${width}`).toBeInViewport({ ratio: 1 })
+
+    // Settings is the view shown and has focus: its link still fills the bar's height, with the underline and the ring inside it.
+    const active = await navLinks(page).last().evaluate((el) => {
+      const link = el.getBoundingClientRect()
+      const header = el.closest('header')
+      const line = getComputedStyle(el, '::after')
+      const ring = getComputedStyle(el)
+      return {
+        unfilled: [link.top - (header?.getBoundingClientRect().top ?? 0), (header?.clientHeight ?? 0) - link.height],
+        underline: [line.left, line.right, line.bottom, line.height],
+        ring: [ring.outlineStyle, ring.outlineWidth, ring.outlineOffset],
+      }
+    })
+    expect(active, `active link at ${width}`).toEqual({
+      unfilled: [0, 0],
+      underline: ['12px', '12px', '0px', '2px'],
+      ring: ['solid', '2px', '-4px'],
+    })
+  }
+
+  // Pointer rest shows it too, once keyboard focus has gone.
+  await page.setViewportSize({ width: 375, height: 900 })
+  await navLinks(page).last().blur()
+  await expect(tip).toHaveCount(0)
+  await navLinks(page).first().hover()
+  await expect(tip).toHaveText(['All Pages'])
+  await expect(tip).toBeVisible()
+})

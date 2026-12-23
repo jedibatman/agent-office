@@ -198,6 +198,13 @@ a:hover {
   }
 }
 
+/* A tip never repeats a label that shows (D2). */
+@media (width >= 45rem) {
+  .nav .tip {
+    display: none;
+  }
+}
+
 @media (width < 45rem) {
   .nav-label {
     position: absolute;

@@ -36,12 +36,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <span class="brand-name">Agent Office</span>
       </RouterLink>
       <nav class="nav">
-        <RouterLink to="/"><Icon name="allPages" :size="18" /><span class="nav-label">All Pages</span></RouterLink>
-        <RouterLink to="/waiting">
-          <!-- The space keeps the name and text "Waiting on You (n)". -->
-          <Icon name="waitingOnYou" :size="18" /><span class="nav-label">Waiting on You</span> <span class="nav-count">({{ waitingCount }})</span>
-        </RouterLink>
-        <RouterLink to="/settings"><Icon name="settings" :size="18" /><span class="nav-label">Settings</span></RouterLink>
+        <!-- app.css draws each tip only where it hides the label. -->
+        <Tip text="All Pages">
+          <RouterLink to="/"><Icon name="allPages" :size="18" /><span class="nav-label">All Pages</span></RouterLink>
+        </Tip>
+        <Tip text="Waiting on You">
+          <RouterLink to="/waiting">
+            <!-- The space keeps the name and text "Waiting on You (n)". -->
+            <Icon name="waitingOnYou" :size="18" /><span class="nav-label">Waiting on You</span> <span class="nav-count">({{ waitingCount }})</span>
+          </RouterLink>
+        </Tip>
+        <Tip text="Settings">
+          <RouterLink to="/settings"><Icon name="settings" :size="18" /><span class="nav-label">Settings</span></RouterLink>
+        </Tip>
       </nav>
       <template v-if="!connected">
         <p class="offline" role="status">Reconnecting…</p>
