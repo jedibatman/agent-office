@@ -2,7 +2,7 @@
 
 ## Why
 
-An idle session hears about your answer through a background `agent-office wait`. When that wait stops, for example because the desktop app restarted, nothing starts it again until the session next runs. Your answers are kept, but they sit there. On 12/21/2026 this was fixed by hand: the owner had a session message six others, and all six were listening again afterwards ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)).
+An idle session hears about your answer through a background `agent-office wait`. When that wait stops, for example because the desktop app restarted, nothing starts it again until the session next runs. Your answers are kept, but they sit there. On 12/21/2026 this was fixed by hand: the owner had a session message six others, and all six were listening again afterwards ([decision 0002](../../../../docs/decisions/0002-wake-by-session-push.md)).
 
 **Goal:** you ask any desktop session to reconnect your sessions, and it messages only the ones that need it, checks they are listening, and tells you which it couldn't reach.
 

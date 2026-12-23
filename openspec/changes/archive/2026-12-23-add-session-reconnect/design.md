@@ -4,10 +4,10 @@
 
 What was found on 12/23/2026, on `main` at `823cfde`:
 
-- **What makes a session quiet.** The service counts connected waits per session in memory ([waiters.rs](../../../crates/agent-office/src/service/waiters.rs)). `GET /sessions/{id}` reports the count as `waiting` for one session; nothing lists them.
-- **What the hooks already cover.** A session that ends a turn while it owns pages and has no wait is told to start one ([hook.rs](../../../crates/agent-office/src/host/claude_code/hook.rs), `stop_or_fail`). So a quiet session only needs a turn to start; the Stop hook backs the message up.
+- **What makes a session quiet.** The service counts connected waits per session in memory ([waiters.rs](../../../../crates/agent-office/src/service/waiters.rs)). `GET /sessions/{id}` reports the count as `waiting` for one session; nothing lists them.
+- **What the hooks already cover.** A session that ends a turn while it owns pages and has no wait is told to start one ([hook.rs](../../../../crates/agent-office/src/host/claude_code/hook.rs), `stop_or_fail`). So a quiet session only needs a turn to start; the Stop hook backs the message up.
 - **Addresses.** `sessions.host_ref` holds the desktop app's id for a session (schema 10). It is null for terminal sessions and for sessions not heard from since that release. A clear gives a session a new id and keeps the desktop id, so two rows can share one.
-- **Messaging.** Desktop session messaging reached sessions in default and bypass mode in every try, sent from a session in bypass mode; other senders weren't tried ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)). Only a Claude session can send one.
+- **Messaging.** Desktop session messaging reached sessions in default and bypass mode in every try, sent from a session in bypass mode; other senders weren't tried ([decision 0002](../../../../docs/decisions/0002-wake-by-session-push.md)). Only a Claude session can send one.
 - **On the owner's Mac:** 22 sessions owned pages, many only closed ones. 7 had a desktop id.
 
 ## Goals / Non-Goals

@@ -63,7 +63,7 @@ Step by step:
 
 ## Reconnect a Quiet Session
 
-A `wait` stops when the desktop app does, and nothing starts it again until its session next runs. A Reconnect sends such a session a message, which starts a turn. Only the owner asks for one ([concepts](concepts.md#flows)); which sessions are quiet is in the [glossary](concepts.md#glossary). The decisions are in [`add-session-reconnect`](../../openspec/changes/add-session-reconnect/design.md).
+A `wait` stops when the desktop app does, and nothing starts it again until its session next runs. A Reconnect sends such a session a message, which starts a turn. Only the owner asks for one ([concepts](concepts.md#flows)); which sessions are quiet is in the [glossary](concepts.md#glossary). The decisions are in [`add-session-reconnect`](../../openspec/changes/archive/2026-12-23-add-session-reconnect/design.md).
 
 1. **List.** The session the owner asked runs `agent-office quiet-sessions`, which reads `GET /quiet-sessions`. `Store::quiet_candidates` finds the sessions whose pages or answers qualify ([sessions.rs](../../crates/ao-core/src/sessions.rs)). The route then drops each one with a connected wait, and counts the waits after the store read, so one that connects in between is left out ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)).
 2. **Read again.** The command leaves out the session it runs in. If any are left, it reads the list again after 5 s and prints only the sessions in both reads, because a service restart drops every wait for a moment ([cli/quiet.rs](../../crates/agent-office/src/cli/quiet.rs)).
@@ -72,7 +72,7 @@ A `wait` stops when the desktop app does, and nothing starts it again until its 
 5. **Start the wait.** The message starts a turn, and the prompt hook hands over held answers in it, as at any prompt. So the message first tells the agent, whichever session it is, to act on those answers. Then, if the message names its session, the agent starts a wait. If the agent forgets, the Stop hook reminds it. Work that was stopped or cut off earlier isn't picked up again.
 6. **Check.** About a minute later the asking agent runs the command again and reports to the owner. What the report says is in the [guide](../guide.md#reconnecting-your-sessions).
 
-Requirements, until the change is archived, are its [spec deltas](../../openspec/changes/add-session-reconnect/specs/).
+Requirements: [session-tracking](../../openspec/specs/session-tracking/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md) and [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md).
 
 ## Replies
 
