@@ -68,7 +68,7 @@ The row doesn't wrap, and its parts shrink only until their words wrap. Measured
   column-gap: var(--ao-spacing-sm);
   ```
 
-  - Nothing is dropped. The title takes up to two lines, then an ellipsis, as on a card. Measured at 320 px, the title gets 138 px and the repo 98 px ("agent-office" needs 75).
+  - Nothing is dropped. The title takes up to two lines, then an ellipsis, as on a card. The type icon, the title's first line and the age start the row level. Measured at 320 px, the title gets 138 px and the repo 98 px ("agent-office" needs 75).
   - The state pill (75 px) ends at the row's right edge and may run 3 px into the gap before it.
   - A failed Pin or Open ("Not opened (open_failed)") takes its own line under the title, wrapping, instead of squeezing it.
   - The heading row is visually hidden, not removed, so the table keeps its column names for screen readers. `.skeleton-row` takes the same columns, at the height of a row with a one-line title and no pill.

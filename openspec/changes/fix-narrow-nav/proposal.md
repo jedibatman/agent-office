@@ -30,5 +30,5 @@ None.
 
 - **Code:** `web/src/App.vue` (label spans, tooltips, the status icon), `web/src/app.css` (media rules for the top bar, `.head-row`, the list rows with their skeleton, and the cards), `web/src/icons/map.ts` (the status icon).
 - **Tests:** `web/e2e/layout.spec.ts` (overflow and header), `web/e2e/a11y.spec.ts` (axe and names at 320 and 375 px), `web/src/icons/Icon.test.ts` (its list of icon names).
-- **Docs:** `DESIGN.md` (Top Bar and Navigation, Layout, List Table and Rows, Card Grid and Tiles, Icons, Tooltips), `docs/architecture/README.md` (Known Gaps entry removed), `docs/roadmap.md`.
+- **Docs:** `DESIGN.md` (Top Bar and Navigation, Layout, List Table and Rows, Card Grid and Tiles, Icons, Tooltips), `docs/guide.md`, `docs/architecture/README.md` (Known Gaps entry replaced), `docs/roadmap.md`.
 - No service, CLI, plugin or schema change.
