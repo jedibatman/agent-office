@@ -157,7 +157,13 @@ The failure was `page_load_p95_under_200ms` in `web/e2e/perf.spec.ts` (252 ms ag
 
 ## Acceptance
 
-Filled in by task 4.1.
+On 12/23/2026, with `origin/main` `c4a57520` merged in. Rust at `ec4d36c9` (only `web/` changed after it), the rest at `85c5d962`:
+
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`: clean. `cargo test`: 966 passed, 3 ignored
+- `pnpm --dir web typecheck`, `build`, then `cargo build`: clean. `pnpm --dir web test`: 474 passed
+- `pnpm --dir web e2e`: 400 passed, `page_load_p95_under_200ms` included. `pnpm --dir web design:lint`: 0 errors
+- `sh scripts/docs/check-links.sh` and `openspec validate --all --strict`: pass
+- Screenshots of rows, cards, the page card and the header in light and dark, and the tooltips at 320 px, compared with the owner's sketch: they match
 
 ## Review Record
 
@@ -168,3 +174,6 @@ Filled in by task 4.1.
 | Plan 3 (12/23/2026, `b30a5b71`) | Fresh reviewer, for the owner's answer on closed pages | 1: D7 said a closed page's row already shows an undelivered answer, and it doesn't | Reason corrected and the choice put to the owner. 3 minor applied: how to find out in Cards, leftovers of "every page", and the narrow tooltip on cards |
 | Plan 4 (12/23/2026, `49370bf8`) | Fresh reviewer, for the yellow warning | 1: the warning's tooltip runs out of the window on cards below 48 rem | It wraps there. 6 minor applied: the warning's offset, contrast checks per mode, overlap checks that see the new mark, the colour shared with `waiting` in dark, planning choices told apart from the owner's, and leftovers of the old rule |
 | Plan 5 (12/23/2026, `8a16ef1a`) | Same reviewer | None: "No further material findings" | 1 minor applied: the wrap's exact width rule, and a check that shorter names stay on one line |
+| Group 1 (12/23/2026, `763aad7d`, `304343b7`) | Fresh reviewer, T2 | 1: no test guarded reading the count after the position | Test added for all three reads, and one that `wait` skips the event. Confirmed clean |
+| Group 2 (12/23/2026, `802e42a5`) | Fresh reviewer, T1 | None: "No further material findings" | 1 minor applied: the test pins the icon's point in both directions and all four places, which found and fixed a 1 px shift in the page card (`85c5d962`) |
+| Group 3 (12/23/2026, `6dd49c31`) | Fresh reviewer, T1 | None: "No further material findings" | 3 minor applied: what a reconnect skips, when the warning goes, and the event in the topology diagram |
