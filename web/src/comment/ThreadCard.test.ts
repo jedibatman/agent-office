@@ -125,6 +125,9 @@ describe('ThreadCard', () => {
       const w = card([t], pinned)
       expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
       expect(w.find('.thread-card-foot .thread-card-state').text()).toBe('Taken')
+      // It says an agent made it, as a reply does, and never "You".
+      expect(w.find('.thread-card-entry .tag.thread-agent').text()).toBe('Agent')
+      expect(w.find('.thread-card-who').exists()).toBe(false)
       w.unmount()
     }
   })

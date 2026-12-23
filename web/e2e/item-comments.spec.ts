@@ -12,6 +12,7 @@ import {
   pair,
   patchState,
   publish,
+  reply,
   selectInReport,
   socket,
   startService,
@@ -86,6 +87,9 @@ const pinnedCard = (page: Page) => page.getByRole('dialog', { name: /^Thread: / 
 const rows = (page: Page) => page.locator('.comment-index [data-comment-thread]')
 const markers = (page: Page) => page.locator('.comment-layer .comment-marker')
 const marker = (page: Page, quote: string) => page.locator(`.comment-layer .comment-marker[aria-label^=${JSON.stringify(`Comment: ${quote},`)}]`)
+
+/** The marker an item has for the comments on it that have no highlight. */
+const itemMarker = (page: Page, name: string) => page.locator(`.comment-layer .item-marker[aria-label^=${JSON.stringify(`Comment: ${name},`)}]`)
 
 interface Box {
   left: number
@@ -166,6 +170,14 @@ const CACHE = {
   ],
 }
 const DISK = { kind: 'option', of: 'cache', id: 'disk' }
+/** The same page with On Disk's con rewritten. */
+const rewritten = {
+  ...CACHE,
+  questions: CACHE.questions.map((q) => ({
+    ...q,
+    options: q.options.map((o) => (o.id === 'disk' ? { ...o, cons: ['Someone has to empty it'] } : o)),
+  })),
+}
 
 const option = (page: Page, name: string) => article(page).locator('.option', { has: page.getByRole('radio', { name, exact: true }) })
 
@@ -196,12 +208,12 @@ const places = (page: Page): Promise<string> =>
   )
 
 /**
- * What lies under an item's icons or their margin: every word, link, control and picture of the
- * article whose box meets a toolbar's. Pictures an image block shows are left out: icons may lie over those.
+ * What lies under an item's icons or their margin, or under `over`: every word, link, control and picture of
+ * the article whose box meets one. Pictures an image block shows are left out: icons may lie over those.
  */
-const underIcons = (page: Page): Promise<string[]> =>
-  article(page).evaluate((el) => {
-    const all = [...el.querySelectorAll('.comment-tools')].filter((t) => t.checkVisibility())
+const underIcons = (page: Page, over = '.comment-tools'): Promise<string[]> =>
+  article(page).evaluate((el, selector) => {
+    const all = [...el.querySelectorAll(selector)].filter((t) => t.checkVisibility())
     const tools = all.map((t) => ({ name: t.getAttribute('aria-label') ?? '', box: t.getBoundingClientRect() }))
     const out: string[] = []
     /** The part of `r` that is drawn: what a clipping or scrolling box around `at` cuts off lies under nothing. */
@@ -244,7 +256,7 @@ const underIcons = (page: Page): Promise<string[]> =>
       }
     })
     return out
-  })
+  }, over)
 
 /** A sentence of many words, each its own, to run past any first line. */
 const wordy = (tag: string, count = 40) => Array.from({ length: count }, (_, i) => `${tag}${String(i).padStart(2, '0')}`).join(' ')
@@ -1274,6 +1286,392 @@ test('step_comment_is_outdated_when_the_step_is_rewritten', async ({ page }) => 
   await expect.poll(() => highlighted(page)).toEqual([])
   await expect(markers(page)).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { __aoSame?: boolean }).__aoSame), 'no reload').toBe(true)
+})
+
+test('outdated_comment_marks_its_item', async ({ page }) => {
+  await publish(svc, 'old', 'options', 'Old', CACHE)
+  await pair(page, svc, '/pages/old')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'old', 1, on(DISK, 'cons', 'clean-up job', 8), 'Who runs it?')
+  await expect.poll(() => highlighted(page)).toEqual(['clean-up job'])
+  await expect(page.locator('.item-marker')).toHaveCount(0)
+  // Focus on the highlight's marker as its words go: it moves to the item's, and nothing scrolls.
+  await marker(page, 'clean-up job').focus()
+  const scroll = await page.evaluate(() => scrollY)
+
+  await publish(svc, 'old', 'options', 'Old', rewritten)
+  await expect(option(page, 'On Disk')).toContainText('Someone has to empty it')
+  await expect(page.locator('.item-marker')).toHaveCount(1)
+  await expect(markers(page)).toHaveCount(0)
+  expect(await highlighted(page)).toEqual([])
+  const mark = itemMarker(page, 'On Disk')
+  await expect(mark).toHaveAccessibleName('Comment: On Disk, Not Delivered, Outdated')
+  await expect(mark).toHaveCSS('border-top-style', 'dashed')
+  await expect(mark).toHaveText('')
+  await expect(mark).toBeFocused()
+  expect(await page.evaluate(() => scrollY)).toBe(scroll)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
+
+  await mark.click()
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: clean-up job')
+  await expect(pinnedCard(page)).toContainText('Made on version 1')
+  await expect(pinnedCard(page)).toContainText('Who runs it?')
+  await expect(mark).toHaveAttribute('aria-expanded', 'true')
+  await expect(pinnedCard(page).getByRole('button', { name: 'Next' })).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).not.toBeChecked()
+  await mark.click()
+  await expect(pinnedCard(page)).toHaveCount(0)
+})
+
+test('comment_on_a_removed_item_is_listed_only', async ({ page }) => {
+  await publish(svc, 'gone', 'options', 'Gone', CACHE)
+  await pair(page, svc, '/pages/gone')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'gone', 1, on(DISK, 'cons', 'clean-up', 8), 'On its words')
+  await commentAt(page, 'gone', 1, { item: DISK, quote: 'On Disk' }, 'On all of it')
+  await expect(itemMarker(page, 'On Disk')).toHaveCount(1)
+  const [cache] = CACHE.questions
+  await publish(svc, 'gone', 'options', 'Gone', { ...CACHE, questions: [{ ...cache, options: cache?.options.slice(1) }] })
+  await expect(option(page, 'On Disk')).toHaveCount(0)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText(['Made on version 1 · Outdated', 'Made on version 1 · Outdated'])
+  await expect(page.locator('.item-marker, .comment-marker')).toHaveCount(0)
+  expect(await highlighted(page)).toEqual([])
+  // Show opens it beside its row.
+  await rows(page).nth(1).getByRole('button', { name: /^Show/ }).click()
+  await expect(pinnedCard(page)).toContainText('On all of it')
+})
+
+test('hidden_item_comment_is_not_outdated', async ({ page }) => {
+  await publish(svc, 'hide', 'blocks', 'Hide', {
+    blocks: [
+      { type: 'toggle', id: 'more', label: 'Say more', default: true },
+      { type: 'text', id: 'words', body: 'The nightly run is slow.', showIf: { input: 'more', equals: true } },
+      { type: 'group', id: 'fold', title: 'Details', folded: true, blocks: [{ type: 'text', id: 'inside', body: 'Kept in a fold.' }] },
+    ],
+  })
+  await pair(page, svc, '/pages/hide')
+  await expect(article(page).getByText('The nightly run is slow.')).toBeVisible()
+  const words = { kind: 'block', id: 'words' }
+  await commentAt(page, 'hide', 1, on(words, 'body', 'nightly run', 4), 'On its words')
+  await commentAt(page, 'hide', 1, { item: words, quote: 'The nightly run is slow.' }, 'On all of it')
+  await commentAt(page, 'hide', 1, { item: { kind: 'block', id: 'inside' }, quote: 'Kept in a fold.' }, 'In the fold')
+  const mark = itemMarker(page, 'The nightly run is slow.')
+  await expect(mark).toHaveCount(1)
+  await expect.poll(() => highlighted(page)).toEqual(['nightly run'])
+  const note = (text: string) => rows(page).filter({ hasText: text }).locator('.comment-index-note')
+  await expect(note('On its words')).toHaveCount(0)
+  await expect(note('On all of it')).toHaveCount(0)
+  // In a folded group: not shown either, and no marker until the group opens.
+  await expect(note('In the fold')).toHaveText('Not shown now')
+  await expect(itemMarker(page, 'Kept in a fold.')).toBeHidden()
+  await article(page).getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(itemMarker(page, 'Kept in a fold.')).toBeVisible()
+  await expect(note('In the fold')).toHaveCount(0)
+
+  await page.getByRole('checkbox', { name: 'Say more' }).click()
+  await expect(article(page).getByText('The nightly run is slow.', { exact: true }).and(article(page).locator('.block-text p'))).toHaveCount(0)
+  await expect(note('On its words')).toHaveText('Not shown now')
+  await expect(note('On all of it')).toHaveText('Not shown now')
+  await expect(mark).toHaveCount(0)
+  expect(await highlighted(page)).toEqual([])
+
+  await page.getByRole('checkbox', { name: 'Say more' }).click()
+  await expect.poll(() => highlighted(page)).toEqual(['nightly run'])
+  await expect(mark).toBeVisible()
+  await expect(note('On its words')).toHaveCount(0)
+})
+
+test('item_marker_steps_through_its_threads', async ({ page }) => {
+  await publish(svc, 'step', 'options', 'Step', CACHE)
+  await pair(page, svc, '/pages/step')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'step', 1, on(DISK, 'cons', 'clean-up job', 8), 'Who runs it?')
+  await expect.poll(() => highlighted(page)).toEqual(['clean-up job'])
+  await publish(svc, 'step', 'options', 'Step', rewritten)
+  await expect(option(page, 'On Disk')).toContainText('Someone has to empty it')
+  await commentAt(page, 'step', 2, on(DISK, 'name', 'Disk', 3), 'On its name')
+  const whole = await commentAt(page, 'step', 2, { item: DISK, quote: 'On Disk' }, 'On all of it')
+
+  await expect(page.locator('.item-marker')).toHaveCount(1)
+  const mark = itemMarker(page, 'On Disk')
+  await expect(mark).toHaveText('2')
+  await expect(mark).toHaveAccessibleName('Comment: On Disk, 2 comments, Not Delivered')
+  await expect(mark).toHaveCSS('border-top-style', 'solid')
+  // The item's own comments come before those on its words, in the list and from the keyboard.
+  await expect(rows(page).locator('.comment-index-text')).toHaveText(['On all of it', 'On its name', 'Who runs it?'])
+  expect(await page.locator('.comment-layer button').evaluateAll((all) => all.map((b) => b.className.split(' ')[0]))).toEqual(['item-marker', 'comment-marker'])
+
+  // Focus shows both; a press pins the first.
+  await mark.focus()
+  await expect(page.locator('[data-card="preview"] .thread-card-thread')).toHaveCount(2)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-card="preview"]')).toHaveCount(0)
+  const card = pinnedCard(page)
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(card).toContainText('On all of it')
+  await expect(card).toContainText('1 of 2')
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  const [previous, next] = [card.getByRole('button', { name: 'Previous' }), card.getByRole('button', { name: 'Next' })]
+  await expect(previous).toHaveAttribute('aria-disabled', 'true')
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(card).toHaveAccessibleName('Thread: clean-up job')
+  await expect(card).toContainText('2 of 2')
+  await expect(next).toBeFocused()
+  await expect(next).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Enter')
+  await expect(card).toHaveAccessibleName('Thread: clean-up job')
+  await previous.focus()
+  await page.keyboard.press('Enter')
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(previous).toBeFocused()
+
+  // The agent answers, and then puts the old words back, so the other comment leaves the marker: the card stays, focus too.
+  await reply(svc, 'step', whole, 'It is swept nightly.')
+  await expect(card).toContainText('It is swept nightly.')
+  await expect(previous).toBeFocused()
+  const scroll = await page.evaluate(() => scrollY)
+  await publish(svc, 'step', 'options', 'Step', CACHE)
+  await expect.poll(() => highlighted(page)).toEqual(['Disk', 'clean-up job'])
+  await expect(mark).toHaveText('')
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(previous).toBeFocused()
+  expect(await page.evaluate(() => scrollY)).toBe(scroll)
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(mark).toBeFocused()
+  await expect(page.locator('[data-card="preview"]')).toHaveCount(0)
+})
+
+test('index_show_unfolds_the_group_of_a_comment', async ({ page }) => {
+  const filler = Array.from({ length: 12 }, (_, i) => ({ type: 'text', body: `${wordy(`f${i}x`, 80)}` }))
+  await publish(svc, 'fold', 'blocks', 'Fold', {
+    blocks: [
+      {
+        type: 'group',
+        title: 'Outer',
+        folded: true,
+        blocks: [
+          {
+            type: 'group',
+            title: 'Inner',
+            folded: true,
+            blocks: [
+              { type: 'text', id: 'deep', body: 'Kept two folds down.' },
+              { type: 'choice', id: 'c', label: 'Pick One', options: [{ id: 'x', name: 'Ex' }, { id: 'y', name: 'Why' }] },
+            ],
+          },
+        ],
+      },
+      { type: 'group', id: 'own', title: 'Its Own Fold', folded: true, blocks: [{ type: 'text', body: 'Nothing on this.' }] },
+      ...filler,
+    ],
+  })
+  await pair(page, svc, '/pages/fold')
+  await expect(article(page).getByRole('button', { name: 'Outer', exact: true })).toBeVisible()
+  await commentAt(page, 'fold', 1, on({ kind: 'block', id: 'deep' }, 'body', 'two folds', 5), 'On its words')
+  await commentAt(page, 'fold', 1, { item: { kind: 'option', of: 'c', id: 'y' }, quote: 'Why' }, 'On the option')
+  await commentAt(page, 'fold', 1, { item: { kind: 'block', id: 'own' }, quote: 'Its Own Fold' }, 'On the group')
+  await expect(rows(page)).toHaveCount(3)
+  const expanded = (name: string) => article(page).getByRole('button', { name, exact: true }).getAttribute('aria-expanded')
+  const show = async (text: string) => {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+    await rows(page).filter({ hasText: text }).getByRole('button', { name: /^Show/ }).click()
+  }
+
+  await show('On its words')
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: two folds')
+  expect(await expanded('Outer')).toBe('true')
+  expect(await expanded('Inner')).toBe('true')
+  expect(await expanded('Its Own Fold')).toBe('false')
+  await expect(article(page).getByText('Kept two folds down.')).toBeInViewport()
+  expect(await highlighted(page)).toEqual(['two folds'])
+  expect(await pinnedCard(page).evaluate((el) => el.contains(document.activeElement))).toBe(true)
+
+  // An item inside, folded again: its marker is in view, with its card under it.
+  await article(page).getByRole('button', { name: 'Outer', exact: true }).click()
+  await show('On the option')
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: Why')
+  await expect(itemMarker(page, 'Why')).toBeInViewport()
+  // By its place, not its box: it is still growing in.
+  const gap = await pinnedCard(page).evaluate((card, mark) => {
+    const at = document.querySelector(`.item-marker[data-item='${mark}']`)?.getBoundingClientRect()
+    return (card as HTMLElement).offsetTop - scrollY - (at?.bottom ?? 0)
+  }, '["option","c","y"]')
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(8)
+
+  // A comment on a group itself opens that group too.
+  await show('On the group')
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: Its Own Fold')
+  expect(await expanded('Its Own Fold')).toBe('true')
+  await expect(itemMarker(page, 'Its Own Fold')).toBeInViewport()
+})
+
+/** Every item of the page, as the marks say: what a comment on the whole of it needs. */
+const wholeItems = (page: Page): Promise<string[]> =>
+  article(page).evaluate((el) =>
+    [...el.querySelectorAll('[data-ao-item]')].filter((i) => i.querySelector('.comment-tools')).map((i) => i.getAttribute('data-ao-item') ?? ''),
+  )
+
+/** The item a key names (`itemKey`). */
+function itemOf(key: string): Record<string, unknown> {
+  const [kind, a, b] = JSON.parse(key) as [string, unknown, unknown]
+  if (kind === 'summary' || kind === 'result') return { kind }
+  if (kind === 'option') return { kind, of: a, id: b }
+  if (kind === 'section') return { kind, index: a, heading: b }
+  return b === undefined ? { kind, id: a } : { kind, type: a, path: b }
+}
+
+/**
+ * Where every element of the article is, but for what the comment surface draws, the lists under the
+ * form, and the pieces of a code view, whose colours may come between two readings.
+ */
+const articlePlaces = (page: Page): Promise<string> =>
+  article(page).evaluate((el) =>
+    [...el.querySelectorAll('.page-head *, .result *, .answer-form *')]
+      .filter((e) => !e.closest('.comment-tools svg') && !e.parentElement?.closest('.code-view, .diff-view'))
+      .map((e) => {
+        const { x, y, width, height } = e.getBoundingClientRect()
+        return [x + scrollX, y + scrollY, width, height].map((n) => n.toFixed(2)).join(' ')
+      })
+      .join('\n'),
+  )
+
+for (const [width, touch] of [[1280, false], [600, false], [375, false], [375, true]] as const) {
+  test(`item_markers_cover_nothing_and_move_nothing at ${width}${touch ? ' on touch' : ''}`, async ({ browser }) => {
+    test.setTimeout(120_000)
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
+    const page = await context.newPage()
+    for (const [id, { type, data, state }] of Object.entries(CORNERS)) await publish(svc, id, type, `Page ${id}`, data, state)
+    await pair(page, svc, '/pages/links')
+    for (const id of Object.keys(CORNERS)) {
+      await page.goto(`${svc.origin}/pages/${id}`)
+      await expect(page.locator('.page-head h1')).toHaveText(`Page ${id}`)
+      const items = await wholeItems(page)
+      expect(items.length).toBeGreaterThan(0)
+      const before = await articlePlaces(page)
+      // Two on each, so each marker is as wide as it gets.
+      for (const key of items) for (const n of [1, 2]) await commentAt(page, id, 1, { item: itemOf(key), quote: 'It' }, `${n}`)
+      await expect(rows(page)).toHaveCount(items.length * 2)
+      const drawn = page.locator('.item-marker:visible')
+      const folded = id === 'blocks' ? 1 : 0
+      await expect(drawn).toHaveCount(items.length - folded)
+      await frames(page)
+      expect(await underIcons(page, '.comment-tools, .item-marker'), `${id} at ${width}`).toEqual([])
+      expect(await articlePlaces(page), `${id} at ${width} moved`).toBe(before)
+      // Beside its icons, left of them.
+      const off = await article(page).evaluate((el) =>
+        [...el.querySelectorAll<HTMLElement>('.item-marker')].flatMap((m) => {
+          const item = el.querySelector(`[data-ao-item="${CSS.escape(m.dataset.item ?? '')}"]`)
+          const tools = item?.querySelector('.comment-tools')?.getBoundingClientRect()
+          const at = m.getBoundingClientRect()
+          const top = item?.getBoundingClientRect().top ?? 0
+          if (at.width === 0) return []
+          return tools && tools.left - at.right >= -0.5 && tools.left - at.right < 4 && Math.abs((at.top + at.bottom) / 2 - top) <= 24 ? [] : [m.ariaLabel ?? '']
+        }),
+      )
+      expect(off, `${id} at ${width}`).toEqual([])
+    }
+    await context.close()
+  })
+}
+
+test('two_markers_in_one_spot_are_both_reached', async ({ browser }) => {
+  test.setTimeout(120_000)
+  for (const [width, touch] of [[1280, false], [600, false], [375, false], [375, true]] as const) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
+    const page = await context.newPage()
+    const id = `spot-${width}${touch}`
+    await publish(svc, id, 'options', 'Spot', {
+      summary: wordy('s'),
+      questions: [{ id: 'q', title: 'Which?', options: [{ id: 'a', name: title, summary: 'One.' }, { id: 'b', name: 'B' }] }],
+    })
+    await pair(page, svc, `/pages/${id}`)
+    const spots = [
+      { item: { kind: 'summary' }, part: 'summary', text: wordy('s'), scope: article(page).locator('.summary') },
+      { item: { kind: 'option', of: 'q', id: 'a' }, part: 'name', text: title, scope: article(page).locator('.option-name').first() },
+    ]
+    for (const { item, part, text, scope } of spots) {
+      const word = await lastOfFirstLine(scope)
+      // Two on the last words before the icons, and two on the item.
+      for (const n of [1, 2]) await commentAt(page, id, 1, on(item, part, word, text.indexOf(word)), `Words ${n} of ${word}`)
+      for (const n of [1, 2]) await commentAt(page, id, 1, { item, quote: text.slice(0, 80) }, `Item ${n}`)
+    }
+    const all = page.locator('.comment-layer button')
+    await expect(all).toHaveCount(6)
+    await frames(page)
+    for (let i = 0; i < 6; i++) {
+      const mark = all.nth(i)
+      const name = `${await mark.getAttribute('aria-label')} at ${width}${touch ? ' on touch' : ''}`
+      await mark.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const at = await mark.boundingBox()
+      if (!at) throw new Error(`${name} is not drawn`)
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+      if (touch) await page.touchscreen.tap(x, y)
+      else await page.mouse.click(x, y)
+      await expect(mark, name).toHaveAttribute('aria-expanded', 'true')
+      await page.keyboard.press('Escape')
+      await expect(mark, name).toHaveAttribute('aria-expanded', 'false')
+    }
+    // From the keyboard, each in turn.
+    await all.first().focus()
+    for (let i = 1; i < 6; i++) {
+      await page.keyboard.press('Tab')
+      await expect(all.nth(i)).toBeFocused()
+    }
+    await context.close()
+  }
+})
+
+test('code_in_a_list_starts_below_the_icons', async ({ page }) => {
+  const code = '```ts\nconst a = 1\n```'
+  const nested = code.replace(/\n/g, '\n  ')
+  await publish(svc, 'nested', 'blocks', 'Nested', {
+    summary: `- ${nested}`,
+    blocks: [
+      { type: 'text', body: `- ${nested}` },
+      { type: 'text', body: `> ${code.replace(/\n/g, '\n> ')}` },
+      { type: 'text', body: '> | A | B |\n> |---|---|\n> | 1 | 2 |' },
+      { type: 'text', body: `Words first.\n\n- One\n\n  ${nested}` },
+      { type: 'text', body: `Words first.\n\n${code}` },
+    ],
+  })
+  await pair(page, svc, '/pages/nested')
+  await expect(article(page).locator('.block-text')).toHaveCount(5)
+  /** From an element's top to the bottom of its item's icons, and to the bottom of what comes before it. */
+  const gaps = (scope: Locator) =>
+    scope.evaluate((el) => {
+      const item = el.closest('[data-ao-item]')
+      const top = el.getBoundingClientRect().top
+      const before = item?.querySelector('.md p')?.getBoundingClientRect().bottom
+      return { icons: top - (item?.querySelector('.comment-tools')?.getBoundingClientRect().bottom ?? 0), before: before === undefined ? 0 : top - before }
+    })
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    const blocks = article(page).locator('.block-text')
+    for (const first of [article(page).locator('.summary .code-view'), blocks.nth(0).locator('.code-view'), blocks.nth(1).locator('.code-view'), blocks.nth(2).locator('table')]) {
+      expect((await gaps(first)).icons, `at ${width}`).toBeGreaterThanOrEqual(-0.5)
+    }
+    // Later in the text, the icons move nothing.
+    for (const later of [blocks.nth(3).locator('.code-view'), blocks.nth(4).locator('.code-view')]) {
+      const { before } = await gaps(later)
+      const icons = (display: string) =>
+        page.evaluate((d) => document.querySelectorAll<HTMLElement>('.comment-tools').forEach((t) => (t.style.display = d)), display)
+      await icons('none')
+      expect((await gaps(later)).before, `at ${width}`).toBe(before)
+      await icons('')
+    }
+  }
+})
+
+test('long_word_in_a_summary_wraps', async ({ page }) => {
+  await publish(svc, 'word', 'options', 'Word', { ...CACHE, summary: `See ${'unbroken'.repeat(20)} for more.` })
+  await pair(page, svc, '/pages/word')
+  await page.setViewportSize({ width: 375, height: 900 })
+  await expect(article(page).locator('.summary')).toContainText('unbroken')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await underIcons(page)).toEqual([])
 })
 
 test('nothing_is_repainted_while_a_selection_is_dragged', async ({ page }) => {

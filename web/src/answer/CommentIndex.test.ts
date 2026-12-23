@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import type { CommentState, CommentThread } from '../comment/threads'
+import type { CommentState, CommentThread, Sits } from '../comment/threads'
 import CommentIndex from './CommentIndex.vue'
 
 // The Comments index (add-comment-popover D8, D9, D25): one row per comment,
@@ -35,14 +35,16 @@ describe('CommentIndex', () => {
       thread('out:k8', 'a refused line', 'Refused.', { kind: 'not_sent', code: 'version_gone', clientId: 'k8' }, { clientId: 'k8' }),
       thread('c-gone', 'a gone line', 'Its text went.', { kind: 'taken' }),
     ]
-    const located = new Map([
-      ['c-taken', 40],
-      ['c-replied', 10],
-      ['out:k9', 70],
-      ['c-aside', 90],
+    const places = new Map<string, Sits>([
+      ['c-replied', 'placed'],
+      ['c-taken', 'placed'],
+      ['out:k9', 'placed'],
+      ['c-aside', 'placed'],
+      ['c-old', 'gone'],
+      ['c-gone', 'outdated'],
     ])
     const w = mount(CommentIndex, {
-      props: { threads, shown: 3, located, unseen: new Set(['c-replied']), ready: true },
+      props: { threads, shown: 3, places, unseen: new Set(['c-replied']), ready: true },
       attachTo: document.body,
     })
 
@@ -129,14 +131,18 @@ describe('CommentIndex', () => {
       thread('c-here', 'a line here', 'On this version.', { kind: 'taken' }),
       thread('c-old', 'an old line', 'From version 1.', { kind: 'taken' }, { version: 1 }),
     ]
-    const w = mount(CommentIndex, { props: { threads, shown: 3, located: new Map(), unseen: new Set<string>(), ready: false } })
+    const none: [string, Sits][] = [
+      ['c-here', 'outdated'],
+      ['c-old', 'outdated'],
+    ]
+    const w = mount(CommentIndex, { props: { threads, shown: 3, places: new Map(none), unseen: new Set<string>(), ready: false } })
     const note = (id: string) => w.find(`[data-comment-thread="${id}"] .comment-index-note`)
     expect(note('c-here').exists()).toBe(false)
     expect(note('c-old').text()).toBe('Made on version 1')
     await w.setProps({ ready: true })
     expect(note('c-here').text()).toBe('Outdated')
     expect(note('c-old').text()).toBe('Made on version 1 · Outdated')
-    await w.setProps({ located: new Map([['c-here', 0]]) })
+    await w.setProps({ places: new Map<string, Sits>([['c-here', 'placed']]) })
     expect(note('c-here').exists()).toBe(false)
     w.unmount()
   })
@@ -147,10 +153,38 @@ describe('CommentIndex', () => {
       thread('c-carried', 'kept words', 'Carried.', { kind: 'taken' }, { version: 1 }),
       thread('c-hidden', 'a hidden block', 'Behind a condition.', { kind: 'taken' }),
     ]
-    const w = mount(CommentIndex, {
-      props: { threads, shown: 3, located: new Map([['c-carried', 0]]), hidden: new Set(['c-hidden']), unseen: new Set<string>(), ready: true },
-    })
+    const places = new Map<string, Sits>([
+      ['c-carried', 'placed'],
+      ['c-hidden', 'hidden'],
+    ])
+    const w = mount(CommentIndex, { props: { threads, shown: 3, places, unseen: new Set<string>(), ready: true } })
     expect(w.findAll('.comment-index-note').map((n) => n.text())).toEqual(['Made on version 1', 'Not shown now'])
+    w.unmount()
+  })
+
+  it('index_orders_items_before_their_words', () => {
+    // As the page hands them over: an item's own comment, then those on its words, one of them in a
+    // folded group, which keeps its place; then the ones that sit nowhere, whatever order they were made in.
+    const threads = [
+      thread('c-words', 'clean-up job', 'On the con.', { kind: 'taken' }),
+      thread('c-lost', 'old words', 'Outdated.', { kind: 'taken' }),
+      thread('c-fold', 'in a fold', 'In a folded group.', { kind: 'taken' }),
+      thread('c-item', 'On Disk', 'On the option.', { kind: 'taken' }),
+    ]
+    const places = new Map<string, Sits>([
+      ['c-item', 'placed'],
+      ['c-words', 'placed'],
+      ['c-fold', 'folded'],
+      ['c-lost', 'outdated'],
+    ])
+    const w = mount(CommentIndex, { props: { threads, shown: 3, places, unseen: new Set<string>(), ready: true } })
+    expect(w.findAll('li').map((r) => r.attributes('data-comment-thread'))).toEqual(['c-item', 'c-words', 'c-fold', 'c-lost'])
+    expect(w.findAll('li').map((r) => r.find('.comment-index-note').exists() && r.find('.comment-index-note').text())).toEqual([
+      false,
+      false,
+      'Not shown now',
+      'Outdated',
+    ])
     w.unmount()
   })
 
@@ -165,7 +199,7 @@ describe('CommentIndex', () => {
         { kind: 'reply_back', id: 'out:k-back', text: 'Refused.', madeMs: Number.POSITIVE_INFINITY, state: refused },
       ],
     })
-    const w = mount(CommentIndex, { props: { threads: [t], shown: 3, located: new Map(), unseen: new Set<string>(), ready: true } })
+    const w = mount(CommentIndex, { props: { threads: [t], shown: 3, places: new Map<string, Sits>([['c-back', 'outdated']]), unseen: new Set<string>(), ready: true } })
     expect(w.find('.comment-index-note').text()).toBe('Outdated')
     w.unmount()
   })

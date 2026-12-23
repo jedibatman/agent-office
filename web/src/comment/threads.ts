@@ -9,7 +9,7 @@ import type { OutItem } from '../answer/outbox'
 import { sentText } from '../answer/status'
 import { groupThreads } from '../answer/threads'
 import type { AnswerView, ReplyView } from '../types'
-import { type Anchor, readAnchor } from './anchor'
+import { type Anchor, type Place, readAnchor } from './anchor'
 
 export type CommentState =
   | { kind: 'not_delivered' }
@@ -47,17 +47,21 @@ export interface CommentThread {
 /** Whether a reply-back can join it: a comment of yours, once stored (add-comments-everywhere D13). */
 export const takesReply = (t: CommentThread): boolean => t.byPerson && Number.isFinite(t.entries[0]?.madeMs)
 
+/**
+ * Where a thread sits on the version shown, for the Comments index: `Place`'s
+ * kinds (`anchor.ts`), and `folded` for one with a place inside a folded group.
+ */
+export type Sits = Place['kind'] | 'folded'
+
 /** What the Comments index and the reply pill need of a page's comments (D8, D22). */
 export interface CommentsShown {
   /** Every comment thread on the page, stored or on its way. */
   threads: CommentThread[]
-  /** The threads that sit on the version shown, whichever version they were made on, by their place on the page (0 first). */
-  located: ReadonlyMap<string, number>
-  /** The threads whose item is on the version shown but not drawn now (add-comments-everywhere D17). */
-  hidden: ReadonlySet<string>
+  /** Where each thread sits on the version shown, whichever it was made on: those with a place first, in page order (add-comments-everywhere D17). */
+  places: ReadonlyMap<string, Sits>
   /** The threads a card shows now, hover or pinned. */
   open: ReadonlySet<string>
-  /** Whether the page has been drawn, a report's body included, so `located` says what is found on it; until then a thread missing from it isn't yet known to be missing. */
+  /** Whether the page has been drawn, a report's body included, so `places` says what is found on it; until then a thread that looks Outdated may not be. */
   ready: boolean
 }
 

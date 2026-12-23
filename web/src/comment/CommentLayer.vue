@@ -2,9 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
-import { type Box, type Lines, type Painted, type Scrollers, hitTest, lineBoxes, spreadMarkers } from './layer'
+import ItemMarker from './ItemMarker.vue'
+import { type Box, type ItemMark, type Lines, type Painted, type Scrollers, type Spot, hitTest, lineBoxes, placeItemMarker, spreadMarkers } from './layer'
 import type { Root } from './roots'
-import { stateWord } from './threads'
+import { TOOLS } from './roving'
+import { type CommentThread, stateWord } from './threads'
 
 // The comment layer (add-comment-popover D7, D17; add-comments-everywhere
 // D15): a box laid over the page's article from a zero-height anchor after
@@ -20,6 +22,13 @@ import { stateWord } from './threads'
 // (`aria-controls`), and is described by the hover card while that shows it
 // (D29).
 //
+// An item whose comments have no highlight has one marker for them all
+// (`ItemMarker.vue`; add-comments-everywhere D18), left of its icons: on its
+// top edge, or, in an item with no head, in the room kept beside them. app.css
+// says which, next to where it puts the icons. It gives way to the highlights'
+// markers, comes before those of the item's words in the tab order, and isn't
+// drawn while the item isn't.
+//
 // It places again when the comments are painted again, and, once per
 // animation frame, when a report is charted (the view calls `place`), when
 // the article or a report changes size, when a fold opens or a view's control
@@ -33,6 +42,8 @@ const props = defineProps<{
   roots: readonly Root[]
   /** The comments painted on the version shown, in page order. */
   painted: readonly Painted[]
+  /** The items with a marker of their own, in page order. */
+  marks: readonly ItemMark[]
   /** The threads under the pointer, in page order. */
   hovered: readonly string[]
   pinned?: string
@@ -47,8 +58,9 @@ const props = defineProps<{
 
 /** `pin` says whether the marker was pressed from the keyboard (Enter or Space), which moves focus into the card. */
 const emit = defineEmits<{
-  focusMarker: [id: string]
-  blurMarker: [id: string]
+  /** A marker took focus: the threads it stands for. */
+  focusMarker: [ids: string[]]
+  blurMarker: []
   pin: [id: string, keyboard: boolean]
   /** The pointer left a marker; the view decides whether its highlight is still hovered. */
   leaveMarker: [e: PointerEvent]
@@ -63,6 +75,8 @@ const MARKER = 16
  * to the text even while the marker shows.
  */
 const RAISE = 8
+/** An item marker's width once it shows a number; app.css draws it so. */
+const COUNTED = 30
 
 /**
  * The article's edges, from the anchor the layer is placed from. Left and
@@ -80,6 +94,11 @@ const anchor = shallowRef<HTMLElement>()
  */
 const lines = shallowRef<ReadonlyMap<string, Lines>>(new Map())
 
+/** Where the icons of each painted comment's item start, by client id, for a marker on their line: none is pushed onto them. */
+const limits = shallowRef<ReadonlyMap<string, number>>(new Map())
+/** Where each item's marker may stand, relative to the article, by the item's key; none for an item that isn't drawn. */
+const spots = shallowRef<ReadonlyMap<string, Spot>>(new Map())
+
 const px = (n: number) => `${n}px`
 
 function sameLines(a: ReadonlyMap<string, Lines>, b: ReadonlyMap<string, Lines>): boolean {
@@ -91,12 +110,35 @@ function sameLines(a: ReadonlyMap<string, Lines>, b: ReadonlyMap<string, Lines>)
   return true
 }
 
-/** Measures every painted comment now. */
+/** The icons of the item an element is in, or is. */
+const toolsBox = (el: Element | null | undefined) => el?.closest('[data-ao-item]')?.querySelector(TOOLS)?.getBoundingClientRect()
+
+/** Where the markers of the drawn items may stand, from their icons and app.css's `--comment-marker-top`. */
+function measureSpots(origin: DOMRect): Map<string, Spot> {
+  const out = new Map<string, Spot>()
+  for (const { key, element } of props.marks) {
+    const item = element.getBoundingClientRect()
+    if (element.getClientRects().length === 0) continue
+    const tools = toolsBox(element)
+    const right = (tools?.left ?? item.right) - origin.left
+    const top = Number.parseFloat(getComputedStyle(element).getPropertyValue('--comment-marker-top'))
+    out.set(
+      key,
+      Number.isNaN(top) && tools
+        ? { right, beside: { top: tools.top - origin.top, bottom: tools.bottom - origin.top } }
+        : { right, top: item.top - origin.top + (Number.isNaN(top) ? 0 : top), left: item.left - origin.left },
+    )
+  }
+  return out
+}
+
+/** Measures every painted comment, and every item with a marker, now. */
 function measure(): void {
   const host = props.frameHost
   if (!host || !anchor.value) {
     frame.value = undefined
     lines.value = new Map()
+    spots.value = new Map()
     return
   }
   const origin = host.getBoundingClientRect()
@@ -115,6 +157,15 @@ function measure(): void {
     props.painted.map((p) => [p.thread.clientId, lineBoxes(p.text.root.node, p.range, origin, p.text.nodes, scrollers)] as const),
   )
   if (!sameLines(next, lines.value)) lines.value = next
+  limits.value = new Map(
+    props.painted.flatMap((p) => {
+      const end = next.get(p.thread.clientId)?.end
+      const tools = end && p.text.key !== undefined ? toolsBox(p.text.nodes[0]?.parentElement) : undefined
+      const onLine = end && tools && end.y - RAISE + MARKER > tools.top - origin.top && end.y - RAISE < tools.bottom - origin.top
+      return onLine ? [[p.thread.clientId, tools.left - origin.left - MARKER] as const] : []
+    }),
+  )
+  spots.value = measureSpots(origin)
 }
 
 let frameId = 0
@@ -153,6 +204,10 @@ const rings = computed(() => {
 
 type Mark = 'awaiting' | 'unseen' | 'idle'
 
+/** What a marker shows for its threads: a reply you haven't seen, else one that awaits the agent. */
+const markOf = (threads: readonly CommentThread[]): Mark =>
+  threads.some((t) => props.unseen.has(t.id)) ? 'unseen' : threads.some((t) => t.awaiting) ? 'awaiting' : 'idle'
+
 const previewed = (id: string) => props.previewCard !== undefined && (props.previewing?.includes(id) ?? false)
 
 const markers = computed(() => {
@@ -164,7 +219,7 @@ const markers = computed(() => {
     const box = bounds.value.get(root) ?? none
     const ends = props.painted.flatMap((p) => {
       const end = p.text.root === root ? lines.value.get(p.thread.clientId)?.end : undefined
-      return end ? [{ id: p.thread.id, x: end.x, y: end.y }] : []
+      return end ? [{ id: p.thread.id, x: end.x, y: end.y, limit: limits.value.get(p.thread.clientId) }] : []
     })
     for (const [id, place] of spreadMarkers(ends, MARKER, box.left + box.width - MARKER)) at.set(id, place)
   }
@@ -172,7 +227,7 @@ const markers = computed(() => {
     const { thread } = p
     const box = boxOf(p)
     const end = at.get(thread.id)
-    const mark: Mark = props.unseen.has(thread.id) ? 'unseen' : thread.awaiting ? 'awaiting' : 'idle'
+    const mark = markOf([thread])
     return {
       thread,
       mark,
@@ -191,6 +246,49 @@ const markers = computed(() => {
     }
   })
 })
+
+/** Each item's marker, placed clear of the highlights' and of those before it. */
+const itemMarkers = computed(() => {
+  const taken = markers.value.flatMap(({ at }) => (at ? [{ left: at.x, top: at.y, width: MARKER, height: MARKER }] : []))
+  const across = frame.value ? (props.frameHost?.clientWidth ?? 0) : 0
+  return props.marks.map((of) => {
+    const spot = spots.value.get(of.key)
+    const width = of.threads.length > 1 ? COUNTED : MARKER
+    const free = spot && placeItemMarker(spot, width, MARKER, taken)
+    // Whole inside the layer, which clips.
+    const at = free && { x: Math.max(0, Math.min(free.x, across - width)), y: Math.max(0, free.y) }
+    if (at) taken.push({ left: at.x, top: at.y, width, height: MARKER })
+    const open = of.threads.find((t) => t.id === props.pinned)
+    const shown = of.threads.some((t) => previewed(t.id))
+    return {
+      of,
+      at,
+      width,
+      mark: markOf(of.threads),
+      expanded: open !== undefined,
+      controls: open ? props.pinnedCard : shown ? props.previewCard : undefined,
+      describedBy: shown ? props.previewCard : undefined,
+      /** What a press pins, or closes if it is open. */
+      press: (open ?? of.threads[0])?.id,
+    }
+  })
+})
+
+/** Every marker in the order of the page: an item's before those on its words. */
+const drawn = computed(() => {
+  const items = itemMarkers.value.map((item) => ({ item, words: undefined }))
+  const upTo = (i: number) => items.filter(({ item }) => item.of.after === i)
+  return [...markers.value.flatMap((words, i) => [...upTo(i), { item: undefined, words }]), ...upTo(markers.value.length)]
+})
+
+/** The box of the item marker that stands for a thread, measured now, in client coordinates; undefined where none is drawn. */
+function itemMarkerBox(id: string): DOMRect | undefined {
+  const origin = props.frameHost?.getBoundingClientRect()
+  if (!origin || !props.marks.some((m) => m.threads.some((t) => t.id === id))) return undefined
+  measure()
+  const found = itemMarkers.value.find((m) => m.of.threads.some((t) => t.id === id))
+  return found?.at && new DOMRect(found.at.x + origin.left, found.at.y + origin.top, found.width, MARKER)
+}
 
 /**
  * Whether the marker's next click comes from Enter or Space on it: a screen
@@ -263,7 +361,7 @@ watch(
   },
 )
 // New comments are measured at once, before they are drawn, so a marker never shows a frame without its place.
-watch(() => props.painted, measure)
+watch([() => props.painted, () => props.marks], measure)
 
 onBeforeUnmount(() => {
   disposed = true
@@ -273,7 +371,7 @@ onBeforeUnmount(() => {
   listen([])
 })
 
-defineExpose({ place, hitAt })
+defineExpose({ place, hitAt, itemMarkerBox })
 </script>
 
 <template>
@@ -291,32 +389,47 @@ defineExpose({ place, hitAt })
         :data-thread="ring.id"
         :style="{ left: px(ring.box.left), top: px(ring.box.top), width: px(ring.box.width), height: px(ring.box.height) }"
       ></div>
-      <!-- Keyed by client id: a comment's marker stays the same element when the stored comment replaces the sent one. -->
-      <button
-        v-for="m in markers"
-        :key="m.thread.clientId"
-        type="button"
-        class="comment-marker"
-        :class="{ lit: m.lit }"
-        :data-thread="m.thread.id"
-        :data-mark="m.mark"
-        :aria-label="m.name"
-        :aria-expanded="m.expanded ? 'true' : 'false'"
-        :aria-controls="m.controls"
-        :aria-describedby="m.describedBy"
-        :hidden="!m.at"
-        :style="m.at ? { left: px(m.at.x), top: px(m.at.y) } : undefined"
-        @focus="emit('focusMarker', m.thread.id)"
-        @blur="emit('blurMarker', m.thread.id)"
-        @keydown="onMarkerKey"
-        @pointerdown="onMarkerPress"
-        @pointerleave="emit('leaveMarker', $event)"
-        @click="onMarkerClick(m.thread.id, $event)"
-      >
-        <span v-if="m.mark === 'unseen'" class="comment-dot"></span>
-        <Icon v-else-if="m.mark === 'awaiting'" name="awaiting-reply" />
-        <Icon v-else name="comment-idle" />
-      </button>
+      <template v-for="{ item, words: m } in drawn" :key="item ? `item:${item.of.key}` : m?.thread.clientId">
+        <ItemMarker
+          v-if="item"
+          :of="item.of"
+          :mark="item.mark"
+          :at="item.at"
+          :aria-expanded="item.expanded ? 'true' : 'false'"
+          :aria-controls="item.controls"
+          :aria-describedby="item.describedBy"
+          @focus="emit('focusMarker', item.of.threads.map((t) => t.id))"
+          @blur="emit('blurMarker')"
+          @keydown="onMarkerKey"
+          @pointerdown="onMarkerPress"
+          @click="item.press && onMarkerClick(item.press, $event)"
+        />
+        <!-- Keyed by client id: a comment's marker stays the same element when the stored comment replaces the sent one. -->
+        <button
+          v-else-if="m"
+          type="button"
+          class="comment-marker"
+          :class="{ lit: m.lit }"
+          :data-thread="m.thread.id"
+          :data-mark="m.mark"
+          :aria-label="m.name"
+          :aria-expanded="m.expanded ? 'true' : 'false'"
+          :aria-controls="m.controls"
+          :aria-describedby="m.describedBy"
+          :hidden="!m.at"
+          :style="m.at ? { left: px(m.at.x), top: px(m.at.y) } : undefined"
+          @focus="emit('focusMarker', [m.thread.id])"
+          @blur="emit('blurMarker')"
+          @keydown="onMarkerKey"
+          @pointerdown="onMarkerPress"
+          @pointerleave="emit('leaveMarker', $event)"
+          @click="onMarkerClick(m.thread.id, $event)"
+        >
+          <span v-if="m.mark === 'unseen'" class="comment-dot"></span>
+          <Icon v-else-if="m.mark === 'awaiting'" name="awaiting-reply" />
+          <Icon v-else name="comment-idle" />
+        </button>
+      </template>
     </div>
   </div>
 </template>

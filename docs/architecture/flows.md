@@ -97,7 +97,7 @@ A blank text is no part, and an image without a caption is no item. Steps and th
 
 The check is `check_anchor` in [shapes.rs](../../crates/ao-core/src/shapes.rs) with `check_item` in [comment_items.rs](../../crates/ao-core/src/comment_items.rs). A refusal is `invalid_data` at the field, such as `anchor.item` or `anchor.part`. The table's cases, accepted and refused, are in [comment_items.json](../../crates/ao-core/tests/fixtures/comment_items.json), which the browser's own list, [items.ts](../../web/src/comment/items.ts), is tested against too.
 
-**On a later version** the browser finds each comment's place again (`placeOfThread` in [anchor.ts](../../web/src/comment/anchor.ts)). It stays on its words where the same item's same part (or the report's body) still has them at the same offsets, or has them exactly once. Otherwise it is outdated: listed, with no highlight. Nothing stored changes.
+**On a later version** the browser finds each comment's place again (`placeOfThread` in [anchor.ts](../../web/src/comment/anchor.ts)). It stays on its words where the same item's same part (or the report's body) still has them at the same offsets, or has them exactly once. Otherwise it is outdated: listed, with no highlight, and on its item's marker while the item is still there. Nothing stored changes.
 
 ## Reconnect a Quiet Session
 

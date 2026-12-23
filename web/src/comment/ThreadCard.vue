@@ -33,9 +33,16 @@ import type { Box } from './layer'
 // sheet is the dialog, named as the pinned card would be, and holds the close
 // button.
 //
+// Pinned from an item's marker that stands for several threads (`step`), it
+// starts with which one this is and Previous and Next, which show another in
+// the same card (add-comments-everywhere D18). They stay for as long as the
+// card is open, and are never `disabled`, so what the agent does to the other
+// threads can't take focus from them.
+//
 // Reply shows once a comment of yours is stored, beside its state until the
 // agent has replied; an agent's comment has the state alone, since the
-// service refuses a reply-back to it (add-comments-everywhere D13). An Ask's
+// service refuses a reply-back to it (add-comments-everywhere D13), and is
+// marked Agent, as its replies are. An Ask's
 // comment carries the Ask tag. Reply opens a reply box in the card (the compose box, drawn in the flow);
 // Send and Cancel close it and give focus back to Reply.
 
@@ -51,6 +58,8 @@ const props = defineProps<{
   sheet: boolean
   /** The version shown: a comment made on another says which. */
   shown?: number
+  /** Which of its item's threads a pinned one is, from 1, and of how many. */
+  step?: { at: number; of: number }
 }>()
 
 const emit = defineEmits<{
@@ -60,6 +69,8 @@ const emit = defineEmits<{
   reply: [text: string]
   /** A reply-back the outbox gave up on is let go. */
   dismiss: [clientId: string]
+  /** Previous (-1) or Next (1) was pressed. */
+  step: [by: -1 | 1]
   enter: []
   leave: []
 }>()
@@ -89,6 +100,28 @@ const replyText = computed({
   get: () => reply.value ?? '',
   set: (text: string) => (reply.value = text),
 })
+
+/** Whether Previous and Next show: from the first time there is another thread to go to. */
+const steps = ref(false)
+watch(
+  () => (props.step?.of ?? 1) > 1,
+  (more) => {
+    if (more) steps.value = true
+  },
+  { immediate: true },
+)
+/** Another thread in the same card starts at its top, and a reply kept for it takes no focus. */
+watch(
+  () => props.threads[0]?.clientId,
+  () => {
+    replyFocus.value = false
+    ;(props.sheet ? el.value?.closest('.comment-sheet') : el.value)?.scrollTo({ top: 0 })
+  },
+)
+function onStep(by: -1 | 1): void {
+  const to = (props.step?.at ?? 1) + by
+  if (to >= 1 && to <= (props.step?.of ?? 1)) emit('step', by)
+}
 
 const finite = (e: CommentEntry) => Number.isFinite(e.madeMs)
 /** Your entries show their state where it says something: a reply-back always, and anything not stored yet. */
@@ -211,6 +244,11 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
     @pointerenter="emit('enter')"
     @pointerleave="emit('leave')"
   >
+    <div v-if="steps && step" class="thread-card-steps">
+      <span class="muted" aria-live="polite">{{ step.at }} of {{ step.of }}</span>
+      <button type="button" :aria-disabled="step.at <= 1 ? 'true' : undefined" @click="onStep(-1)">Previous</button>
+      <button type="button" :aria-disabled="step.at >= step.of ? 'true' : undefined" @click="onStep(1)">Next</button>
+    </div>
     <section v-for="t in threads" :key="t.clientId" class="thread-card-thread">
       <div class="thread-card-head">
         <p class="thread-card-quote" :title="t.anchor.quote">
@@ -236,7 +274,8 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
             <Markdown class="thread-reply-text" :text="e.text" />
           </li>
           <li v-else class="thread-card-entry">
-            <span class="thread-card-who">You</span>
+            <span v-if="t.byPerson" class="thread-card-who">You</span>
+            <span v-else class="tag thread-agent">Agent</span>
             <span v-if="e.kind === 'comment' && t.ask" class="tag ask">Ask</span>
             <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
             <!-- On the line that is there already: a new version arriving grows no open card. -->

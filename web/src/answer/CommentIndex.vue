@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { type CommentThread, indexOrder, stateWord } from '../comment/threads'
+import { type CommentThread, type Sits, indexOrder, stateWord } from '../comment/threads'
 import Icon from '../icons/Icon.vue'
 import { chipQuote, threadDomId } from './threads'
 
@@ -9,11 +9,11 @@ import { chipQuote, threadDomId } from './threads'
 // version shown in page order, then the rest, newest version first. A row
 // holds the quote and the comment on one line each, the state in words (the
 // clock while the agent has it to answer, the dot for a reply you haven't
-// seen), and Show, which opens the thread: pinned at its highlight, or beside
-// this row when it has none. A note beside the state says "Made on version N"
+// seen), and Show, which opens the thread: pinned at its highlight or its
+// item's marker, or beside this row when it has neither. A note beside the state says "Made on version N"
 // for another version's, and, once the page is drawn and its text looked for,
 // "Outdated" for one that sits nowhere on it, or "Not shown now" for one
-// whose item isn't drawn (add-comments-everywhere D5, D17). An
+// whose item isn't drawn or is in a folded group (add-comments-everywhere D5, D17). An
 // unseen reply is said in words too (", new reply", as the marker's name
 // says it). An Ask's row has the Ask tag before its state
 // (add-comments-everywhere D2). A comment the outbox gave up on has Dismiss, named for its quote
@@ -25,30 +25,41 @@ const props = defineProps<{
   threads: CommentThread[]
   /** The version shown. */
   shown: number
-  /** The threads that sit on the version shown, by their place on the page. */
-  located: ReadonlyMap<string, number>
+  /** Where each thread sits on the version shown, those with a place first, in page order. */
+  places: ReadonlyMap<string, Sits>
   /** Threads with a reply you haven't seen. */
   unseen: ReadonlySet<string>
-  /** The threads whose item is on the version shown but isn't drawn now. */
-  hidden?: ReadonlySet<string>
-  /** Whether the page has been drawn, its report too: before then not everything is located, and no row says it is Outdated. */
+  /** Whether the page has been drawn, its report too: before then not everything has its place, and no row says it is Outdated. */
   ready: boolean
 }>()
 
 const emit = defineEmits<{ show: [id: string, row: HTMLElement]; dismiss: [clientId: string] }>()
 
-const rows = computed(() => indexOrder(props.threads, props.shown, props.located))
+const rows = computed(() => {
+  const placed = [...props.places].filter(([, sits]) => sits === 'placed' || sits === 'folded')
+  return indexOrder(props.threads, props.shown, new Map(placed.map(([id], i) => [id, i])))
+})
+
+/** Why a comment can't be seen on the page; nothing for one that can. */
+const WHY: Record<Sits, string | undefined> = {
+  placed: undefined,
+  folded: 'Not shown now',
+  hidden: 'Not shown now',
+  outdated: 'Outdated',
+  gone: 'Outdated',
+}
 
 /**
  * What a row says of where its comment is: the version it was made on, if
- * another, and why it sits nowhere on this one, if it doesn't. A comment
- * never sent sits nowhere and says only its state; a refused reply-back
+ * another, and why it can't be seen on this one, if it can't. A comment
+ * never sent has no place and says only its state; a refused reply-back
  * leaves its stored comment as it was.
  */
 function note(t: CommentThread): string {
   const made = t.version === props.shown ? [] : [`Made on version ${t.version}`]
-  const lost = props.ready && !props.located.has(t.id) && t.entries[0]?.state?.kind !== 'not_sent'
-  return [...made, ...(lost ? [props.hidden?.has(t.id) ? 'Not shown now' : 'Outdated'] : [])].join(' · ')
+  const sits = props.places.get(t.id)
+  const why = props.ready && sits ? WHY[sits] : undefined
+  return [...made, ...(why ? [why] : [])].join(' · ')
 }
 
 function show(t: CommentThread, e: MouseEvent): void {

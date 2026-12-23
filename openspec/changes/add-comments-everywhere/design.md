@@ -202,6 +202,14 @@ On the version it was made on, published text keeps today's rule (at its offsets
 
 One marker sits on an item's top edge at its right end, left of its icons and never over them, in the comment layer, for threads that have no highlight: comments on the whole item, and Outdated ones. It shows their state as other markers do, and the count when there are two or more. It is dashed and `muted` when all of them are Outdated. Pressing it pins the first thread. The card then offers Previous and Next.
 
+As built (group 7):
+
+- The summary, a step and a text block have no room on their top edge: it is 2 px above their words and 10 px or less below the line before. Their marker stands beside the icons, on the first line, in 32 px always kept there.
+- A highlight's marker never moves for an item's. The item's slides left along the edge, or up or down beside the icons.
+- `app.css` gives each kind of item its height (`--comment-marker-top`), next to where it puts the icons; `CommentLayer.vue` reads it.
+- Previous and Next stay for as long as the card is open, and the card is keyed by the thread it was opened for, so stepping, or a thread leaving the marker, keeps focus.
+- A marker with focus that goes, as when its words become Outdated, hands focus to its thread's new marker or row, without scrolling.
+
 ### D19. Clicks on Highlighted Words
 
 Clicking a highlight inside an option or its label opens the thread and never picks. The surface listens in the capture phase, and prevents the default and stops the event, for every click of a double-click too: an option's name is in a label, which would pick by itself. Links and controls still work. The rest of the card picks.
@@ -293,7 +301,10 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 ### Group 7: Item Markers and the List
 
-- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`; `BlocksPage` exposes `reveal(key)`, which opens the folded groups around an item, and the item's own, reached through `PageView`'s body component.
+- Produces: `CommentsShown.places: ReadonlyMap<string, Sits>` in place of `located` and `hidden`, those with a place first, in page order. `Sits = Place['kind'] | 'folded'`: the list needs each comment's order and kind, and a map of ranges would redraw the page view on every repaint. `folded` is a placed comment in a folded group, which says "Not shown now".
+- `ItemMarker.vue`; in `layer.ts`, `ItemMark`, `Spot` and `placeItemMarker(spot, width, height, taken)`, and `spreadMarkers` takes a `limit` for each marker. `CommentLayer` takes `marks` and exposes `itemMarkerBox(id)`.
+- `ThreadCard` takes `step?: {at, of}` and emits `step`.
+- `BlocksPage` exposes `reveal(key): Promise<void>`, which opens the folded groups around an item, and the item's own, reached through `PageView`'s body component.
 
 ### Group 8: Drafts as Text
 

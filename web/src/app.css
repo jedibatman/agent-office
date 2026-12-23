@@ -1522,6 +1522,71 @@ button.comment-index-dismiss:hover:not(:disabled) {
   visibility: visible;
 }
 
+/*
+ * An item's own marker (add-comments-everywhere D18), for its comments with no
+ * highlight: one is as wide as it is tall, several show their number too. It
+ * always shows, idle too, on `surface` with an edge, since nothing else says
+ * it is there. The layer places it; the widths are its as well.
+ */
+.item-marker {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid currentcolor;
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  pointer-events: auto;
+}
+
+.item-marker.counted {
+  width: 30px;
+}
+
+.item-marker[hidden] {
+  display: none;
+}
+
+.item-marker[data-mark='awaiting'] {
+  color: var(--ao-waiting);
+}
+
+.item-marker[data-mark='unseen'] {
+  color: var(--ao-primary);
+}
+
+.item-marker.outdated {
+  border-style: dashed;
+  color: var(--ao-muted);
+}
+
+.comment-layer .item-marker:hover {
+  background: var(--ao-stripe);
+}
+
+.item-marker:focus-visible {
+  outline-offset: 0;
+}
+
+.item-marker .icon {
+  width: 10px;
+  height: 10px;
+}
+
+.item-marker-count {
+  color: var(--ao-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
 /* An unseen reply: an 8 px `primary` dot. */
 .comment-dot {
   width: 8px;
@@ -1540,12 +1605,35 @@ button.comment-index-dismiss:hover:not(:disabled) {
  * one has them in its text's corner, which its first line or two run round.
  * `top` and `right` centre the buttons on the item's first line, at its
  * text's edge.
+ *
+ * `--comment-marker-top` is where the item's own marker starts, from the
+ * item's top edge, left of the icons (`CommentLayer.vue` reads it): across
+ * the edge of a box, and higher where words follow close under it. With
+ * `beside` it stands in the room kept left of the icons, where the lines above
+ * and below are too close for it to stand on the edge.
  */
 [data-ao-item] {
   --comment-tools-shown: 0;
   --comment-tools-icon: none;
-  --comment-tools-room: 70px;
+  /* The icons, and a highlight's marker before them. */
+  --comment-tools-room: 78px;
+  --comment-marker-top: -8px;
   position: relative;
+}
+
+.summary-item,
+.step,
+.block[data-type='text'] {
+  --comment-marker-top: beside;
+}
+
+.block:is([data-type='code'], [data-type='diff']),
+.plan-section {
+  --comment-marker-top: -12px;
+}
+
+.block:has(> .block-input) {
+  --comment-marker-top: -14px;
 }
 
 [data-ao-item]:hover:not(:has([data-ao-item]:hover)) {
@@ -1651,6 +1739,11 @@ button.comment-index-dismiss:hover:not(:disabled) {
   right: 0;
 }
 
+/* A word longer than the line wraps, as in a card. */
+.summary-item {
+  overflow-wrap: anywhere;
+}
+
 /* Room kept for them in each head, so they never cover its words or its own controls. */
 [data-ao-item] > .card-head,
 [data-ao-item] > .option-head,
@@ -1687,6 +1780,13 @@ button.comment-index-dismiss:hover:not(:disabled) {
   margin-right: -6px;
 }
 
+/* The room for the item's marker. */
+.summary-item > .comment-tools,
+.step > .comment-tools,
+.block[data-type='text'] > .comment-tools {
+  margin-left: 32px;
+}
+
 /* A table's have a line of their own, drawn up into the gap above it. */
 .block[data-type='table'] > .comment-tools {
   top: 0;
@@ -1694,7 +1794,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 .comment-tools ~ .block-table-wrap,
-.comment-tools ~ .md > :is(pre, table, hr, .code-view, .diff-view) {
+.comment-tools ~ .md :is(pre, table, hr, .code-view, .diff-view) {
   clear: right;
 }
 
@@ -1703,7 +1803,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   [data-ao-item] {
     --comment-tools-shown: 1;
     --comment-tools-icon: block;
-    --comment-tools-room: 94px;
+    --comment-tools-room: 102px;
   }
 
   .comment-tools button {
@@ -2008,6 +2108,25 @@ button.thread-card-dismiss {
   align-items: center;
   gap: var(--ao-spacing-sm);
   margin-top: var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+/* Which of an item's threads this is, with Previous and Next at the right. */
+.thread-card-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  margin-bottom: var(--ao-spacing-xs);
+  font-size: 13px;
+}
+
+.thread-card-steps > span {
+  flex: 1;
+}
+
+.thread-card-steps button {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-sm);
   font-size: 13px;
 }
 
@@ -3809,6 +3928,7 @@ input[type='checkbox'].switch:indeterminate::before {
 
 /* Paper has no use for the ways to start a comment. Last, so it holds over their own `display`. */
 @media print {
+  .item-marker,
   .comment-tools,
   .comment-tip,
   .comment-control {

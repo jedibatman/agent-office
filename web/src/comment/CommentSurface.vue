@@ -17,10 +17,10 @@ import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
-import { type Box, type Painted, type Scrollers, lineBoxes } from './layer'
+import { type Box, type ItemMark, type Painted, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
-import { type CommentThread, type CommentsShown, commentThreads, takesReply } from './threads'
+import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
 import { VERBS, type Verb } from './verbs'
 
 // Comments on what you select in a page's roots (add-comments-everywhere
@@ -42,7 +42,9 @@ import { VERBS, type Verb } from './verbs'
 // except one the outbox has given up on (add-comment-popover D23). The
 // comment layer over the article draws rings and markers; the pointer over
 // the page hovers every highlight under it (D18), and a marker pins its
-// comment, underlined through a second highlight (D7, D20).
+// comment, underlined through a second highlight (D7, D20). Comments with no
+// words to highlight, on a whole item or Outdated on it, share one marker on
+// that item, whose card steps through them (add-comments-everywhere D18).
 //
 // A comment starts at a finished selection (D2): `selectionchange` only
 // records what is selected, and the Comment control shows at the selection's
@@ -211,11 +213,11 @@ const any = computed(() => threads.value.length > 0)
 const painted = shallowRef<Painted[]>([])
 /** The threads as last painted, so the index never lists one before its place is known. */
 const listed = shallowRef<CommentThread[]>(threads.value)
-/** Every comment that sits on the version shown, by its place on the page, for the index's order. */
-const located = shallowRef<ReadonlyMap<string, number>>(new Map())
-/** The comments whose item is on the version shown but isn't drawn now. */
-const hidden = shallowRef<ReadonlySet<string>>(new Set())
-/** The page has been painted once, its report's body too, so `located` says what is found on it (D25). */
+/** The items whose comments have no highlight, in page order, each with one marker for them. */
+const marks = shallowRef<ItemMark[]>([])
+/** Where every comment sits on the version shown, those with a place first, in page order, for the index. */
+const places = shallowRef<ReadonlyMap<string, Sits>>(new Map())
+/** The page has been painted once, its report's body too, so `places` says what is found on it (D25). */
 const ready = ref(false)
 /** The pinned comment, by client id: it keeps its pin when the stored comment replaces the sent one. */
 const pinnedClient = ref<string>()
@@ -237,12 +239,41 @@ function inPageOrder(a: Range, b: Range): number {
   return inReport(a) ? (before(b) ? 1 : -1) : before(a) ? -1 : 1
 }
 
+/** Just before an element, to compare with a range in it. */
+function startOf(element: Element): Range {
+  const at = document.createRange()
+  at.setStartBefore(element)
+  return at
+}
+
+/** The items of `on`, each element with its threads, as the layer marks them. */
+function marksOf(on: ReadonlyMap<Element, CommentThread[]>, sits: ReadonlyMap<string, Sits>, words: readonly Painted[]): ItemMark[] {
+  const order = new Map([...sits.keys()].map((id, i) => [id, i]))
+  return [...on]
+    .map(([element, on]) => ({ element, on, at: startOf(element) }))
+    .sort((a, b) => inPageOrder(a.at, b.at))
+    .map(({ element, on, at }) => {
+      const key = element.getAttribute('data-ao-item') ?? ''
+      const lost = (t: CommentThread) => sits.get(t.id) === 'outdated'
+      const whole = new Map(on.filter((t) => !lost(t)).map((t) => [t.id, order.get(t.id) ?? 0]))
+      return {
+        key,
+        name: items.value.find((i) => i.key === key)?.name ?? '',
+        element,
+        threads: indexOrder(on, props.page.version, whole),
+        outdated: on.every(lost),
+        after: words.filter((p) => inPageOrder(p.range, at) < 0).length,
+      }
+    })
+}
+
 const sameEntries = (a: Iterable<unknown>, b: Iterable<unknown>) => JSON.stringify([...a]) === JSON.stringify([...b])
 
 /**
  * Finds every comment's place on the version shown and draws those on words,
- * stored or on their way (one the outbox gave up on isn't drawn). Returns
- * them in page order.
+ * and marks the items of those on a whole item or Outdated on it, stored or
+ * on their way (one the outbox gave up on isn't drawn). Returns those on
+ * words in page order.
  */
 function paint(): Painted[] {
   listed.value = threads.value
@@ -251,27 +282,30 @@ function paint(): Painted[] {
   changes?.takeRecords()
   cancelRepaint()
   const texts = readTexts(roots.value)
-  const placed: { thread: CommentThread; at: Range; text?: PartText }[] = []
-  const unseenNow = new Set<string>()
+  const placed: { thread: CommentThread; at: Range; text?: PartText; sits: Sits }[] = []
+  const nowhere: [string, Sits][] = []
+  const onItems = new Map<Element, CommentThread[]>()
   for (const thread of threads.value) {
     // Only the comment itself counts: a refused reply-back leaves its stored comment painted.
     if (thread.entries[0]?.state?.kind === 'not_sent') continue
     const place = placeOfThread(thread, items.value, texts, props.page.version)
-    if (place.kind === 'hidden') unseenNow.add(thread.id)
-    if (place.kind !== 'placed') continue
-    if (place.range) placed.push({ thread, at: place.range, text: place.text })
-    else {
-      const at = document.createRange()
-      at.setStartBefore(place.element)
-      placed.push({ thread, at })
+    const item = place.kind === 'outdated' || (place.kind === 'placed' && !place.range) ? place.element : undefined
+    if (item) onItems.set(item, [...(onItems.get(item) ?? []), thread])
+    if (place.kind !== 'placed') {
+      nowhere.push([thread.id, place.kind])
+      continue
     }
+    const within = place.range ? place.text.nodes[0]?.parentElement : place.element
+    const sits = within?.closest('.block-group-body[hidden]') ? 'folded' : 'placed'
+    placed.push(place.range ? { thread, at: place.range, text: place.text, sits } : { thread, at: startOf(place.element), sits })
   }
   placed.sort((a, b) => inPageOrder(a.at, b.at))
-  const order = new Map(placed.map((p, i) => [p.thread.id, i]))
-  if (!sameEntries(order, located.value)) located.value = order
-  if (!sameEntries(unseenNow, hidden.value)) hidden.value = unseenNow
+  const now = new Map([...placed.map((p): [string, Sits] => [p.thread.id, p.sits]), ...nowhere])
+  if (!sameEntries(now, places.value)) places.value = now
   ready.value = props.page.page_type !== 'report' || reportRoot.value !== undefined
   const found = placed.flatMap(({ thread, at, text }) => (text ? [{ thread, range: at, text }] : []))
+  keepMarkerFocus()
+  marks.value = marksOf(onItems, now, found)
   const old = painted.value
   // The same text as painted (a state changed, or the stored comment replaced the sent one): the
   // highlight is left as it is, so nothing is drawn again.
@@ -294,6 +328,23 @@ function sameRange(a: Range, b: Range | undefined): boolean {
     a.endContainer === b.endContainer &&
     a.endOffset === b.endOffset
   )
+}
+
+/** The threads an element stands for, if it is a marker. */
+const markerThreads = (el: Element | null): string[] =>
+  el instanceof HTMLElement && el.matches('.comment-marker, .item-marker') ? (el.dataset.threads ?? el.dataset.thread ?? '').split(' ') : []
+
+/**
+ * Called before the markers change. If one with focus goes, as when its words
+ * do, its thread's new marker or its row takes focus, which would otherwise
+ * fall to the page.
+ */
+function keepMarkerFocus(): void {
+  const [id] = markerThreads(document.activeElement)
+  if (id === undefined) return
+  void nextTick(() => {
+    if (document.activeElement === document.body) focusMarkerOf(id)
+  })
 }
 
 /** The range `ao-comment-pinned` holds now. */
@@ -337,6 +388,8 @@ interface CardPlace {
 const preview = shallowRef<{ clients: string[]; via: 'pointer' | 'focus'; place: CardPlace }>()
 /** Where the pinned card hangs. */
 const pinnedPlace = shallowRef<CardPlace>()
+/** The thread the pinned card was opened for, by client id. Stepping to another keeps the card, and focus in it. */
+const cardFor = ref<string>()
 const previewCard = ref<InstanceType<typeof ThreadCard>>()
 const pinnedCard = ref<InstanceType<typeof ThreadCard>>()
 /**
@@ -369,7 +422,7 @@ const previewThreads = computed(() =>
 )
 const previewIds = computed(() => previewThreads.value.map((t) => t.id))
 
-/** Measures where a card for `ids` hangs now: their highlights' line boxes, or, with none, the thread's row. */
+/** Measures where a card for `ids` hangs now: their highlights' line boxes, or, with none, their item's marker, or the thread's row. */
 function placeOf(ids: readonly string[]): CardPlace | undefined {
   const first = ids[0]
   // A comment on a report's body keeps to the report's own column.
@@ -386,6 +439,8 @@ function placeOf(ids: readonly string[]): CardPlace | undefined {
       boxes.push({ left: b.left + sx, top: b.top + sy, width: b.width, height: b.height })
     }
   }
+  const marker = boxes.length === 0 && first !== undefined ? layer.value?.itemMarkerBox(first) : undefined
+  if (marker) boxes.push({ left: marker.left + sx, top: marker.top + sy, width: marker.width, height: marker.height })
   const row = boxes.length === 0 && first !== undefined ? document.getElementById(threadDomId(first)) : null
   return { boxes, column: new DOMRect(box.left + sx, box.top + sy, box.width, box.height), dockTo: row ?? undefined }
 }
@@ -489,16 +544,15 @@ function onCardLeave(): void {
 /** Set while the view itself puts focus on a marker (a card closing): that opens no hover card. */
 let quietFocus = false
 
-/** A marker took focus: its thread's card shows at once. */
-function onMarkerFocus(id: string): void {
-  if (!quietFocus) showPreview([id], 'focus')
+/** A marker took focus: its threads' card shows at once. */
+function onMarkerFocus(ids: readonly string[]): void {
+  if (!quietFocus) showPreview(ids, 'focus')
 }
 
 /** A card focus opened goes when focus has left its markers and the card. */
 function dropFocusPreview(): void {
   if (preview.value?.via !== 'focus' || previewCard.value?.hasFocus()) return
-  const active = document.activeElement
-  if (active instanceof HTMLElement && active.matches('.comment-marker') && previewIds.value.includes(active.dataset.thread ?? '')) return
+  if (markerThreads(document.activeElement).some((id) => previewIds.value.includes(id))) return
   closePreview()
 }
 
@@ -510,7 +564,9 @@ function onFocusLeaves(): void {
 /** Puts focus on a thread's marker, or its row when the marker is gone, quietly and without scrolling. */
 function focusMarkerOf(id: string): void {
   const layerEl = layer.value?.$el as HTMLElement | undefined
-  const marker = layerEl?.querySelector<HTMLElement>(`.comment-marker[data-thread="${CSS.escape(id)}"]:not([hidden])`)
+  const marker = layerEl?.querySelector<HTMLElement>(
+    `.comment-marker[data-thread="${CSS.escape(id)}"]:not([hidden]), .item-marker[data-threads~="${CSS.escape(id)}"]:not([hidden])`,
+  )
   const target = marker ?? document.getElementById(threadDomId(id))
   if (!target) return
   quietFocus = true
@@ -525,8 +581,9 @@ function focusMarkerOf(id: string): void {
  * Pins a thread's card, closing any other (D5). From the keyboard (or from a
  * hover card that had focus) focus moves into it; `reply` opens its reply box.
  * Under 56 rem it opens in the bottom sheet, which focus always moves into.
+ * `step` shows it in the card that is open, leaving focus on its Previous or Next.
  */
-function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
+function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: boolean }): void {
   // Under 40 rem the compose box holds the sheet: nothing is pinned behind it until it closes.
   if (narrow.value && draft.value) return
   const thread = threads.value.find((t) => t.id === id)
@@ -537,12 +594,29 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   pinnedClient.value = thread.clientId
   pinnedPlace.value = place
   noteSeen(id)
-  if (previewIds.value.length === 0) closePreview()
+  // Nothing left in the hover card, or only what the pinned one steps to.
+  if (previewIds.value.every((p) => siblings.value.includes(p))) closePreview()
+  if (how.step) return
+  cardFor.value = thread.clientId
   if (!how.focus && !how.reply && !fromPreview && !medium.value) return
   void nextTick(() => {
     pinnedCard.value?.focus()
     if (how.reply) pinnedCard.value?.openReply()
   })
+}
+
+/** The threads of the item marker the pinned one is on, itself among them; itself alone when it is on none. */
+const siblings = computed(() => {
+  const id = pinned.value
+  const on = marks.value.find((m) => m.threads.some((t) => t.id === id))
+  return on ? on.threads.map((t) => t.id) : id === undefined ? [] : [id]
+})
+const step = computed(() => ({ at: siblings.value.indexOf(pinned.value ?? '') + 1, of: siblings.value.length }))
+
+/** Previous or Next in the pinned card. */
+function stepThread(by: -1 | 1): void {
+  const id = siblings.value[step.value.at - 1 + by]
+  if (id !== undefined) pinThread(id, { focus: false, step: true })
 }
 
 /** The pinned card is closing or giving way to another: its reply box closes with it if empty. */
@@ -638,6 +712,7 @@ function onPointerDown(e: PointerEvent): void {
 function undoSingleClick(): void {
   if (undoClick) {
     pinnedClient.value = undoClick.client
+    cardFor.value = undoClick.client
     pinnedPlace.value = undoClick.place
     if (undoClick.client !== undefined) setReply(undoClick.client, undoClick.reply)
   }
@@ -700,16 +775,17 @@ function onClick(e: MouseEvent): void {
 
 /**
  * Show for a thread (the index or the pill, D22): its highlight scrolled to
- * the middle of the window (above the sheet under 56 rem), and its card
- * pinned with focus inside. With no highlight (D25), the card opens beside
- * the thread's index row, which is brought into view first if it isn't.
+ * the middle of the window (above the sheet under 56 rem), or its item's
+ * marker, and its card pinned with focus inside. With neither (D25), the card
+ * opens beside the thread's index row, which is brought into view first if it
+ * isn't. The page has opened the folded groups around its item.
  */
 function showThread(id: string): void {
   const range = painted.value.find((p) => p.thread.id === id)?.range
-  if (range) {
+  const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
+  if (r) {
     // In the middle of the window, or, where the thread opens in the sheet, which may take the
     // bottom 70% of it, in the middle of the part above.
-    const r = range.getBoundingClientRect()
     const middle = window.innerHeight * (medium.value ? 0.15 : 0.5)
     window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - middle, behavior: 'instant' })
   } else {
@@ -1351,11 +1427,11 @@ const openThreads = computed<ReadonlySet<string>>(() => {
 /** The page has been handed comments. Before that it has none, and hears nothing, since each time draws it again. */
 let handed = false
 watch(
-  [listed, located, hidden, openThreads, ready],
-  ([t, l, h, o, r]) => {
+  [listed, places, openThreads, ready],
+  ([t, p, o, r]) => {
     if (t.length === 0 && !handed) return
     handed = true
-    emit('comments', { threads: t, located: l, hidden: h, open: o, ready: r })
+    emit('comments', { threads: t, places: p, open: o, ready: r })
   },
   { immediate: true },
 )
@@ -1389,11 +1465,12 @@ defineExpose({ showThread, drawn, start })
       @cancel="closeDraft()"
     />
     <CommentLayer
-      v-if="painted.length > 0"
+      v-if="painted.length > 0 || marks.length > 0"
       ref="layer"
       :frame-host="articleRoot?.host"
       :roots="roots"
       :painted="painted"
+      :marks="marks"
       :hovered="hovered"
       :pinned="pinned"
       :unseen="unseen ?? noneUnseen"
@@ -1426,9 +1503,10 @@ defineExpose({ showThread, drawn, start })
       v-if="pinnedThread && pinnedPlace && !medium"
       :id="PINNED_ID"
       ref="pinnedCard"
-      :key="pinnedThread.clientId"
+      :key="cardFor"
       :threads="[pinnedThread]"
       :shown="page.version"
+      :step="step"
       :pinned="true"
       :anchor-boxes="pinnedPlace.boxes"
       :dock-to="pinnedPlace.dockTo"
@@ -1436,6 +1514,7 @@ defineExpose({ showThread, drawn, start })
       :sheet="false"
       v-model:reply="pinnedReplyText"
       @close="unpin"
+      @step="stepThread"
       @reply="sendReply"
       @dismiss="dismiss"
     />
@@ -1445,7 +1524,7 @@ defineExpose({ showThread, drawn, start })
       v-if="sheetHolds"
       :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
       ref="sheetView"
-      :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
+      :key="sheetHolds === 'thread' ? `thread:${cardFor}` : 'box'"
       :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : (draft?.name ?? '')"
       :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
       @close="closeSheet"
@@ -1469,15 +1548,17 @@ defineExpose({ showThread, drawn, start })
       <ThreadCard
         v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
         ref="pinnedCard"
-        :key="pinnedThread.clientId"
+        :key="cardFor"
         :threads="[pinnedThread]"
         :shown="page.version"
+        :step="step"
         :pinned="true"
         :anchor-boxes="pinnedPlace.boxes"
         :column="pinnedPlace.column"
         :sheet="true"
         v-model:reply="pinnedReplyText"
         @close="unpin"
+        @step="stepThread"
         @reply="sendReply"
         @dismiss="dismiss"
       />

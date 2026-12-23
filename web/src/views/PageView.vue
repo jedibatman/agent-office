@@ -31,6 +31,7 @@ import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
 import CommentSurface from '../comment/CommentSurface.vue'
 import { provideComments } from '../comment/context'
+import { itemKey } from '../comment/items'
 import type { Root } from '../comment/roots'
 import type { CommentsShown } from '../comment/threads'
 import { usePage } from '../live'
@@ -222,6 +223,8 @@ const stopFor = ref<string>()
 const article = ref<HTMLElement>()
 const messageBox = ref<InstanceType<typeof MessageBox>>()
 const commentSurface = ref<InstanceType<typeof CommentSurface>>()
+/** The page type's own component; a blocks page's opens the folded groups around an item. */
+const bodyView = ref<{ reveal?: (key: string) => Promise<void> }>()
 /** The page by id and creation: another page published again under the same id is a new one. */
 const pageKey = computed(() => page.value && `${page.value.id}:${page.value.created_ms}`)
 /** The report's body, once drawn, and the page it is of. */
@@ -966,7 +969,7 @@ function showReply(): void {
   const thread = n && nextThread(n)
   if (!n || thread === undefined) return
   if (comments.value?.threads.some((t) => t.id === thread) && commentSurface.value) {
-    commentSurface.value.showThread(thread)
+    void showComment(thread)
     // Focus goes into the card, so the pill's own focus rule (`takeNotes`) has nothing to do.
     notes.value = markSeen(n, thread)
     return
@@ -982,8 +985,14 @@ function showReply(): void {
   takeNotes(markSeen(n, thread))
 }
 
-/** Show in the Comments index: the thread opens behind its highlight, or beside its row. */
-function showComment(id: string): void {
+/**
+ * Show for a comment: the folded groups its item is in open first; then the
+ * thread opens at its highlight or its item's marker, or beside its row.
+ */
+async function showComment(id: string): Promise<void> {
+  const item = comments.value?.threads.find((t) => t.id === id)?.anchor.item
+  const sits = comments.value?.places.get(id)
+  if (item && sits !== 'hidden' && sits !== 'gone' && bodyView.value?.reveal) await bodyView.value.reveal(itemKey(item))
   commentSurface.value?.showThread(id)
 }
 
@@ -1059,6 +1068,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <div v-if="body" ref="form" class="answer-form">
       <component
         :is="body"
+        ref="bodyView"
         :page="page"
         :staged="shown"
         :marks="marks"
@@ -1128,8 +1138,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :type="page.page_type"
       :data="data"
       :comments="comments?.threads"
-      :located="comments?.located"
-      :hidden="comments?.hidden"
+      :places="comments?.places"
       :ready="comments?.ready"
       :unseen="unseenThreads"
       @reply="messageBox?.replyTo($event)"

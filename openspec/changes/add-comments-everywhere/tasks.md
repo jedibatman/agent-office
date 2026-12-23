@@ -92,10 +92,14 @@ Review tier: T2 (controls inside every form, focus rules).
 
 Review tier: T1 (drawing over existing state).
 
-- [ ] 7.1 Write the failing tests in `web/e2e/item-comments.spec.ts`: `outdated_comment_marks_its_item`, `comment_on_a_removed_item_is_listed_only`, `hidden_item_comment_is_not_outdated`, `item_marker_steps_through_its_threads`, `index_show_unfolds_the_group_of_a_comment`; and in `web/src/answer/CommentIndex.test.ts`, `index_orders_items_before_their_words`. Expect FAIL.
-- [ ] 7.2 New `web/src/comment/ItemMarker.vue` (D18), drawn by `CommentLayer.vue`; `ThreadCard.vue` Previous and Next; `CommentsShown.places` in place of `located`, through `PageView.vue`, `AnswerList.vue` and `CommentIndex.vue`; Show opens a folded group through `BlocksPage.vue`'s new `reveal(key)`. Test: 7.1 passes.
-- [ ] 7.3 Docs. `DESIGN.md` (the item marker, Outdated), `docs/guide.md` (Outdated comments). Test: the design checks pass.
-- [ ] 7.4 Run the web checks; commit "Mark items that have comments and list Outdated ones".
+- [x] 7.1 Write the failing tests in `web/e2e/item-comments.spec.ts`: `outdated_comment_marks_its_item`, `comment_on_a_removed_item_is_listed_only`, `hidden_item_comment_is_not_outdated`, `item_marker_steps_through_its_threads`, `index_show_unfolds_the_group_of_a_comment`; and in `web/src/answer/CommentIndex.test.ts`, `index_orders_items_before_their_words`. Expect FAIL.
+- [x] 7.2 New `web/src/comment/ItemMarker.vue` (D18), drawn by `CommentLayer.vue`; `ThreadCard.vue` Previous and Next; `CommentsShown.places` in place of `located`, through `PageView.vue`, `AnswerList.vue` and `CommentIndex.vue`; Show opens a folded group through `BlocksPage.vue`'s new `reveal(key)`. Test: 7.1 passes.
+- [x] 7.3 Docs. `DESIGN.md` (the item marker, Outdated), `docs/guide.md` (Outdated comments). Test: the design checks pass.
+- [x] 7.4 Run the web checks; commit "Mark items that have comments and list Outdated ones".
+- [x] 7.5 Three faults found in earlier reviews, in the same commit:
+  - `ThreadCard.vue` marks a comment an agent made with the Agent tag, not "You". Test: `no_reply_on_an_agents_comment` checks it.
+  - A text that opens with code or a table inside a list or a quote starts below the icons. Test: `code_in_a_list_starts_below_the_icons`, which also checks that code later in a text isn't pushed down.
+  - A long unbroken word in a summary wraps. Test: `long_word_in_a_summary_wraps`; `laptop_layout_unchanged` passes unchanged.
 
 ## 8. Drafts Open as Text
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CommentThread } from '../comment/threads'
+import type { CommentThread, Sits } from '../comment/threads'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
 import type { AnswerView, PageType, ReplyView } from '../types'
@@ -29,13 +29,11 @@ const props = defineProps<{
   data: PageData | undefined
   /** The page's comment threads, stored or on their way, for the Comments index. */
   comments?: CommentThread[]
-  /** The comments that sit on the version shown, by their place on the page. */
-  located?: ReadonlyMap<string, number>
-  /** The comments whose item is on the version shown but isn't drawn now. */
-  hidden?: ReadonlySet<string>
+  /** Where each comment sits on the version shown, those with a place first, in page order. */
+  places?: ReadonlyMap<string, Sits>
   /** Threads with a reply you haven't seen. */
   unseen?: ReadonlySet<string>
-  /** Whether the page has been drawn, so `located` is complete. */
+  /** Whether the page has been drawn, so `places` is complete. */
   ready?: boolean
 }>()
 
@@ -47,7 +45,7 @@ const emit = defineEmits<{
   dismiss: [clientId: string]
 }>()
 
-const none = new Map<string, number>()
+const none = new Map<string, Sits>()
 const noneUnseen: ReadonlySet<string> = new Set()
 const rows = computed(() => splitComments(groupThreads(props.answers, props.replies)).messages)
 const comments = computed(() => props.comments ?? [])
@@ -60,8 +58,7 @@ const comments = computed(() => props.comments ?? [])
       <CommentIndex
         :threads="comments"
         :shown="version ?? 0"
-        :located="located ?? none"
-        :hidden="hidden"
+        :places="places ?? none"
         :unseen="unseen ?? noneUnseen"
         :ready="ready ?? false"
         @show="(id: string, row: HTMLElement) => emit('show', id, row)"
