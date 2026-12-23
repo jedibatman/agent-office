@@ -1190,6 +1190,32 @@ test('triple_click_quotes_only_text_that_shows', async ({ page }) => {
   }
 })
 
+test('control_keeps_to_text_that_shows_in_a_report', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await publish(svc, 'body', 'report', 'Body', {
+    format: 'markdown',
+    body: `Before.\n\n\`\`\`ts\n${FOLDED}\n\`\`\`\n\n<details><summary>Sum line</summary>\n\nInside closed.\n\n</details>\n`,
+  })
+  await pair(page, svc, '/pages/body')
+  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+  // Before a fold, it is level with the line selected, not with the lines hidden under it.
+  const row = article(page).locator('.code-row[data-n="20"]')
+  await clickWords(page, row, 'line20', 3)
+  await expect(commentControl(page)).toBeVisible()
+  const line = await boxOf(row, 'line20')
+  const control = await commentControl(page).boundingBox()
+  if (!control) throw new Error('the control has no box')
+  expect(control.y).toBeLessThan(line.bottom)
+  expect(control.y + control.height).toBeGreaterThan(line.top)
+  // The click that ends a triple-click opens a closed fold: the words selected are still the summary's.
+  const summary = article(page).locator('summary')
+  await clickWords(page, summary, 'Sum', 3)
+  await expect(article(page).getByText('Inside closed.')).toBeVisible()
+  await frames(page)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(page.getByRole('form', { name: /^Comment on / }).locator('.comment-box-quote')).toHaveText('Sum line')
+})
+
 test('show_opens_closed_code_over_its_comment', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
   const filler = (tag: string) => Array.from({ length: 8 }, (_, i) => ({ type: 'text', body: wordy(`${tag}${i}x`, 80) }))

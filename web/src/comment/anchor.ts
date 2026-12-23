@@ -401,7 +401,8 @@ export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], range:
   if (report?.node.contains(range.startContainer) && report.node.contains(range.endContainer)) {
     const anchor = anchorOf(report.node, range)
     const text = texts.body()
-    return anchor && text && !isBlankText(anchor.quote) ? { anchor, range, text } : null
+    if (!anchor || !text || isBlankText(anchor.quote)) return null
+    return { anchor, range: rangeOf(report.node, anchor.start, anchor.end) ?? range, text }
   }
   const pieces = selectedPieces(texts.roots, range) ?? []
   // Looked for from each end, so a long selection computes few styles.

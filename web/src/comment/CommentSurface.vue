@@ -123,6 +123,8 @@ interface Picked {
 let selected: Picked | undefined
 /** The Comment control: what it offers to quote, and the end of the selection's last line box in page coordinates. */
 const control = shallowRef<Picked & { at: { x: number; y: number; height: number } }>()
+/** The selection the control was offered for, as the browser gave it. */
+let offeredFor: AbstractRange | undefined
 /**
  * A selection whose control was closed (Escape) or used (Comment): finishing
  * it again, as releasing that very key does, offers nothing until the
@@ -322,8 +324,9 @@ function paint(): Painted[] {
   return painted.value
 }
 
-function sameRange(a: Range, b: Range | undefined): boolean {
+function sameRange(a: AbstractRange | undefined, b: AbstractRange | undefined): boolean {
   return (
+    a !== undefined &&
     b !== undefined &&
     a.startContainer === b.startContainer &&
     a.startOffset === b.startOffset &&
@@ -962,10 +965,15 @@ const sameAnchor = (a: Anchor | undefined, b: Anchor | undefined) =>
   a.part === b.part &&
   (a.item && itemKey(a.item)) === (b.item && itemKey(b.item))
 
-/** The selection, if a comment can be made on it, through `getComposedRanges`, which sees into a report's shadow root. */
-function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | undefined {
+/** What the browser says is selected, through `getComposedRanges`, which sees into a report's shadow root. */
+function selectedRange(): AbstractRange | undefined {
   const shadowRoots = roots.value.flatMap((r) => (r.node instanceof ShadowRoot ? [r.node] : []))
-  const range = document.getSelection()?.getComposedRanges({ shadowRoots })[0]
+  return document.getSelection()?.getComposedRanges({ shadowRoots })[0]
+}
+
+/** The selection, if a comment can be made on it. */
+function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | undefined {
+  const range = selectedRange()
   const read = range && !range.collapsed ? selectionAnchor(readTexts(roots.value), items.value, range) : null
   if (!read) return undefined
   const { anchor, text } = read
@@ -980,8 +988,12 @@ function find(anchor: Anchor): { range: Range; text: PartText } | undefined {
   return text && range ? { range, text } : undefined
 }
 
+/** Whether the control is up for this very selection. A fold opening inside it shows more text, but nobody selected that. */
+const stillOffered = () => control.value !== undefined && sameRange(offeredFor, selectedRange())
+
 /** Records the selection; a changed one takes the Comment control away (it is offered again once finished). */
 function onSelection(): void {
+  if (stillOffered()) return
   const now = readSelection()
   selected = now && { anchor: now.anchor, version: now.version, tooLong: now.tooLong }
   if (!sameAnchor(spent, selected?.anchor)) spent = undefined
@@ -998,6 +1010,7 @@ function endOf({ range, text }: { range: AbstractRange; text: PartText }): { x: 
 
 /** A selection was finished (D2): offer the Comment control at its end, or take it away if there's nothing to comment on. */
 function onFinish(): void {
+  if (stillOffered()) return
   const now = readSelection()
   if (!now) {
     control.value = undefined
@@ -1007,6 +1020,7 @@ function onFinish(): void {
   const at = endOf(now)
   if (!at) return
   control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
+  offeredFor = selectedRange()
   status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
 }
 
@@ -1231,6 +1245,7 @@ function backToText(d: Draft, sent: boolean): void {
     if (now && at) {
       spent = undefined
       control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
+      offeredFor = selectedRange()
       void nextTick(() => controlView.value?.focus(d.verb))
       return
     }
