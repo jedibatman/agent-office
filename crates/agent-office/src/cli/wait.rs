@@ -192,3 +192,18 @@ async fn reconnect(
         pause = (pause * 2).min(MAX_PAUSE);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listening_event_adds_no_held_answer() {
+        let envelope = |event: Value| json!({"boot": "b", "seq": 1, "event": event}).to_string();
+        let listening = envelope(json!({"type": "listening_changed", "session": "s1"}));
+        assert!(!may_add_held(&listening, "s1"));
+        // The same envelope with a held answer of the session does.
+        let held = envelope(json!({"type": "answer_changed", "session": "s1", "status": "held"}));
+        assert!(may_add_held(&held, "s1"));
+    }
+}

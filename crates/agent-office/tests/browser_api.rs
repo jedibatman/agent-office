@@ -2383,6 +2383,49 @@ fn read_after_listening_event_shows_the_change() {
     }
 }
 
+/// Waits are counted after each read's position: one that connects while
+/// the reads' store calls are held up counts.
+#[cfg(debug_assertions)]
+#[test]
+fn owner_reads_count_waits_after_the_read() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let hold = |ms: u64| {
+        let held = svc.post("/test-hooks/hold-store", &json!({"ms": ms}));
+        assert_eq!(held.status, 200, "{}", held.body);
+    };
+    // The first hold keeps the reads' cookie checks queued until the second
+    // is queued behind them, so only their own store calls wait for that.
+    hold(600);
+    thread::scope(|scope| {
+        let list =
+            scope.spawn(|| get(port, &token, "/api/pages").json()["sessions"][SESSION].clone());
+        let page = scope.spawn(|| get(port, &token, "/api/pages/p").json()["owner"].clone());
+        let preview = scope.spawn(|| {
+            previews(port, &token, &json!({"ids": ["p"]})).json()["pages"][0]["owner"].clone()
+        });
+        thread::sleep(Duration::from_millis(250));
+        hold(2000);
+        // Past the first hold, and well inside the second.
+        thread::sleep(Duration::from_millis(700));
+        let _wait = svc.events_for(SESSION);
+        let reads = [("list", list), ("page", page), ("preview", preview)];
+        for (what, read) in &reads {
+            assert!(!read.is_finished(), "the {what} read wasn't held up");
+        }
+        for (what, read) in reads {
+            let owner = read.join().unwrap();
+            assert_eq!(
+                owner.get("not_listening_since_ms"),
+                Some(&Value::Null),
+                "{what}: {owner}"
+            );
+        }
+    });
+}
+
 // ---- The unattended setting, Stop and page status ----
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
