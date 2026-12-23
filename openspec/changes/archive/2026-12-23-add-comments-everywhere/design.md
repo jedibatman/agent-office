@@ -427,6 +427,8 @@ The plan page stayed under 200 ms in every run. The 300-block page went over in 
 
 12/23/2026, page load against `main` (`ec545267`) at `c1ef0362`, six alternating pairs of 20 loads, both debug builds, load average 5 to 9: the plan page's median was 1.1 to 5.6 ms higher (p95 96 to 107 ms against 92 to 101 ms), and the 300-block page's 12 to 18 ms higher (p95 119 to 132 ms against 107 to 119 ms).
 
+12/23/2026, at `0b6ba529`, with `main` (`c4a57520`) merged in, every review fix and the archive: every Acceptance command passes in one run, with no reruns (the change itself is validated with `openspec validate --all --strict` now). Rust 984 passed and 3 ignored; web unit 500 passed; browser 489 passed; page load p95 95 ms.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
