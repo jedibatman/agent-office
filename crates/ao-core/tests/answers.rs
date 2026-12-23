@@ -2865,8 +2865,9 @@ impl Home {
     }
 }
 
-/// An anchor on all of a part's text.
+/// An anchor on a part's text from its start, cut to the longest quote.
 fn part_anchor(item: &Value, part: &str, text: &str) -> Value {
+    let text: String = text.chars().take(500).collect();
     json!({
         "item": item,
         "part": part,
@@ -3041,7 +3042,7 @@ fn comment_on_a_step_not_in_state_is_accepted() {
         .unwrap();
     let on_step = json!({"item": {"kind": "step", "id": "build"}, "quote": "Build"});
     h.comment("c", 1, on_step.clone()).unwrap();
-    // The longest id a step may have; one more character is refused.
+    // The longest a comment may name; the fixture has one longer.
     let longest = "é".repeat(200);
     h.comment(
         "c",

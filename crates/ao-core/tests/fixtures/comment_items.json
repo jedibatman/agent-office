@@ -21,7 +21,7 @@
             {"id": "memory", "name": "In Memory", "summary": "", "pros": [], "cons": [""]}
           ]
         },
-        {"id": "order", "title": "Rollout Order", "options": [{"id": "together", "name": "Together 🚀"}]}
+        {"id": "order", "title": "Rollout Order", "options": [{"id": "together", "name": "Together 🚀"}, {"id": "long", "name": "Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request🚀 and nothing else"}]}
       ]
     },
     "state": {
@@ -37,6 +37,11 @@
     },
     "items": [
       {"item": {"kind": "summary"}, "name": "Two choices block the plan.", "parts": {"summary": "Two choices block the plan."}},
+      {
+        "item": {"kind": "result"},
+        "name": "Cache Moved",
+        "parts": {"heading": "Cache Moved", "text": "The cache is on disk now.", "rows": "apiDone2 minworkerSkipped"}
+      },
       {
         "item": {"kind": "question", "id": "cache"},
         "name": "Where Does the Cache Live?",
@@ -57,9 +62,9 @@
       {"item": {"kind": "question", "id": "order"}, "name": "Rollout Order", "parts": {"title": "Rollout Order"}},
       {"item": {"kind": "option", "of": "order", "id": "together"}, "name": "Together 🚀", "parts": {"name": "Together 🚀"}},
       {
-        "item": {"kind": "result"},
-        "name": "Cache Moved",
-        "parts": {"heading": "Cache Moved", "text": "The cache is on disk now.", "rows": "apiDone2 minworkerSkipped"}
+        "item": {"kind": "option", "of": "order", "id": "long"},
+        "name": "Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request🚀",
+        "parts": {"name": "Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request for every lab, with the same settings and one shared roll back. Together, in one pull request🚀 and nothing else"}
       }
     ],
     "refused": [
@@ -133,9 +138,10 @@
         {"id": "evidence", "name": "Post the Evidence", "change": "Post one comment.", "risk": " "}
       ]
     },
-    "state": {"result": {"heading": "Both Done", "text": "", "rows": []}},
+    "state": {"result": {"heading": " ", "text": "Both steps are done.", "rows": []}},
     "items": [
       {"item": {"kind": "summary"}, "name": "Each step needs your call.", "parts": {"summary": "Each step needs your call."}},
+      {"item": {"kind": "result"}, "name": "Both steps are done.", "parts": {"text": "Both steps are done."}},
       {
         "item": {"kind": "ask", "id": "volume"},
         "name": "Delete the Old Volume",
@@ -150,8 +156,7 @@
         "item": {"kind": "ask", "id": "evidence"},
         "name": "Post the Evidence",
         "parts": {"name": "Post the Evidence", "change": "Post one comment."}
-      },
-      {"item": {"kind": "result"}, "name": "Both Done", "parts": {"heading": "Both Done"}}
+      }
     ],
     "refused": [
       {"anchor": {"start": 0, "end": 4, "quote": "Post"}, "path": "anchor.item"},
@@ -168,7 +173,7 @@
       "summary": "Three steps and one decision.",
       "sections": [
         {"heading": "Gate the Ingress", "body": "Add the gate to one ingress.", "questions": ["gate"]},
-        {"heading": "Read Back", "body": "Prove a signed-out request is refused."},
+        {"heading": "Read Back", "body": "Prove a signed-out request is refused.", "questions": ["gate"]},
         {"heading": "Read Back", "body": ""}
       ],
       "questions": [
@@ -176,12 +181,14 @@
           "id": "gate",
           "title": "Gate Placement",
           "options": [{"id": "ingress", "name": "Ingress Annotation", "cons": ["Health checks opt out"]}]
-        }
+        },
+        {"id": "soak", "title": "Wait a Day First?", "options": [{"id": "yes", "name": "Yes"}]}
       ]
     },
     "state": {"result": {"heading": "Gate Added", "text": "Both checks passed.", "rows": []}},
     "items": [
       {"item": {"kind": "summary"}, "name": "Three steps and one decision.", "parts": {"summary": "Three steps and one decision."}},
+      {"item": {"kind": "result"}, "name": "Gate Added", "parts": {"heading": "Gate Added", "text": "Both checks passed."}},
       {
         "item": {"kind": "section", "index": 0, "heading": "Gate the Ingress"},
         "name": "Gate the Ingress",
@@ -199,7 +206,8 @@
         "parts": {"heading": "Read Back", "body": "Prove a signed-out request is refused."}
       },
       {"item": {"kind": "section", "index": 2, "heading": "Read Back"}, "name": "Read Back", "parts": {"heading": "Read Back"}},
-      {"item": {"kind": "result"}, "name": "Gate Added", "parts": {"heading": "Gate Added", "text": "Both checks passed."}}
+      {"item": {"kind": "question", "id": "soak"}, "name": "Wait a Day First?", "parts": {"title": "Wait a Day First?"}},
+      {"item": {"kind": "option", "of": "soak", "id": "yes"}, "name": "Yes", "parts": {"name": "Yes"}}
     ],
     "refused": [
       {"anchor": {"start": 0, "end": 4, "quote": "Read"}, "path": "anchor.item"},
@@ -233,11 +241,30 @@
           "id": "pr",
           "title": "Open It As",
           "options": [{"id": "ready", "name": "Ready", "summary": "No auto-complete."}, {"id": "draft", "name": "Draft"}]
+        },
+        {
+          "id": "when",
+          "title": "",
+          "why": "The chat is quiet until noon.",
+          "options": [{"id": "now", "name": "Now"}]
         }
       ]
     },
     "state": {},
     "items": [
+      {"item": {"kind": "question", "id": "pr"}, "name": "Open It As", "parts": {"title": "Open It As"}},
+      {
+        "item": {"kind": "option", "of": "pr", "id": "ready"},
+        "name": "Ready",
+        "parts": {"name": "Ready", "summary": "No auto-complete."}
+      },
+      {"item": {"kind": "option", "of": "pr", "id": "draft"}, "name": "Draft", "parts": {"name": "Draft"}},
+      {
+        "item": {"kind": "question", "id": "when"},
+        "name": "The chat is quiet until noon.",
+        "parts": {"why": "The chat is quiet until noon."}
+      },
+      {"item": {"kind": "option", "of": "when", "id": "now"}, "name": "Now", "parts": {"name": "Now"}},
       {
         "item": {"kind": "draft", "id": "pr"},
         "name": "Lower the Sampling",
@@ -247,14 +274,7 @@
         "item": {"kind": "draft", "id": "chat"},
         "name": "Heads-Up",
         "parts": {"name": "Heads-Up", "text": "Sampling drops today."}
-      },
-      {"item": {"kind": "question", "id": "pr"}, "name": "Open It As", "parts": {"title": "Open It As"}},
-      {
-        "item": {"kind": "option", "of": "pr", "id": "ready"},
-        "name": "Ready",
-        "parts": {"name": "Ready", "summary": "No auto-complete."}
-      },
-      {"item": {"kind": "option", "of": "pr", "id": "draft"}, "name": "Draft", "parts": {"name": "Draft"}}
+      }
     ],
     "refused": [
       {"anchor": {"start": 0, "end": 5, "quote": "Drops"}, "path": "anchor.item"},
@@ -268,16 +288,19 @@
     "type": "checks",
     "data": {"summary": "The merge checks."},
     "state": {
-      "order": ["build", "test"],
+      "order": ["test", "build"],
       "steps": {
+        "audit": {"name": "Audit", "state": "pending"},
         "build": {"name": "Build", "state": "pass", "detail": "Took 40 s."},
-        "test": {"name": "Test", "state": "running"}
+        "test": {"name": "Test", "state": "running"},
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {"name": "Too Long an Id", "state": "pending"}
       }
     },
     "items": [
       {"item": {"kind": "summary"}, "name": "The merge checks.", "parts": {"summary": "The merge checks."}},
+      {"item": {"kind": "step", "id": "test"}, "name": "Test", "parts": {"name": "Test"}},
       {"item": {"kind": "step", "id": "build"}, "name": "Build", "parts": {"name": "Build", "detail": "Took 40 s."}},
-      {"item": {"kind": "step", "id": "test"}, "name": "Test", "parts": {"name": "Test"}}
+      {"item": {"kind": "step", "id": "audit"}, "name": "Audit", "parts": {"name": "Audit"}}
     ],
     "refused": [
       {"anchor": {"start": 0, "end": 5, "quote": "Build"}, "path": "anchor.item"},
@@ -354,7 +377,7 @@
           "type": "group",
           "title": "Details",
           "blocks": [
-            {"type": "table", "caption": "Final Numbers", "columns": ["Run", "Loss"], "rows": [["a", 2], ["b", null]]},
+            {"type": "table", "caption": "Final Numbers", "columns": ["Run", "Loss"], "rows": [["a", 1234.5], ["b", null]]},
             {
               "type": "group",
               "id": "inner",
@@ -419,19 +442,49 @@
           "id": "points",
           "label": "Checkpoints",
           "columns": ["Step", "Loss"],
-          "rows": [{"id": "s1", "cells": ["first", 2]}, {"id": "s2", "cells": ["last", null]}],
+          "rows": [{"id": "s1", "cells": ["first", -1234.5]}, {"id": "s2", "cells": ["last", null]}],
           "choices": ["Keep", "Delete"],
           "note": true
         },
         {"type": "field", "id": "why", "label": "Why?", "help": "One line is fine.", "placeholder": "A sentence"},
         {"type": "number", "id": "epochs", "label": "Extra Epochs", "unit": "epochs"},
         {"type": "date", "id": "start", "label": "Start On"},
-        {"type": "toggle", "id": "more", "label": "Train Further?"}
+        {"type": "toggle", "id": "more", "label": "Train Further?"},
+        {"type": "text", "id": "cut", "body": "The first run stopped at noon and the second one kept going until late that nig🚀 with no alert at all."},
+        {
+          "type": "code",
+          "id": "spaced",
+          "language": "sh",
+          "source": "  run --keep a --seed 7 --epochs 30 --cache disk --log hourly --out results/nightly/with-cache.json --quiet  "
+        },
+        {
+          "type": "table",
+          "id": "long-caption",
+          "caption": "Loss and hours for both runs, with the cache on disk, the same seed, the same data and one worker each",
+          "columns": ["Run"],
+          "rows": [["a"]]
+        },
+        {
+          "type": "table",
+          "id": "long-columns",
+          "columns": ["Run and its settings", "Loss at the last step", "Hours from start to finish", "Largest memory use seen"],
+          "rows": []
+        },
+        {
+          "type": "diff",
+          "id": "long-path",
+          "patch": "diff --git a/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml b/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n--- a/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n+++ b/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n@@ -1 +1 @@\n-epochs = 20\n+epochs = 30"
+        }
       ]
     },
     "state": {"result": {"heading": "Kept Run A", "text": "Run B is gone.", "rows": [{"name": "Run A", "outcome": "Kept"}]}},
     "items": [
       {"item": {"kind": "summary"}, "name": "Pick what to keep.", "parts": {"summary": "Pick what to keep."}},
+      {
+        "item": {"kind": "result"},
+        "name": "Kept Run A",
+        "parts": {"heading": "Kept Run A", "text": "Run B is gone.", "rows": "Run AKept"}
+      },
       {
         "item": {"kind": "block", "type": "text", "path": [0]},
         "name": "Both runs used the same seed, the same data and the same settings, apart from th",
@@ -442,7 +495,7 @@
       {
         "item": {"kind": "block", "type": "table", "path": [2, 0]},
         "name": "Final Numbers",
-        "parts": {"caption": "Final Numbers", "cells": "RunLossa2b"}
+        "parts": {"caption": "Final Numbers", "cells": "RunLossa1,234.5b"}
       },
       {"item": {"kind": "block", "id": "inner"}, "name": "How to Rerun", "parts": {}},
       {"item": {"kind": "block", "type": "code", "path": [2, 1, 0]}, "name": "run --keep a", "parts": {"source": "run --keep a"}},
@@ -487,7 +540,7 @@
       {
         "item": {"kind": "input", "id": "points"},
         "name": "Checkpoints",
-        "parts": {"label": "Checkpoints", "cells": "StepLossfirst2last"}
+        "parts": {"label": "Checkpoints", "cells": "StepLossfirst-1,234.5last"}
       },
       {
         "item": {"kind": "input", "id": "why"},
@@ -498,9 +551,29 @@
       {"item": {"kind": "input", "id": "start"}, "name": "Start On", "parts": {"label": "Start On"}},
       {"item": {"kind": "input", "id": "more"}, "name": "Train Further?", "parts": {"label": "Train Further?"}},
       {
-        "item": {"kind": "result"},
-        "name": "Kept Run A",
-        "parts": {"heading": "Kept Run A", "text": "Run B is gone.", "rows": "Run AKept"}
+        "item": {"kind": "block", "id": "cut"},
+        "name": "The first run stopped at noon and the second one kept going until late that nig🚀",
+        "parts": {"body": "The first run stopped at noon and the second one kept going until late that nig🚀 with no alert at all."}
+      },
+      {
+        "item": {"kind": "block", "id": "spaced"},
+        "name": "run --keep a --seed 7 --epochs 30 --cache disk --log hourly --out results/nightl",
+        "parts": {"source": "  run --keep a --seed 7 --epochs 30 --cache disk --log hourly --out results/nightly/with-cache.json --quiet  "}
+      },
+      {
+        "item": {"kind": "block", "id": "long-caption"},
+        "name": "Loss and hours for both runs, with the cache on disk, the same seed, the same data and one worker each",
+        "parts": {"caption": "Loss and hours for both runs, with the cache on disk, the same seed, the same data and one worker each", "cells": "Runa"}
+      },
+      {
+        "item": {"kind": "block", "id": "long-columns"},
+        "name": "Run and its settings, Loss at the last step, Hours from start to finish, Largest memory use seen",
+        "parts": {"cells": "Run and its settingsLoss at the last stepHours from start to finishLargest memory use seen"}
+      },
+      {
+        "item": {"kind": "block", "id": "long-path"},
+        "name": "services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml",
+        "parts": {"patch": "diff --git a/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml b/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n--- a/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n+++ b/services/training/configuration/environments/production/schedules/nightly-with-the-cache-on-disk.toml\n@@ -1 +1 @@\n-epochs = 20\n+epochs = 30"}
       }
     ],
     "refused": [

@@ -165,7 +165,8 @@ string_enum!(
 );
 
 string_enum!(
-    /// What an answer is: an answer to the page, a typed message, or a comment on a report.
+    /// What an answer is: an answer to the page, a typed message, or a comment
+    /// on words or an item of the page.
     AnswerKind, "kind" {
         Answer => "answer",
         Message => "message",

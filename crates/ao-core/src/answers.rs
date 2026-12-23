@@ -40,7 +40,8 @@ pub struct SubmitInput {
     /// The caller's id for this submit, so a retry returns the same answer.
     pub client_id: String,
     pub data: Value,
-    /// A comment's `{start, end, quote}`; absent for other kinds.
+    /// What a comment is on, as [`shapes::Anchor`] reads it; absent for other
+    /// kinds.
     pub anchor: Option<Value>,
     pub made_by_person: bool,
 }

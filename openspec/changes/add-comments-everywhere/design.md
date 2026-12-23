@@ -113,13 +113,20 @@ An image with no caption takes no comment: pictures are skipped (owner, 12/17/20
 
 The browser reads these from the page's data. The text used where a name is missing is the text as drawn.
 
-A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is the first 80 characters of its text; for a table, its column names; for a diff, its first file. Any item with a blank name uses its text the same way, or, with none, its kind ("Result"). Every quote is cut to 500 characters.
+A whole item's `quote` is its name: a question's title, an option's, ask's, draft's or step's name, a section's heading, an input's label, the result's heading. A block uses its title or caption. Without one, or for a summary, it is its text; for a table, its column names joined with `, `; for a diff, its first file's path. Any item with a blank name uses its text the same way, or, with none, its kind ("Result").
+
+How it is cut, counting characters as Unicode code points, never UTF-16 units:
+
+- Text that stands in for a missing or blank name is trimmed of white space at both ends, then cut to its first 80 characters.
+- A real name, a title, a caption, joined column names and a diff's file path are cut only at 500, like every quote.
+
+A step whose id is over 200 characters is no item: the service refuses a comment on it, so the browser offers none.
 
 Passed over: an opaque key such as `a:cache/disk` (the agent reads this, and shouldn't need a legend), and offsets over the whole item (one added pro would move everything after it).
 
 ### D12. What the Service Checks
 
-The item exists in the version named, the part belongs to that kind and is present in that item, offsets run forwards, the quote isn't blank for an item, and `code` sits only on a block's `source` or `patch`. A bad one fails with `InvalidData` at `anchor.item`, `anchor.part`, `anchor.end`, `anchor.quote` or `anchor.code`; an error anywhere inside `item` or `code` is reported at that field.
+The item exists in the version named, the part belongs to that kind and is present in that item, offsets run forwards, the quote isn't blank for an item, and `code` sits only on a block's `source` or `patch`. A bad one fails with `InvalidData` at `anchor.item`, `anchor.part`, `anchor.start`, `anchor.end`, `anchor.quote` or `anchor.code`; an error anywhere inside `item` or `code` is reported at that field.
 
 What is stored is the JSON as sent, so its form is checked strictly, and each case is in the fixture's `refused` list:
 
@@ -167,7 +174,7 @@ Components mark an item's element with `data-ao-item` and each element holding o
 - A selection that spans several parts is cut to its first part. So is one that starts in the article and ends in a report's body, or the other way round: it keeps the part in the root it starts in reading order.
 - Same-named parts of one item (a table's head and body cells, a list of pros) are one text, joined in document order, and offsets count through it.
 - If an item is drawn more than once (a question listed in two plan sections), only its first element counts.
-- A blank optional text (`summary: ""`) isn't drawn and isn't a part, on either side.
+- A blank text, required or not (`summary: ""`, a section's empty `body`), has nothing to select and isn't a part, on either side.
 - A question's Other choice is drawn by `OptionCard` but is no item: it gets no marks and no icons.
 - Item attributes hold a key. The surface looks the item up in the page's item list, so page text can't name one. A report's body is one part and its attributes are never read.
 - A `rows` input marks its Pick column and note rows `data-ao-ui`.
@@ -249,7 +256,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - Consumes: `check_answer(page_type, version_data, kind, data, anchor)`.
 - Produces, in `shapes.rs`: `CommentAnswer {text, ask: Option<bool>}` (only `true` accepted); `Anchor {item: Option<CommentItem>, part: Option<String>, start: Option<u64>, end: Option<u64>, quote, code: Option<CodeAt>}`.
 - Produces, in `comment_items.rs`: `CommentItem` (an enum tagged by `kind`), `CodeAt {file, side, line, last}`, `check_item(page_type, &PageData, &CommentItem, part: Option<&str>) -> Result<(), Error>`.
-- Fixture: `comment_items.json`, `[{type, data, state, items: [{item, name, parts}], refused: [{anchor, path}]}]`. `parts` maps each part the item has to its text: a list, a table's cells or the result's rows joined in document order with nothing between, as D16 counts offsets. `items` lists every item of the page. Texts drawn as Markdown hold none, so written and drawn are the same. A table without a caption is named by its columns joined with `, `.
+- Fixture: `comment_items.json`, `[{type, data, state, items: [{item, name, parts}], refused: [{anchor, path}]}]`. `parts` maps each part the item has to its text: a list, a table's cells or the result's rows joined in document order with nothing between, as D16 counts offsets. `items` lists every item of the page once, in the order drawn: the summary, the result, then the page's own body. Texts drawn as Markdown hold none, so written and drawn are the same. A number in a cell is its drawn text, as `numberText` (`web/src/blocks/context.ts`) writes it: thousands grouped by commas and every digit of the fraction kept, so `1234.5` is `1,234.5`; an empty cell adds nothing.
 
 ### Group 2: Threads and Retention
 

@@ -140,6 +140,7 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 | [settings.rs](../../crates/ao-core/src/settings.rs) | The one unattended setting |
 | [updates.rs](../../crates/ao-core/src/updates.rs) | The update setting and state: mode, channel, what the last check found, set-aside versions, the last install and the one under way |
 | [shapes.rs](../../crates/ao-core/src/shapes.rs) | Data, state and answer shape checks per page type, and size limits |
+| [comment_items.rs](../../crates/ao-core/src/comment_items.rs) | What a comment can be on: the items and parts of each page type, and the check that a version has them |
 
 | Module | What It Does |
 |---|---|
@@ -215,10 +216,10 @@ These are the as-built terms; the neutral terms are in the [concepts glossary](c
 Agent Office is the product's name; `agent-office` is the command, the binary and the service's id (in paths, the LaunchAgent label `local.agent-office` and the plugin name). The architecture docs follow that split.
 
 - **Page:** what an agent publishes. An id of 1 to 64 characters from `a-z`, `0-9` and `-`, a type, a title, an owning session and a current version (`pages` table, [pages.rs](../../crates/ao-core/src/pages.rs)).
-- **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` takes comments.
+- **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` is text to read. Every type takes comments.
 - **Version:** each publish of a page id makes the next version. The last 10 are kept. A deleted id keeps counting from where it stopped (`deleted_pages`).
 - **State (live state):** small live data on a page (status line, result, check steps, work rows) that the agent changes with a JSON merge patch, without a new version. It carries a revision for "only if unchanged" patches (`Store::patch_state`).
-- **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on selected report text, with an anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
+- **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on something on the page: selected words, or a whole item, named by its anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
 - **Reply:** an agent's answer, in place, to a person's message (any page type) or comment (reports). It names the answer it replies to and its thread, and is stored by the session that owns the page. A reply is not an answer: it is never held, claimed or delivered, and doesn't count for Waiting on You or unattended reopen (`replies` table, [replies.rs](../../crates/ao-core/src/replies.rs)).
 - **Thread:** a person's message or comment that has at least one reply, then its replies and the person's reply-backs in time order. A reply-back is an ordinary person-made `message` whose `data` carries `thread`, the first entry's id, so it is held and delivered like any message. Threads are one level deep, and are kept until their page is deleted ([storage.md](storage.md#retention)).
 - **Session (an Agent Session):** the agent host's session id (today a Claude Code session id), its folder, its records folder (`records_dir`, today Claude Code's config dir), its turn (`busy` or `idle`), the `PATH` its lifecycle signals report and the host's own reference for it (`host_ref`, today the desktop app's session id) ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
