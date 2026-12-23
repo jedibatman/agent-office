@@ -34,7 +34,7 @@ Review tier: T2 (instructions that agents act on).
 
 Review tier: T1.
 
-- [ ] 4.1 `docs/architecture/concepts.md`: Reconnect beside Wake, in neutral terms. `docs/architecture/bindings/agent-host/README.md`: an optional capability, Session Messaging (a way for one Agent Session to start a turn in another by its reference; without it the owner restarts each wait by opening the session). `claude-code.md`: its term and row, saying that the app's session tools are undocumented
+- [x] 4.1 `docs/architecture/concepts.md`: Reconnect beside Wake, in neutral terms. `docs/architecture/bindings/agent-host/README.md`: an optional capability, Session Messaging (a way for one Agent Session to start a turn in another by its reference; without it the owner restarts each wait by opening the session). `claude-code.md`: its term and row, saying that the app's session tools are undocumented
 - [ ] 4.2 `docs/architecture/flows.md`: a short Reconnect a Quiet Session flow. `runtime.md`: the command in the process table, and the override beside the others. `security.md`: what the route lists, and why the message holds no text written by agents. `docs/guide.md`: how to ask for a reconnect, what the report means and what to do for sessions it couldn't reach. `docs/decisions/0002-wake-by-session-push.md`: a dated note that the first route is built here and that D2 widens its rule
 - [ ] 4.3 Test for the group: `sh scripts/docs/check-links.sh` passes
 
