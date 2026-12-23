@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import {
+  SESSION,
   type Service,
   commentControl,
   fixture,
@@ -617,13 +618,16 @@ async function barWords(page: Page): Promise<Record<string, number>> {
 const ALL_WORDS = { brand: 1, 'All Pages': 1, 'Waiting on You': 1, count: 1, Settings: 1, status: 1 }
 
 test('top_bar_fits_narrow_windows', async ({ page }) => {
-  await publishFixture(svc, 'opts', fixture('options'))
+  // The page header at its fullest: the fixture's item, date and summary, with a status and an unattended request.
+  const options = fixture('options')
+  await publish(svc, 'opts', 'options', options.title, options.data, { status: 'Waiting for the database choice' }, SESSION, ['--request-unattended'])
   await dropConnection(page)
   await pair(page, svc, '/pages/opts')
   const views: [string, Locator][] = [
     ['/pages/opts', page.locator('.page-head h1')],
     ['/settings', page.getByRole('heading', { name: 'Settings', level: 1 })],
   ]
+  await expect(page.locator('.page-head')).toContainText('(off in Settings)')
   for (const [path, shown] of views) {
     await page.goto(`${svc.origin}${path}`)
     await expect(shown).toBeVisible()
