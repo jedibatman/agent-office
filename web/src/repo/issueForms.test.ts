@@ -14,7 +14,7 @@ const read = (path: string) => readFileSync(join(ROOT, path), 'utf8')
 interface Field {
   type: string
   id?: string
-  attributes: { label?: string; description?: string; value?: string; options?: string[]; multiple?: boolean }
+  attributes: { label?: string; description?: string; value?: string; options?: string[]; default?: number; multiple?: boolean }
   validations?: { required?: boolean }
 }
 interface Form {
@@ -98,6 +98,8 @@ describe('the issue forms', () => {
       const area = form(file).body.find((f) => f.id === 'area')
       expect(area?.attributes.options, file).toEqual(areas)
       expect(area?.attributes.multiple ?? false, file).toBe(false)
+      // Without a default, GitHub started Request at the first area, so a skipped field named the wrong one.
+      expect(area?.attributes.options?.[area.attributes.default ?? -1], file).toBe('Not sure')
     }
     const mapped = rows.flatMap(([, capabilities]) => [...(capabilities ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]))
     const specs = readdirSync(join(ROOT, 'openspec/specs'), { withFileTypes: true })
@@ -108,16 +110,8 @@ describe('the issue forms', () => {
   })
 
   it('issue_config_turns_off_blank_issues', () => {
-    const config = parse(read(`${TEMPLATES}/config.yml`)) as {
-      blank_issues_enabled: boolean
-      contact_links: { name: string; url: string; about: string }[]
-    }
-    expect(config.blank_issues_enabled).toBe(false)
-    const advisories = read('SECURITY.md').match(/https:\/\/github\.com\/\S+\/security\/advisories\/new/)?.[0]
-    expect(advisories).toBeDefined()
-    expect(config.contact_links.map((l) => l.url)).toEqual([advisories])
-    expect(config.contact_links[0]?.name).toMatch(/\S/)
-    expect(config.contact_links[0]?.about).toMatch(/\S/)
+    // No contact links: GitHub lists private vulnerability reporting itself while the repo has it on.
+    expect(parse(read(`${TEMPLATES}/config.yml`))).toEqual({ blank_issues_enabled: false })
   })
 })
 
