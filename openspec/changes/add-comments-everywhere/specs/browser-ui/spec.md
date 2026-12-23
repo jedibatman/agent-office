@@ -136,7 +136,7 @@ An editable draft SHALL be shown as text, drawn as Markdown where it is Markdown
 
 #### Scenario: Text first (`draft_opens_as_text_with_edit_text`)
 - **WHEN** you open a plain draft, press Edit Text, change a word, and reload
-- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; once submitted and reloaded, your text is shown as text; and a version published while the reopened box has focus leaves it open with focus
+- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; a version published while that box has focus leaves it open with focus; and once submitted and reloaded, your text is shown as text
 
 #### Scenario: Your words aren't the agent's (`edited_draft_text_offers_no_comment`)
 - **WHEN** you edit a draft, press Show Text and select words in it

@@ -78,7 +78,7 @@ The bottom pill says "Waiting for the agent's answer" while an Ask awaits, then 
 
 ### D9. Drafts Open as Text (Owner)
 
-An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today.
+An editable draft shows its text, with Edit Text. It opens in the box when it holds an edit you haven't sent: the form isn't read-only, and the staged text differs from the agent's and from your submitted edit. The text shown is always the current one, your edit included. Going back is Show Text, or Show Rendered on a Markdown draft, as today. On a read-only form Edit Text still opens the box, disabled, as today.
 
 ### D10. Either Side Resolves (Owner)
 
@@ -166,6 +166,7 @@ Components mark an item's element with `data-ao-item` and each element holding o
 
 - A selection that spans several parts is cut to its first part. So is one that starts in the article and ends in a report's body, or the other way round: it keeps the part in the root it starts in reading order.
 - Same-named parts of one item (a table's head and body cells, a list of pros) are one text, joined in document order, and offsets count through it.
+- If an item is drawn more than once (a question listed in two plan sections), only its first element counts.
 - A blank optional text (`summary: ""`) isn't drawn and isn't a part, on either side.
 - A question's Other choice is drawn by `OptionCard` but is no item: it gets no marks and no icons.
 - Item attributes hold a key. The surface looks the item up in the page's item list, so page text can't name one. A report's body is one part and its attributes are never read.
@@ -186,7 +187,7 @@ Components mark an item's element with `data-ao-item` and each element holding o
 
 Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches the only section with its heading, or, among several, the one at its index. A block without an id matches the block without an id at its path, of its type.
 
-On the version it was made on, published text keeps today's rule (at its offsets, else the nearest occurrence). Live text (steps, the result) uses the strict rule always, because it changes within a version. Comments with no item follow the same rules over the report's body.
+On the version it was made on, published text keeps today's rule (at its offsets, else the nearest occurrence). Live text (steps, the result) uses the strict rule always, because it changes within a version. Comments with no item follow the same rules over the report's body, which has no item marker: its Outdated comments are in the list only. An item in a folded group keeps its place, but its marker isn't drawn until the group opens.
 
 ### D18. Markers on Items
 
@@ -343,3 +344,4 @@ Task 0.1 checks again before any code, and the last group again before the pull 
 | 1, 12/23/2026 | Service side, fresh | 4: a Submit turned riders into starters, so older comments could still crowd it out; two unmodified requirements contradicted the claim order; a run's fixed note told the agent to do what an Ask asks; the anchor's form let arrays, extra fields and `null` through | D14 keeps "may start" and "goes first" apart, with a lead; Run Input and Claim Order modified; the note covers Asks; D12 lists the strict form |
 | 1, 12/23/2026 | Browser side, fresh | 7: a block without an id couldn't be matched by type; code, diff and group titles can't be selected; a triple-click was refused; tests that change weren't named; a sent draft edit opened a disabled box; the pill left focus nowhere and couldn't tell whose Ask it was; roots and the layer's place were undefined | D11, D15, D16, D17, D9 and D22 say each; tasks name the tests; seven more requirements modified |
 | 2, 12/23/2026 | Whole change, fresh | 3: Reply was offered on an agent's own comment, which the service refuses; places in a report's body and in the page around it had no common order, and comparing them throws; the draft box rule, read as live, kept a box open or closed one in use | D13 and the card specs say "a comment you made"; D16 and D20 order by root, with a new test; the rule sets the starting state only |
+| 3, 12/23/2026 | Whole change, fresh | None: "No further material findings" | Six minors taken: D9, D16, D17, tasks 6.2 and 8.1, and one scenario's order |
