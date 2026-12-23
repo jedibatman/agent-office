@@ -21,14 +21,14 @@ Review tier: T1 (one read, no schema change).
 Review tier: T2 (a wire route and the host seam).
 
 - [ ] 2.1 `crates/agent-office/src/service/agent_api.rs`: `GET /quiet-sessions`, with the wait count read after the store. Tests in `crates/agent-office/tests/service.rs`: `quiet_sessions_route_leaves_out_connected_waits`, `quiet_sessions_route_is_socket_only`, `quiet_sessions_route_logs_a_count_only`
-- [ ] 2.2 `crates/agent-office/src/host/mod.rs`, `host/claude_code/mod.rs` and a new `host/claude_code/reconnect.rs`: `message_address` and `reconnect_message`. Unit tests in `reconnect.rs`: `reconnect_message_names_only_the_session`, `reconnect_address_only_for_desktop_ids`; `crates/agent-office/tests/seam.rs` still passes
+- [ ] 2.2 `crates/agent-office/src/host/mod.rs`, `host/claude_code/mod.rs` and a new `host/claude_code/reconnect.rs`: `message_address` and `reconnect_message`. Unit tests in `reconnect.rs`: `reconnect_message_names_only_the_session`, `reconnect_message_asks_for_nothing_else`, `reconnect_address_only_for_desktop_ids`; `crates/agent-office/tests/seam.rs` still passes
 - [ ] 2.3 `crates/agent-office/src/cli/quiet.rs` and `cli/mod.rs`: the `quiet-sessions` command, with `RECHECK` and its test override. Tests in `crates/agent-office/tests/cli.rs`: `quiet_sessions_prints_one_line_each`, `quiet_sessions_drops_one_that_starts_listening`, `quiet_sessions_prints_nothing_when_all_listen`, `quiet_sessions_leaves_out_the_caller`, `quiet_sessions_give_a_reason_without_an_address`
 
 ## 3. Skill
 
 Review tier: T2 (instructions that agents act on).
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Keep a Wait Running, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_covers_getting_a_reconnect_message`
+- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: a Reconnect Quiet Sessions section after Keep a Wait Running, the reconnect message in Keep a Wait Running, and "reconnect my sessions" in the skill's description so it loads for that request. Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_reconnecting_sessions`, `skill_covers_the_reconnect_report`, `skill_covers_getting_a_reconnect_message`
 
 ## 4. Docs
 
