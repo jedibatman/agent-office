@@ -339,6 +339,33 @@ pub struct HeldSummary {
     pub pages: Vec<PageId>,
 }
 
+/// A session that needs a reconnect if it has no wait running, which the
+/// store can't tell (add-session-reconnect D4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuietSession {
+    pub id: SessionId,
+    pub label: String,
+    /// With the stale-turn rule applied.
+    pub turn: Turn,
+    /// `None` for a session seen only through publishing.
+    pub last_hook_ms: Option<i64>,
+    pub held: usize,
+    /// The agent host's opaque reference for the session.
+    pub host_ref: Option<String>,
+    /// The pages that made it qualify, oldest first.
+    pub pages: Vec<QuietPage>,
+    /// Another session with the same `host_ref` was heard from later, so the
+    /// reference now leads to that one (add-session-reconnect D7).
+    pub ref_moved_on: bool,
+}
+
+/// A page that made its session a [`QuietSession`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuietPage {
+    pub id: PageId,
+    pub title: String,
+}
+
 /// Every page plus the event position it was read at.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
