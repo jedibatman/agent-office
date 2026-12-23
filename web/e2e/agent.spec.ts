@@ -302,6 +302,26 @@ const places = (row: Locator) =>
     }
   })
 
+/** How far the first SVG of `agent`'s mark is from the left and the top of the box named `within` around it. */
+const iconIn = (agent: Locator, within: string) =>
+  agent.evaluate((el, selector) => {
+    const [icon, box] = [el.querySelector('svg')!.getBoundingClientRect(), el.closest(selector)!.getBoundingClientRect()]
+    return { left: icon.left - box.left, top: icon.top - box.top }
+  }, within)
+
+/**
+ * How far that SVG is from the start and the top of the first line of the words
+ * beside it. In the page card the longer words take two lines, and the agent's
+ * line is laid out anew around them; their first line is what the icon is level with.
+ */
+const iconFromWords = (agent: Locator) =>
+  agent.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el.lastChild!)
+    const [icon, line] = [el.querySelector('svg')!.getBoundingClientRect(), words.getClientRects()[0]!]
+    return { left: icon.left - line.left, top: icon.top - line.top }
+  })
+
 /** A message from the person on `page` (an id), sent as their browser does. */
 async function sendMessage(from: Page, page: string): Promise<void> {
   const status = await from.evaluate(async (id) => {
@@ -400,9 +420,7 @@ test('undelivered_answer_adds_a_warning', async ({ page }) => {
   const cards = await listTab(page, 'Cards')
   const list = await listTab(page, 'List')
   await page.clock.fastForward(PAST_GRACE_MS)
-  /** Where the middle of a listed page's icon is, from the left. */
-  const iconAt = async (title: string) => (await places(item(list, title))).mark.x
-
+  /** Checks what each view says of both pages, and returns where the asked page's icon is in each. */
   const expectAsked = async (name: string, words: string, shape: string) => {
     await expectWords(headerAgent(page), words, shape)
     await expectMark(agentMark(item(list, 'Asked Page')), name, shape)
@@ -410,30 +428,37 @@ test('undelivered_answer_adds_a_warning', async ({ page }) => {
     await item(list, 'Asked Page').locator('.row-age').hover()
     await expect(pageCard(list, 'Asked Page').locator('.agent-dot')).toContainText(words)
     expect(await drawn(pageCard(list, 'Asked Page').locator('.agent-dot'))).toBe(shape)
+    const inPageCard = await iconFromWords(pageCard(list, 'Asked Page').locator('.agent-dot'))
     await list.mouse.move(5, 5)
     await expect(pageCard(list, 'Asked Page')).toHaveCount(0)
 
-    // The other page has nothing stuck, and both icons sit at the same place.
+    // The other page has nothing stuck, and both rows' icons line up.
     await expectWords(headerAgent(other), 'Idle, not listening', 'icon')
     await expectMark(agentMark(item(list, 'Other Page')), UNHEARD, 'icon')
     await expectMark(agentMark(item(cards, 'Other Page')), UNHEARD, 'icon')
-    expect(await iconAt('Asked Page')).toBe(await iconAt('Other Page'))
-    return iconAt('Asked Page')
+    const inRow = await iconIn(agentMark(item(list, 'Asked Page')), '.row')
+    expect((await iconIn(agentMark(item(list, 'Other Page')), '.row')).left).toBe(inRow.left)
+    return {
+      row: inRow,
+      card: await iconIn(agentMark(item(cards, 'Asked Page')), '.page-tile'),
+      pageCard: inPageCard,
+      header: await iconIn(headerAgent(page), '.made-by'),
+    }
   }
 
   const before = await expectAsked(UNHEARD, 'Idle, not listening', 'icon')
   await sendMessage(page, 'asked')
-  expect(await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')).toBe(before)
+  expect(await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')).toEqual(before)
 
   // Handed over but not confirmed is still undelivered.
   const claim = await socket(svc, 'POST', '/answers/claim', { session: SESSION, max: 10 })
   expect(claim.status).toBe(200)
   const items = (claim.body as { answers: { id: string; token: string }[] }).answers.map(({ id, token }) => ({ id, token }))
   expect(items).toHaveLength(1)
-  await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')
+  expect(await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')).toEqual(before)
 
   expect((await socket(svc, 'POST', '/answers/ack', { items })).status).toBe(200)
-  expect(await expectAsked(UNHEARD, 'Idle, not listening', 'icon')).toBe(before)
+  expect(await expectAsked(UNHEARD, 'Idle, not listening', 'icon')).toEqual(before)
 })
 
 test('closed_pages_keep_the_dot_in_lists', async ({ page }) => {
