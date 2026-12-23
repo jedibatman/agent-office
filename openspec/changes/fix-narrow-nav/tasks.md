@@ -16,7 +16,7 @@
 
 ## 4. Accessibility and Docs (Review Tier T1)
 
-- [ ] 4.1 In `web/e2e/a11y.spec.ts`, add `narrow_top_bar_is_accessible`: axe finds nothing on the page list, as List and as Cards, at 375 and 320 px in light and dark, with `/api/events` aborted so the status shows, and, asserted on its own since axe doesn't check it, the `mark` focus ring on the nav links and the status icon keeps 3:1 against `bar`. Test: it passes.
+- [x] 4.1 In `web/e2e/a11y.spec.ts`, add `narrow_top_bar_is_accessible`: axe finds nothing on the page list, as List and as Cards, at 375 and 320 px in light and dark, with `/api/events` aborted so the status shows, and, asserted on its own since axe doesn't check it, the `mark` focus ring on the nav links and the status icon keeps 3:1 against `bar`. Test: it passes.
 - [ ] 4.2 Update `DESIGN.md`: Top Bar and Navigation (the three breakpoints, tooltips, the status icon), Icons (`Unplug`), Layout ("Phone layouts are out of scope" becomes the 320 px floor; the header stacks below 40 rem; cards never wider than the column), List Table and Rows (stacked rows below 48 rem), Card Grid and Tiles (the narrow footer), Tooltips (the ones that line up with an edge). In `docs/architecture/README.md`, replace the Known Gaps entry for the narrow top bar with one for the finder's results. Move the roadmap row. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web design:lint` shows 0 errors.
 
 ## 5. Acceptance
