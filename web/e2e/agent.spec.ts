@@ -309,19 +309,6 @@ const iconIn = (agent: Locator, within: string) =>
     return { left: icon.left - box.left, top: icon.top - box.top }
   }, within)
 
-/**
- * How far that SVG is from the start and the top of the first line of the words
- * beside it. In the page card the longer words take two lines, and the agent's
- * line is laid out anew around them; their first line is what the icon is level with.
- */
-const iconFromWords = (agent: Locator) =>
-  agent.evaluate((el) => {
-    const words = document.createRange()
-    words.selectNodeContents(el.lastChild!)
-    const [icon, line] = [el.querySelector('svg')!.getBoundingClientRect(), words.getClientRects()[0]!]
-    return { left: icon.left - line.left, top: icon.top - line.top }
-  })
-
 /** A message from the person on `page` (an id), sent as their browser does. */
 async function sendMessage(from: Page, page: string): Promise<void> {
   const status = await from.evaluate(async (id) => {
@@ -428,7 +415,7 @@ test('undelivered_answer_adds_a_warning', async ({ page }) => {
     await item(list, 'Asked Page').locator('.row-age').hover()
     await expect(pageCard(list, 'Asked Page').locator('.agent-dot')).toContainText(words)
     expect(await drawn(pageCard(list, 'Asked Page').locator('.agent-dot'))).toBe(shape)
-    const inPageCard = await iconFromWords(pageCard(list, 'Asked Page').locator('.agent-dot'))
+    const inPageCard = await iconIn(pageCard(list, 'Asked Page').locator('.agent-dot'), '[role="dialog"]')
     await list.mouse.move(5, 5)
     await expect(pageCard(list, 'Asked Page')).toHaveCount(0)
 

@@ -2886,8 +2886,10 @@ button.thread-card-dismiss {
   overflow-wrap: anywhere;
 }
 
+/* As tall as its cell on one line, so the mark stays put when the words take two. */
 .card-facts .agent-dot {
   align-items: flex-start;
+  margin-block: 1px;
   color: var(--ao-ink);
 }
 
