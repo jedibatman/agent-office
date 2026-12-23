@@ -169,9 +169,10 @@ A comment made on a version just replaced is `on_requested = 0` and never rides 
 
 ### D16. Text Is Marked, Never Guessed
 
-Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
+Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. Text the browser won't select (`user-select: none`, such as a code view's Copy) isn't a selected character, though a range can pass over it. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
 
 - A selection that spans several parts is cut to its first part. So is one that starts in the article and ends in a report's body, or the other way round: it keeps the part in the root it starts in reading order.
+- A triple-click on a line that starts with an unmarked label or tag (an option's cost, a step's name) starts in that label, so it offers nothing. Dragging over the words does, and the item's icons (group 6) are the other way in.
 - Same-named parts of one item (a table's head and body cells, a list of pros) are one text, joined in document order, and offsets count through it.
 - If an item is drawn more than once (a question listed in two plan sections), only its first element counts.
 - A blank text, required or not (`summary: ""`, a section's empty `body`), has nothing to select and isn't a part, on either side.
@@ -278,7 +279,8 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 - Consumes: Group 1's fixture; Group 4's surface.
 - Produces, in `web/src/comment/items.ts`: `type Item`, `itemKey(item)`, `itemsOf(page): ItemInfo[]` with `ItemInfo {key, item, name, parts, live}`.
-- Produces, in `anchor.ts`: `Anchor` with `item?, part?, start?, end?, code?`; `placeOfThread(thread, items, roots, shown): Place`.
+- Produces, in `anchor.ts`: `Anchor` with `item?, part?, start?, end?, code?`; `readTexts(roots): Texts`, which walks each marked text once; `placeOfThread(thread, items, texts, shown): Place`, given those texts so one read serves every thread; `selectionAnchor(texts, items, range)`, giving the anchor, the range and the text of a selection, or null where it offers nothing.
+- Produces, in `web/src/text/Markdown.ts`: `markdownText(text)`, Markdown's text as it is drawn. In `threads.ts`: `CommentsShown.hidden: ReadonlySet<string>`, the comments whose item isn't drawn now.
 - Produces, in `context.ts`: `provideComments`, and `useComments()` returning `{item(item): attrs, part(name): attrs}`, both giving nothing without a provider. They take the item each call, since several components draw items in a loop.
 
 ### Group 6: Icons, Ask and the Keyboard

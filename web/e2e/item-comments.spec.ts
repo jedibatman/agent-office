@@ -262,6 +262,72 @@ test('comment_on_selected_words_on_every_page_type', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('triple_click_before_code_offers_a_comment', async ({ page }) => {
+  test.setTimeout(60_000)
+  // The browser ends such a selection at the first code row, past the code bar's Copy, which can't be selected.
+  const fenced = 'Run it like this.\n\n```sh\nrun --keep a\n```\n'
+  const words = 'Run it like this.'
+  const cases: { type: string; data: unknown; scope: string; anchor: Anchor }[] = [
+    {
+      type: 'blocks',
+      data: { blocks: [{ type: 'text', id: 'how', body: words }, { type: 'code', id: 'cmd', language: 'sh', source: 'run --keep a' }] },
+      scope: '.block[data-type="text"] p',
+      anchor: on({ kind: 'block', id: 'how' }, 'body', words),
+    },
+    {
+      type: 'blocks',
+      data: {
+        blocks: [
+          { type: 'callout', id: 'warn', tone: 'warning', body: words },
+          { type: 'code', id: 'cmd', language: 'sh', title: 'The Command', source: 'run --keep a' },
+        ],
+      },
+      scope: '.callout [data-ao-part="body"] p',
+      anchor: on({ kind: 'block', id: 'warn' }, 'body', words),
+    },
+    {
+      type: 'blocks',
+      data: { blocks: [{ type: 'text', id: 'how', body: fenced }] },
+      scope: '.block[data-type="text"] p',
+      anchor: on({ kind: 'block', id: 'how' }, 'body', words),
+    },
+    {
+      type: 'draft',
+      data: { drafts: [{ id: 'pr', target: 'PR Description', name: 'How to Run', markdown: true, text: fenced }] },
+      scope: '.draft-text p',
+      anchor: on({ kind: 'draft', id: 'pr' }, 'text', words),
+    },
+    {
+      type: 'plan',
+      data: { sections: [{ heading: 'Run It', body: fenced }], questions: [] },
+      scope: '.plan-section p',
+      anchor: on({ kind: 'section', index: 0, heading: 'Run It' }, 'body', words),
+    },
+    { type: 'checks', data: { summary: fenced }, scope: '.summary p', anchor: on({ kind: 'summary' }, 'summary', words) },
+  ]
+  for (const [i, c] of cases.entries()) await publish(svc, `code-${i}`, c.type, `Code ${i}`, c.data)
+  await pair(page, svc, '/')
+  for (const [i, c] of cases.entries()) {
+    await page.goto(`${svc.origin}/pages/code-${i}`)
+    const where = `${c.type} ${c.scope} (${i})`
+    // Drawn whole: the rows are there to end in.
+    await expect(article(page).locator('.code-row').first(), where).toBeVisible()
+    await clickWords(page, article(page).locator(c.scope), words, 3)
+    await expect(commentControl(page), where).toBeVisible()
+    await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+    const box = page.getByRole('form', { name: /^Comment on / })
+    await box.getByRole('textbox', { name: 'Comment' }).fill('Where?')
+    await box.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(marker(page, words), where).toHaveCount(1)
+    expect((await take())[0]?.anchor, where).toEqual(c.anchor)
+    // Drawn on the paragraph alone: the marker stands at its end, not at the code's.
+    const line = await boxOf(article(page).locator(c.scope), words)
+    const mark = await marker(page, words).evaluate((el) => el.getBoundingClientRect().toJSON() as Box)
+    expect(Math.abs(mark.left - line.right), where).toBeLessThanOrEqual(4)
+    expect(Math.abs(mark.top - line.top), where).toBeLessThanOrEqual(12)
+  }
+})
+
 test('selection_across_parts_is_cut_to_the_first', async ({ page }) => {
   await publish(svc, 'cut', 'options', 'Cut', CACHE)
   await pair(page, svc, '/pages/cut')
@@ -386,14 +452,24 @@ test('comments_work_on_locked_and_closed_pages', async ({ page }) => {
   await publish(svc, 'locked', 'options', 'Locked', CACHE)
   await pair(page, svc, '/pages/locked')
   const card = option(page, 'On Disk')
-  await page.getByRole('radio', { name: 'On Disk', exact: true }).check()
+  const radio = page.getByRole('radio', { name: 'On Disk', exact: true })
+  /** The form as submitted: the pick, its tag and the lock. */
+  const formHolds = async () => {
+    await expect(radio).toBeChecked()
+    await expect(radio).toBeDisabled()
+    await expect(card.locator('.tag.submitted')).toHaveText('Submitted')
+    await expect(page.getByRole('radio', { name: 'In Memory', exact: true })).not.toBeChecked()
+  }
+  await radio.check()
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
-  await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).toBeDisabled()
   // Saved, so the page has stopped growing.
   await expect(article(page).locator('.lock-line')).toBeVisible()
+  await formHolds()
   await select(page, card.locator('.cons li'), 'clean-up')
   await send(page, 'Comment on On Disk', 'While locked')
   await expect.poll(() => highlighted(page)).toEqual(['clean-up'])
+  await formHolds()
+  await expect(article(page).locator('.lock-line')).toBeVisible()
 
   await patchState(svc, 'locked', { closed: true })
   await expect(article(page).locator('.tag.closed')).toBeVisible()
@@ -401,6 +477,12 @@ test('comments_work_on_locked_and_closed_pages', async ({ page }) => {
   await send(page, 'Comment on On Disk', 'While closed')
   await expect.poll(() => highlighted(page)).toEqual(['new service', 'clean-up'])
   await expect(markers(page)).toHaveCount(2)
+  await formHolds()
+
+  // Both reached the service: the agent takes them after the Submit.
+  const taken = await take()
+  expect(taken.map((a) => a.kind)).toEqual(['answer', 'comment', 'comment'])
+  expect(taken.slice(1).map((a) => a.anchor)).toEqual([on(DISK, 'cons', 'clean-up', 8), on(DISK, 'pros', 'new service', 3)])
 })
 
 test('comments_in_a_report_and_around_it_show_together', async ({ page }) => {
@@ -429,28 +511,64 @@ test('comment_carries_to_a_version_that_keeps_its_words', async ({ page }) => {
   await publish(svc, 'carry', 'options', 'Carry', CACHE)
   await pair(page, svc, '/pages/carry')
   await expect(option(page, 'On Disk')).toBeVisible()
-  await commentAt(page, 'carry', 1, on(DISK, 'summary', 'restart', 11), 'On the summary')
+  await commentAt(page, 'carry', 1, on(DISK, 'name', 'On Disk'), 'On the name')
   await commentAt(page, 'carry', 1, on(DISK, 'cons', 'clean-up', 8), 'On the con')
-  await expect.poll(() => highlighted(page)).toEqual(['restart', 'clean-up'])
+  await expect.poll(() => highlighted(page)).toEqual(['On Disk', 'clean-up'])
 
-  // Another question comes first now, and the con's words moved along.
+  // The option's summary is rewritten, and it comes last now.
   const [cache] = CACHE.questions
+  const [disk, memory] = cache?.options ?? []
   await publish(svc, 'carry', 'options', 'Carry', {
-    summary: 'Three choices block the plan.',
-    questions: [
-      { id: 'when', title: 'When?', options: [{ id: 'now', name: 'Now' }] },
-      { ...cache, options: [{ ...cache?.options[0], cons: ['It also needs a clean-up job'] }, cache?.options[1]] },
-    ],
+    ...CACHE,
+    questions: [{ ...cache, options: [memory, { ...disk, summary: 'Still there after the power goes.' }] }],
   })
-  await expect(article(page)).toContainText('When?')
-  await expect.poll(() => highlighted(page)).toEqual(['restart', 'clean-up'])
-  for (const quote of ['restart', 'clean-up']) {
+  const card = option(page, 'On Disk')
+  await expect(card).toContainText('Still there after the power goes.')
+  await expect(article(page).locator('.option .option-name')).toHaveText(['In Memory', 'On Disk', 'Other'])
+  await expect.poll(() => highlighted(page)).toEqual(['On Disk', 'clean-up'])
+  // On the option's own words, wherever it stands now.
+  expect(
+    await card.evaluate((el) => [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => el.contains((r as Range).startContainer))),
+  ).toEqual([true, true])
+  for (const quote of ['On Disk', 'clean-up']) {
     await marker(page, quote).focus()
     await page.keyboard.press('Enter')
     await expect(pinnedCard(page)).toContainText('Made on version 1')
     await page.keyboard.press('Escape')
     await expect(pinnedCard(page)).toHaveCount(0)
   }
+})
+
+test('a_highlight_across_rows_leaves_the_pick_labels_unpainted', async ({ page }) => {
+  await publish(svc, 'rows', 'blocks', 'Rows', {
+    blocks: [
+      {
+        type: 'rows',
+        id: 'cases',
+        label: 'Which Cases?',
+        columns: ['Case'],
+        rows: [
+          { id: 'one', cells: ['First case'] },
+          { id: 'two', cells: ['Second case'] },
+        ],
+        choices: ['Keep it', 'Drop it'],
+      },
+    ],
+  })
+  await pair(page, svc, '/pages/rows')
+  const cells = article(page).locator('[data-ao-part="cells"]')
+  await expect(cells.filter({ hasText: 'Second case' })).toHaveCount(1)
+  await select(page, cells.filter({ hasText: 'First case' }), 'First case', {
+    scope: cells.filter({ hasText: 'Second case' }),
+    words: 'Second case',
+  })
+  await send(page, 'Comment on Which Cases?', 'Both?')
+  // The range runs over the first row's picks, and the quote leaves them out.
+  await expect.poll(async () => (await highlighted(page)).join()).toMatch(/^First case[^]*Keep it[^]*Second case$/)
+  expect((await take())[0]?.anchor?.quote).toBe('First caseSecond case')
+  const wash = (scope: Locator) => scope.first().evaluate((el) => getComputedStyle(el, '::highlight(ao-comment)').backgroundColor)
+  expect(await wash(article(page).locator('label', { hasText: 'Keep it' }))).toBe('rgba(0, 0, 0, 0)')
+  expect(await wash(cells.filter({ hasText: 'First case' }))).not.toBe('rgba(0, 0, 0, 0)')
 })
 
 test('comment_with_an_ambiguous_quote_is_outdated', async ({ page }) => {

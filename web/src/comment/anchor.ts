@@ -297,6 +297,16 @@ function selectedPieces(roots: readonly Root[], range: AbstractRange): Piece[] |
   return [...piecesIn(live, report), ...piecesIn(rest, report)]
 }
 
+/**
+ * Whether the browser lets a piece be selected. A range passes over text it
+ * doesn't, such as a code view's Copy when a triple-click ends at the first
+ * row of code, but that text was never part of the selection.
+ */
+function selectable(piece: Piece): boolean {
+  const parent = piece.node.parentElement
+  return !parent || getComputedStyle(parent).userSelect !== 'none'
+}
+
 /** Where `node` starts in a text. */
 function startOf(nodes: readonly Text[], node: Text): number {
   let total = 0
@@ -336,7 +346,7 @@ export interface SelectionAnchor {
 
 /**
  * The anchor of a selection (D16). It is trimmed to its first and last
- * characters that aren't white space, and offered only if both are in marked
+ * selected characters that aren't white space, and offered only if both are in marked
  * text of the page's own `items`, or in a report's body; one that spans
  * several texts is cut to its first. Inside a report's body it is taken as
  * it is, as report comments always were.
@@ -349,9 +359,10 @@ export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], range:
     return anchor && text && !isBlankText(anchor.quote) ? { anchor, range, text } : null
   }
   const pieces = selectedPieces(texts.roots, range) ?? []
-  const inked = pieces.filter((p) => !isBlankText(p.node.data.slice(p.from, p.to)))
-  const first = inked[0]
-  const last = inked[inked.length - 1]
+  // Looked for from each end, so a long selection computes few styles.
+  const inked = (p: Piece) => !isBlankText(p.node.data.slice(p.from, p.to)) && selectable(p)
+  const first = pieces.find(inked)
+  const last = pieces.findLast(inked)
   if (!first || !last) return null
   const infoOf = (t: PartText) => items.find((i) => i.key === t.key)
   const offered = (t: PartText | undefined): t is PartText =>
@@ -364,7 +375,7 @@ export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], range:
   const start = startOf(nodes, first.node) + first.from + selected.search(/\P{White_Space}/u)
   // The last of the selection that is in the text it starts in.
   const own = new Set(nodes)
-  const until = inked.filter((p) => own.has(p.node)).pop() ?? first
+  const until = pieces.findLast((p) => own.has(p.node) && inked(p)) ?? first
   const quote = text.text.slice(start, startOf(nodes, until.node) + until.to).replace(/\p{White_Space}+$/u, '')
   const end = start + quote.length
   const cut = rangeOf(root.node, start, end, nodes)
