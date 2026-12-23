@@ -13,7 +13,9 @@ use std::time::Duration;
 use ao_core::answers::BatchResult;
 use ao_core::assets::{Added, AssetId, MAX_ASSET_BYTES};
 use ao_core::hash_secret;
-use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
+use ao_core::model::{
+    AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, QuietSession, SessionId,
+};
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
 use ao_core::updates::UpdateMode;
@@ -168,6 +170,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/held", get(held))
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
+        .route("/quiet-sessions", get(quiet_sessions))
         .route("/pair-codes", post(pair_codes))
         .route(
             "/assets",
@@ -883,6 +886,31 @@ async fn session_status(
         .map_err(fail)?;
     let waiting = app.waiters.count(status.id.as_str()) > 0;
     Ok(Json(SessionReply { status, waiting }))
+}
+
+#[derive(Serialize)]
+struct QuietReply {
+    sessions: Vec<QuietSession>,
+}
+
+/// The sessions that need a wait and have none connected: `{sessions}`.
+/// Reads only. The waits are counted after the store read, so one that
+/// connects in between takes its session off the list. Logs how many there
+/// are, and nothing about them.
+async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
+    const ROUTE: &str = "quiet_sessions";
+    let mut sessions = app
+        .store
+        .call(|s| s.quiet_candidates(now_ms()))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    sessions.retain(|s| app.waiters.count(s.id.as_str()) == 0);
+    tracing::info!(
+        route = ROUTE,
+        sessions = sessions.len(),
+        "quiet sessions read"
+    );
+    Ok(Json(QuietReply { sessions }))
 }
 
 // ---- Pairing ----

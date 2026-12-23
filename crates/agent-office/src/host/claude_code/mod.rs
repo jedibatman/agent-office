@@ -5,6 +5,7 @@ pub mod env;
 pub mod hook;
 pub mod liveness;
 pub mod plugin;
+pub mod reconnect;
 pub mod resume;
 
 use std::path::{Path, PathBuf};
