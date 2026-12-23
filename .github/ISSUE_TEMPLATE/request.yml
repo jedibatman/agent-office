@@ -1,0 +1,45 @@
+# This file's name and the field ids are fixed: links can open the form with
+# its text fields filled in by id. web/src/repo/issueForms.test.ts pins them,
+# and keeps the areas matching the table in docs/development.md.
+name: Request
+description: Something you'd like Agent Office to do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for the idea. Issues are public, so leave out anything private.
+        The problem matters most: it's fine not to know the answer yet.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The Problem
+      description: What is hard, slow or missing today, and when you run into it.
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What You Want
+      description: What you'd like to happen instead.
+  - type: textarea
+    id: done
+    attributes:
+      label: What Done Looks Like
+      description: How you could tell that it works.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part it's about. A best guess is fine.
+      options:
+        - Browser UI
+        - Service and CLI
+        - Claude Code plugin
+        - Mac app and menu bar
+        - Notifications
+        - Releases and updates
+        - Docs
+        - Not sure
+    validations:
+      required: true

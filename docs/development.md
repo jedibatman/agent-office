@@ -15,6 +15,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
+| `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The Bug Report and Request issue forms, the New Issue page's settings, and the pull request template ([Conventions](#conventions)) |
 | `DESIGN.md` | The visual design system |
 | `docs/` | The guide, operations, development, [architecture](architecture/), roadmap and decisions |
 | `openspec/` | Specs (`openspec/specs/`) and changes (`openspec/changes/`, finished ones in `archive/`) |
@@ -60,7 +61,7 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
 | `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
-| `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
+| `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
 | `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
@@ -91,7 +92,33 @@ The release workflow doesn't run these tests before it publishes, so run them be
 ## Conventions
 
 - **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
-- **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
+- **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes. It is the full list of work and its status; an issue's labels show only that issue's own stage.
+- **Issues.** A bug or request can start as a [GitHub issue](https://github.com/jedibatman/agent-office/issues/new/choose), by anyone, through the Bug Report or Request form. A change doesn't need one.
+  - **Links.** The change that picks an issue up links it in the first paragraph of its proposal's Why. Its pull request says `Closes #<number>`, so the merge closes the issue. A roadmap row marked "Not yet proposed" can link its issue in the OpenSpec Change column.
+  - **Stage.** Whoever moves the work moves the label. If the issue and the roadmap disagree, the roadmap is right.
+
+    | Issue | Means | Set When |
+    |---|---|---|
+    | Open, neither label | Received | It is filed |
+    | `planned` | It has a roadmap row or a proposed change | The row or change is added |
+    | `in progress`, in place of `planned` | Its plan is approved and it is being built | The plan is approved |
+    | Closed | Done, or won't be done | The pull request merges, or the owner closes it |
+
+  - **Agents.** Filing, labelling, commenting on or closing an issue needs the owner's yes. `gh issue create --template` can't use the forms, so pass `--title`, `--body` with each of the form's field labels as a `###` heading over its answer, and `--label bug` or `--label enhancement`.
+  - **Fixed names.** The forms' file names and field ids don't change: a link can open a form with its text fields filled in, such as `issues/new?template=bug.yml&version=0.1.0`.
+  - **Areas.** Both forms offer the areas below, and the table says which specs in [`openspec/specs/`](../openspec/specs/) each covers. A new spec folder needs a place here. `web/src/repo/issueForms.test.ts` fails when the forms, this table and the spec folders don't match.
+
+    | Area | Capabilities |
+    |---|---|
+    | Browser UI | `browser-ui`, `browser-api`, `browser-access`, `live-updates`, `visual-identity` |
+    | Service and CLI | `service-lifecycle`, `cli`, `agent-socket-api`, `page-store`, `answers`, `unattended-reopen` |
+    | Claude Code plugin | `claude-code-plugin`, `session-tracking`, `session-wake` |
+    | Mac app and menu bar | `mac-app`, `status-menu` |
+    | Notifications | `notifications` |
+    | Releases and updates | `release-delivery`, `self-update` |
+    | Docs | None |
+    | Not sure | None |
+
 - **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: never open, search or quote the code, binary or repository of It (itcan.do).
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
 - **Design citations.** A code comment that cites a design decision names its change: `(add-card-layout D5)`, not `(design D5)`.
