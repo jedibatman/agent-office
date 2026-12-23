@@ -2,7 +2,7 @@
 
 ## Why
 
-Reading a page, the owner hits a line they don't understand or want changed, and on most pages there is no way to raise it on the spot. Comments work only on reports. On options, decisions, plan, draft and block pages the only outlets are a note sent with the answer and the message box, and both lose the place ([roadmap](../../../docs/roadmap.md#owner-requests-12102026), Owner Requests of 12/10/2026, item 3). [`add-comment-popover`](../archive/2026-12-17-add-comment-popover/) gave reports the new way to comment. This change takes it to every page type.
+Reading a page, the owner hits a line they don't understand or want changed, and on most pages there is no way to raise it on the spot. Comments work only on reports. On options, decisions, plan, draft and block pages the only outlets are a note sent with the answer and the message box, and both lose the place ([roadmap](../../../../docs/roadmap.md#owner-requests-12102026), Owner Requests of 12/10/2026, item 3). [`add-comment-popover`](../2026-12-17-add-comment-popover/) gave reports the new way to comment. This change takes it to every page type.
 
 **Goal:** on any page, the owner can comment on or ask about an item or the exact words in it. The agent is told what the comment is about. An answer to an Ask shows on the page where the owner is waiting, and the comment stays with its words from version to version while they are still there.
 

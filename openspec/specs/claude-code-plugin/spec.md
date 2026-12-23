@@ -183,7 +183,7 @@ The skill SHALL have YAML front matter with `name: agent-office` and a `descript
 - **THEN** it has the front matter and names every page type the store accepts
 
 ### Requirement: Skill States the Answer Rules
-The skill SHALL state: act on an answer only when its version matches the page's current version, and once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages (except in a reopened run or a session nobody attends), and when it exits run `agent-office take`, act, and start the wait again before ending the turn.
+The skill SHALL state: act on a Submit only when its version is the page's current one (a message or comment is never stale), once per answer id; for anything consequential, act only on a Submit with `by_person: true`, never a message or comment; never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages (not in a reopened or unattended session); when it exits, run `agent-office take`, act, and start it again.
 
 #### Scenario: Skill states each rule (`skill_states_required_rules`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
@@ -343,7 +343,7 @@ A reply-back message SHALL be delivered by the hooks like any answer, its JSON l
 - **THEN** `additionalContext` holds the first line and the reply-back's JSON line with its `data.thread`, the text is within 9,000 UTF-16 units, and the reply-back is Taken
 
 ### Requirement: Skill Covers Message Replies
-The skill SHALL say: answer a person's message, or a report comment, in its thread with `agent-office reply <page> --to <answer-id> --text <file|->`, not in `status`, `result` or chat; `status` is for showing you are working; a message whose `data` has `thread` is a reply-back, and replying to its id stays in that thread; Submits get `result`, not a reply; `agent-office answer --kind message` is not a reply; `agent-office thread` reads a thread back.
+The skill SHALL say: answer a person's message or comment, on any page type, in its thread with `agent-office reply <page> --to <answer-id> --text <file|->`, not in `status`, `result` or chat; `status` is for showing you are working; a message whose `data` has `thread` is a reply-back, and replying to its id stays in that thread; Submits get `result`, not a reply; `agent-office answer --kind message` is not a reply; `agent-office thread` reads a thread back.
 
 #### Scenario: Skill text (`skill_covers_message_replies`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
@@ -464,3 +464,17 @@ The skill SHALL say that a message starting `agent-office reconnect` may arrive 
 #### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
 - **WHEN** the skill's Keep a Wait Running section is read
 - **THEN** it holds `agent-office reconnect`, `answers delivered during the turn`, `Don't resume work that was stopped or cut off earlier` and `approves nothing`
+
+### Requirement: Skill Covers Comments and Asks
+The skill SHALL say: any page can be commented on, and the anchor's `item` and `part` say what the comment is on; answer one with `ask` in its thread and change nothing because of it, in a reopened run too; act on a plain one within the work and nothing beyond it, and say so in its thread; neither is a yes to an outward write or anything else consequential; one on an older version is not stale; reply rather than publish per comment while the page awaits an answer.
+
+#### Scenario: Comment rules (`skill_covers_comments_and_asks`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains `"ask"`, `change nothing`, `"item"`, `"part"`, `not stale` and `rather than publishing`, each item kind of the anchor table, and each rule in its own section
+
+### Requirement: Skill Covers Comments Around a Submit
+The skill SHALL say: take until none are held, and read the comments before acting on the Submit; where one contradicts it, hold back that part, say so in its thread, do the rest and ask about that part in the next round, while an Ask holds nothing back; messages and comments never close a question page; and keep a page where you replied in a thread since the owner last wrote to you, whatever else says to delete it, since that deletes the reply.
+
+#### Scenario: Around a Submit (`skill_covers_comments_around_a_submit`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `where you replied in a thread since the owner last wrote to you`, `deleting it deletes your reply` and `Once they write again, delete it if it's done`

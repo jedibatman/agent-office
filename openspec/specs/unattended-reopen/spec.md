@@ -44,7 +44,7 @@ A page SHALL be eligible for unattended reopen only while its current version wa
 - **THEN** it reads `unattended_requested: false` and its answers never start a run
 
 ### Requirement: What Can Start a Run
-A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer was made on a version that was current and requested at that moment, by a person, after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook. No run SHALL start while an update install holds new runs (see `self-update`); a candidate held back by it SHALL be looked at again once the hold clears.
+A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer was made by a person on a version then current and requested, after the setting's `on_ms` and the page's last Stop. One riding along ("Comments That Ride Along") SHALL start none. The setting SHALL be on, and the session SHALL have reported a hook. No run SHALL start while an update install holds new runs (see `self-update`); one held back SHALL be looked at again after.
 
 #### Scenario: Agent-made answer (`agent_made_answer_never_starts_a_run`)
 - **WHEN** an agent-made answer is held on an eligible page of a closed session with the setting on
@@ -105,7 +105,7 @@ The agent-host binding SHALL build, and the runner SHALL execute, `claude --resu
 - **THEN** the argv is exactly the command above, the folder is the session's, `PATH` is the session's recorded one, and `CLAUDE_CONFIG_DIR` is set for a non-default config dir
 
 ### Requirement: Run Input
-A run SHALL claim up to 8 answers and write to stdin: the fixed note; the cut-off note when the session's previous run, not counting a `failed` one that never spawned, ended `failed`, `timed-out`, `stopped` or `service-restarted`; a blank line; then M3's delivery text. Left-out answers SHALL be released and the run SHALL list only those it gave. If none fit together, it SHALL give the first that fits alone; if none fits, it SHALL end `failed` without spawning.
+A run SHALL claim up to 8 answers and write to stdin: the fixed note; the cut-off note when the session's previous run, not counting a `failed` one that never spawned, ended `failed`, `timed-out`, `stopped` or `service-restarted`; a blank line; then M3's delivery text. Left-out answers SHALL be released and the run SHALL list only those it gave. If none fit together, it SHALL give the first of its lead that fits alone; if none of its lead fits, it SHALL end `failed` without spawning.
 
 #### Scenario: Note and answers (`run_input_has_note_then_answers`)
 - **WHEN** a run starts for 2 eligible answers
@@ -297,3 +297,55 @@ Before a run the runner SHALL ask the agent-host binding whether the session is 
 #### Scenario: No transcript (`missing_transcript_means_no_run`)
 - **WHEN** no transcript file exists for the session
 - **THEN** no run starts
+
+### Requirement: Comments That Ride Along
+A plain comment (one without `ask`), and a message whose thread is a plain comment, SHALL start no run while their page is Waiting on You, and MAY start one once it isn't (owner decision, 12/23/2026). An Ask, a reply-back in an Ask's thread, and any other message MAY start a run whatever the page waits on. Every one of them SHALL still pass the eligibility predicate, and a run or its hooks MAY claim any that do.
+
+#### Scenario: Reading a question page (`plain_comment_rides_until_the_page_stops_waiting`)
+- **WHEN** a person makes a plain comment on an eligible options page that is Waiting on You, and then submits it
+- **THEN** no run is a candidate after the comment, and after the Submit one run claims both
+
+#### Scenario: An Ask starts one (`ask_starts_a_run_while_the_page_waits`)
+- **WHEN** a person makes an Ask on that waiting page, and in another session a person replies back in a plain comment's thread and then in an Ask's thread
+- **THEN** the Ask makes its session a candidate, the reply-back in the plain thread doesn't, and the one in the Ask's thread does
+
+#### Scenario: Pages that never wait (`plain_comment_starts_a_run_on_a_report_or_closed_page`)
+- **WHEN** a plain comment is held on an eligible report, and another on an eligible plan page the agent then closes
+- **THEN** each session is a candidate, the second from the moment its page closes
+
+### Requirement: The Run's Note Covers Asks
+The fixed note a run writes to stdin SHALL say to answer a comment with `ask` in its thread, with `agent-office reply`, and to change nothing because of it; and that only a Submit is a yes to anything consequential, while a message or comment never is and never closes a page that waits for its Submit. So both rules hold in a conversation that has an older copy of the skill.
+
+#### Scenario: Note (`run_note_says_an_ask_changes_nothing`)
+- **WHEN** a run starts for an Ask
+- **THEN** the note on stdin contains `"ask": true`, `agent-office reply` and `change nothing`
+
+#### Scenario: Only a Submit (`run_note_says_only_a_submit_is_a_yes`)
+- **WHEN** a test reads the note
+- **THEN** it says that only a Submit is a yes to anything consequential, that a message or comment never is and never closes a page that still waits, and that outside writes wait for the owner even after a Submit
+
+### Requirement: A Run Says When More Are Held
+When a run claimed 8 answers, so more may be waiting, or left some out for not fitting, the text on its stdin SHALL end with the line the hooks use, saying more answers are held. Where one answer is given alone and fits only without the line, the line SHALL be dropped.
+
+#### Scenario: More are held (`run_says_when_more_answers_are_held`)
+- **WHEN** 9 eligible answers are held, and one run takes 8 and the next the last
+- **THEN** the first run's stdin ends with the line, and the second's has none
+
+#### Scenario: Left out for not fitting (`run_given_one_answer_alone_says_the_others_are_held`)
+- **WHEN** two answers are held, one too long to show, and the other fits the text beside the line
+- **THEN** the run gives that one, followed by the line
+
+#### Scenario: Fits only without the line (`run_drops_the_held_line_when_one_answer_fits_only_without_it`)
+- **WHEN** two answers are held, one too long to show, and the other fits the text only without the line
+- **THEN** the run gives that one, with no line
+
+### Requirement: Submits and Asks Are Claimed First
+Opening a run SHALL claim, within the limit of 8, first the answers that aren't plain comments or messages in a plain comment's thread, then those of these that may start a run, then the ones riding along, each group in delivery order, and SHALL open none without an answer that may start one. The first group present is the run's lead. If the run's text can hold none of its lead, the run SHALL give the others back before it ends `failed`, so no failure counts against them.
+
+#### Scenario: Older comments don't crowd out a Submit (`open_run_claims_starters_before_riders`)
+- **WHEN** a person makes 9 plain comments on a waiting page and then submits it
+- **THEN** the run claims the Submit and the first 7 comments, the Submit first, and 2 comments stay Held
+
+#### Scenario: A Submit too long to show (`riders_take_no_failure_for_a_starter_too_long_to_show`)
+- **WHEN** a plain comment rides with a Submit too long for the text, through three runs
+- **THEN** the Submit is SetAside with reason `unattended runs failed 3 times`, and the comment is Held with no failed run listing it
