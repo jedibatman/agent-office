@@ -62,27 +62,27 @@ If the socket path would be longer than macOS allows (103 bytes plus the termina
 - **THEN** the service fails with `SocketPathTooLong{len, max: 103}`
 
 ### Requirement: Single Writer Store
-The service SHALL own the only SQLite connection, in WAL mode with a busy timeout of 5000 ms, with all store calls on one dedicated thread. Opening SHALL create the schema at version 10, upgrade a version-1 to version-9 database in place, and be idempotent. Times SHALL be stored as integer milliseconds, UTC.
+The service SHALL own the only SQLite connection, in WAL mode with a busy timeout of 5000 ms, with all store calls on one dedicated thread. Opening SHALL create the schema at version 11, upgrade a version-1 to version-10 database in place, and be idempotent. Times SHALL be stored as integer milliseconds, UTC.
 
 #### Scenario: Schema created (`open_creates_schema_v1`)
 - **WHEN** the database is opened on an empty home
-- **THEN** every table exists, including `deleted_pages`, `unattended_setting`, `replies`, `update_setting` and `update_state`, `sessions` has the `records_dir`, `turn`, `last_hook_ms`, `path_env` and `host_ref` columns, `runs` has `pid`, `pages` has `pinned_ms` and `updated_ms` and no `confirmed_version` or `confirmed_ms`, and the schema version is 10 (the test keeps its M1 name)
+- **THEN** every table exists, including `deleted_pages`, `unattended_setting`, `replies`, `update_setting`, `update_state`, `assets` and `page_version_assets`, `sessions` has the `records_dir`, `turn`, `last_hook_ms`, `path_env` and `host_ref` columns, `runs` has `pid`, `pages` has `pinned_ms` and `updated_ms` and no `confirmed_version` or `confirmed_ms`, and the schema version is 11 (the test keeps its M1 name)
 
 #### Scenario: Upgrade from version 1 (`migration_0002_adds_turn_columns`)
 - **WHEN** a version-1 database holding a session row is opened
-- **THEN** the schema version is 10 and that row reads `turn = 'idle'` with `last_hook_ms` NULL
+- **THEN** the schema version is 11 and that row reads `turn = 'idle'` with `last_hook_ms` NULL
 
 #### Scenario: Upgrade from version 2 (`migration_0003_adds_deleted_pages`)
 - **WHEN** a version-2 database holding a page is opened
-- **THEN** the schema version is 10, `deleted_pages` exists and is empty, and the page reads back unchanged
+- **THEN** the schema version is 11, `deleted_pages` exists and is empty, and the page reads back unchanged
 
 #### Scenario: Upgrade from version 3 (`migration_0004_adds_unattended_setting`)
 - **WHEN** a version-3 database holding a page with an unattended request and a closed run is opened
-- **THEN** the schema version is 10, the setting reads off, the page and run read back unchanged apart from the dropped confirmation columns and the page's cleared unattended request, and the run's `pid` is NULL
+- **THEN** the schema version is 11, the setting reads off, the page and run read back unchanged apart from the dropped confirmation columns and the page's cleared unattended request, and the run's `pid` is NULL
 
 #### Scenario: Upgrade from version 4 (`migration_0005_adds_list_fields`)
 - **WHEN** a version-4 database holding a page at version 2, whose version 2 was published at 7000, is opened
-- **THEN** the schema version is 10, the page reads `pinned_ms` NULL and `updated_ms` 7000, and it reads back otherwise unchanged
+- **THEN** the schema version is 11, the page reads `pinned_ms` NULL and `updated_ms` 7000, and it reads back otherwise unchanged
 
 #### Scenario: WAL and busy timeout (`open_uses_wal_and_busy_timeout`)
 - **WHEN** the database is opened
@@ -163,7 +163,7 @@ A table-rebuild migration SHALL run only after every earlier pending migration h
 
 #### Scenario: Every row survives (`migration_0006_keeps_every_row_and_accepts_blocks`)
 - **WHEN** a version-5 database holding pages of every type with several versions, state, answers in every status, a pin, an unattended request, a run and a deleted page is opened
-- **THEN** the schema version is 10, every row of every table reads back unchanged with `pages` columns in the same order and constraints, `pages_by_session` exists, `PRAGMA foreign_key_check` is empty, `PRAGMA foreign_keys` reads 1 on the returned connection, and a `pages` row of type `blocks` can be inserted
+- **THEN** the schema version is 11, every row of every table reads back unchanged with `pages` columns in the same order and constraints, `pages_by_session` exists, `PRAGMA foreign_key_check` is empty, `PRAGMA foreign_keys` reads 1 on the returned connection, and a `pages` row of type `blocks` can be inserted
 
 #### Scenario: A violation aborts the rebuild (`migration_rebuild_aborts_on_foreign_key_violation`)
 - **WHEN** a version-5 database holding an answer whose page row is missing (inserted with foreign keys off) is opened
@@ -175,7 +175,7 @@ A table-rebuild migration SHALL run only after every earlier pending migration h
 
 #### Scenario: Racing openers (`racing_openers_apply_0006_once`)
 - **WHEN** two threads open the same version-5 database at once
-- **THEN** both succeed, the schema version is 10, `pages` holds each row once, one `.pre-v6` backup exists, and no temporary backup file is left
+- **THEN** both succeed, the schema version is 11, `pages` holds each row once, one `.pre-v6` backup exists, and no temporary backup file is left
 
 ### Requirement: Backup Before Schema 6
 Before applying migration `0006` to an existing database (version 1 to 5), `open` SHALL write a consistent copy, outside any migration transaction, with `VACUUM INTO` a uniquely named temporary file beside the database, then hard-link it to `agent-office.sqlite.pre-v6` and remove the temporary file. An existing `.pre-v6` file SHALL be kept, never overwritten. A new database and one already at version 6 SHALL get no backup.
@@ -186,7 +186,7 @@ Before applying migration `0006` to an existing database (version 1 to 5), `open
 
 #### Scenario: Existing backup kept (`existing_backup_is_kept_and_startup_continues`)
 - **WHEN** a `.pre-v6` file is already beside a version-5 database that is opened
-- **THEN** opening succeeds at version 10 and the file's bytes are unchanged
+- **THEN** opening succeeds at version 11 and the file's bytes are unchanged
 
 #### Scenario: No backup for a new database (`new_database_gets_no_backup`)
 - **WHEN** a database is created on an empty home
@@ -219,14 +219,14 @@ Migration 8 SHALL add the `replies` table and its indexes as a plain migration, 
 
 #### Scenario: Replies table added (`migration_adds_replies_table`)
 - **WHEN** a database at the version before migration 8 (version 7), holding a page and a message, is opened
-- **THEN** the schema version is 10, every earlier row reads back unchanged, `replies` exists with its columns, its unique client id per page, both indexes and its foreign keys to `pages` and `answers`, `PRAGMA foreign_key_check` is empty, and no `.pre-v8` file exists
+- **THEN** the schema version is 11, every earlier row reads back unchanged, `replies` exists with its columns, its unique client id per page, both indexes and its foreign keys to `pages` and `answers`, `PRAGMA foreign_key_check` is empty, and no `.pre-v8` file exists
 
 ### Requirement: Update Tables Migration
 Migration 9 SHALL add the `update_setting` and `update_state` tables, each holding one row, as a plain migration, in the same transaction as any other pending plain migration, with no table rebuild and no backup file. Every existing row SHALL read back unchanged. The number is the migration's position in the list, so it is fixed when the change merges (AGENTS.md, Migration Numbers).
 
 #### Scenario: Update tables added (`migration_0009_adds_update_tables`)
 - **WHEN** a database at version 8, holding a page and a reply, is opened
-- **THEN** the schema version is 10, every earlier row reads back unchanged, `update_setting` holds one row with mode `notify` and a NULL channel, `update_state` holds one row with `installing_json` NULL, `PRAGMA foreign_key_check` is empty, and no `.pre-v9` file exists
+- **THEN** the schema version is 11, every earlier row reads back unchanged, `update_setting` holds one row with mode `notify` and a NULL channel, `update_state` holds one row with `installing_json` NULL, `PRAGMA foreign_key_check` is empty, and no `.pre-v9` file exists
 
 ### Requirement: Menu LaunchAgent Contents
 `launchd::render_menu_plist` SHALL describe the job `local.agent-office.menu` running `~/Applications/Agent Office.app/Contents/MacOS/Agent Office menu` with `RunAtLoad`, `KeepAlive` `{SuccessfulExit: false}`, `ThrottleInterval` 10, `LimitLoadToSessionType` `Aqua`, `ProcessType` `Interactive`, `AGENT_OFFICE_HOME` set to the home, and stdout and stderr going to `menu.log` in the logs folder.
@@ -286,4 +286,11 @@ Migration 10 SHALL add the nullable text column `host_ref` to `sessions` as a pl
 
 #### Scenario: Column added (`migration_10_adds_host_ref_and_keeps_rows`)
 - **WHEN** a database at version 9, holding sessions, a page and an answer, is opened
-- **THEN** the schema version is 10, every earlier row reads back unchanged, every session's `host_ref` is NULL, `PRAGMA foreign_key_check` is empty, and no `.pre-v10` file exists
+- **THEN** the schema version is 11, every earlier row reads back unchanged, every session's `host_ref` is NULL, `PRAGMA foreign_key_check` is empty, and no `.pre-v10` file exists
+
+### Requirement: Asset Tables Migration
+Migration 11 SHALL add the `assets` table (one row per stored image) and the `page_version_assets` table (which kept version uses which image, with foreign keys to `page_versions` and `assets`) with an index by image, as a plain migration run with any other pending plain one, with no rebuild and no backup file. Every existing row SHALL read back unchanged. The number is the migration's place in the list, fixed when the change merges (AGENTS.md, Migration Numbers).
+
+#### Scenario: Asset tables added (`migration_0011_adds_asset_tables`)
+- **WHEN** a database at version 10, holding a page with two versions, a reply and the update rows, is opened
+- **THEN** the schema version is 11, every earlier row reads back unchanged, `assets` and `page_version_assets` exist empty with their checks, keys and index, `PRAGMA foreign_key_check` is empty, and no `.pre-v11` file exists

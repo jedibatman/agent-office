@@ -485,3 +485,33 @@ A control that opens the Claude desktop session owning a page.
 | D8 | One Launcher (Planning, 12/21/2026) |
 | D9 | After a Clear, the Control Opens the Same Desktop Session (Planning, Shown to the Owner 12/21/2026) |
 | D10 | Words and Behaviour (Planning, 12/21/2026) |
+
+### [`add-option-mockups`](../../openspec/changes/archive/2026-12-22-add-option-mockups/design.md)
+
+Images that agents attach to options, asks and an image block, stored by content and compared in a full-size view.
+
+| Number | Decision |
+|---|---|
+| D1 | Images Now, a Locked Frame Later (Owner, 12/17/2026) |
+| D2 | Three Attach Points (Owner, 12/17/2026) |
+| D3 | Compare in Place, Enlarge to Step and Pick (Owner, 12/17/2026) |
+| D4 | Up to Four Labelled Frames (Owner, 12/17/2026) |
+| D5 | Limits and Retention (Owner, 12/17/2026) |
+| D6 | Before Comments Everywhere; Anchors Skip Images (Owner, 12/17/2026) |
+| D7 | Pixels on a Canvas; If the Spike Fails, Stop and Ask (Owner, 12/17/2026) |
+| D8 | One Store of Images by Content, Uses per Kept Version (Planning, 12/17/2026) |
+| D9 | The Frame Shape (Planning, 12/17/2026) |
+| D10 | Upload Before Publish: `POST /assets` and `agent-office asset add` (Planning, 12/17/2026) |
+| D11 | Publish Checks References, Budget and Orphans in Its Own Transaction (Planning, 12/17/2026) |
+| D12 | Sniffing by Hand, No New Crate (Planning, 12/17/2026) |
+| D13 | No Cap on Pending Uploads (Owner, 12/17/2026) |
+| D14 | Delete and Prune Remove Unused Images at Once (Owner, 12/17/2026) |
+| D15 | Migration 11 (Planning, 12/17/2026; Renumbered 12/22/2026) |
+| D16 | The Serve Route Is Page-Scoped and `no-store` (Planning, 12/17/2026) |
+| D17 | Fetch Once, Decode at Drawn Size, Release on Leave (Planning, 12/17/2026) |
+| D18 | The Full-Size View (Planning, 12/17/2026) |
+| D19 | The Thumbnail Is the Button (Planning, 12/17/2026) |
+| D20 | Previews Draw an Icon (Owner D5; Details by Planning, 12/17/2026) |
+| D21 | The Skill (Owner Need, 12/17/2026) |
+| D22 | Docs (12/17/2026) |
+| D23 | One Change, Groups Reviewed One by One, T3 Branch (Planning, 12/17/2026) |
