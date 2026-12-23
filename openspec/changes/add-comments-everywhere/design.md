@@ -378,6 +378,8 @@ Rechecked 12/23/2026 after approval: `fix-narrow-nav` is built but not merged. T
 
 Task 0.1 checks again before any code, and the last group again before the pull request.
 
+Last check, 12/23/2026, before the branch review: `origin/main` is `ec545267`, already in this branch, and no pull request is open. `add-listening-display` is still a plan.
+
 ## Assumptions
 
 - The owner reads pages in a Chromium browser, as `add-comment-popover` assumed (`getComposedRanges`, CSS highlights).
@@ -404,6 +406,8 @@ None. The owner approved the plan on 12/23/2026 and answered its one question: c
 The plan page stayed under 200 ms in every run. The 300-block page went over in 2 of 14 runs on each build (group 5 at 226 and 285 ms, group 6 at 201 and 211 ms), so the load is the likelier cause there. The +11 ms is real: about 0.04 ms an item, for the 600 buttons themselves. Two savings are in it: each verb's drawing is made once and copied, and hidden drawings aren't laid out. Leaving the drawings out altogether saved nothing more. Three more pairs on the 300-block page, measured in review at a load of 8 to 10, gave p95s of 107, 118 and 110 ms for group 5 and 119, 119 and 128 ms for group 6.
 
 12/23/2026, at group 8 (`87510d08`): `delete_page_from_header_with_confirm` failed once in the full browser run, the deleted page still in the list after 5 s. Repeated 30 at a time under load, alternating builds, it failed 10 of 120 times on `main` (`ec545267`) and 9 of 120 here, always at that same check. So it predates this change, which doesn't touch `live.ts`. It is left for its own fix.
+
+12/23/2026, at `c1ef0362`, groups 1 to 10 built: every Acceptance command passes in one run, with no reruns. Rust 980 passed and 3 ignored; web unit 494 passed; browser 482 passed; page load p95 94 ms.
 
 ## Review Record
 

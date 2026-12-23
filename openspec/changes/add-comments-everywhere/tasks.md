@@ -163,8 +163,8 @@ Review tier: T2 (the skill tells agents what a comment authorises).
 
 Review tier: T0 (integration checks; no new behaviour).
 
-- [ ] 11.1 Run every Acceptance command and record the date, commit and counts in `design.md` under Baseline.
-- [ ] 11.2 Fetch; if `origin/main` moved, merge it with one merge commit and run the Acceptance commands again; record it under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+- [x] 11.1 Run every Acceptance command and record the date, commit and counts in `design.md` under Baseline.
+- [x] 11.2 Fetch; if `origin/main` moved, merge it with one merge commit and run the Acceptance commands again; record it under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
 
 ## Acceptance
 
