@@ -71,19 +71,22 @@ Review tier: T2 (marks across every page type, and which words a comment lands o
 
 Review tier: T2 (controls inside every form, focus rules).
 
-- [ ] 6.1 Write the failing tests.
+- [x] 6.1 Write the failing tests.
   - `web/src/comment/roving.test.ts`: `roving_moves_between_items_and_verbs`.
   - `web/src/answer/firstControl.test.ts`: `item_icons_never_take_change_answer_focus`.
   - `web/e2e/item-comments.spec.ts`: `item_icons_show_for_the_innermost_item`, `comment_on_a_whole_item`, `item_icons_always_show_on_touch`, `item_icons_never_pick_the_option`, `ask_sends_a_comment_that_wants_an_answer`, `item_icons_take_one_tab_stop_per_question`, `whole_item_comment_works_from_keyboard`, `tab_from_a_form_selection_reaches_comment`.
   - `web/e2e/comments.spec.ts`: `thread_card_offers_reply_before_the_agent_replies` replaces `thread_card_offers_no_reply_before_the_agent_replies`; `comment_control_sits_at_the_selection_end` checks both icons.
+  - `web/src/comment/ThreadCard.test.ts`: `reply_shows_once_your_comment_is_stored` replaces `reply_shows_only_after_an_agent_reply`.
+  - `web/src/icons/Icon.test.ts`: `every_mapped_icon_exists` lists Ask's icon.
+  - `web/e2e/pages.spec.ts`: `agent_html_in_fields_renders_as_text` allows the item icons' own SVGs and counts them exactly on every page it opens.
   - `design_md_covers_comments` and tests that find Comment by its printed word use its accessible name.
 
   Expect FAIL.
-- [ ] 6.2 New `web/src/comment/CommentTools.vue` and `roving.ts` (D3, D21), placed in the components of 5.3 with room kept in each head (an item without one, such as the summary or a text block, has them over its corner, its text no narrower: `laptop_layout_unchanged` passes unchanged), one shared tooltip for them all; `web/src/pages/OptionCard.vue`'s `pickCard` leaves them alone, and their margin is the toolbar's own padding; `web/src/answer/firstControl.ts` skips them; `web/src/icons/map.ts` gains Ask. Buttons named after options now exist, so locators such as `{ name: 'More' }` in `web/e2e/{blocks,mockups,a11y}.spec.ts` may match two: those gain `exact: true` and nothing else changes in them. Test: the icon and keyboard tests pass.
-- [ ] 6.3 `CommentControl.vue` (two icons), `CommentBox.vue` (the Ask heading, name and line), `ThreadCard.vue` (Ask tag, Reply once a comment you made is stored: `web/src/comment/ThreadCard.test.ts` gains `no_reply_on_an_agents_comment`), `CommentIndex.vue` (Ask tag), `threads.ts` (`ask`), `CommentSurface.vue` (`start`, focus back to the icon). Test: the rest of 6.1 passes.
-- [ ] 6.4 Measure a 300-block page's load against group 5's commit, and record both p95s in `design.md`. Test: `page_load_p95_under_200ms` passes, and the 300-block page stays under 200 ms.
-- [ ] 6.5 Docs. `DESIGN.md` (item icons, the two-icon control, Ask, the Icons section), `docs/guide.md` (icons, Ask, the keyboard), `docs/architecture/README.md` (the Known Gap on caret browsing goes). Test: the design checks pass.
-- [ ] 6.6 Run the web checks; commit "Comment on or ask about a whole item".
+- [x] 6.2 New `web/src/comment/CommentTools.vue` and `roving.ts` (D3, D21), placed in the components of 5.3 with room kept in each head (an item without one, such as the summary or a text block, has them over its corner, its text no narrower: `laptop_layout_unchanged` passes unchanged), one shared tooltip for them all; `web/src/pages/OptionCard.vue`'s `pickCard` leaves them alone, and their margin is the toolbar's own padding; `web/src/answer/firstControl.ts` skips them; `web/src/icons/map.ts` gains Ask. Buttons named after options now exist, so locators such as `{ name: 'More' }` in `web/e2e/{blocks,mockups,a11y}.spec.ts` may match two: those gain `exact: true` and nothing else changes in them. Test: the icon and keyboard tests pass.
+- [x] 6.3 `CommentControl.vue` (two icons), `CommentBox.vue` (the Ask heading, name and line), `ThreadCard.vue` (Ask tag, Reply once a comment you made is stored: `web/src/comment/ThreadCard.test.ts` gains `no_reply_on_an_agents_comment`), `CommentIndex.vue` (Ask tag), `threads.ts` (`ask`), `CommentSurface.vue` (`start`, focus back to the icon). Test: the rest of 6.1 passes.
+- [x] 6.4 Measure a 300-block page's load against group 5's commit, and record both p95s in `design.md`. Test: `page_load_p95_under_200ms` passes, and the 300-block page stays under 200 ms.
+- [x] 6.5 Docs. `DESIGN.md` (item icons, the two-icon control, Ask, the Icons section), `docs/guide.md` (icons, Ask, the keyboard), `docs/architecture/README.md` (the Known Gap on caret browsing goes). Test: the design checks pass.
+- [x] 6.6 Run the web checks; commit "Comment on or ask about a whole item".
 
 ## 7. Item Markers and the List
 

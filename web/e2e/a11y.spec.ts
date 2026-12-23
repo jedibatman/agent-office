@@ -669,7 +669,7 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
     await check(page, at('a blocks page'))
 
     // Open the group and press Submit: the invalid state is checked too.
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Deep' })).toHaveAccessibleDescription('Inside.')
     await page.getByRole('spinbutton', { name: 'Count' }).fill('50')
     await page.getByRole('button', { name: 'Submit Decisions' }).click()

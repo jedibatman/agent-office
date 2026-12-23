@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { nameOf, resultInfo } from '../comment/items'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
 import type { ResultBlock } from './shapes'
@@ -23,6 +25,7 @@ function tone(outcome: string): string | undefined {
 
 <template>
   <section class="card result" v-bind="comments.item({ kind: 'result' })">
+    <CommentTools v-if="comments.on" :item="{ kind: 'result' }" :name="nameOf(result.heading, () => resultInfo(result))" />
     <h2 v-bind="comments.part('heading')">{{ result.heading }}</h2>
     <Markdown :text="result.text" v-bind="comments.part('text')" />
     <ul v-if="result.rows.length > 0" class="result-rows" role="list">

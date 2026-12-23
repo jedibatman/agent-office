@@ -15,7 +15,8 @@ import { chipQuote, threadDomId } from './threads'
 // "Outdated" for one that sits nowhere on it, or "Not shown now" for one
 // whose item isn't drawn (add-comments-everywhere D5, D17). An
 // unseen reply is said in words too (", new reply", as the marker's name
-// says it). A comment the outbox gave up on has Dismiss, named for its quote
+// says it). An Ask's row has the Ask tag before its state
+// (add-comments-everywhere D2). A comment the outbox gave up on has Dismiss, named for its quote
 // as Show is. Each row
 // is the thread's place on the page for the reply pill: it carries
 // `data-comment-thread`, which the page's observer watches, and the thread's
@@ -70,6 +71,7 @@ function show(t: CommentThread, e: MouseEvent): void {
       <span class="comment-index-quote" :title="t.anchor.quote">{{ t.anchor.quote }}</span>
       <span class="comment-index-text">{{ t.entries[0]?.text }}</span>
       <span class="comment-index-status">
+        <span v-if="t.ask" class="tag ask">Ask</span>
         <span class="comment-index-state" :class="{ unseen: unseen.has(t.id), awaiting: t.awaiting }">
           <span v-if="unseen.has(t.id)" class="comment-dot"></span>
           <Icon v-else-if="t.awaiting" name="awaiting-reply" />

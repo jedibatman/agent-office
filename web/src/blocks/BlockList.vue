@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
-import { blockItem } from '../comment/items'
+import { type Item, blockItem, blockName } from '../comment/items'
 import MarkTag from '../pages/MarkTag.vue'
 import type { Block } from '../pages/shapes'
 import CalloutBlock from './CalloutBlock.vue'
@@ -29,8 +30,14 @@ const ctx = useBlocks()
 const comments = useComments()
 
 const pathOf = (index: number) => (props.path === '' ? `${index}` : `${props.path}-${index}`)
+const steps = (index: number) => pathOf(index).split('-').map(Number)
 /** Marks a block's element as its item (add-comments-everywhere D11). */
-const itemMark = (block: Block, index: number) => comments.item(blockItem(block, pathOf(index).split('-').map(Number)))
+const itemMark = (block: Block, index: number) => comments.item(blockItem(block, steps(index)))
+/** What a block's icons are for, one or none, for the template to loop over: none for a block that is no item. */
+function toolsOf(block: Block, index: number): { item: Item; name: string }[] {
+  const name = comments.on ? blockName(block, steps(index)) : undefined
+  return name === undefined ? [] : [{ item: blockItem(block, steps(index)), name }]
+}
 const shown = (block: Block) =>
   !block.showIf || showIfHolds(block.showIf, ctx.work.value.values, ctx.work.value.other, ctx.visible.value)
 const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, props.parentKey, index)]
@@ -39,6 +46,7 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
 <template>
   <template v-for="(block, i) in blocks" :key="blockKey(block, parentKey, i)">
     <div v-if="shown(block)" :id="ctx.id(pathOf(i))" class="block" :data-type="block.type" v-bind="itemMark(block, i)">
+      <CommentTools v-for="t in toolsOf(block, i)" :key="t.name" :item="t.item" :name="t.name" />
       <GroupBlock
         v-if="block.type === 'group'"
         :block="block"

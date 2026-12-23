@@ -19,7 +19,7 @@ import {
   planData,
   questionState,
 } from '../pages/defaults'
-import type { Block, Cell, Question, QuestionOption } from '../pages/shapes'
+import type { Ask, Block, BlockInput, Cell, Draft, Question, QuestionOption, ResultBlock, Section, Step } from '../pages/shapes'
 import { markdownText } from '../text/Markdown'
 import type { PageWithAnswers } from '../types'
 
@@ -51,6 +51,8 @@ export interface ItemInfo {
 
 /** Longest step id a comment may name, in characters; the service refuses a longer one. */
 const MAX_STEP_ID_CHARS = 200
+/** Whether a comment may name this step. */
+export const isStepId = (id: string) => id !== '' && Array.from(id).length <= MAX_STEP_ID_CHARS
 /** How much of a text stands in for a missing name, and how much of a real name is quoted (D11), in characters. */
 const STAND_IN_CHARS = 80
 const NAME_CHARS = 500
@@ -112,6 +114,15 @@ export function blockItem(block: Block, path: number[]): Item {
   return block.id !== undefined ? { kind: 'block', id: block.id } : { kind: 'block', type: block.type, path }
 }
 
+/** An item's own name as comments quote it; undefined when it has none. */
+const ownName = (name: string | undefined) => (name === undefined || isBlankText(name) ? undefined : cut(name, NAME_CHARS))
+
+/**
+ * An item's name for its icons, the same as `ItemInfo.name`: `info`, which
+ * reads all its texts, is asked only when it has no name of its own.
+ */
+export const nameOf = (name: string | undefined, info: () => ItemInfo | undefined): string => ownName(name) ?? info()?.name ?? ''
+
 /** An item from its texts, the blank ones dropped; `name` is its own name, if it has one. */
 function info(item: Item, name: string | undefined, texts: Record<string, string | undefined>): ItemInfo {
   const parts: Record<string, string> = {}
@@ -120,7 +131,7 @@ function info(item: Item, name: string | undefined, texts: Record<string, string
   return {
     key: itemKey(item),
     item,
-    name: name !== undefined && !isBlankText(name) ? cut(name, NAME_CHARS) : cut(standIn.replace(EDGES, ''), STAND_IN_CHARS),
+    name: ownName(name) ?? cut(standIn.replace(EDGES, ''), STAND_IN_CHARS),
     parts,
     live: item.kind === 'step' || item.kind === 'result',
   }
@@ -129,20 +140,46 @@ function info(item: Item, name: string | undefined, texts: Record<string, string
 const markdown = (text: string | undefined) => (text === undefined ? undefined : markdownText(text))
 const cellsText = (columns: string[], rows: Cell[][]) => [...columns, ...rows.flat().map(cellText)].join('')
 
-function optionItems(of: string, options: QuestionOption[]): ItemInfo[] {
-  return options.map((o) =>
-    info({ kind: 'option', of, id: o.id }, o.name, {
-      name: o.name,
-      summary: markdown(o.summary),
-      pros: o.pros.join(''),
-      cons: o.cons.join(''),
-      cost: o.cost,
-    }),
-  )
-}
+export const summaryInfo = (summary: string) => info({ kind: 'summary' }, undefined, { summary: markdownText(summary) })
 
-function questionItems(q: Question): ItemInfo[] {
-  return [info({ kind: 'question', id: q.id }, q.title, { title: q.title, why: markdown(q.why) }), ...optionItems(q.id, q.options)]
+export const optionInfo = (of: string, o: QuestionOption) =>
+  info({ kind: 'option', of, id: o.id }, o.name, {
+    name: o.name,
+    summary: markdown(o.summary),
+    pros: o.pros.join(''),
+    cons: o.cons.join(''),
+    cost: o.cost,
+  })
+const optionItems = (of: string, options: QuestionOption[]) => options.map((o) => optionInfo(of, o))
+
+export const questionInfo = (q: Question) =>
+  info({ kind: 'question', id: q.id }, q.title, { title: q.title, why: markdown(q.why) })
+const questionItems = (q: Question) => [questionInfo(q), ...optionItems(q.id, q.options)]
+
+export const sectionInfo = (s: Section, index: number) =>
+  info({ kind: 'section', index, heading: s.heading }, s.heading, { heading: s.heading, body: markdown(s.body) })
+
+export const askInfo = (a: Ask) =>
+  info({ kind: 'ask', id: a.id }, a.name, {
+    name: a.name,
+    change: markdown(a.change),
+    reason: markdown(a.reason),
+    risk: markdown(a.risk),
+  })
+
+export const draftInfo = (d: Draft) =>
+  info({ kind: 'draft', id: d.id }, d.name, {
+    name: d.name,
+    why: markdown(d.why),
+    text: draftIsMarkdown(d) ? markdownText(d.text) : d.text,
+  })
+
+export const stepInfo = (id: string, step: Step) =>
+  info({ kind: 'step', id }, step.name, { name: step.name, detail: markdown(step.detail) })
+
+export function resultInfo(result: ResultBlock): ItemInfo {
+  const rows = result.rows.map((r) => `${r.name}${r.outcome}${r.note ?? ''}`).join('')
+  return info({ kind: 'result' }, result.heading, { heading: result.heading, text: markdownText(result.text), rows })
 }
 
 /** A plan's sections, each with its questions at their first listing, then the other questions: as drawn. */
@@ -151,7 +188,7 @@ function planItems(raw: unknown): ItemInfo[] {
   const left = new Map(questions.map((q) => [q.id, q]))
   const out: ItemInfo[] = []
   sections.forEach((s, index) => {
-    out.push(info({ kind: 'section', index, heading: s.heading }, s.heading, { heading: s.heading, body: markdown(s.body) }))
+    out.push(sectionInfo(s, index))
     for (const id of s.questions) {
       const q = left.get(id)
       if (q) out.push(...questionItems(q))
@@ -161,8 +198,14 @@ function planItems(raw: unknown): ItemInfo[] {
   return [...out, ...[...left.values()].flatMap(questionItems)]
 }
 
+/** An input's own item, without its options'. */
+export function inputInfo(block: BlockInput): ItemInfo {
+  const cells = block.type === 'rows' ? cellsText(block.columns, block.rows.map((r) => r.cells)) : undefined
+  return info({ kind: 'input', id: block.id }, block.label, { label: block.label, help: markdown(block.help), cells })
+}
+
 /** One content block's item; none for an image without a caption, since pictures take no comment. */
-function contentItem(block: Block, path: number[]): ItemInfo | undefined {
+export function contentInfo(block: Block, path: number[]): ItemInfo | undefined {
   const item = blockItem(block, path)
   switch (block.type) {
     case 'text':
@@ -189,17 +232,23 @@ function contentItem(block: Block, path: number[]): ItemInfo | undefined {
   }
 }
 
+/** A block's name for its icons; undefined when it is no item. */
+export function blockName(block: Block, path: number[]): string | undefined {
+  if (block.type !== 'group' && !isContentBlock(block)) return nameOf(block.label, () => inputInfo(block))
+  if (block.type === 'image') return contentInfo(block, path)?.name
+  const own = block.type === 'table' ? block.caption : 'title' in block ? block.title : undefined
+  return nameOf(own, () => contentInfo(block, path))
+}
+
 /** Blocks in reading order: a group before its own, a choice or multi before its options. */
 function blockItems(blocks: Block[], at: number[]): ItemInfo[] {
   return blocks.flatMap((block, i): ItemInfo[] => {
     const path = [...at, i]
     if (block.type === 'group' || isContentBlock(block)) {
-      const own = contentItem(block, path)
+      const own = contentInfo(block, path)
       return [...(own ? [own] : []), ...(block.type === 'group' ? blockItems(block.blocks, path) : [])]
     }
-    const cells = block.type === 'rows' ? cellsText(block.columns, block.rows.map((r) => r.cells)) : undefined
-    const input = info(blockItem(block, path), block.label, { label: block.label, help: markdown(block.help), cells })
-    return [input, ...(block.type === 'choice' || block.type === 'multi' ? optionItems(block.id, block.options) : [])]
+    return [inputInfo(block), ...(block.type === 'choice' || block.type === 'multi' ? optionItems(block.id, block.options) : [])]
   })
 }
 
@@ -208,9 +257,7 @@ function stepItems(raw: unknown): ItemInfo[] {
   const ids = [...new Set([...order.filter((id) => Object.hasOwn(steps, id)), ...Object.keys(steps)])]
   return ids.flatMap((id) => {
     const step = steps[id]
-    const length = Array.from(id).length
-    if (!step || length === 0 || length > MAX_STEP_ID_CHARS) return []
-    return [info({ kind: 'step', id }, step.name, { name: step.name, detail: markdown(step.detail) })]
+    return step && isStepId(id) ? [stepInfo(id, step)] : []
   })
 }
 
@@ -219,27 +266,14 @@ function bodyItems(page: ItemsPage): ItemInfo[] {
     case 'options':
       return optionsData(page.data).questions.flatMap(questionItems)
     case 'decisions':
-      return decisionsData(page.data).asks.map((a) =>
-        info({ kind: 'ask', id: a.id }, a.name, {
-          name: a.name,
-          change: markdown(a.change),
-          reason: markdown(a.reason),
-          risk: markdown(a.risk),
-        }),
-      )
+      return decisionsData(page.data).asks.map(askInfo)
     case 'plan':
       return planItems(page.data)
     case 'draft': {
       const { questions, drafts } = draftData(page.data)
       return [
         ...questions.flatMap(questionItems),
-        ...drafts.map((d) =>
-          info({ kind: 'draft', id: d.id }, d.name, {
-            name: d.name,
-            why: markdown(d.why),
-            text: draftIsMarkdown(d) ? markdownText(d.text) : d.text,
-          }),
-        ),
+        ...drafts.map(draftInfo),
       ]
     }
     case 'checks':
@@ -259,10 +293,7 @@ export function itemsOf(page: ItemsPage): ItemInfo[] {
   // A type you answer has a result; the others have none (D11).
   const result = answerData(page.page_type, page.data) ? questionState(page.state).result : undefined
   const out: ItemInfo[] = []
-  if (summary !== undefined && !isBlankText(summary)) out.push(info({ kind: 'summary' }, undefined, { summary: markdownText(summary) }))
-  if (result) {
-    const rows = result.rows.map((r) => `${r.name}${r.outcome}${r.note ?? ''}`).join('')
-    out.push(info({ kind: 'result' }, result.heading, { heading: result.heading, text: markdownText(result.text), rows }))
-  }
+  if (summary !== undefined && !isBlankText(summary)) out.push(summaryInfo(summary))
+  if (result) out.push(resultInfo(result))
   return [...out, ...bodyItems(page)]
 }

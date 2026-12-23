@@ -9,13 +9,16 @@ import { type Item, itemKey } from './items'
 type Attrs = Record<string, string>
 
 export interface CommentMarks {
+  /** Whether comments can be made here, so items have their icons. */
+  on: boolean
   item(item: Item): Attrs
   part(name: string): Attrs
 }
 
 const MARKS: InjectionKey<CommentMarks> = Symbol('comments')
-const NONE: CommentMarks = { item: () => ({}), part: () => ({}) }
+const NONE: CommentMarks = { on: false, item: () => ({}), part: () => ({}) }
 const DRAWN: CommentMarks = {
+  on: true,
   item: (item) => ({ 'data-ao-item': itemKey(item) }),
   part: (name) => ({ 'data-ao-part': name }),
 }

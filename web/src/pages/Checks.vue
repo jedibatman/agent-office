@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { isStepId, nameOf, stepInfo } from '../comment/items'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
 import { shortTime } from '../text/format'
@@ -45,6 +47,11 @@ const LABELS: Record<StepState, string> = {
         :class="`state-${s.state}`"
         v-bind="comments.item({ kind: 'step', id: key })"
       >
+        <CommentTools
+          v-if="comments.on && isStepId(key)"
+          :item="{ kind: 'step', id: key }"
+          :name="nameOf(s.name, () => stepInfo(key, s))"
+        />
         <span class="tag step-state">{{ LABELS[s.state] }}</span>
         <SafeLink class="step-name" :href="s.url" v-bind="comments.part('name')">{{ s.name }}</SafeLink>
         <Markdown v-if="s.detail" class="step-detail" :text="s.detail" v-bind="comments.part('detail')" />

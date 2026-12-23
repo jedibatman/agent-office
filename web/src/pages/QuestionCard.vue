@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { nameOf, questionInfo } from '../comment/items'
 import { useOptionMockups } from '../mockups/options'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
@@ -63,6 +65,11 @@ function typeOther(e: Event): void {
       <h3 v-bind="comments.part('title')">{{ question.title }}</h3>
       <span v-if="question.optional" class="tag">Optional</span>
       <MarkTag :mark="mark" />
+      <CommentTools
+        v-if="comments.on"
+        :item="{ kind: 'question', id: question.id }"
+        :name="nameOf(question.title, () => questionInfo(question))"
+      />
     </div>
     <Markdown v-if="question.why" class="why" :text="question.why" v-bind="comments.part('why')" />
     <!-- Its controls are disabled one by one: a disabled fieldset would take the mock-ups' buttons with it. -->

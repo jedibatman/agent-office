@@ -18,6 +18,8 @@ function thread(id: string, quote: string, text: string, state: CommentState, ov
     state,
     awaiting: state.kind === 'not_delivered' || state.kind === 'taken',
     hasReply: state.kind === 'replied',
+    ask: false,
+    byPerson: true,
     ...over,
   }
 }

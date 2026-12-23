@@ -13,12 +13,15 @@ import CommentLayer from './CommentLayer.vue'
 import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ThreadCard from './ThreadCard.vue'
+import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
 import { itemKey, itemsOf } from './items'
 import { type Box, type Painted, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
-import { type CommentThread, type CommentsShown, commentThreads } from './threads'
+import { TOOLS, keepStop, makeStop, rove } from './roving'
+import { type CommentThread, type CommentsShown, commentThreads, takesReply } from './threads'
+import { VERBS, type Verb } from './verbs'
 
 // Comments on what you select in a page's roots (add-comments-everywhere
 // D15): the page's article, whose components mark the text that takes
@@ -54,7 +57,13 @@ import { type CommentThread, type CommentsShown, commentThreads } from './thread
 // listing every thread there; a single click on the highlight, a card's pin,
 // or Enter or Space on the marker pins one card, docked at the column's right
 // edge. Nothing the agent does opens, closes or moves a card. A pinned card
-// offers Reply once the agent has replied (D21).
+// offers Reply once a comment of yours is stored (add-comments-everywhere D13).
+//
+// A comment also starts from an item's own icons, Comment and Ask, on the
+// item as a whole (add-comments-everywhere D3). There can be hundreds, so
+// this view hears them all on the article: their presses, their arrow keys
+// (`roving.ts`), and their one tooltip. The box opens under the icon and gives
+// focus back to it however it closes.
 //
 // A narrow window uses the bottom sheet (D15): under 56 rem a pinned thread
 // opens there instead of docking beside the column; under 40 rem no hover
@@ -116,8 +125,15 @@ const control = shallowRef<Picked & { at: { x: number; y: number; height: number
  * selection changes.
  */
 let spent: Anchor | undefined
+/** What a comment is started on: words, or a whole item, on a version. */
+interface Target {
+  anchor: Anchor
+  version: number
+  /** Where the box hangs from, in page coordinates. */
+  at: { x: number; y: number }
+}
 /**
- * The comment being written: what it quotes, on the version it was selected
+ * The comment being written: what it quotes, on the version it was started
  * on, where its box hangs, and its text so far, kept here so a new window
  * width can move the box into the sheet or out of it without losing a word.
  * Comment pressed again on a newer selection starts a new draft that keeps
@@ -125,12 +141,12 @@ let spent: Anchor | undefined
  * says the box takes focus as it opens: true when Comment opened it, false
  * once a new window width moves it (focus then goes back to whatever had it).
  */
-interface Draft {
-  anchor: WordsAnchor
-  version: number
-  /** What the box is named: "Comment on" and what the words are in. */
+interface Draft extends Target {
+  verb: Verb
+  /** What the box is named: "Comment on" or "Ask about", and what the words are in. */
   name: string
-  at: { x: number; y: number }
+  /** The item's icon that opened it, and gets focus back. */
+  opener?: HTMLElement
   text: string
   key: number
   autofocus: boolean
@@ -563,6 +579,8 @@ function onPointerMove(e: PointerEvent): void {
   // A release the page never heard of (it went to a menu or another window).
   if (pressed && e.buttons === 0) onRelease()
   if (inSurface(e.target)) return
+  // The icons lie over the text: with the pointer on them, nothing under them is hovered.
+  if (toolsOf(e.target)) return leaveText(e.target)
   if (e.pointerType === 'touch' || e.buttons !== 0 || !realMove(e)) return
   pointer = { x: e.clientX, y: e.clientY }
   clearRest()
@@ -626,6 +644,12 @@ function undoSingleClick(): void {
   undoClick = undefined
 }
 
+/** The item icons (their margin too) `target` is in, if any. */
+const toolsOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(TOOLS) : null)
+/** The item icon `target` is, or is in. */
+const iconOf = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLButtonElement>(`${TOOLS} button`) : null
+
 /** What a click does something else on: a highlight under it leaves it alone. */
 const CONTROLS = 'a, button, input, textarea, select'
 
@@ -643,6 +667,11 @@ const CONTROLS = 'a, button, input, textarea, select'
  */
 function onClick(e: MouseEvent): void {
   if (inSurface(e.target)) return
+  if (toolsOf(e.target)) {
+    const icon = iconOf(e.target)
+    if (icon) startOnItem(icon)
+    return
+  }
   const onControl = e.composedPath().some((t) => t instanceof Element && t.matches(CONTROLS))
   const under = onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
   if (under.length > 0 && !(e.target instanceof Node && reportRoot.value?.host.contains(e.target))) {
@@ -822,12 +851,14 @@ watch(
     el.addEventListener('pointerleave', onPointerLeave)
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('click', onClick, true)
+    el.addEventListener('focusin', onIconFocus)
     onCleanup(() => {
       el.removeEventListener('pointermove', onPointerMove)
       el.removeEventListener('pointerover', onPointerOver)
       el.removeEventListener('pointerleave', onPointerLeave)
       el.removeEventListener('pointerdown', onPointerDown)
       el.removeEventListener('click', onClick, true)
+      el.removeEventListener('focusin', onIconFocus)
     })
   },
   { immediate: true },
@@ -897,9 +928,12 @@ function onResize(): void {
   const at = c && now && sameAnchor(now.anchor, c.anchor) ? endOf(now) : undefined
   if (c && at) control.value = { ...c, at }
   const d = draft.value
-  const words = d && d.version === props.page.version ? find(d.anchor) : undefined
-  const end = words && endOf(words)
-  if (d && end) draft.value = { ...d, at: { x: end.x, y: end.y + end.height } }
+  if (d) {
+    const words = !d.opener && d.version === props.page.version ? find(d.anchor) : undefined
+    const end = words && endOf(words)
+    const now = d.opener ? under(d.opener) : end && { x: end.x, y: end.y + end.height }
+    if (now) draft.value = { ...d, at: now }
+  }
   // The cards follow their text, measured again; one whose text isn't shown keeps its place.
   const p = preview.value
   const previewAt = p && placeOf(previewIds.value)
@@ -924,32 +958,89 @@ function deepActive(): Element | null {
 }
 
 /**
- * Opens the compose box for the control's selection. A box already open for
- * an older selection gives way to it, keeping its text when there is any, so
- * selecting again to widen or narrow the quote keeps what you typed (D3).
+ * Opens the compose box to comment on, or ask about, `target`: in the
+ * control's place, or under `opener`, an item's icon. A box already open
+ * gives way to it, keeping its text when there is any, so selecting again to
+ * widen or narrow the quote keeps what you typed (D3).
  */
-function startComment(): void {
-  const c = control.value
-  if (!c || c.tooLong) return
+function start(verb: Verb, target: Target, opener?: HTMLElement): void {
   returnFocus = deepActive()
-  fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
-  const kept = draft.value?.text.trim() ? draft.value.text : ''
-  const at = { x: c.at.x, y: c.at.y + c.at.height }
-  const { item } = c.anchor
-  const name = item ? chipQuote(items.value.find((i) => i.key === itemKey(item))?.name ?? '') : 'the Report'
-  draft.value = { anchor: c.anchor, version: c.version, name: `Comment on ${name}`, at, text: kept, key: ++drafts, autofocus: true }
+  fromControl = !opener && returnFocus?.closest('[data-comment-surface="control"]') != null
+  const text = draft.value?.text.trim() ? draft.value.text : ''
+  const { item } = target.anchor
+  const on = item ? chipQuote(items.value.find((i) => i.key === itemKey(item))?.name ?? '') : 'the Report'
+  draft.value = { ...target, verb, name: `${VERBS[verb].on} ${on}`, opener, text, key: ++drafts, autofocus: true }
   closeControl()
   // Under 40 rem the box opens in the sheet, in place of a thread pinned there (whose reply, if
   // any, is kept for when it is pinned again).
   if (narrow.value && pinnedThread.value) unpin()
 }
 
+/** Comment or Ask was pressed in the control: on its selection. */
+function startOnSelection(verb: Verb): void {
+  const c = control.value
+  if (!c || c.tooLong) return
+  start(verb, { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } })
+}
+
+/** An item's icon was pressed: on the item as a whole, quoting its name. */
+function startOnItem(icon: HTMLButtonElement): void {
+  const key = icon.closest('[data-ao-item]')?.getAttribute('data-ao-item')
+  const found = items.value.find((i) => i.key === key)
+  const at = under(icon)
+  if (!found || !at) return
+  const target = { anchor: { item: found.item, quote: found.name }, version: props.page.version, at }
+  start(icon.dataset.verb === 'ask' ? 'ask' : 'comment', target, icon)
+}
+
+/** Just under an icon, in page coordinates; undefined where it isn't drawn (its group is folded). */
+function under(icon: HTMLElement): { x: number; y: number } | undefined {
+  const box = icon.getBoundingClientRect()
+  return box.width > 0 ? { x: box.left + window.scrollX, y: box.bottom + window.scrollY } : undefined
+}
+
+/** The icon that opened the box, or, where a new version drew its item anew, that item's same icon. */
+function openerNow(d: Draft): HTMLElement | undefined {
+  if (!d.opener || d.opener.isConnected || !d.anchor.item) return d.opener
+  const item = articleRoot.value?.node.querySelector(`[data-ao-item="${CSS.escape(itemKey(d.anchor.item))}"]`)
+  return item?.querySelector<HTMLElement>(`${TOOLS} [data-verb="${d.verb}"]`) ?? undefined
+}
+
+/** The pressed icon stays in sight while its box is open, wherever the pointer goes. */
+watch(
+  () => draft.value?.opener?.closest(TOOLS),
+  (tools, before) => {
+    before?.removeAttribute('data-held')
+    tools?.setAttribute('data-held', '')
+  },
+)
+
+/** The elements whose Tab stop the arrows have moved, for a new version that takes the option holding it away. */
+const roved = new Set<Element>()
+watch(
+  () => props.page.data,
+  () => {
+    for (const head of roved) {
+      if (head.isConnected) keepStop(head)
+      else roved.delete(head)
+    }
+  },
+  { flush: 'post' },
+)
+
+/** An icon took focus, by an arrow or a press: it is the Tab stop its question shares (D21). */
+function onIconFocus(e: FocusEvent): void {
+  const icon = iconOf(e.target)
+  const head = icon && makeStop(icon)
+  if (head) roved.add(head)
+}
+
 /**
- * Closes the compose box and gives focus back to where it was before Comment
- * was pressed; or, when that was the control, which went with the box, to
- * the text (D3). Only while focus is still in the box and nothing newer is
- * selected: a newer selection, its control and focus are left
- * alone.
+ * Closes the compose box and gives focus back: to the item's icon that opened
+ * it, always; else to where it was before Comment was pressed; or, when that
+ * was the control, which went with the box, to the text (D3), but that only
+ * while focus is still in the box and nothing newer is selected: a newer
+ * selection, its control and focus are left alone.
  */
 function closeDraft(sent = false): void {
   const d = draft.value
@@ -959,7 +1050,9 @@ function closeDraft(sent = false): void {
   const toText = fromControl
   returnFocus = null
   fromControl = false
-  if (d && toText) {
+  const icon = d && openerNow(d)
+  if (icon) icon.focus({ preventScroll: true })
+  else if (d && toText) {
     if (inBox && !readSelection()) void nextTick(() => backToText(d, sent))
   } else if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
 }
@@ -982,7 +1075,7 @@ function backToText(d: Draft, sent: boolean): void {
     if (now && at) {
       spent = undefined
       control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
-      void nextTick(() => controlView.value?.focus())
+      void nextTick(() => controlView.value?.focus(d.verb))
       return
     }
   }
@@ -1010,18 +1103,18 @@ function sendComment(text: string): void {
       kind: 'comment',
       version: d.version,
       client_id: clientId,
-      data: { text },
+      data: d.verb === 'ask' ? { text, ask: true } : { text },
       anchor: d.anchor,
     },
   })
   closeDraft(true)
-  status.value?.say('Comment sent')
+  status.value?.say(VERBS[d.verb].sent)
 }
 
 /** Reply in the pinned card: a person-made message naming the comment's thread, for the version shown (D21). */
 function sendReply(text: string): void {
   const thread = pinnedThread.value
-  if (!thread?.hasReply) return
+  if (!thread || !takesReply(thread)) return
   const clientId = ulid()
   queue({
     clientId,
@@ -1058,12 +1151,37 @@ function closeFirst(): boolean {
 }
 
 /**
+ * Tab, while the Comment control shows and focus is in no control or box,
+ * goes to it first (add-comments-everywhere D21): the form the words are in
+ * comes before it in the page. Says whether it did.
+ */
+function tabToControl(e: KeyboardEvent): boolean {
+  if (e.key !== 'Tab' || !control.value || control.value.tooLong) return false
+  if (deepActive()?.closest(`${CONTROLS}, [data-comment-surface], dialog, [popover], [role="dialog"], [role="alertdialog"]`)) return false
+  controlView.value?.focus()
+  return true
+}
+
+/** The arrows, Home and End in the item icons (add-comments-everywhere D21). Says whether the key was theirs. */
+function moveInIcons(e: KeyboardEvent): boolean {
+  const icon = iconOf(e.target)
+  const to = icon && rove(icon, e.key)
+  to?.focus()
+  return !!to
+}
+
+/**
  * Escape closes one comment surface per press (D28): the one focus is in
  * (the boxes close themselves); otherwise, unless focus is in another
  * dialog, popover or text box, the first open one (`closeFirst`). An Escape
  * something else has handled is left alone.
  */
 function onKeydown(e: KeyboardEvent): void {
+  const plain = !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+  if (plain && (tabToControl(e) || moveInIcons(e))) {
+    e.preventDefault()
+    return
+  }
   if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
   const focused = document.activeElement
   const surface = focused?.closest('[data-comment-surface]')?.getAttribute('data-comment-surface')
@@ -1231,7 +1349,7 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ showThread, drawn })
+defineExpose({ showThread, drawn, start })
 </script>
 
 <template>
@@ -1241,7 +1359,7 @@ defineExpose({ showThread, drawn })
       first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
       top-layer popovers placed in page coordinates, so this order changes nothing on screen.
     -->
-    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @start="startOnSelection" />
     <CommentBox
       v-if="draft && !narrow"
       ref="composeView"
@@ -1250,8 +1368,9 @@ defineExpose({ showThread, drawn })
       role="form"
       :aria-label="draft.name"
       :quote="draft.anchor.quote"
-      label="Comment"
-      verb="Comment"
+      :label="VERBS[draft.verb].word"
+      :verb="VERBS[draft.verb].word"
+      :note="VERBS[draft.verb].note"
       :at="draft.at"
       :sheet="false"
       :autofocus="draft.autofocus"
@@ -1309,6 +1428,7 @@ defineExpose({ showThread, drawn })
       @reply="sendReply"
       @dismiss="dismiss"
     />
+    <ToolsTip :host="articleRoot?.host" />
     <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
     <CommentSheet
       v-if="sheetHolds"
@@ -1327,8 +1447,9 @@ defineExpose({ showThread, drawn })
         role="form"
         :aria-label="draft.name"
         :quote="draft.anchor.quote"
-        label="Comment"
-        verb="Comment"
+        :label="VERBS[draft.verb].word"
+        :verb="VERBS[draft.verb].word"
+        :note="VERBS[draft.verb].note"
         :sheet="true"
         :autofocus="draft.autofocus"
         @send="sendComment"

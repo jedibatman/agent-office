@@ -658,6 +658,7 @@ test('ring_skips_a_chart_host', async ({ page }) => {
 // The Comment control and the compose box (group 3).
 
 interface Taken {
+  id: string
   version: number
   kind: string
   data: { text?: string }
@@ -787,6 +788,14 @@ test('comment_control_sits_at_the_selection_end', async ({ page }) => {
     expect(box.top, `${name}: top within the line`).toBeLessThanOrEqual(lastBox.bottom)
     for (const r of rects) expect(intersects(box, r), `${name}: covers ${JSON.stringify(r)}`).toBe(false)
     await expect(commentControl(page)).toHaveAttribute('data-side', 'right')
+    // Two icons, Comment and Ask, side by side, with no word printed.
+    const verbs = commentControl(page).getByRole('button')
+    await expect(verbs).toHaveCount(2)
+    for (const [i, verb] of ['Comment', 'Ask'].entries()) {
+      await expect(verbs.nth(i)).toHaveAccessibleName(verb)
+      await expect(verbs.nth(i)).toHaveText('')
+      await expect(verbs.nth(i).locator('svg')).toHaveCount(1)
+    }
   }
 
   // At a line's right end in a narrower window there's no room on the right: it flips to the left
@@ -1540,28 +1549,45 @@ test('reply_from_the_thread_card_reaches_the_agent', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
-test('thread_card_offers_no_reply_before_the_agent_replies', async ({ page }) => {
+test('thread_card_offers_reply_before_the_agent_replies', async ({ page }) => {
   const problems = await watchForScript(page)
-  await publish(svc, 'noreply', 'report', 'No Reply', { format: 'markdown', body: 'The waiting phrase has no reply yet.' })
-  await pair(page, svc, '/pages/noreply')
+  await publish(svc, 'early', 'report', 'Early', { format: 'markdown', body: 'The waiting phrase has no reply yet.' })
+  await pair(page, svc, '/pages/early')
   await expect(page.locator('.report-host')).toContainText('waiting phrase')
-  await comment(page, 'noreply', 'waiting phrase')
-  await takeAll()
-  await expect(marker(page, 'waiting phrase')).toHaveAccessibleName('Comment: waiting phrase, Taken')
 
-  await hover(page, 'waiting phrase')
-  const preview = previewCard(page)
-  await expect(preview).toBeVisible()
-  await expect(preview).toContainText('About waiting phrase')
-  await expect(preview.locator('.thread-card-state')).toHaveText('Taken')
-  await expect(preview.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
-
+  // The comment's send is held back: nothing is stored to reply to.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/pages/early/answers', async (route: Route) => {
+    if (route.request().method() === 'POST') await gate
+    await route.continue()
+  })
+  await commentFromSelection(page, 'waiting phrase', 'About waiting phrase')
+  await page.getByRole('heading', { level: 1 }).click()
   await clickText(page, 'waiting phrase')
   const card = pinnedCard(page)
   await expect(card).toBeVisible()
   await expect(card).toContainText('About waiting phrase')
-  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
-  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
+  await expect(card.locator('.thread-card-state')).toHaveText('Not Delivered')
+  const replyButton = card.getByRole('button', { name: 'Reply', exact: true })
+  await expect(replyButton).toHaveCount(0)
+
+  // Let through and stored: Reply, before the agent has taken anything, beside the comment's state.
+  release()
+  await expect(replyButton).toBeVisible()
+  await expect(card.locator('.thread-card-state')).toHaveText('Not Delivered')
+  await replyButton.click()
+  await expect(card.getByRole('textbox', { name: 'Reply' })).toBeFocused()
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/pages/early/answers') && r.request().method() === 'POST')
+  await page.keyboard.type('And one more thing.')
+  await page.keyboard.press('Enter')
+  await expect(replyButton).toBeFocused()
+  expect((await posted).status()).toBeLessThan(300)
+
+  const taken = await take()
+  expect(taken.map((t) => t.kind)).toEqual(['comment', 'message'])
+  expect(taken[0]?.data).toEqual({ text: 'About waiting phrase' })
+  expect(taken[1]?.data).toEqual({ text: 'And one more thing.', thread: taken[0]?.id })
   expect(await problems()).toEqual([])
 })
 

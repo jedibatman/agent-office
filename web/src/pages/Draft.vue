@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { draftInfo, nameOf } from '../comment/items'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -95,6 +97,7 @@ function typeNote(d: Draft, e: Event): void {
     <div class="card-head">
       <span class="tag">{{ d.target }}</span>
       <MarkTag :mark="marks[draftKey(d.id)]" />
+      <CommentTools v-if="comments.on" :item="{ kind: 'draft', id: d.id }" :name="nameOf(d.name, () => draftInfo(d))" />
     </div>
     <div class="draft-title">
       <h3><SafeLink :href="d.url" v-bind="comments.part('name')">{{ d.name }}</SafeLink></h3>

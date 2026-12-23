@@ -38,7 +38,14 @@ export interface CommentThread {
   state: CommentState
   awaiting: boolean
   hasReply: boolean
+  /** Whether it asks: it wants an answer here, and nothing changed (add-comments-everywhere D2). */
+  ask: boolean
+  /** Whether you made it, not an agent. */
+  byPerson: boolean
 }
+
+/** Whether a reply-back can join it: a comment of yours, once stored (add-comments-everywhere D13). */
+export const takesReply = (t: CommentThread): boolean => t.byPerson && Number.isFinite(t.entries[0]?.madeMs)
 
 /** What the Comments index and the reply pill need of a page's comments (D8, D22). */
 export interface CommentsShown {
@@ -75,6 +82,9 @@ function outState(item: OutItem): CommentState {
   return { kind: 'not_delivered' }
 }
 
+/** Whether a comment's data says it is an Ask. */
+const asks = (data: unknown) => typeof data === 'object' && data !== null && (data as { ask?: unknown }).ask === true
+
 /** The text an outbox body carries, and the thread it names, if any. */
 function outData(item: OutItem): { text: string; thread?: string } {
   const data = item.body.data
@@ -84,14 +94,14 @@ function outData(item: OutItem): { text: string; thread?: string } {
 }
 
 /** A thread from its entries, the comment first: state from the newest, awaiting while Not Delivered or Taken. */
-function thread(id: string, clientId: string, version: number, anchor: Anchor, entries: [CommentEntry, ...CommentEntry[]]): CommentThread {
+function thread(
+  of: Pick<CommentThread, 'id' | 'clientId' | 'version' | 'anchor' | 'ask' | 'byPerson'>,
+  entries: [CommentEntry, ...CommentEntry[]],
+): CommentThread {
   const newest = entries[entries.length - 1] ?? entries[0]
   const state: CommentState = newest.kind === 'reply' ? { kind: 'replied' } : (newest.state ?? { kind: 'not_delivered' })
   return {
-    id,
-    clientId,
-    version,
-    anchor,
+    ...of,
     entries,
     state,
     awaiting: state.kind === 'not_delivered' || state.kind === 'taken',
@@ -137,7 +147,8 @@ export function commentThreads(answers: AnswerView[], replies: ReplyView[], outb
         state: outState(item),
       })
     }
-    threads.push(thread(first.id, first.client_id, first.version, anchor, entries))
+    const { id, client_id: clientId, version, made_by_person: byPerson } = first
+    threads.push(thread({ id, clientId, version, anchor, ask: asks(first.data), byPerson }, entries))
   }
 
   for (const item of pending) {
@@ -151,7 +162,8 @@ export function commentThreads(answers: AnswerView[], replies: ReplyView[], outb
       madeMs: Number.POSITIVE_INFINITY,
       state: outState(item),
     }
-    threads.push(thread(id, item.clientId, item.body.version, anchor, [entry]))
+    const { clientId, body } = item
+    threads.push(thread({ id, clientId, version: body.version, anchor, ask: asks(body.data), byPerson: true }, [entry]))
   }
   return threads
 }

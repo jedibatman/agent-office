@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { nameOf, optionInfo } from '../comment/items'
 import MockupThumb from '../mockups/MockupThumb.vue'
 import type { QuestionOption } from './shapes'
 import { Markdown } from '../text/Markdown'
@@ -41,9 +43,10 @@ function describedBy(): string | undefined {
   return ids.length > 0 ? ids.join(' ') : undefined
 }
 
-// Clicks on the card's own controls and links, and drags that select text, are left alone.
+// Clicks on the card's own controls and links, on its comment icons and the margin around them, and
+// drags that select text, are left alone.
 function pickCard(e: MouseEvent): void {
-  if ((e.target as Element).closest('a, button, input, textarea, select, label')) return
+  if ((e.target as Element).closest('a, button, input, textarea, select, label, .comment-tools')) return
   if (!(window.getSelection()?.isCollapsed ?? true)) return
   const control = (e.currentTarget as HTMLElement).querySelector<HTMLInputElement>('.option-head input')
   if (!control || control.matches(':disabled')) return
@@ -84,6 +87,11 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
       </label>
       <span v-if="option.recommended" class="tag recommended">Recommended</span>
       <span v-if="sent" :id="sentId" class="tag submitted">Submitted</span>
+      <CommentTools
+        v-if="of !== undefined && comments.on"
+        :item="{ kind: 'option', of, id: option.id }"
+        :name="nameOf(option.name, () => optionInfo(of ?? '', option))"
+      />
     </div>
     <MockupThumb v-if="option.images" ref="thumb" :name="option.name" :images="option.images" @open="emit('enlarge', option.id)" />
     <Markdown v-if="option.summary" :text="option.summary" v-bind="part('summary')" />

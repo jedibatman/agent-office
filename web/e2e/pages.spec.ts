@@ -230,9 +230,11 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
 
 /**
  * Elements agent text must never become. On these pages the only SVG the app
- * draws itself is the icons of the page header's Message and Delete.
+ * draws itself is the icons of the page header's Message and Delete, and each
+ * item's Comment and Ask; the test counts both on every page.
  */
-const FOREIGN = 'img, script, iframe, object, embed, svg:not(.page-head .head-row > button > svg.icon)'
+const FOREIGN =
+  'img, script, iframe, object, embed, svg:not(.page-head .head-row > button > svg.icon, .comment-tools > button > svg.icon)'
 
 test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   const problems = await watchForScript(page)
@@ -297,6 +299,8 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   expect(await occurrences(page, hostile)).toBe(11)
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
   await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
+  // Two icons each: the summary, the question and its option.
+  await expect(page.locator('.comment-tools svg')).toHaveCount(6)
 
   await page.goto(`${svc.origin}/pages/hostile-checks`)
   await expect(page.getByRole('heading', { level: 1, name: 'Hostile Checks' })).toBeVisible()
@@ -304,22 +308,30 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   expect(await occurrences(page, hostile)).toBe(4)
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
   await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
+  // The summary and the step.
+  await expect(page.locator('.comment-tools svg')).toHaveCount(4)
 
-  // Every other drawn field, at least once each (fieldset legends repeat some).
-  const atLeast: [string, string, number][] = [
-    ['hostile-decisions', 'Hostile Decisions', 7],
-    ['hostile-plan', 'Hostile Plan', 5],
-    // The first draft's text is in its editor, not the page's text.
-    ['hostile-draft', 'Hostile Draft', 10],
-    ['hostile-work', 'Hostile Work', 6],
-    ['hostile-result', 'Hostile Result', 6],
+  // Every other drawn field, at least once each (fieldset legends repeat some). Last, the comment
+  // icons, exactly: two for each item that takes comments.
+  const atLeast: [string, string, number, number][] = [
+    // One change.
+    ['hostile-decisions', 'Hostile Decisions', 7, 2],
+    // A section, a question and its option.
+    ['hostile-plan', 'Hostile Plan', 5, 6],
+    // Three drafts. The first one's text is in its editor, not the page's text.
+    ['hostile-draft', 'Hostile Draft', 10, 6],
+    // Rows of the Work Status board take none.
+    ['hostile-work', 'Hostile Work', 6, 0],
+    // The result.
+    ['hostile-result', 'Hostile Result', 6, 2],
   ]
-  for (const [id, title, fields] of atLeast) {
+  for (const [id, title, fields, icons] of atLeast) {
     await page.goto(`${svc.origin}/pages/${id}`)
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
     expect(await occurrences(page, hostile)).toBeGreaterThanOrEqual(fields)
     await expect(main(page).locator(`${FOREIGN}, [onerror]`)).toHaveCount(0)
     await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
+    await expect(page.locator('.comment-tools svg')).toHaveCount(icons)
   }
   await page.goto(`${svc.origin}/pages/hostile-draft`)
   await expect(page.getByRole('textbox', { name: `Text of ${hostile}` }).first()).toHaveValue(hostile)

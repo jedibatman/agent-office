@@ -285,7 +285,9 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 ### Group 6: Icons, Ask and the Keyboard
 
-- Produces: `CommentTools.vue` (`{item, name}`), `roving.ts`; the surface's `start(verb, target, opener)`.
+- Produces: `CommentTools.vue` (`{item, name}`), `ToolsTip.vue` (their one tooltip, `{host}`), `roving.ts`; `verbs.ts`: `Verb = 'comment' | 'ask'` and `VERBS`, each verb's words; the surface's `start(verb, target, opener?)`, with `target = {anchor, version, at}`.
+- Produces, in `items.ts`: each kind's own `…Info` function, `blockName(block, path)` and `nameOf(name, info)`; in `context.ts`, `useComments().on`.
+- Produces, in `threads.ts`: `takesReply(thread)`, D13's Reply rule.
 - `CommentThread.ask: boolean` and `byPerson: boolean` (from `made_by_person`; an outbox item is yours).
 
 ### Group 7: Item Markers and the List
@@ -355,6 +357,15 @@ None. The owner approved the plan on 12/23/2026 and answered its one question: c
 12/23/2026, at `115a21e6`, before any code: every Acceptance command passes. Rust 929 passed and 3 ignored; web unit 463 passed; browser 384 passed. Nothing pre-existing fails.
 
 12/23/2026, at `a52eed3c`, with `main` (`ec545267`) merged in and groups 1 to 3 built: Rust 978 passed and 3 ignored; web unit 463 passed; browser 392 passed. `page_load_p95_under_200ms` failed once at 258 ms on a heavily loaded machine. In four alternating runs under that load, `main` gave 167 to 278 ms and this branch 165 to 183 ms, with equal medians, so the load is the cause.
+
+12/23/2026, page load with the item icons (group 6) against group 5's commit (`2c03393a`), in alternating pairs of 20 loads each, both debug builds, on a machine under heavy load:
+
+| Page | Pairs | Group 5, Median p95 | Group 6, Median p95 | Median Difference Between Medians |
+|---|---|---|---|---|
+| The plan of `page_load_p95_under_200ms` | 6 | 118 ms | 119 ms | +1.4 ms |
+| 300 blocks (text, callouts, tables, fields) | 14 | 141 ms | 158 ms | +11 ms |
+
+The plan page stayed under 200 ms in every run. The 300-block page went over in 2 of 14 runs on each build (group 5 at 226 and 285 ms, group 6 at 201 and 211 ms), so the load is the likelier cause there. The +11 ms is real: about 0.04 ms an item, for the 600 buttons themselves. Two savings are in it: each verb's drawing is made once and copied, and hidden drawings aren't laid out. Leaving the drawings out altogether saved nothing more.
 
 ## Review Record
 

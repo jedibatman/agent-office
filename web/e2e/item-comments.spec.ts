@@ -42,13 +42,13 @@ interface Anchor {
 }
 
 /** The answers the agent takes, as `take` prints them. */
-async function take(): Promise<{ kind: string; anchor?: Anchor }[]> {
+async function take(): Promise<{ kind: string; data?: unknown; anchor?: Anchor }[]> {
   const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
   expect(out.code).toBe(0)
   return out.stdout
     .split('\n')
     .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as { kind: string; anchor?: Anchor })
+    .map((line) => JSON.parse(line) as { kind: string; data?: unknown; anchor?: Anchor })
 }
 
 /** Posts a comment on `version` of page `id` from the paired page, as its browser would. */
@@ -168,6 +168,313 @@ const CACHE = {
 const DISK = { kind: 'option', of: 'cache', id: 'disk' }
 
 const option = (page: Page, name: string) => article(page).locator('.option', { has: page.getByRole('radio', { name, exact: true }) })
+
+/** An item's own icon: "Comment on" or "Ask about", and its name. */
+const icon = (page: Page, name: string) => article(page).getByRole('button', { name, exact: true })
+
+/** The items whose icons show, by their Comment icon's name. */
+const iconsShown = (page: Page): Promise<string[]> =>
+  article(page).evaluate((el) =>
+    [...el.querySelectorAll('.comment-tools')]
+      .filter((t) => getComputedStyle(t).opacity !== '0' && t.checkVisibility())
+      .map((t) => t.querySelector('button')?.getAttribute('aria-label') ?? ''),
+  )
+
+/**
+ * Where every element of the form is, to a hundredth of a pixel: the icons' buttons too, but not
+ * the drawings in them, which are left out until they show.
+ */
+const places = (page: Page): Promise<string> =>
+  page.locator('.answer-form').evaluate((form) =>
+    [...form.querySelectorAll('*')]
+      .filter((el) => !el.closest('.comment-tools svg'))
+      .map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return [x + scrollX, y + scrollY, width, height].map((n) => n.toFixed(2)).join(' ')
+      })
+      .join('\n'),
+  )
+
+const focusedName = (page: Page) =>
+  page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '')
+
+/** Two questions of three options. */
+const TWO = {
+  questions: ['First', 'Second'].map((q) => ({
+    id: q.toLowerCase(),
+    title: `${q} Question`,
+    options: ['A', 'B', 'C'].map((o) => ({ id: o.toLowerCase(), name: `${q} ${o}`, summary: `What ${o} does.` })),
+  })),
+}
+
+test('item_icons_show_for_the_innermost_item', async ({ page }) => {
+  await publish(svc, 'hover', 'options', 'Hover', CACHE)
+  await pair(page, svc, '/pages/hover')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await page.mouse.move(2, 2)
+  await expect.poll(() => iconsShown(page)).toEqual([])
+  const before = await places(page)
+
+  await article(page).getByRole('heading', { name: 'Where Does the Cache Live?' }).hover()
+  await expect.poll(() => iconsShown(page)).toEqual(['Comment on Where Does the Cache Live?'])
+  expect(await places(page)).toBe(before)
+
+  await option(page, 'On Disk').locator('.cons li').hover()
+  await expect.poll(() => iconsShown(page)).toEqual(['Comment on On Disk'])
+  expect(await places(page)).toBe(before)
+  // Inside the card's top right corner.
+  const card = await option(page, 'On Disk').boundingBox()
+  const ask = await icon(page, 'Ask about On Disk').boundingBox()
+  if (!card || !ask) throw new Error('not drawn')
+  expect(ask.y).toBeGreaterThanOrEqual(card.y)
+  expect(ask.y + ask.height).toBeLessThanOrEqual(card.y + 48)
+  expect(ask.x + ask.width).toBeLessThanOrEqual(card.x + card.width)
+  expect(ask.x + ask.width).toBeGreaterThanOrEqual(card.x + card.width - 24)
+
+  // The one tooltip says what the icon under the pointer does.
+  await icon(page, 'Ask about On Disk').hover()
+  await expect(page.locator('.comment-tip')).toHaveText('Ask')
+  await icon(page, 'Comment on On Disk').hover()
+  await expect(page.locator('.comment-tip')).toHaveText('Comment')
+  await expect(page.locator('.comment-tip')).toHaveCount(1)
+
+  await page.mouse.move(2, 2)
+  await expect.poll(() => iconsShown(page)).toEqual([])
+  await expect(page.locator('.comment-tip')).toHaveCount(0)
+  expect(await places(page)).toBe(before)
+})
+
+test('comment_on_a_whole_item', async ({ page }) => {
+  await publish(svc, 'whole', 'options', 'Whole', CACHE)
+  await pair(page, svc, '/pages/whole')
+  await option(page, 'On Disk').hover()
+  await icon(page, 'Comment on On Disk').click()
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box.locator('.comment-box-quote')).toHaveText('On Disk')
+  await expect(box.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  // Under the icon.
+  const [at, under] = [await icon(page, 'Comment on On Disk').boundingBox(), await box.boundingBox()]
+  if (!at || !under) throw new Error('not drawn')
+  expect(under.y).toBeGreaterThanOrEqual(at.y + at.height)
+  expect(under.y).toBeLessThanOrEqual(at.y + at.height + 16)
+
+  await page.keyboard.type('Why not both?')
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveCount(0)
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+  await expect(rows(page)).toHaveCount(1)
+  await expect.poll(async () => (await take()).map(({ kind, data, anchor }) => ({ kind, data, anchor }))).toEqual([
+    { kind: 'comment', data: { text: 'Why not both?' }, anchor: { item: DISK, quote: 'On Disk' } },
+  ])
+
+  // Cancel and Escape give focus back to the icon too.
+  for (const close of ['Cancel', 'Escape']) {
+    await icon(page, 'Ask about On Disk').click()
+    const asking = page.getByRole('form', { name: 'Ask about On Disk', exact: true })
+    await expect(asking.getByRole('textbox', { name: 'Ask' })).toBeFocused()
+    if (close === 'Cancel') await asking.getByRole('button', { name: 'Cancel', exact: true }).click()
+    else await page.keyboard.press('Escape')
+    await expect(asking).toHaveCount(0)
+    await expect(icon(page, 'Ask about On Disk'), close).toBeFocused()
+  }
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('item_icons_always_show_on_touch', async ({ browser }) => {
+  await publish(svc, 'touch', 'options', 'Touch', CACHE)
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+  try {
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/touch')
+    await expect(option(page, 'On Disk')).toBeVisible()
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true)
+    // The summary, the question and its two options.
+    expect(await iconsShown(page)).toEqual([
+      'Comment on Two choices block the plan.',
+      'Comment on Where Does the Cache Live?',
+      'Comment on On Disk',
+      'Comment on In Memory',
+    ])
+    const buttons = await article(page).locator('.comment-tools button').all()
+    expect(buttons).toHaveLength(8)
+    for (const button of buttons) {
+      const box = await button.boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(40)
+      expect(box?.height).toBeGreaterThanOrEqual(40)
+    }
+    // They cover no words.
+    const covered = await article(page).evaluate((el) => {
+      const tools = [...el.querySelectorAll('.comment-tools button')].map((b) => b.getBoundingClientRect())
+      return [...el.querySelectorAll('[data-ao-part]')].flatMap((part) => {
+        const words: DOMRect[] = []
+        const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          words.push(...range.getClientRects())
+        }
+        const hit = words.some((r) =>
+          tools.some((t) => r.left < t.right - 1 && r.right > t.left + 1 && r.top < t.bottom - 1 && r.bottom > t.top + 1),
+        )
+        return hit ? [part.textContent] : []
+      })
+    })
+    expect(covered).toEqual([])
+  } finally {
+    await context.close()
+  }
+})
+
+test('item_icons_never_pick_the_option', async ({ page }) => {
+  await publish(svc, 'never', 'options', 'Never', CACHE)
+  await pair(page, svc, '/pages/never')
+  const radio = page.getByRole('radio', { name: 'On Disk', exact: true })
+  await option(page, 'On Disk').hover()
+  await icon(page, 'Comment on On Disk').click()
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box).toBeVisible()
+  await expect(radio).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+
+  // 4 px beside each side of the pair: nothing.
+  const comment = await icon(page, 'Comment on On Disk').boundingBox()
+  const ask = await icon(page, 'Ask about On Disk').boundingBox()
+  if (!comment || !ask) throw new Error('not drawn')
+  const middle = comment.y + comment.height / 2
+  for (const [x, y] of [
+    [comment.x - 4, middle],
+    [ask.x + ask.width + 4, middle],
+    [comment.x + 10, comment.y + comment.height + 4],
+  ] as const) {
+    await page.mouse.click(x, y)
+    await frames(page)
+    await expect(radio).not.toBeChecked()
+    await expect(page.locator('.comment-box')).toHaveCount(0)
+  }
+
+  await clickWords(page, option(page, 'On Disk').locator('.md p'), 'Survives')
+  await expect(radio).toBeChecked()
+})
+
+test('ask_sends_a_comment_that_wants_an_answer', async ({ page }) => {
+  await publish(svc, 'ask', 'options', 'Ask', CACHE)
+  await pair(page, svc, '/pages/ask')
+  // From a selection.
+  await select(page, option(page, 'On Disk').locator('.cons li'), 'clean-up job')
+  await commentControl(page).getByRole('button', { name: 'Ask', exact: true }).click()
+  let box = page.getByRole('form', { name: 'Ask about On Disk', exact: true })
+  await expect(box.locator('.comment-box-verb')).toHaveText('Ask')
+  await expect(box).toContainText('The agent answers here and changes nothing.')
+  await expect(box.locator('.comment-box-quote')).toHaveText('clean-up job')
+  await box.getByRole('textbox', { name: 'Ask', exact: true }).fill('Which job?')
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveCount(0)
+  // From an item's icon.
+  await option(page, 'In Memory').hover()
+  await icon(page, 'Ask about In Memory').click()
+  box = page.getByRole('form', { name: 'Ask about In Memory', exact: true })
+  await box.getByRole('textbox', { name: 'Ask', exact: true }).fill('How big?')
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).locator('.tag.ask')).toHaveText(['Ask', 'Ask'])
+
+  await expect(page.locator('.comment-index-state').first()).toHaveText('Not Delivered')
+  const taken: Awaited<ReturnType<typeof take>> = []
+  await expect.poll(async () => taken.push(...(await take()))).toBe(2)
+  expect(taken.map(({ kind, data, anchor }) => ({ kind, data, anchor }))).toEqual([
+    { kind: 'comment', data: { text: 'Which job?', ask: true }, anchor: on(DISK, 'cons', 'clean-up job', 8) },
+    { kind: 'comment', data: { text: 'How big?', ask: true }, anchor: { item: { ...DISK, id: 'memory' }, quote: 'In Memory' } },
+  ])
+  for (const quote of ['clean-up job', 'In Memory']) {
+    await rows(page).filter({ hasText: quote }).getByRole('button', { name: `Show: ${quote}`, exact: true }).click()
+    await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${quote}`)
+    await expect(pinnedCard(page).locator('.tag.ask')).toHaveText('Ask')
+  }
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('item_icons_take_one_tab_stop_per_question', async ({ page }) => {
+  await publish(svc, 'tabs', 'options', 'Tabs', TWO)
+  await pair(page, svc, '/pages/tabs')
+  await expect(option(page, 'First A')).toBeVisible()
+  await article(page).getByRole('heading', { level: 1 }).focus()
+  const stops: string[] = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    const at = await focusedName(page)
+    if (/^(Comment on|Ask about) /.test(at)) stops.push(at)
+    if (at === 'Submit Decisions') break
+  }
+  expect(stops).toEqual(['Comment on First Question', 'Comment on Second Question'])
+  expect(await focusedName(page)).toBe('Submit Decisions')
+
+  // The arrows reach all eight of the first question's, and stay inside it.
+  await icon(page, 'Comment on First Question').focus()
+  const seen = [await focusedName(page)]
+  for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) {
+    await page.keyboard.press(key)
+    seen.push(await focusedName(page))
+  }
+  expect(seen).toEqual([
+    'Comment on First Question',
+    'Ask about First Question',
+    'Ask about First A',
+    'Comment on First A',
+    'Comment on First B',
+    'Ask about First B',
+    'Ask about First C',
+    'Comment on First C',
+  ])
+  // Only the item with focus shows its icons.
+  await page.mouse.move(2, 2)
+  await expect.poll(() => iconsShown(page)).toEqual(['Comment on First C'])
+  await page.keyboard.press('ArrowDown')
+  expect(await focusedName(page)).toBe('Comment on First C')
+  await page.keyboard.press('Home')
+  expect(await focusedName(page)).toBe('Comment on First Question')
+  await page.keyboard.press('End')
+  expect(await focusedName(page)).toBe('Ask about First C')
+  // Left there, the question is still one stop: Tab leaves it, and Shift and Tab come back to where it was.
+  await page.keyboard.press('Tab')
+  expect(await focusedName(page)).toBe('Comment on Second Question')
+  await page.keyboard.press('Shift+Tab')
+  expect(await focusedName(page)).toBe('Ask about First C')
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('whole_item_comment_works_from_keyboard', async ({ page }) => {
+  await publish(svc, 'keys', 'options', 'Keys', TWO)
+  await pair(page, svc, '/pages/keys')
+  await expect(option(page, 'First A')).toBeVisible()
+  await article(page).getByRole('heading', { level: 1 }).focus()
+  for (let i = 0; i < 12 && (await focusedName(page)) !== 'Comment on First Question'; i++) await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowDown')
+  await expect(icon(page, 'Comment on First A')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('form', { name: 'Comment on First A', exact: true }).getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Looks right.')
+  await page.keyboard.press('Enter')
+  await expect(icon(page, 'Comment on First A')).toBeFocused()
+  await expect.poll(async () => (await take()).map((a) => a.anchor)).toEqual([
+    { item: { kind: 'option', of: 'first', id: 'a' }, quote: 'First A' },
+  ])
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('tab_from_a_form_selection_reaches_comment', async ({ page }) => {
+  await publish(svc, 'from', 'options', 'From', CACHE)
+  await pair(page, svc, '/pages/from')
+  await select(page, option(page, 'On Disk').locator('.cons li'), 'clean-up job')
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(commentControl(page).getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(commentControl(page).getByRole('button', { name: 'Ask', exact: true })).toBeFocused()
+  expect(await selectedText(page)).toBe('clean-up job')
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
 
 test('comment_on_selected_words_on_every_page_type', async ({ page }) => {
   test.setTimeout(90_000)
@@ -644,10 +951,24 @@ test('nothing_is_repainted_while_a_selection_is_dragged', async ({ page }) => {
 test('a_page_without_comments_draws_nothing_for_them', async ({ page }) => {
   await publish(svc, 'with', 'options', 'With Comments', CACHE)
   await publish(svc, 'without', 'options', 'Without Any', CACHE)
+  // Reading a page's texts looks for its marks; this counts each time anything does.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __aoReads: number }
+    w.__aoReads = 0
+    for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+      const all = proto.querySelectorAll
+      proto.querySelectorAll = function (this: Element, selector: string) {
+        if (selector.includes('[data-ao-item]')) w.__aoReads += 1
+        return all.call(this, selector)
+      } as typeof proto.querySelectorAll
+    }
+  })
+  const reads = () => page.evaluate(() => (window as unknown as { __aoReads: number }).__aoReads)
   await pair(page, svc, '/pages/without')
   await expect(option(page, 'On Disk')).toBeVisible()
   await frames(page)
   await expect(page.locator('.comment-anchor')).toHaveCount(0)
+  expect(await reads(), 'its texts are not read').toBe(0)
   await page.evaluate(() => ((window as unknown as { __aoSame: boolean }).__aoSame = true))
 
   // To a page with a comment, and back, without a reload: its comments stay behind.
@@ -662,6 +983,7 @@ test('a_page_without_comments_draws_nothing_for_them', async ({ page }) => {
   await commentAt(page, 'with', 1, on(DISK, 'summary', 'restart', 11), 'About it')
   await open('With Comments')
   await expect.poll(() => highlighted(page)).toEqual(['restart'])
+  expect(await reads(), 'a page with a comment is read').toBeGreaterThan(0)
   await expect(marker(page, 'restart')).toHaveCount(1)
   await expect(rows(page)).toHaveCount(1)
   await open('Without Any')

@@ -1121,6 +1121,7 @@ fieldset:disabled .choice {
   border-left: 2px solid var(--ao-control);
 }
 
+.tag.ask,
 .tag.thread-agent {
   border-color: var(--ao-primary);
   color: var(--ao-primary);
@@ -1530,6 +1531,239 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
+ * An item's two icons (add-comments-everywhere D3), inside its top right
+ * corner. They show for the innermost item under the pointer: each item says
+ * for itself whether its own do, so an option's never brings its question's.
+ * Hidden they are only transparent, so showing them moves nothing and Tab
+ * reaches them. The toolbar's padding is the 6 px that never picks. `top` and
+ * `right` centre the buttons on the item's first line, at its text's edge.
+ */
+[data-ao-item] {
+  --comment-tools-shown: 0;
+  --comment-tools-icon: none;
+  --comment-tools-room: 64px;
+  position: relative;
+}
+
+[data-ao-item]:hover:not(:has([data-ao-item]:hover)) {
+  --comment-tools-shown: 1;
+  --comment-tools-icon: block;
+}
+
+.comment-tools {
+  position: absolute;
+  top: -9px;
+  right: -6px;
+  z-index: 1;
+  display: flex;
+  padding: 6px;
+  opacity: var(--comment-tools-shown);
+  cursor: default;
+}
+
+.comment-tools:focus-within,
+.comment-tools[data-held] {
+  --comment-tools-icon: block;
+  opacity: 1;
+}
+
+/* A page can have hundreds, so their drawings are left out until they show; the buttons keep their size without. */
+.comment-tools .icon {
+  display: var(--comment-tools-icon);
+}
+
+.comment-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--ao-rounded-sm);
+  background: transparent;
+  color: var(--ao-muted);
+}
+
+.comment-tools button:hover {
+  background: var(--ao-stripe);
+  color: var(--ao-ink);
+}
+
+/* Over a corner with words in it they stand on the ground the words do. */
+.block:is([data-type='text'], [data-type='table'], [data-type='image']) > .comment-tools button:not(:hover) {
+  background: var(--ao-surface);
+}
+
+.summary-item > .comment-tools button:not(:hover) {
+  background: var(--ao-bg);
+}
+
+/* Where the ground is `stripe` already: a card under the pointer, a diff's header. */
+.option-head > .comment-tools button:hover,
+.block[data-type='diff'] > .comment-tools button:hover {
+  background: var(--ao-surface);
+}
+
+.card > .card-head > .comment-tools,
+.result > .comment-tools {
+  top: 11px;
+  right: 10px;
+}
+
+.draft > .card-head > .comment-tools {
+  top: 6px;
+}
+
+.plan-section > .card-head > .comment-tools {
+  top: -5px;
+}
+
+.option-head > .comment-tools {
+  top: -1px;
+  right: 6px;
+}
+
+.block[data-type='callout'] > .comment-tools {
+  top: 1px;
+  right: 6px;
+}
+
+.block:is([data-type='code'], [data-type='diff']) > .comment-tools {
+  top: -3px;
+  right: 0;
+}
+
+.block[data-type='table'] > .comment-tools {
+  top: -10px;
+}
+
+.block[data-type='group'] > .comment-tools {
+  top: 4px;
+  right: 10px;
+}
+
+/* A folded group's toggle is taller than a title. */
+.block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
+  top: 9px;
+}
+
+.block[data-type='image'] > .comment-tools {
+  top: 0;
+  right: 0;
+}
+
+/* Room kept for them in each head, so they never cover its words or its own controls. */
+[data-ao-item] > .card-head,
+[data-ao-item] > .option-head,
+.result[data-ao-item] > h2,
+[data-ao-item] > .block-input > .block-input-head,
+[data-ao-item] > .block-group > .block-group-head,
+[data-ao-item] > .callout > .callout-head,
+[data-ao-item] > .code-view > .code-bar,
+[data-ao-item] > .diff-view > .diff-title,
+[data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+  padding-inline-end: var(--comment-tools-room);
+}
+
+/* A step has no head of its own: they float on its first line, as tall as it. */
+.step > .comment-tools {
+  position: relative;
+  inset: auto;
+  float: right;
+  margin: -9px -6px -9px 0;
+}
+
+/* Where the main pointer can't hover they always show, each a full touch target, and nothing lies under them. */
+@media (hover: none) {
+  [data-ao-item] {
+    --comment-tools-shown: 1;
+    --comment-tools-icon: block;
+    --comment-tools-room: 88px;
+  }
+
+  .comment-tools button {
+    width: 40px;
+    height: 40px;
+  }
+
+  [data-ao-item] > .card-head,
+  [data-ao-item] > .option-head,
+  .result[data-ao-item] > h2,
+  [data-ao-item] > .block-input > .block-input-head,
+  [data-ao-item] > .block-group > .block-group-head,
+  [data-ao-item] > .callout > .callout-head,
+  [data-ao-item] > .code-view > .code-bar,
+  [data-ao-item] > .diff-view > .diff-title,
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+    box-sizing: border-box;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .comment-tools,
+  .plan-section > .card-head > .comment-tools {
+    top: -6px;
+  }
+
+  .card > .card-head > .comment-tools,
+  .draft > .card-head > .comment-tools,
+  .result > .comment-tools {
+    top: 10px;
+  }
+
+  .option-head > .comment-tools {
+    top: 2px;
+  }
+
+  .block[data-type='callout'] > .comment-tools,
+  .block[data-type='group'] > .comment-tools,
+  .block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
+    top: 6px;
+  }
+
+  .option-head {
+    flex-wrap: wrap;
+  }
+
+  .block:is([data-type='code'], [data-type='diff']) > .comment-tools {
+    top: -5px;
+  }
+
+  /* An item with no head: its text runs round them, a box starts under them, and it is at least as tall as they are. */
+  .summary-item,
+  .step,
+  .block:is([data-type='text'], [data-type='table'], [data-type='image'])[data-ao-item] {
+    display: flow-root;
+  }
+
+  .summary-item > .comment-tools,
+  .step > .comment-tools,
+  .block:is([data-type='text'], [data-type='table'], [data-type='image']) > .comment-tools {
+    position: relative;
+    inset: auto;
+    float: right;
+    margin: -6px -6px -6px 0;
+  }
+
+  .comment-tools ~ :is(.block-table-wrap, .mockup-figure) {
+    clear: right;
+  }
+}
+
+/* Their one tooltip: `Tip`'s look, in the top layer and placed in page coordinates. */
+.tip.comment-tip {
+  right: auto;
+  bottom: auto;
+  width: max-content;
+  margin: var(--ao-spacing-xs) 0 0;
+  overflow: visible;
+  border: 0;
+  transform: none;
+}
+
+/*
  * The Comment control and the compose box (add-comment-popover D2, D3, D19):
  * popovers in the top layer, placed in page coordinates through the CSSOM, so
  * the UA's fixed, centred placement is undone here. Both float on Elevation 3.
@@ -1545,7 +1779,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   box-shadow: var(--ao-elevation-3);
 }
 
-/* A row that grows to the right from its left edge: one verb now, room for a second (D4). */
+/* A row of two icons, Comment and Ask. */
 .comment-control {
   display: flex;
   flex-direction: row;
@@ -1566,7 +1800,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 .comment-verb {
   display: inline-flex;
   align-items: center;
-  gap: var(--ao-spacing-xs);
+  justify-content: center;
   border-color: transparent;
 }
 
@@ -1594,6 +1828,13 @@ button.comment-index-dismiss:hover:not(:disabled) {
   margin: 0 0 var(--ao-spacing-xs);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* What an Ask does. */
+.comment-box-note {
+  margin: 0 0 var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 13px;
 }
 
 /* The quote on one line, cut with "…"; the whole quote is its title and the box's description. */

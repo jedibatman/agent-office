@@ -6,7 +6,7 @@ import Tip from '../icons/Tip.vue'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
 import CommentBox from './CommentBox.vue'
-import { type CommentEntry, type CommentThread, stateWord } from './threads'
+import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
 import type { Box } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
@@ -33,9 +33,10 @@ import type { Box } from './layer'
 // sheet is the dialog, named as the pinned card would be, and holds the close
 // button.
 //
-// Reply shows once the agent has replied, since the service refuses a
-// reply-back before that; until then the thread's state shows in its place.
-// Reply opens a reply box in the card (the compose box, drawn in the flow);
+// Reply shows once a comment of yours is stored, beside its state until the
+// agent has replied; an agent's comment has the state alone, since the
+// service refuses a reply-back to it (add-comments-everywhere D13). An Ask's
+// comment carries the Ask tag. Reply opens a reply box in the card (the compose box, drawn in the flow);
 // Send and Cancel close it and give focus back to Reply.
 
 const props = defineProps<{
@@ -167,7 +168,8 @@ function dismiss(clientId: string): void {
 
 /** Opens the reply box, or focuses it if open (Reply pressed in a preview that then pinned). */
 function openReply(): void {
-  if (!props.pinned || !props.threads[0]?.hasReply) return
+  const thread = props.threads[0]
+  if (!props.pinned || !thread || !takesReply(thread)) return
   replyFocus.value = true
   // A kept reply is open already: focus goes into it.
   if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
@@ -235,6 +237,7 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
           </li>
           <li v-else class="thread-card-entry">
             <span class="thread-card-who">You</span>
+            <span v-if="e.kind === 'comment' && t.ask" class="tag ask">Ask</span>
             <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
             <!-- On the line that is there already: a new version arriving grows no open card. -->
             <span v-if="e.kind === 'comment' && shown !== undefined && t.version !== shown" class="muted thread-card-made">
@@ -254,7 +257,9 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
         </template>
       </ul>
       <div class="thread-card-foot">
-        <template v-if="t.hasReply">
+        <!-- A comment not stored yet already says its state on its own line. -->
+        <span v-if="!t.hasReply && !(pinned && replying) && !t.entries.some(showsState)" class="muted thread-card-state">{{ stateWord(t.state) }}</span>
+        <template v-if="takesReply(t)">
           <CommentBox
             v-if="pinned && replying"
             v-model="replyText"
@@ -268,8 +273,6 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
           />
           <button v-else type="button" class="thread-card-reply" @click="onReply(t)">Reply</button>
         </template>
-        <!-- A comment not stored yet already says its state on its own line. -->
-        <span v-else-if="!t.entries.some(showsState)" class="muted thread-card-state">{{ stateWord(t.state) }}</span>
       </div>
     </section>
   </div>

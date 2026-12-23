@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { nameOf, sectionInfo } from '../comment/items'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import type { PageWithAnswers } from '../types'
@@ -49,6 +51,11 @@ function typeNote(e: Event): void {
     <div class="card-head">
       <h2 v-bind="comments.part('heading')">{{ s.heading }}</h2>
       <MarkTag :mark="marks[sectionKey(i)]" />
+      <CommentTools
+        v-if="comments.on"
+        :item="{ kind: 'section', index: i, heading: s.heading }"
+        :name="nameOf(s.heading, () => sectionInfo(s, i))"
+      />
     </div>
     <Markdown :text="s.body" v-bind="comments.part('body')" />
     <QuestionCard

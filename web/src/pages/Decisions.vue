@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
+import { askInfo, nameOf } from '../comment/items'
 import MockupThumb from '../mockups/MockupThumb.vue'
 import { useMockupList } from '../mockups/scope'
 import { useScopedId } from '../preview/scope'
@@ -63,6 +65,7 @@ function typeNote(key: string, e: Event): void {
       <h3><SafeLink :href="a.url" v-bind="comments.part('name')">{{ a.name }}</SafeLink></h3>
       <span v-if="a.kind" class="tag">{{ a.kind }}</span>
       <MarkTag :mark="marks[askKey(a.id)]" />
+      <CommentTools v-if="comments.on" :item="{ kind: 'ask', id: a.id }" :name="nameOf(a.name, () => askInfo(a))" />
     </div>
     <MockupThumb v-if="a.images" :name="a.name" :images="a.images" @open="enlarge(a.id)" />
     <div class="field">

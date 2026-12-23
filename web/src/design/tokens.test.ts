@@ -465,11 +465,14 @@ describe('design tokens', () => {
     const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
     const comments = /\n### Comments\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
     expect(comments, 'a Comments heading under Components').not.toBe('')
-    const words = ['Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet']
+    const words = [
+      'item icons', 'Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet',
+    ]
     for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
     for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
     const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
-    for (const name of ['`MessageSquarePlus`', '`comment`', '`Clock3`', '`awaiting-reply`']) expect(icons, name).toContain(name)
+    const names = ['`MessageSquarePlus`', '`comment`', '`MessageCircleQuestionMark`', '`ask`', '`Clock3`', '`awaiting-reply`']
+    for (const name of names) expect(icons, name).toContain(name)
 
     // Their styles draw from theme properties only, each defined in both modes when a colour.
     const css = readFileSync(join(SRC, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

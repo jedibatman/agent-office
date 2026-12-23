@@ -21,6 +21,8 @@ function thread(entries: CommentEntry[], over: Partial<CommentThread> = {}): Com
     state: { kind: 'taken' },
     awaiting: true,
     hasReply: entries.some((e) => e.kind === 'reply'),
+    ask: false,
+    byPerson: true,
     ...over,
   }
 }
@@ -86,10 +88,21 @@ describe('ThreadCard', () => {
     w.unmount()
   })
 
-  it('reply_shows_only_after_an_agent_reply', () => {
+  it('reply_shows_once_your_comment_is_stored', () => {
+    // Still in the outbox: the service has no comment to reply to yet.
+    const unstored = thread(
+      [{ kind: 'comment', id: 'out:k1', text: 'Why?', madeMs: Number.POSITIVE_INFINITY, state: { kind: 'not_delivered' } }],
+      { id: 'out:k1', state: { kind: 'not_delivered' } },
+    )
+    const u = card([unstored], true)
+    expect(u.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+    expect(u.find('.thread-card-state').text()).toBe('Not Delivered')
+    u.unmount()
+
+    // Stored, before any agent reply: Reply, beside the comment's state.
     const taken = thread([{ kind: 'comment', id: 'c1', text: 'Why?', madeMs: MADE, state: { kind: 'taken' } }])
     const w = card([taken], true)
-    expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+    expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(true)
     expect(w.find('.thread-card-foot .thread-card-state').text()).toBe('Taken')
     w.unmount()
 
@@ -103,6 +116,17 @@ describe('ThreadCard', () => {
     const v = card([replied], true)
     expect(v.findAll('button').some((b) => b.text() === 'Reply')).toBe(true)
     v.unmount()
+  })
+
+  it('no_reply_on_an_agents_comment', () => {
+    // An agent's comment starts no thread: the service refuses a reply-back to it (add-comments-everywhere D13).
+    const t = thread([{ kind: 'comment', id: 'c1', text: 'Noted.', madeMs: MADE, state: { kind: 'taken' } }], { byPerson: false })
+    for (const pinned of [false, true]) {
+      const w = card([t], pinned)
+      expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+      expect(w.find('.thread-card-foot .thread-card-state').text()).toBe('Taken')
+      w.unmount()
+    }
   })
 
   it('pinned_card_is_a_labelled_dialog_and_a_preview_is_not', () => {
