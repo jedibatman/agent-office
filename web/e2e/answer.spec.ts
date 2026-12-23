@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, expect, test } from '@playwright/test'
+import { type BrowserContext, type Page, type Route, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
@@ -1084,17 +1084,27 @@ test('set_aside_resend_survives_another_tab', async ({ page, context }) => {
   await expect(answerRows(other)).toContainText('Set Aside')
 
   // The first tab sends the same picks again; that send is held on its way.
-  await page.route('**/api/pages/aside-tabs/answers', () => {})
+  const held: Route[] = []
+  await page.route('**/api/pages/aside-tabs/answers', (route) => void held.push(route))
   await submit(page).click()
   await expect.poll(() => sent.length).toBe(2)
   const resend = sent[1]
   expect(resend).not.toBe(sent[0])
+  await expect.poll(() => held.length).toBe(1)
   await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
 
-  // The second tab reads the page again, then the first tab closes.
+  // The second tab reads the page again, then the first tab closes and its send dies with it.
   await patchState(svc, 'aside-tabs', { status: 'Looking at it.' })
   await expect(main(other).getByText('Looking at it.')).toBeVisible()
+  // Ended here, not by the close: closing a tab drops its routes, which can let a held request
+  // through to the service. The outbox's next try is a second away, after the close.
+  await held[0]!.abort()
   await page.close()
+
+  // The next read still lists only the set-aside answer, and the second tab keeps the resend.
+  await patchState(svc, 'aside-tabs', { status: 'Still looking.' })
+  await expect(main(other).getByText('Still looking.')).toBeVisible()
+  await expect(answerRows(other)).toHaveCount(1)
   await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
   await expect(radio(other, 'MySQL')).toBeChecked()
   await expect(radio(other, 'GCP')).toBeChecked()
