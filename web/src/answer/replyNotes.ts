@@ -40,6 +40,18 @@ export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Not
 }
 
 /**
+ * The first read of a page this tab showed `before`, whose notes it kept: an
+ * answer to one of your Asks (`asks` holds their threads) that you hadn't
+ * read, or that came while you were away, waits for you
+ * (add-comments-everywhere D22). Any other reply is known, as at any first read.
+ */
+export function joinAgain(before: Notes, replies: ReplyView[], asks: ReadonlySet<string>): Notes {
+  const unread = new Set([...before.candidates, ...before.waiting].map((w) => w.reply))
+  const missed = replies.filter((r) => asks.has(r.thread) && (unread.has(r.id) || !before.known.has(r.id)))
+  return { ...readReplies(undefined, replies), waiting: missed.map((r) => ({ thread: r.thread, reply: r.id })) }
+}
+
+/**
  * Moves each candidate the observer has reported on: out of view
  * (`inView` false) it waits; in view (true) it is seen, and its thread
  * stops waiting. One not reported on yet (`undefined`) stays a candidate.
@@ -69,8 +81,8 @@ export function settle(notes: Notes, inView: (reply: string) => boolean | undefi
  * reply that shows only in a comment's card, true while its thread's card is
  * open (`open`), or its thread's index row's last sighting (`threadRows`);
  * undefined while none of these is known. An Ask's answer (`asks` holds its
- * thread) is seen in its open card alone: its row in view is no sight of it
- * (add-comments-everywhere D22).
+ * thread) is seen in its open card alone, and only while it can be read there
+ * (`readable`): its row in view is no sight of it (add-comments-everywhere D22).
  */
 export function sightOf(
   reply: string,
@@ -79,12 +91,14 @@ export function sightOf(
   threadRows: ReadonlyMap<string, boolean>,
   open: ReadonlySet<string>,
   asks: ReadonlySet<string> = new Set(),
+  readable: (reply: string) => boolean = () => false,
 ): boolean | undefined {
   const own = replyRows.get(reply)
   if (own !== undefined) return own
   const thread = threadOf(reply)
   if (thread === undefined) return undefined
-  return open.has(thread) ? true : asks.has(thread) ? false : threadRows.get(thread)
+  if (asks.has(thread)) return open.has(thread) && readable(reply)
+  return open.has(thread) ? true : threadRows.get(thread)
 }
 
 /** Drops every waiting reply in `thread`. */

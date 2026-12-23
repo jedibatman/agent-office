@@ -9,11 +9,12 @@ import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
 import { buildAnswer } from '../answer/payloads'
-import { pillHidden } from '../answer/pillHidden'
+import { pageNotes, pillHidden } from '../answer/pillHidden'
 import {
   type Notes,
   inViewEntry,
   isYourAsk,
+  joinAgain,
   markSeen,
   nextThread,
   pillOf,
@@ -46,7 +47,8 @@ import CommentSurface from '../comment/CommentSurface.vue'
 import { provideComments } from '../comment/context'
 import { itemKey } from '../comment/items'
 import type { Root } from '../comment/roots'
-import type { CommentsShown } from '../comment/threads'
+import { inSight } from '../comment/sight'
+import { type CommentsShown, commentThreads as threadsOf } from '../comment/threads'
 import { usePage } from '../live'
 import MockupHost from '../mockups/MockupHost.vue'
 import { forgetPage } from '../mockups/images'
@@ -830,8 +832,11 @@ async function stopPageRun(): Promise<void> {
 //
 // An Ask of yours has the pill from when you send it until you have read the
 // answer (add-comments-everywhere D22): `pillOf` puts replies you haven't
-// seen before Asks that wait. Only its open card or Show counts as reading
-// it, and Hide puts the pill away until you ask again or a reply comes.
+// seen before Asks that wait. Only Show, or its open card with the answer in
+// sight (`inSight`), counts as reading it; while one waits in an open card,
+// that is looked at again every half second, whatever moves or uncovers it.
+// What you haven't read of your Asks is kept for the tab (`pageNotes`), and
+// Hide puts the pill away until you ask again or a reply comes.
 const notes = shallowRef<Notes>()
 /** The page the notes are for: `id:created_ms`. */
 let notesFor: string | undefined
@@ -853,6 +858,9 @@ const asks = computed<ReadonlySet<string>>(() => new Set(commentThreads.value.fi
 /** Hide was pressed on this page in this tab, and no reply has come since. */
 const hiddenPill = computed(() => notes.value !== undefined && pillHidden.get(pageKey.value ?? '') === notes.value.known.size)
 const pill = computed(() => pillOf(notes.value, commentThreads.value, hiddenPill.value))
+/** A compose box holds the bottom sheet, so no thread can open, and the pill offers no Show. */
+const boxed = ref(false)
+watch(pageKey, () => (boxed.value = false))
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
 const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
 const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS })
@@ -863,7 +871,41 @@ const replyThreads = computed(() => new Map((page.value?.replies ?? []).map((r) 
 
 /** Whether a reply is in view by what has been seen so far (`sightOf`), undefined if nothing tells yet. */
 function sighted(reply: string): boolean | undefined {
-  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, comments.value?.open ?? noOpenCards, asks.value)
+  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, comments.value?.open ?? noOpenCards, asks.value, readable)
+}
+
+/** The row of reply `id` in the card that shows it. */
+const cardRow = (id: string) => article.value?.querySelector(`.thread-card [data-reply-id="${CSS.escape(id)}"]`)
+
+/** Whether a reply can be read in its open card now. */
+function readable(id: string): boolean {
+  const row = cardRow(id)
+  return row != null && inSight(row)
+}
+
+/** Your Asks' threads with an answer to read in a card that is open, each with its newest unread one. */
+const unreadInCards = computed(() => {
+  const open = comments.value?.open ?? noOpenCards
+  return new Map((notes.value?.waiting ?? []).filter((w) => open.has(w.thread) && asks.value.has(w.thread)).map((w) => [w.thread, w.reply]))
+})
+
+/** How often an open card with an unread answer is looked at: long enough that one flashed open counts for nothing. */
+const LOOK_EVERY_MS = 500
+let looking: ReturnType<typeof setInterval> | undefined
+watch(
+  () => [...unreadInCards.value.values()].join(' '),
+  (unread) => {
+    clearInterval(looking)
+    looking = unread === '' ? undefined : setInterval(lookInCards, LOOK_EVERY_MS)
+  },
+)
+onScopeDispose(() => clearInterval(looking))
+
+function lookInCards(): void {
+  let n = notes.value
+  if (!n) return
+  for (const [thread, reply] of unreadInCards.value) if (readable(reply)) n = markSeen(n, thread)
+  if (n !== notes.value) takeNotes(n)
 }
 
 /** Records what the observer saw of each row (the rule is `inViewEntry`), then settles the notes. */
@@ -876,7 +918,7 @@ function onSight(entries: IntersectionObserverEntry[]): void {
   let n = notes.value
   if (!n) return
   n = settle(n, sighted)
-  for (const w of n.waiting) if (sighted(w.reply)) n = markSeen(n, w.thread)
+  for (const w of n.waiting) if (!asks.value.has(w.thread) && sighted(w.reply)) n = markSeen(n, w.thread)
   takeNotes(n)
 }
 
@@ -887,8 +929,9 @@ const threadsInPill = () => pillThreads(notes.value, commentThreads.value, hidde
 /**
  * Makes a change that may change the pill. If that takes away the button
  * focus is on, focus would fall to the page: once drawn, it goes to the
- * pill's other button, or, with the pill gone, to the thread that left it
- * last, without scrolling (to the message box if that isn't on the page).
+ * pill's other button, or, with none, to the thread that left it last, or
+ * the last still in it, without scrolling (to the message box if that isn't
+ * on the page).
  */
 function changePill(change: () => void): void {
   const button = document.activeElement?.closest('.reply-pill button')
@@ -905,7 +948,7 @@ function keepPillFocus(): void {
   const other = document.querySelector<HTMLElement>('.reply-pill button')
   if (other) return other.focus({ preventScroll: true })
   const left = threadsInPill()
-  const gone = had.threads.filter((t) => !left.includes(t)).pop()
+  const gone = had.threads.filter((t) => !left.includes(t)).pop() ?? had.threads.at(-1)
   const row = gone === undefined ? null : document.getElementById(threadDomId(gone))
   if (row) row.focus({ preventScroll: true })
   else messageBox.value?.focus()
@@ -955,7 +998,7 @@ function watchRows(): void {
 }
 
 watch(
-  () => page.value && { key: `${page.value.id}:${page.value.created_ms}`, replies: page.value.replies },
+  () => page.value && { key: `${page.value.id}:${page.value.created_ms}`, replies: page.value.replies, answers: page.value.answers },
   (now) => {
     if (!now || now.key !== notesFor) {
       notesFor = now?.key
@@ -967,7 +1010,8 @@ watch(
       sight?.disconnect()
     }
     if (!now) return
-    notes.value = readReplies(notes.value, now.replies)
+    const before = notes.value ? undefined : pageNotes.get(now.key)
+    notes.value = before ? joinAgain(before, now.replies, askedIn(now.answers)) : readReplies(notes.value, now.replies)
     watchRows()
     // A comment's reply adds no row to report on: settle it against what was last seen (D22).
     takeNotes(settle(notes.value, sighted))
@@ -975,21 +1019,38 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+/** Your Asks among a page's stored answers, by thread: known before the comment surface has read them. */
+function askedIn(answers: AnswerView[]): ReadonlySet<string> {
+  return new Set(threadsOf(answers, [], []).filter(isYourAsk).map((t) => t.id))
+}
+
+// What you have read of your Asks' answers is kept for when you come back to the page in this tab.
+watch([notes, asks], ([n, a]) => {
+  if (n && notesFor !== undefined && a.size > 0) pageNotes.set(notesFor, n)
+})
+
 /** The report was drawn for the first time: comments can be made in its body. */
 function onReportRoot(node: ShadowRoot, host: HTMLElement): void {
   reportRoot.value = { key: pageKey.value, root: { node, host, body: true } }
 }
 
-/** The comment surface handed over its comments: new index rows are watched once drawn. */
+/**
+ * The comment surface handed over its comments: new index rows are watched
+ * once drawn. The replies read with them settle in the same change, so an
+ * Ask that comes with its answer goes from waiting to answered at once.
+ */
 function onComments(shown: CommentsShown): void {
-  changePill(() => (comments.value = shown))
+  changePill(() => {
+    comments.value = shown
+    if (notes.value && notesFor === pageKey.value) notes.value = settle(readReplies(notes.value, page.value?.replies ?? []), sighted)
+  })
   void nextTick(watchRows)
 }
 
-/** A comment's card stayed open: its replies are seen (D22). */
+/** A comment's card stayed open: its replies are seen (D22), but an Ask's answer only in sight (`lookInCards`). */
 function onSeen(thread: string): void {
   const n = notes.value
-  if (n) takeNotes(markSeen(n, thread))
+  if (n && !asks.value.has(thread)) takeNotes(markSeen(n, thread))
 }
 
 /** Hide was pressed: the pill goes until a reply comes, or until you ask again (`onAsked`). */
@@ -1011,7 +1072,8 @@ const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? 
  * or its end if it is taller than the window), so the reply itself shows
  * even in a thread taller than the window, and focus its thread. Without
  * the row, the thread is centred instead. A comment's thread opens behind
- * its highlight instead, with focus in its card (add-comment-popover D22).
+ * its highlight instead, with focus in its card (add-comment-popover D22),
+ * scrolled to an Ask's answer (add-comments-everywhere D22).
  */
 function showReply(): void {
   const n = notes.value
@@ -1019,13 +1081,11 @@ function showReply(): void {
   if (!n || thread === undefined) return
   if (comments.value?.threads.some((t) => t.id === thread) && commentSurface.value) {
     // Focus goes into the card, so the pill's own focus rule (`changePill`) has nothing to do.
-    const seen = () => {
-      if (notes.value) notes.value = markSeen(notes.value, thread)
+    if (asks.value.has(thread)) void showAnswer(thread, n.waiting.find((w) => w.thread === thread)?.reply)
+    else {
+      void showComment(thread)
+      notes.value = markSeen(n, thread)
     }
-    const opened = showComment(thread)
-    // An answer whose card couldn't open, behind a compose box in the sheet, hasn't been read.
-    if (asks.value.has(thread)) void opened.then((open) => open && seen())
-    else seen()
     return
   }
   const reply = n.waiting.find((w) => w.thread === thread)?.reply
@@ -1037,6 +1097,16 @@ function showReply(): void {
   } else el?.scrollIntoView({ block: 'center', behavior: 'instant' })
   el?.focus({ preventScroll: true })
   takeNotes(markSeen(n, thread))
+}
+
+/** Show for an Ask: its card opens, scrolled to the answer if that isn't in sight, which is then read. */
+async function showAnswer(thread: string, reply: string | undefined): Promise<void> {
+  if (!(await showComment(thread))) return
+  // Drawn, and focused, before it scrolls.
+  await nextTick()
+  const row = reply === undefined ? undefined : cardRow(reply)
+  if (row && !inSight(row)) row.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  if (notes.value) takeNotes(markSeen(notes.value, thread))
 }
 
 /**
@@ -1156,6 +1226,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       @comments="onComments"
       @seen="onSeen"
       @asked="onAsked"
+      @box="boxed = $event"
     />
     <div v-if="data" class="submit-row">
       <button
@@ -1205,7 +1276,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <MessageBox ref="messageBox" :key="pageKey" :page="page" />
   </article>
   <!-- Outside the page and the main region, beside the toasts, at the window's bottom edge: the agent's replies out of view, and your Asks. -->
-  <Teleport to="body"><ReplyPill :pill="pill" :arrivals="notes?.arrivals ?? 0" @show="showReply" @hide="hidePill" /></Teleport>
+  <Teleport to="body"><ReplyPill :pill="pill" :arrivals="notes?.arrivals ?? 0" :boxed="boxed" @show="showReply" @hide="hidePill" /></Teleport>
   <!-- Outside the page, so they stay open, and say so, if the page goes or is replaced, or the run ends, meanwhile. -->
   <DeleteConfirm
     ref="deleteDialog"

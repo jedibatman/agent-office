@@ -90,9 +90,10 @@ const props = defineProps<{
  * `seen` names a thread whose card has stayed open a moment (D22); `comments`
  * hands the page what the Comments index lists and the pill counts as open,
  * whenever that changes; `asked`: you sent an Ask, or a reply in an Ask's
- * thread (add-comments-everywhere D22).
+ * thread; `box`: whether a compose box holds the bottom sheet, so that no
+ * thread can open (add-comments-everywhere D22).
  */
-const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown]; asked: [] }>()
+const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown]; asked: []; box: [inSheet: boolean] }>()
 
 /** The registered highlight for comments. highlight.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -1414,6 +1415,10 @@ const sheetHolds = computed<'box' | 'thread' | undefined>(() => {
   if (pinnedThread.value && pinnedPlace.value && medium.value) return 'thread'
   return undefined
 })
+watch(
+  () => sheetHolds.value === 'box',
+  (inSheet) => emit('box', inSheet),
+)
 /** Whether the pinned thread shows, docked or in the sheet: the compose box takes the sheet first. */
 const pinnedShown = computed(() => !!pinnedThread.value && !!pinnedPlace.value && !(draft.value && narrow.value))
 

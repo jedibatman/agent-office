@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { commentThreads } from '../comment/threads'
 import type { AnswerView, ReplyView } from '../types'
 import type { OutItem } from './outbox'
-import { type Notes, inViewEntry, markSeen, nextThread, pillOf, pillThreads, readReplies, settle, sightOf, waitingThreads } from './replyNotes'
+import { type Notes, inViewEntry, joinAgain, markSeen, nextThread, pillOf, pillThreads, readReplies, settle, sightOf, waitingThreads } from './replyNotes'
 
 const reply = (id: string, thread: string, made_ms: number): ReplyView => ({ id, to: thread, thread, text: id, made_ms })
 
@@ -167,18 +167,41 @@ describe('reply notes', () => {
   })
 
   it('ask_reply_is_seen_only_by_its_card', () => {
-    // An Ask's row in view is no sight of its answer; its open card is (add-comments-everywhere D22).
+    // An Ask's row in view is no sight of its answer; its open card is, while the answer in it can
+    // be read (add-comments-everywhere D22).
     const threadOf = (id: string) => ({ ra: 'ask', rc: 'comment' })[id]
     const inSight = new Map([
       ['ask', true],
       ['comment', true],
     ])
     const asks = new Set(['ask'])
-    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(), asks)).toBe(false)
-    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks)).toBe(true)
+    const onlyIn = (seen: string) => (id: string) => id === seen
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(), asks, onlyIn('ra'))).toBe(false)
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('ra'))).toBe(true)
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('another'))).toBe(false)
+    // Any other comment's open card counts wherever it is.
+    expect(sightOf('rc', threadOf, new Map(), new Map(), new Set(['comment']), asks, onlyIn('another'))).toBe(true)
     expect(sightOf('rc', threadOf, new Map(), inSight, new Set(), asks)).toBe(true)
     // Known at once, before any row has been watched.
     expect(sightOf('ra', threadOf, new Map(), new Map(), new Set(), asks)).toBe(false)
+  })
+})
+
+describe('a page left and opened again', () => {
+  it('unread_answers_to_asks_outlast_leaving_the_page', () => {
+    const before = [reply('read', 'ask', 1), reply('unread', 'ask', 2), reply('plain', 'comment', 3)]
+    let notes = settle(readReplies(readReplies(undefined, before.slice(0, 1)), before), () => false)
+    expect(waitingThreads(notes)).toEqual(['ask', 'comment'])
+    // While you were away: an answer to another Ask, and a reply to a message.
+    const now = [...before, reply('away', 'other', 4), reply('note', 'message', 5)]
+    notes = joinAgain(notes, now, new Set(['ask', 'other']))
+    expect(notes.waiting.map((w) => w.reply)).toEqual(['unread', 'away'])
+    expect([...notes.known]).toEqual(now.map((r) => r.id))
+    // Only what comes from here on is announced.
+    expect(notes).toMatchObject({ candidates: [], arrivals: 0 })
+    // One not settled when you left is unread too.
+    const early = readReplies(readReplies(undefined, []), [reply('r', 'ask', 1)])
+    expect(waitingThreads(joinAgain(early, [reply('r', 'ask', 1)], new Set(['ask'])))).toEqual(['ask'])
   })
 })
 

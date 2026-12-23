@@ -4,6 +4,8 @@
 // the outbox. Its state follows its newest entry: an agent reply makes it
 // Replied; otherwise it takes your newest entry's delivery state, from what
 // the browser already knows (the answer's status, or the outbox item's).
+// A refused reply-back makes it Not Sent, while the agent may still have the
+// comment to answer: `awaiting` says so.
 
 import type { OutItem } from '../answer/outbox'
 import { sentText } from '../answer/status'
@@ -97,18 +99,23 @@ function outData(item: OutItem): { text: string; thread?: string } {
   return { text: typeof text === 'string' ? text : '', thread: typeof thread === 'string' ? thread : undefined }
 }
 
-/** A thread from its entries, the comment first: state from the newest, awaiting while Not Delivered or Taken. */
+/**
+ * A thread from its entries, the comment first: its state from the newest;
+ * awaiting while the newest that wasn't refused is Not Delivered or Taken,
+ * since a refused reply-back leaves the agent what you sent before it.
+ */
 function thread(
   of: Pick<CommentThread, 'id' | 'clientId' | 'version' | 'anchor' | 'ask' | 'byPerson'>,
   entries: [CommentEntry, ...CommentEntry[]],
 ): CommentThread {
-  const newest = entries[entries.length - 1] ?? entries[0]
+  const newest = entries.at(-1) ?? entries[0]
+  const sent = entries.findLast((e) => e.state?.kind !== 'not_sent')?.state?.kind
   const state: CommentState = newest.kind === 'reply' ? { kind: 'replied' } : (newest.state ?? { kind: 'not_delivered' })
   return {
     ...of,
     entries,
     state,
-    awaiting: state.kind === 'not_delivered' || state.kind === 'taken',
+    awaiting: sent === 'not_delivered' || sent === 'taken',
     hasReply: entries.some((e) => e.kind === 'reply'),
   }
 }

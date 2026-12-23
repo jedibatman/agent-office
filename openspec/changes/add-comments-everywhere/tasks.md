@@ -133,6 +133,12 @@ Review tier: T2 (the reply pill's rules change).
 - [x] 9.5 In the same commit:
   - Restore, beside an earlier draft edit, is named with its draft, as the other draft buttons are. Test: `restore_is_named_for_its_draft`.
   - The pill's other cases (D22, "As built"). Tests, in `web/e2e/replies.spec.ts`: `focus_stays_in_the_ask_pill_while_it_changes`, `ask_pill_follows_every_ask`, `ask_pill_waits_through_an_outage_and_stops_when_refused`, `ask_pill_covers_no_control_when_narrow`, `ask_pill_does_not_print`; in `replyNotes.test.ts`: `ask_reply_is_seen_only_by_its_card`, `ask_pill_waits_from_sent_to_answered`, `hide_puts_away_both_ask_forms_alone`, `pill_threads_are_those_it_counts`.
+- [x] 9.6 Review fixes (D22), in their own commit:
+  - An answer is read only in sight. Tests: `ask_answer_is_read_only_in_sight`, `ask_reply_is_seen_only_by_its_card`.
+  - No Show behind a compose box. Tests: `no_show_behind_a_compose_box`, `ask_pill_covers_no_control_when_narrow`.
+  - The pill never scrolls the page as you type. Tests: `typing_near_the_edge_stays_put_as_an_answer_comes`, `typing_near_the_edge_stays_put_as_a_reply_comes`, `what_you_move_to_by_key_stops_above_the_pill`.
+  - A new Ask brings a hidden pill back, a plain comment's thread doesn't. Test: `ask_pill_hides_until_something_new`.
+  - An Ask and its answer in one read, unread answers kept when you leave, and a refused reply on an Ask that waits. Tests: `ask_and_its_answer_in_one_read_keep_focus_on_hide`, `unread_answers_are_kept_for_when_you_come_back`, `unread_answers_to_asks_outlast_leaving_the_page`, `refused_reply_leaves_the_ask_waiting`, `refused_reply_leaves_the_comment_awaiting`.
 
 ## 10. The Skill, Accessibility and Docs
 

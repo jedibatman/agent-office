@@ -245,8 +245,9 @@ html {
   scroll-padding-bottom: var(--ao-sheet-inset, 0px);
 }
 
-/* The Ask pill can wait at the bottom edge for long: what you Tab to stops above it too, by the room the page's foot keeps for it. */
-html:has(.reply-pill) {
+/* The Ask pill can wait at the bottom edge for long: what a key moves focus to stops above it too, by the room the page's foot
+   keeps for it. ReplyPill.vue sets this only while that key press is handled, so typing never scrolls the page for it. */
+html.clear-of-pill {
   scroll-padding-bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl) + 3.5rem);
 }
 

@@ -696,6 +696,21 @@ test('ask_pill_hides_until_something_new', async ({ page }) => {
   await showButton(page).click()
   await expect(card(page)).toContainText('The first answer.')
   await expect(pillText(page)).toHaveText(WAITING)
+
+  // Hidden once more, words in a plain comment's thread bring nothing back; asking about something else does.
+  await hideButton(page).click()
+  await expect(pill(page)).toHaveCount(0)
+  await rowOf(page, 'Only a remark').getByRole('button', { name: /^Show/ }).click()
+  await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('And another')
+  await page.keyboard.press('Enter')
+  await expect(card(page)).toContainText('And another')
+  await page.waitForTimeout(300)
+  await expect(pill(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  await ask(page, 'Delta', 'Third?')
+  await expect(pillText(page)).toHaveText('Waiting for 2 answers')
 })
 
 test('ask_pill_gives_focus_to_the_thread_when_it_goes', async ({ page }) => {
@@ -816,23 +831,26 @@ test('ask_pill_waits_through_an_outage_and_stops_when_refused', async ({ page })
   await expect(pill(page)).toHaveCount(0)
 })
 
+/** What has focus isn't under the pill, which is inside the window. */
+async function focusApart(page: Page, what: string): Promise<void> {
+  const { p, f, width } = await page.evaluate(() => {
+    const [p, f] = [document.querySelector('.reply-pill'), document.activeElement].map((el) => {
+      const { left, top, right, bottom } = (el as Element).getBoundingClientRect()
+      return { left, top, right, bottom }
+    })
+    return { p, f, width: innerWidth }
+  })
+  if (!p || !f) throw new Error('not drawn')
+  expect(p.left).toBeGreaterThanOrEqual(0)
+  expect(p.right).toBeLessThanOrEqual(width)
+  expect(f.bottom <= p.top + 0.5 || f.top >= p.bottom - 0.5 || f.right <= p.left || f.left >= p.right, what).toBe(true)
+}
+
 test('ask_pill_covers_no_control_when_narrow', async ({ page }) => {
   await questionPage(page, 'thin', 375, 667)
   await ask(page, 'Alpha', 'First?')
   await ask(page, 'Beta', 'Second?')
   const taken = await takeAsks(2)
-  const apart = async (what: string) => {
-    const [p, f] = await page.evaluate(() =>
-      [document.querySelector('.reply-pill'), document.activeElement].map((el) => {
-        const { left, top, right, bottom } = (el as Element).getBoundingClientRect()
-        return { left, top, right, bottom }
-      }),
-    )
-    if (!p || !f) throw new Error('not drawn')
-    expect(p.left).toBeGreaterThanOrEqual(0)
-    expect(p.right).toBeLessThanOrEqual(375)
-    expect(f.bottom <= p.top + 0.5 || f.top >= p.bottom - 0.5 || f.right <= p.left || f.left >= p.right, what).toBe(true)
-  }
   /** Tabs through the whole page: nothing focused is under the pill, and Hide is reached. */
   const tabRound = async (state: string) => {
     let hide = false
@@ -848,7 +866,7 @@ test('ask_pill_covers_no_control_when_narrow', async ({ page }) => {
         return [el?.getAttribute('aria-label') ?? el?.textContent ?? '', !!el?.closest('.reply-pill')] as const
       })
       hide = name === 'Hide'
-      if (!inPill) await apart(`${state}: ${name}`)
+      if (!inPill) await focusApart(page, `${state}: ${name}`)
     }
     expect(hide, `${state}: Tab reached Hide`).toBe(true)
   }
@@ -868,12 +886,10 @@ test('ask_pill_covers_no_control_when_narrow', async ({ page }) => {
   await page.getByRole('article').getByRole('button', { name: 'Ask about Gamma', exact: true }).click()
   await expect(sheet).toBeVisible()
   await above('compose box')
-  // Nothing opens behind the box, so an answer you can't see yet still waits for you.
-  await page.keyboard.type('Half a question')
-  await showButton(page).click()
-  await page.waitForTimeout(700)
+  // Nothing can open behind the box, so there is no Show, and the answers still wait for you.
+  await expect(showButton(page)).toHaveCount(0)
+  await expect(hideButton(page)).toBeVisible()
   await expect(pillText(page)).toHaveText('The agent answered in 2 threads')
-  await expect(page.getByRole('textbox', { name: 'Ask', exact: true })).toHaveValue('Half a question')
   await page.keyboard.press('Escape')
   await showButton(page).click()
   await expect(sheet).toContainText('One.')
@@ -888,4 +904,256 @@ test('ask_pill_does_not_print', async ({ page }) => {
   await expect(pill(page)).toBeVisible()
   await page.emulateMedia({ media: 'print' })
   await expect(pill(page)).toBeHidden()
+})
+
+test('ask_answer_is_read_only_in_sight', async ({ page }) => {
+  await questionPage(page, 'sight', 1000, 700)
+  await ask(page, 'Alpha', 'First?')
+  const id = (await takeAsks(1))['First?'] ?? ''
+  const unread = async () => {
+    await expect(pillText(page)).toHaveText('The agent answered')
+    // Long past the moment an open card takes to count as read.
+    await page.waitForTimeout(1200)
+    await expect(pillText(page)).toHaveText('The agent answered')
+    await expect(rowOf(page, 'First?')).toContainText('new reply')
+  }
+  const read = async () => {
+    await expect(pill(page)).toHaveCount(0)
+    await expect(rowOf(page, 'First?')).not.toContainText('new reply')
+  }
+  const askMore = async (text: string) => {
+    await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
+    await page.keyboard.type(text)
+    await page.keyboard.press('Enter')
+    await expect(pillText(page)).toHaveText(WAITING)
+    return (await takeAsks(1))[text] ?? ''
+  }
+
+  // Its card is open, behind a dialog: read once the dialog has gone.
+  await rowOf(page, 'First?').getByRole('button', { name: /^Show/ }).click()
+  await expect(card(page)).toBeInViewport({ ratio: 1 })
+  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Delete this page?' })).toBeVisible()
+  await reply(svc, 'sight', id, 'A short answer.')
+  await expect(card(page)).toContainText('A short answer.')
+  await expect(card(page)).toBeInViewport({ ratio: 1 })
+  await unread()
+  await page.getByRole('alertdialog', { name: 'Delete this page?' }).getByRole('button', { name: 'Cancel' }).click()
+  await read()
+
+  // In sight in a tab that isn't: read once you come back to the tab.
+  const tab = (state: string) =>
+    page.evaluate((v) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }), state)
+  const hidden = await askMore('Still?')
+  await tab('hidden')
+  await reply(svc, 'sight', hidden, 'While away.')
+  await expect(card(page)).toContainText('While away.')
+  await unread()
+  await tab('visible')
+  await read()
+
+  // Scrolled away with the page: read once the page is scrolled back. A long answer fills the card.
+  const more = await askMore('More?')
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await expect(card(page)).not.toBeInViewport()
+  const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long answer.`).join('\n\n')
+  await reply(svc, 'sight', more, long)
+  await unread()
+  await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await card(page).evaluate((el) => el.scrollTo(0, 200))
+  await read()
+
+  // Below the card's own fold: read once the card is scrolled to it, or shown there by Show.
+  const last = async (from: string, text: string) => {
+    await card(page).evaluate((el) => el.scrollTo(0, 0))
+    await reply(svc, 'sight', from, text)
+    await expect(card(page)).toContainText(text)
+    await unread()
+  }
+  await last(await askMore('And?'), 'The third answer.')
+  await card(page).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await read()
+  await last(await askMore('Again?'), 'The fourth answer.')
+  await showButton(page).click()
+  await read()
+  await expect(card(page).locator('[data-reply-id]').last()).toBeInViewport({ ratio: 1 })
+})
+
+test('no_show_behind_a_compose_box', async ({ page }) => {
+  await questionPage(page, 'behind', 375, 667)
+  const box = page.getByRole('textbox', { name: 'Ask', exact: true })
+  const openBox = async () => {
+    await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+    await page.keyboard.type('Half a')
+  }
+  /** With the box open: the pill says `text` and offers no Show, and nothing moves or is read; closed, Show is back. */
+  const waits = async (text: string) => {
+    const at = await page.evaluate(() => scrollY)
+    await expect(pillText(page)).toHaveText(text)
+    await expect(showButton(page)).toHaveCount(0)
+    await page.waitForTimeout(700)
+    await expect(pillText(page)).toHaveText(text)
+    await expect(box).toBeFocused()
+    expect(await page.evaluate(() => scrollY)).toBe(at)
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
+    await expect(showButton(page)).toBeVisible()
+  }
+  // A message's reply, on a page with no comment yet.
+  const message = await post(page, 'behind', { kind: 'message', data: { text: 'A message' } })
+  await openBox()
+  await reply(svc, 'behind', message, 'Answered.')
+  await waits('The agent replied')
+  await showButton(page).click()
+  await expect(pill(page)).toHaveCount(0)
+
+  // A plain comment's.
+  await ask(page, 'Alpha', 'A remark', 'Comment on')
+  const taken = await takeAsks(2)
+  await openBox()
+  await reply(svc, 'behind', taken['A remark'] ?? '', 'Noted.')
+  await waits('The agent replied')
+  await expect(rowOf(page, 'A remark')).toContainText('new reply')
+  await showButton(page).click()
+  await expect(page.locator('.comment-sheet')).toContainText('Noted.')
+  await expect(pill(page)).toHaveCount(0)
+})
+
+for (const what of ['an answer', 'a reply'] as const) {
+  test(`typing_near_the_edge_stays_put_as_${what.replace(' ', '_')}_comes`, async ({ page }) => {
+    await questionPage(page, 'edge')
+    let from: string
+    if (what === 'an answer') {
+      await ask(page, 'Alpha', 'First?')
+      from = (await takeAsks(1))['First?'] ?? ''
+    } else from = await post(page, 'edge', { kind: 'message', data: { text: 'A message' } })
+    await page.getByRole('radio', { name: 'Other', exact: true }).check()
+    await other(page).click()
+    await page.keyboard.type('Hello')
+    // The caret's line about 40 px above the window's bottom edge.
+    await other(page).evaluate((el) => scrollBy({ top: el.getBoundingClientRect().top + 30 - (innerHeight - 40), behavior: 'instant' }))
+    const at = await page.evaluate(() => scrollY)
+    expect(at).toBeGreaterThan(0)
+    await reply(svc, 'edge', from, 'Here it is.')
+    await expect(pillText(page)).toHaveText(what === 'an answer' ? 'The agent answered' : 'The agent replied')
+    await page.keyboard.type(' world')
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForTimeout(200)
+    await expect(other(page)).toHaveValue('Hello world')
+    expect(await page.evaluate(() => scrollY)).toBe(at)
+  })
+}
+
+test('what_you_move_to_by_key_stops_above_the_pill', async ({ page }) => {
+  await questionPage(page, 'keys', 375, 667)
+  await ask(page, 'Alpha', 'First?')
+  await expect(pillText(page)).toHaveText(WAITING)
+  const radio = (name: string) => page.getByRole('radio', { name, exact: true })
+  const submit = page.getByRole('button', { name: 'Submit Decisions', exact: true })
+  const row = rowOf(page, 'First?').getByRole('button', { name: /^Show/ })
+  await radio('Alpha').check()
+  await expect(submit).toBeEnabled()
+  for (const [from, key, to] of [
+    [page.locator('.item-marker'), 'Tab', submit],
+    [row, 'Shift+Tab', submit],
+    [radio('Eta'), 'ArrowDown', radio('Theta')],
+    [radio('Iota'), 'ArrowUp', radio('Theta')],
+  ] as const) {
+    // The control you go to is where the pill is drawn.
+    await from.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+    await to.evaluate((el) => scrollBy({ top: el.getBoundingClientRect().bottom - (innerHeight - 30), behavior: 'instant' }))
+    expect(await to.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom)).toBeCloseTo(30, 0)
+    await page.keyboard.press(key)
+    await expect(to).toBeFocused()
+    await page.waitForTimeout(100)
+    await focusApart(page, key)
+    // And only then: nothing is left that would move the page as you type.
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe('0px')
+  }
+})
+
+test('ask_and_its_answer_in_one_read_keep_focus_on_hide', async ({ page }) => {
+  await questionPage(page, 'one')
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/api\/pages\/one$/, async (route) => {
+    if (route.request().method() === 'GET') await held
+    await route.continue()
+  })
+  await ask(page, 'Alpha', 'First?')
+  const taken = await takeAsks(1)
+  await hideButton(page).focus()
+  await reply(svc, 'one', taken['First?'] ?? '', 'At once.')
+  await expect(pillText(page)).toHaveText(WAITING)
+  release()
+  await expect(pillText(page)).toHaveText('The agent answered')
+  await expect(hideButton(page)).toBeFocused()
+})
+
+test('unread_answers_are_kept_for_when_you_come_back', async ({ page }) => {
+  await questionPage(page, 'back')
+  await ask(page, 'Alpha', 'First?')
+  await ask(page, 'Beta', 'Second?')
+  await ask(page, 'Gamma', 'A remark', 'Comment on')
+  const taken = await takeAsks(3)
+  await page.evaluate(() => scrollTo(0, 0))
+  await reply(svc, 'back', taken['First?'] ?? '', 'One.')
+  await expect(pillText(page)).toHaveText('The agent answered')
+  const away = async (meanwhile: () => Promise<void>) => {
+    await page.getByRole('link', { name: 'All Pages' }).click()
+    await expect(page.getByRole('article')).toHaveCount(0)
+    await meanwhile()
+    await page.goBack()
+    await expect(rowOf(page, 'First?')).toHaveCount(1)
+  }
+  // One answer unread when you left, one that came while you were away.
+  const seen = await watchWords(page)
+  await away(async () => {
+    await reply(svc, 'back', taken['Second?'] ?? '', 'Two.')
+    await reply(svc, 'back', taken['A remark'] ?? '', 'Noted.')
+  })
+  await expect(pillText(page)).toHaveText('The agent answered in 2 threads')
+  const { words, toast } = await seen()
+  expect(words).toEqual(['The agent answered', '', 'The agent answered in 2 threads'])
+  expect(toast).toBe(false)
+  await expect(rowOf(page, 'First?')).toContainText('new reply')
+  await expect(rowOf(page, 'Second?')).toContainText('new reply')
+  // A plain comment's reply is not kept, as before.
+  await expect(rowOf(page, 'A remark')).toContainText('Replied')
+  await expect(rowOf(page, 'A remark')).not.toContainText('new reply')
+
+  // Read ones stay read.
+  await showButton(page).click()
+  await expect(card(page)).toContainText('One.')
+  await expect(pillText(page)).toHaveText('The agent answered')
+  await away(async () => {})
+  await expect(pillText(page)).toHaveText('The agent answered')
+  await expect(rowOf(page, 'First?')).not.toContainText('new reply')
+  await page.reload()
+  await expect(rowOf(page, 'Second?')).toContainText('Replied')
+  await expect(pill(page)).toHaveCount(0)
+})
+
+test('refused_reply_leaves_the_ask_waiting', async ({ page }) => {
+  await questionPage(page, 'more')
+  await ask(page, 'Alpha', 'First?')
+  await takeAsks(1)
+  const row = rowOf(page, 'First?')
+  await expect(row).toContainText('Taken')
+  await page.route('**/api/pages/more/answers', (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' }),
+  )
+  await row.getByRole('button', { name: /^Show/ }).click()
+  await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('And this')
+  await page.keyboard.press('Enter')
+  // The row speaks of your reply, with no clock beside it; the marker and the pill, of the Ask the agent has.
+  await expect(row.locator('.comment-index-state')).toHaveText('Not Sent (version_gone)')
+  await expect(row.locator('.comment-index-state .icon')).toHaveCount(0)
+  await expect(page.locator('.item-marker')).toHaveAttribute('data-mark', 'awaiting')
+  await expect(pillText(page)).toHaveText(WAITING)
+  await row.getByRole('button', { name: /^Dismiss/ }).click()
+  await expect(row.locator('.comment-index-state')).toHaveText('Taken')
+  await expect(row.locator('.comment-index-state .icon')).toHaveCount(1)
+  await expect(pillText(page)).toHaveText(WAITING)
 })

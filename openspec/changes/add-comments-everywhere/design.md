@@ -237,18 +237,19 @@ One pill, in this order: replies unseen, then waiting.
 
 - **Unseen, all from Asks:** "The agent answered", or "The agent answered in N threads". Any other mix keeps "The agent replied" wording.
 - **Waiting:** a person's Ask thread that awaits the agent and has no unseen reply. "Waiting for the agent's answer", or "Waiting for N answers".
-- An Ask's reply is seen when its card is open or Show is pressed. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
+- An Ask's reply is seen when it is in sight in its open card, or Show is pressed. In sight: at least half of it, or enough to fill half its card or sheet, shows inside both the card and the window, with nothing over most of that (a dialog, say), in a tab that is itself in view. Until then it stays unread, and it is read once it comes into sight. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
 - If the pill goes while focus is on Show or Hide, focus moves to the thread's list row, without scrolling, as Show's does today.
 - Hide, on both Ask forms, hides the pill in this tab until you send an Ask or a message in an Ask's thread, or a new reply arrives.
-- An Ask that is set aside or not sent stops the wait. The list says why.
+- An Ask that is set aside or not sent stops the wait. The list says why. "Not sent" means the Ask itself: a refused reply on an Ask the agent still has leaves it waiting. Its row then speaks of the reply, "Not Sent" with Dismiss and no clock, while the marker keeps the clock and the pill waits.
 
 As built (group 9):
 
-- Hide is kept per page for the tab, with the number of replies known then, so it outlasts leaving the page and coming back but not a reload.
-- With two or more threads in the pill when it goes, focus moves to the last of them. When only the focused button goes (an answer read while others wait, or a message's reply making it a reply pill), focus moves to the pill's other button.
-- In a window under 40 rem a compose box holds the sheet, so no card can open. Show then leaves an Ask's answer in the pill.
+- Hide is kept per page for the tab, with the number of replies known then, so it outlasts leaving the page and coming back but not a reload. So is what you haven't read of your Asks, answers that came while you were away included. Unread replies to messages and plain comments are still forgotten when you leave.
+- While an unread answer is in an open card, the page looks every half second whether it is in sight, since scrolling, a dialog or another card can each change that. No timer runs otherwise. Show scrolls the card to the answer.
+- With two or more threads in the pill when it goes, focus moves to the last of them. When only the focused button goes (an answer read while others wait, or a message's reply making it a reply pill), focus moves to the pill's other button. An Ask and its answer that come in one read change the pill once, so Hide keeps focus.
+- In a window under 40 rem a compose box holds the sheet, so no card can open. The pill then has no Show, whatever the reply is to, and nothing is read; Show is back when the box closes.
 - The hidden status keeps its one line, "The agent replied", for an answer too ("Replies Are Announced"). The wait is not announced: sending has just said "Question sent".
-- What you Tab to stops above the pill, which can now stay for long, and the pill doesn't print.
+- What Tab or an arrow key moves focus to stops above the pill, which can now stay for long. The scroll padding for that is there only while the key press is handled: left on, it would scroll the page as you type near the window's edge. The pill doesn't print.
 
 ### D23. What the Agent Is Told
 
@@ -326,9 +327,10 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 9: The Ask Pill
 
 - Consumes: `CommentThread.ask`, `awaiting`; `replyNotes.ts`.
-- Produces: `pillOf(notes, threads, hidden): Pill`, `Pill = {kind: 'none'} | {kind: 'waiting', count} | {kind: 'answered' | 'replied', count}`, where `notes` may be undefined before the first read; `pillThreads`, with the same arguments, the threads it counts; `isYourAsk(thread)`; and `sightOf`'s last argument, the Asks' threads.
-- `pillHidden` (`web/src/answer/pillHidden.ts`): the replies known when Hide was pressed, by page. `ReplyPill` takes `{pill, arrivals}` and emits `show` and `hide`.
-- `CommentSurface` emits `asked` when you send an Ask or a reply in an Ask's thread, and `showThread(id)` says whether the card opened.
+- Produces: `pillOf(notes, threads, hidden): Pill`, `Pill = {kind: 'none'} | {kind: 'waiting', count} | {kind: 'answered' | 'replied', count}`, where `notes` may be undefined before the first read; `pillThreads`, with the same arguments, the threads it counts; `isYourAsk(thread)`; `joinAgain(before, replies, asks)`, the first read of a page this tab left; and `sightOf`'s last two arguments, the Asks' threads and whether a reply can be read in its card.
+- `inSight(row): boolean` (`web/src/comment/sight.ts`): whether an answer's row in a card can be read now.
+- `pillHidden` and `pageNotes` (`web/src/answer/pillHidden.ts`): the replies known when Hide was pressed, and the notes, by page. `ReplyPill` takes `{pill, arrivals, boxed}` and emits `show` and `hide`.
+- `CommentSurface` emits `asked` when you send an Ask or a reply in an Ask's thread, and `box` as a compose box takes or leaves the sheet, and `showThread(id)` says whether the card opened.
 
 ## Review Focus
 

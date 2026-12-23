@@ -164,6 +164,19 @@ describe('comments', () => {
     expect(again.awaiting).toBe(false)
   })
 
+  it('refused_reply_leaves_the_comment_awaiting', () => {
+    // The comment itself was sent, so the agent still has it, whatever became of your later words.
+    const back1 = out('b1', 'failed', {
+      code: 'too_long',
+      body: { version: 1, kind: 'message', client_id: 'b1', data: { text: 'and?', thread: 'c' } },
+    })
+    const t = only(commentThreads([comment('c', 10)], [], [back1]))
+    expect(t.state).toEqual({ kind: 'not_sent', code: 'too_long', clientId: 'b1' })
+    expect(t.awaiting).toBe(true)
+    // Not once it was set aside.
+    expect(only(commentThreads([comment('c', 10, { status: 'set_aside' })], [], [back1])).awaiting).toBe(false)
+  })
+
   it('card_entries_are_in_time_order', () => {
     const answers = [
       comment('c', 10),
