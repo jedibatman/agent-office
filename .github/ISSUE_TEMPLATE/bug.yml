@@ -1,7 +1,7 @@
 # This file's name and the field ids are fixed: links can open the form with
 # its text fields filled in by id. web/src/repo/issueForms.test.ts pins them,
 # and keeps the areas matching the table in docs/development.md.
-name: Bug
+name: Bug Report
 description: Something in Agent Office doesn't work as it should.
 labels: [bug]
 body:

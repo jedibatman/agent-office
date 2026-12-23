@@ -46,7 +46,7 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
   - Request asks for: The Problem (`problem`), What You Want (`want`), What Done Looks Like (`done`) and Area (`area`).
   - The forms are worded for people who don't know the project: each opens with a line of plain text, and each field's description says what to write without assuming OpenSpec.
   - The two file names and the field ids are a contract. GitHub fills a form's text fields from a link's query (`issues/new?template=bug.yml&version=…`), which is how the app will open a report (D9). The test pins them, and a comment at the top of each form says so.
-  - The forms are named Bug and Request. `version` is an `input`, `area` a single-choice `dropdown`, and the rest are `textarea`s.
+  - The forms are named Bug Report and Request. (The approved plan said Bug; GitHub's docs ask for a name longer than 3 characters, so it was lengthened in the branch review, 12/23/2026.) `version` is an `input`, `area` a single-choice `dropdown`, and the rest are `textarea`s.
   - The required fields are the ones a proposal can't be written without: `what-happened`, `how-to-see-it` and `area` for Bug; `problem` and `area` for Request.
   - `config.yml` sets `blank_issues_enabled: false` and adds one contact link to private vulnerability reporting, the address `SECURITY.md` gives: `https://github.com/jedibatman/agent-office/security/advisories/new`. Its `name` is "Report a security problem" and its `about` is "Report it privately, not in a public issue."
   - GitHub still shows people with write access a "Blank issue" choice marked "Maintainers only", whatever `config.yml` says. The setting hides it from everyone else.
@@ -120,6 +120,7 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 - GitHub reads issue forms from the default branch only. They take effect when the change merges to `main`.
 - `gh issue create --template` doesn't work with YAML forms. The first plan assumed it did. `gh` 2.108.0 reads templates from GitHub's `issueTemplates` API, which returned an empty list for three public repositories that use only forms (checked 12/23/2026).
 - GitHub's docs say people with write access keep a "Maintainers only" blank issue option (read 12/23/2026).
+- GitHub's docs say "The `name` field must be more than 3 characters". Some public repositories do use `Bug`, but nothing here relies on that.
 
 ## Review Record
 
@@ -134,6 +135,7 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 |---|---|---|---|
 | Plan 3 (12/23/2026, `317e013`) | Fresh plan reviewer, on the drift corrections | None | No further material findings. Five minors taken: the test checks the exact fields and which are required, form control types and the contact link's wording, the New Issue page check moved out of the tracked tasks, D5's source of headings, the rollback note |
 | Plan 4 (12/23/2026, `5f49d74`) | Same reviewer, on the owner's answers | 2: "the one place status lives" would survive in three docs against the new D1; the roadmap row was approved in the owner's words, which the plan didn't hold | Confirmed at `49a0dc6`: no further material findings. Tasks 2.1 and 2.3 reword all three docs, checked with `git grep`; D9 quotes the owner and 2.3 gives the row's cells. Minors taken: D6 names the files and labels, the planner's own additions are marked, the rollback covers the labels |
+| Branch 1 (12/23/2026, `9093947`, T1) | Fresh branch reviewer | None | No further material findings. Minors taken: the form renamed Bug Report, `AGENTS.md` says labels need the owner's yes, the roadmap summary names the new row. Both task groups were written in the main session and reviewed together here, not by one subagent per group; the reviewer found that acceptable for this size |
 
 ## Acceptance (12/23/2026)
 

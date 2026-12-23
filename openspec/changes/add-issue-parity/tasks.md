@@ -23,4 +23,4 @@
 
 ## Hands-On Check (After Merge)
 
-Not tracked: it runs after the archive and merge. Create the labels `planned` and `in progress` (D1) and read them back. Open the repository's New Issue page and check that it offers Bug, Request and the security link, and no blank issue other than GitHub's "Maintainers only" one. Don't create an issue. Record what was seen in the archived `design.md`.
+Not tracked: it runs after the archive and merge. Create the labels `planned` and `in progress` (D1) and read them back. Open the repository's New Issue page and check that it offers Bug Report, Request and the security link, and no blank issue other than GitHub's "Maintainers only" one. Don't create an issue. Record what was seen in the archived `design.md`.

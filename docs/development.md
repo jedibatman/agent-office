@@ -15,7 +15,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
-| `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The Bug and Request issue forms, the New Issue page's settings, and the pull request template ([Conventions](#conventions)) |
+| `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The Bug Report and Request issue forms, the New Issue page's settings, and the pull request template ([Conventions](#conventions)) |
 | `DESIGN.md` | The visual design system |
 | `docs/` | The guide, operations, development, [architecture](architecture/), roadmap and decisions |
 | `openspec/` | Specs (`openspec/specs/`) and changes (`openspec/changes/`, finished ones in `archive/`) |
@@ -93,7 +93,7 @@ The release workflow doesn't run these tests before it publishes, so run them be
 
 - **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes. It is the full list of work and its status; an issue's labels show only that issue's own stage.
-- **Issues.** A bug or request can start as a [GitHub issue](https://github.com/jedibatman/agent-office/issues/new/choose), by anyone, through the Bug or Request form. A change doesn't need one.
+- **Issues.** A bug or request can start as a [GitHub issue](https://github.com/jedibatman/agent-office/issues/new/choose), by anyone, through the Bug Report or Request form. A change doesn't need one.
   - **Links.** The change that picks an issue up links it in the first paragraph of its proposal's Why. Its pull request says `Closes #<number>`, so the merge closes the issue. A roadmap row marked "Not yet proposed" can link its issue in the OpenSpec Change column.
   - **Stage.** Whoever moves the work moves the label. If the issue and the roadmap disagree, the roadmap is right.
 

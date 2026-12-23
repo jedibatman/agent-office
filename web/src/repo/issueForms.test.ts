@@ -34,7 +34,7 @@ const form = (file: string) => parse(read(`${TEMPLATES}/${file}`)) as Form
  */
 const FORMS: Record<string, { name: string; label: string; fields: [string, string, boolean][] }> = {
   'bug.yml': {
-    name: 'Bug',
+    name: 'Bug Report',
     label: 'bug',
     fields: [
       ['what-happened', 'textarea', true],
