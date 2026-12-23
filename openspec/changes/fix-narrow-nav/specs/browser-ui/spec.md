@@ -24,6 +24,11 @@ From 320 px wide up, the top bar SHALL fit the window: the document SHALL NOT be
 - **WHEN** the live connection is down and the window narrows past 784, 720 and 464 px
 - **THEN** the status turns into its icon first, then the nav's labels hide, then the brand's words (`top_bar_gives_way_in_order`)
 
+#### Scenario: Accessible when narrow
+
+- **WHEN** the page list is shown at 375 and 320 px, in light and dark, with the live connection down
+- **THEN** axe finds nothing, and the focus ring inside the bar has at least 3:1 contrast (`narrow_top_bar_is_accessible`)
+
 ### Requirement: A Narrow Top Bar Keeps the Status
 
 Below 49 rem the Reconnecting status SHALL show as an icon that takes keyboard focus and shows its words in a tooltip inside the window, while the words stay in a `role="status"` element for screen readers. At 49 rem and wider the status SHALL show its words and take no focus.
@@ -44,12 +49,17 @@ Below 40 rem wide, a page's header SHALL put the title on its own line, with Mes
 
 ### Requirement: The Page List Fits Narrow Windows
 
-Below 48 rem wide, each row of the page list and Waiting on You SHALL take two lines, dropping no field: the type icon, title and age, then the agent, repo, state and buttons. The title SHALL take up to two lines, then end in an ellipsis. The heading row SHALL be hidden from sight but keep naming the columns for assistive technology, and the loading rows SHALL take the same shape. A card SHALL never be wider than the column, and its footer SHALL fit inside it down to a 320 px window.
+Below 48 rem wide, each row of the page list and Waiting on You SHALL stack, dropping no field: the type icon and title with the age and state at the right, then the agent, repo and buttons. The title SHALL take up to two lines, then end in an ellipsis, and a failed action's message SHALL sit under it without narrowing it. The row's tooltips SHALL lie inside the window. The heading row SHALL be hidden from sight but keep naming the columns for assistive technology, and the loading rows SHALL take the same shape. A card SHALL never be wider than the column, and its footer SHALL fit inside it, each field in a fixed position, down to a 320 px window.
 
 #### Scenario: Titles can be read on a phone
 
 - **WHEN** pages with short and long titles are listed at 320 and 375 px wide
-- **THEN** a short title shows whole, a long one takes two lines and ends in an ellipsis, the other fields sit below it without overlap, and the table still has its five column names (`list_rows_stack_in_narrow_windows`)
+- **THEN** a short title shows whole, a long one takes two lines and ends in an ellipsis, the repo `agent-office` shows whole, no fields overlap, each tooltip lies inside the window, and the table still has its five column names (`list_rows_stack_in_narrow_windows`)
+
+#### Scenario: A failed action keeps the title
+
+- **WHEN** opening a page's session fails from its row at 320 px wide
+- **THEN** "Not opened" with its code shows under the title, which keeps its width (`list_rows_stack_in_narrow_windows`)
 
 #### Scenario: One line from 48 rem
 
@@ -58,8 +68,8 @@ Below 48 rem wide, each row of the page list and Waiting on You SHALL take two l
 
 #### Scenario: A card on the narrowest window
 
-- **WHEN** a waiting page with the open control is shown as a card at 320 px wide
-- **THEN** the card is as wide as the column and no footer control passes the card's padding or overlaps another (`narrowest_window_card_footer_fits`)
+- **WHEN** a waiting page with the open control, a closed page and an open one are shown as cards at 320 px wide
+- **THEN** each card is as wide as the column, no footer control passes its padding or overlaps another, and each field starts at the same offset on all three (`narrowest_window_card_footer_fits`)
 
 ## MODIFIED Requirements
 
@@ -80,3 +90,14 @@ The page list's table SHALL be as wide as the column, and the card grid SHALL ho
 #### Scenario: Wider columns (`page_list_uses_the_whole_column`)
 - **WHEN** six pages are listed in windows 1,280, 1,440, 1,600 and 1,920 px wide, as the table and then as cards
 - **THEN** the table is as wide as the column, and the cards sit three, four, four and five to a row, each at least 19 rem wide
+
+### Requirement: Open Control Fits and Is Accessible
+The card footer SHALL hold the type, state, agent and three buttons without overflow or overlap at 19 rem and at the narrowest card a 320 px window shows, and the control SHALL pass the accessibility check in light and dark.
+
+#### Scenario: Narrowest card (`narrowest_card_footer_fits_three_buttons`)
+- **WHEN** a waiting page with the control is shown in a 19 rem card
+- **THEN** no footer control overflows the card or overlaps another
+
+#### Scenario: Axe and keyboard (`open_in_claude_is_accessible`)
+- **WHEN** a page, the list and the cards show the control, in light and dark
+- **THEN** axe finds nothing, and Tab reaches the control before Pin
