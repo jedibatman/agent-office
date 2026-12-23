@@ -424,7 +424,7 @@ A toast SHALL hide after 10 seconds, with the countdown paused while the pointer
 - **THEN** three toasts show, for the three newest by `updated_ms` and then id
 
 ### Requirement: Agent Indicator
-The page header and each list row SHALL show its session's live state: Running Unattended while a run is open, else Working while its turn is busy, else Idle or not listening. The mark SHALL be a dot, or the unplugged icon when not listening. The header adds its words; a row's mark SHALL be named "Agent working", "Running unattended", "Agent idle" or a not-listening name, also its tooltip. A busy turn SHALL end 30 minutes after `last_hook_ms` with no event, by one shared timer, never polling.
+The page header and each list row SHALL show its session's live state: Running Unattended while a run is open, else Working while its turn is busy, else Idle or not listening. The mark SHALL be a dot, or the unplugged icon when not listening. The header SHALL add words; a row's mark SHALL be named "Agent working", "Running unattended", "Agent idle" or a not-listening name, also its tooltip. A busy turn SHALL end 30 minutes after `last_hook_ms` with no event, by one shared timer, never polling.
 
 #### Scenario: Follows the turn (`agent_indicator_follows_turn_live`)
 - **WHEN** a page is open and listed in a second tab, and its session sends the signals `prompt` and then `stop_idle`
