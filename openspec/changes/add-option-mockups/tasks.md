@@ -133,9 +133,9 @@ Review tier: T1 (agent instructions and docs).
 
 Review tier: T0 (integration checks; no new behaviour).
 
-- [ ] 9.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
-- [ ] 9.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again. Recheck that no migration numbered 11 landed on `main` (renumber this one if it did, AGENTS.md); record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
-- [ ] 9.3 Test: `openspec validate add-option-mockups --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
+- [x] 9.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
+- [x] 9.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again. Recheck that no migration numbered 11 landed on `main` (renumber this one if it did, AGENTS.md); record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+- [x] 9.3 Test: `openspec validate add-option-mockups --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
 
 ## Acceptance
 

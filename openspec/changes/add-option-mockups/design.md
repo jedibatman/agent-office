@@ -401,6 +401,7 @@ Checked 12/22/2026, when work started. This branch was cut from `origin/main` at
 - **What merged since the plan was approved:** `add-comment-popover` (report comments; browser only), `spike-session-push` (docs) and `add-open-in-claude` (migration 10, `host_ref`, `POST /api/pages/{id}/open-session`, a control in `PageHeader.vue`, `PageRow.vue` and `PageTile.vue`). None changes the option or ask shapes, `pages.rs`, `defaults.ts`, `OptionCard.vue`, `Decisions.vue`, `shell.rs` or the CSP. The one plan change is the migration number, with the database tests (task 2.1) and the service-lifecycle requirements that name the latest version.
 - **`add-comments-everywhere` (not yet proposed)** brings comments to every page type. This change lands before it, and its anchors must skip images (D6).
 - **Migration number.** 11 (Context). Task 9.2 rechecks it.
+- **Rechecked when the build finished (12/22/2026).** `origin/main` is still `991f034`, already merged here, and its latest migration is 10, so 11 is free.
 - **Task 0.1** lists `git branch -r` and open PRs again and records any that touch `shapes.rs`, `pages.rs`, `db.rs`, `agent_api.rs`, `browser_api.rs`, `shell.rs`, `OptionCard.vue`, `Decisions.vue` or the migrations folder.
 
 ## Open Questions
@@ -421,6 +422,7 @@ The canvas path stands (D7), and the CSP doesn't change.
 | Run | Commit | Result |
 |---|---|---|
 | Before any code (12/22/2026) | `6ae1a5d` | Every Acceptance command passed: `cargo test --workspace` 893 passed, 3 ignored; `pnpm --dir web test` 416 passed; `pnpm --dir web e2e` 340 passed (three shards). No pre-existing failure |
+| All eight groups (12/22/2026) | `adfbcce` | Every Acceptance command passed: `cargo test --workspace` 929 passed, 3 ignored; `pnpm --dir web test` 448 passed; `pnpm --dir web e2e` 378 passed (three shards). In an earlier run, on `fa7feec`, `modified_enter_adds_a_new_line` (`web/e2e/status.spec.ts`) failed once; it also failed 1 of 40 runs with `origin/main`'s UI, so this change didn't cause it |
 
 ## Hands-On Check
 
@@ -437,3 +439,11 @@ To be filled after the merge (`tasks.md`, Hands-On Check).
 | Owner | Owner plan approval (12/17/2026, plan page v1) | D7 stop and ask, D13 no cap, D14 remove at once | Applied: D7, D13 and D14 rewritten as owner decisions; the Pending Upload Limit requirement, `pending_uploads_stop_at_64_mib` and `too_large: pending_assets` removed; `readded_image_survives_its_page_delete` removed and the race and the skill's re-add rule restored; `drop_unused` back to `&[String]`; group 1 stops on a failed spike; round 3's `add_asset_at(bytes, 1_000)` removal tests back to `add_asset`, tie rule gone |
 | 5 | Fresh plan reviewer, confirmation of the owner's picks (12/17/2026) | 1 material: the Group 2 Interfaces still declared `MAX_PENDING_ASSET_BYTES` | Removed; minor wording fixed (scenarios for the re-add delete and prune order, the skill limits rule, the roadmap status). No further material findings |
 | 6 | Fresh plan reviewer, the refresh onto `991f034` (12/22/2026) | 1 material: the service-lifecycle delta left six requirements saying the latest schema is 10. 2 minor: three foreign key rows, not two, in `open_creates_schema_v1`; the icon map's exact-list test not named | Fixed: the six requirements are MODIFIED to 11; task 2.1; tasks 6.1, 6.4 and 6.5 and the proposal name the `mockup` icon and its test. Confirmation on `fe239f6`: no further material findings |
+| 7 | Fresh task reviewer, Group 1 (T3), `fec7e4e` (12/22/2026) | None. 1 minor: the CSP the test compared wasn't read from the page's own reply | Fixed in `d471041` |
+| 8 | Fresh task reviewer, Group 2 (T3), `2214b4f` (12/22/2026) | None. 2 minor: rarer image headers untested; plan wording | Fixed in `e93a1b9`; image bytes moved to the last column in `8968a97` |
+| 9 | Fresh task reviewer, Group 3 (T3), `06150ba` (12/22/2026) | 1 material: no test proved the route's own 2 MiB limit, since the early type check gives the same refusal. 2 minor: bytes logged as numbers passed the log test; a 401 during a large upload can show as unreachable | First two fixed in `c05e261`; the third left as it is (nothing is stored, and adding again is safe). Confirmed |
+| 10 | Fresh task reviewer, Group 4 (T3), `ed32279` (12/22/2026) | 1 material: `concepts.md` said an image stays a day after its last use, against D14. 3 minor: four untested cases, a comment | Fixed in `de106b3`. Confirmed |
+| 11 | Fresh task reviewer, Group 5 (T3), `a95e09a` (12/22/2026) | None. 2 minor: the 422 log lines' text unchecked; a stale comment | Fixed in `d2634f2` |
+| 12 | Fresh task reviewer, Group 6 (T3), `ac293c1` (12/22/2026) | 1 material: a plan question listed in two sections registered twice under one key, so focus returned to the wrong card and the view could wrongly say the mock-up was removed. 6 minor: untested behaviours, plan wording, a low window opening scrolled past the picture. The one view per page and the controls disabled one by one were accepted | Fixed in `311f1b0`. Confirmed |
+| 13 | Fresh task reviewer, Group 7 (T2), `9cabd6c` (12/22/2026) | None. 4 minor: a click on the frame count and the Changed tag untested, a dead rule, no redraw on a new pixel ratio | Fixed in `fa7feec`, with a guard for a late `close` event found on the way |
+| 14 | Fresh task reviewer, Group 8 (T1), `d2d0b5c` (12/22/2026) | None. 5 minor: the limits test let wrong numbers pass; three omissions in the skill; the damaged-image gap unlisted | Fixed in `adfbcce` |
