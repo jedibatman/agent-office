@@ -271,8 +271,8 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 4: The Comment Surface
 
 - Produces, in `web/src/comment/`: `anchor.ts`, `threads.ts` (from `comments.ts`), `layer.ts`, `finish.ts`, `highlight.css`, `CommentSurface.vue` and the moved `CommentControl`, `CommentBox`, `CommentLayer`, `CommentSheet`, `CommentStatus`, `ThreadCard`.
-- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body. Group 4 passes the report's shadow root, group 5 the article too.
-- `ReportView` keeps the report body and emits `root(node, host)` and `drawn`.
+- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)` and `drawn(how)`. `Drawn` is `filled`, `recoloured` or `charted`; it and `Root` are in `roots.ts`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body. Group 4 passes the report's shadow root, group 5 the article too.
+- `ReportView` keeps the report body and emits `root(node, host)` and `drawn(how)`, which `PageView` passes to the surface.
 
 ### Group 5: Items, Parts and Places
 

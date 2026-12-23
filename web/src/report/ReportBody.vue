@@ -45,7 +45,7 @@ import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 // A report's body and nothing else: the service's `report_html`, sanitised
 // into an open shadow root with the report stylesheet. It emits `filled`
 // with that root each time it writes the body, and exposes the root, so the
-// page view can keep its selection and comment highlights on it. It touches
+// comment surface can keep its selection and highlights on it. It touches
 // nothing outside its root (no highlights, no outbox, no listeners), so a
 // preview can draw a report beside the open one.
 //
@@ -62,7 +62,7 @@ import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 // emits `filled` only once its views are coloured, or have given up, or
 // after 3 seconds; a newer fill cancels an older one's wait. A view of the
 // current fill that colours after that emits `recoloured` on the next tick
-// (at most once per tick), so the page view can paint its comments again.
+// (at most once per tick), so the comment surface can paint again.
 // A redraw from a state patch emits `charted`: the text is the same, but a
 // chart's height may not be, so the comment layer places again.
 const props = defineProps<{ html: string; charts: boolean; state: unknown; interactive: boolean }>()

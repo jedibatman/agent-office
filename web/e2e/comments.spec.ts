@@ -341,6 +341,21 @@ test('hover_rings_and_pinned_underlines', async ({ page }) => {
   expect(pinnedRule).toMatch(/text-decoration: underline 2px var\(--ao-ink\)/)
   expect(pinnedRule).not.toMatch(/text-underline-offset/)
 
+  // The document loads the same rules, for highlighted text outside a report's body.
+  const inDocument = await page.evaluate(() => {
+    const found: string[] = []
+    const walk = (rules: CSSRuleList) => {
+      for (const r of rules) {
+        if (r instanceof CSSStyleRule) found.push(r.selectorText)
+        else if (r instanceof CSSImportRule && r.styleSheet) walk(r.styleSheet.cssRules)
+        else if (r instanceof CSSGroupingRule) walk(r.cssRules)
+      }
+    }
+    for (const sheet of document.styleSheets) walk(sheet.cssRules)
+    return found.filter((s) => s.startsWith('::highlight('))
+  })
+  expect(inDocument).toEqual(expect.arrayContaining(['::highlight(ao-comment)', '::highlight(ao-comment-pinned)']))
+
   // Enter on the pinned marker unpins it; leaving the report drops the hover ring.
   await marker(page, 'second phrase').focus()
   await page.keyboard.press('Enter')
