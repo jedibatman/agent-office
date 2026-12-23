@@ -24,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: four new requirements (The Top Bar Fits Narrow Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows, The Page List Fits Narrow Windows) and three changed ones (List Table Layout, Card Grid Widens With the Column, Open Control Fits and Is Accessible), whose fixed columns and 19 rem cards now start at a width.
+- `browser-ui`: five new requirements (The Top Bar Fits Narrow Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows, The Page List Fits Narrow Windows, Cards Fit Narrow Windows) and three changed ones (List Table Layout, Card Grid Widens With the Column, Open Control Fits and Is Accessible), whose fixed columns and 19 rem cards now start at a width.
 
 ## Impact
 

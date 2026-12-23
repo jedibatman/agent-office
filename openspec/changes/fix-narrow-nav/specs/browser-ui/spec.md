@@ -49,7 +49,7 @@ Below 40 rem wide, a page's header SHALL put the title on its own line, with Mes
 
 ### Requirement: The Page List Fits Narrow Windows
 
-Below 48 rem wide, each row of the page list and Waiting on You SHALL stack, dropping no field: the type icon and title with the age and state at the right, then the agent, repo and buttons. The title SHALL take up to two lines, then end in an ellipsis, and a failed action's message SHALL sit under it without narrowing it. The row's tooltips SHALL lie inside the window. The heading row SHALL be hidden from sight but keep naming the columns for assistive technology, and the loading rows SHALL take the same shape. A card SHALL never be wider than the column, and its footer SHALL fit inside it, each field in a fixed position, down to a 320 px window.
+Below 48 rem wide, each row of the page list and Waiting on You SHALL stack with no field dropped: type icon and title with age and state at the right, then agent, repo and buttons. A title SHALL take up to two lines, then an ellipsis, and a failed action's message SHALL sit under it. Tooltips SHALL lie inside the window. The heading row SHALL be hidden from sight but still name the columns, and loading rows SHALL take the same shape.
 
 #### Scenario: Titles can be read on a phone
 
@@ -65,6 +65,10 @@ Below 48 rem wide, each row of the page list and Waiting on You SHALL stack, dro
 
 - **WHEN** the window is 768 px wide or wider
 - **THEN** each row is one line under a visible heading row (`list_rows_stack_in_narrow_windows`)
+
+### Requirement: Cards Fit Narrow Windows
+
+A card SHALL never be wider than the column, and down to a 320 px window its footer SHALL fit inside it with each field in a fixed position.
 
 #### Scenario: A card on the narrowest window
 
