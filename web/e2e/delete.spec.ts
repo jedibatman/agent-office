@@ -122,10 +122,10 @@ test('deleted_page_is_gone_from_the_list_you_land_on', async ({ page }) => {
   await expect(page.locator('.held-list:hover')).toHaveCount(1)
   await expect(listed(page, 'Doomed Page')).toHaveCount(0)
 
-  // The read that follows changes nothing: no row comes back, and none is counted as waiting.
-  const read = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/pages')
+  // The late read, told by the new title it brings, puts no row back and counts none as waiting.
+  await publish(svc, 'kept-11', 'checks', 'Kept 11 Renamed')
   letReads()
-  await (await read).finished()
+  await expect(listed(page, 'Kept 11 Renamed')).toBeVisible()
   await expect(listed(page, 'Doomed Page')).toHaveCount(0)
   await expect(page.locator('.held-line')).toHaveText('')
 

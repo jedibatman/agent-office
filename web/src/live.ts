@@ -11,7 +11,9 @@
 // only if the read in flight didn't already include them. A read that fails
 // for a network error or a 5xx is tried again after 1 s, doubling to 5 s.
 // A read with no position (the settings) counts every relevant event as
-// newer: it may read once too often, never too few times.
+// newer: it may read once too often, never too few times. One change is
+// shown without a read: a page you delete from its header leaves the page
+// list at once (`dropDeleted`).
 
 import { type Ref, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { ApiError, api, unpaired } from './api'

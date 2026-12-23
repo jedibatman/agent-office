@@ -23,5 +23,5 @@ None.
 
 - **Code:** `web/src/live.ts`, `web/src/views/PageView.vue`.
 - **Tests:** `web/e2e/delete.spec.ts`, `web/src/live.test.ts`.
-- **Docs:** `docs/roadmap.md`, `docs/decisions/README.md`.
+- **Docs:** `docs/architecture/flows.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin or schema change.

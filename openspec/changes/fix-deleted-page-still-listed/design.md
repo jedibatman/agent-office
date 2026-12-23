@@ -32,11 +32,30 @@ With six runners at once the test failed 14 of 120 runs. All 14 failed on the sa
 
 ## Risks / Trade-offs
 
-- Other tabs still learn of the delete from the event, and a tab whose pointer rests on its list greys the row, as it does for any page deleted elsewhere.
+- Other tabs still learn of the delete from the event, and a tab whose pointer rests on its list greys the row, as it does for any page deleted elsewhere. The same goes for a list you open yourself, with Back say, before the service has answered.
+- If the listing read that follows the delete comes back before the delete's own reply, the entry stays until the next listing. Were the store swapped for an older one in between, the page would stay hidden until a reload. Nothing in Agent Office restores a store, so this is left.
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
+| Branch, T1 | Fresh reviewer over the build commit | None; 4 minor | The spec sentence covers the list the UI goes to; two risks written down; the browser test's late read carries a new title, so its check waits for that read; `flows.md` and `live.ts` name the exception to reading again. Clearing entries on a restart was left out (Risks) |
 
 ## Validation Record
+
+12/23/2026, on this branch. The full run was on the build commit. After it, the review fixes changed one browser test, a comment in `live.ts` and docs; the types, unit tests and the delete, list and live browser tests were run again on them.
+
+| Check | Result |
+|---|---|
+| `delete_page_from_header_with_confirm`, 240 runs, six runners at once | 240 passed (before the change: 14 of 120 failed) |
+| `deleted_page_is_gone_from_the_list_you_land_on` | Fails 5 of 5 runs with `PageView.vue` as on `main`; 40 of 40 pass with the change |
+| `pnpm --dir web typecheck` | No errors |
+| `pnpm --dir web test` | 465 passed |
+| `pnpm --dir web build`, `cargo build` | Built |
+| `cargo test` | 956 passed, none failed |
+| `swift test --package-path macos/notifier` | Passed |
+| `pnpm --dir web e2e` | 394 passed, none failed |
+| `pnpm --dir web design:lint` | 0 errors |
+| `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh` | Passed |
+| `sh scripts/docs/check-links.sh` | No broken links |
+| `openspec validate --all --strict` | 20 passed |

@@ -5,7 +5,7 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 Run and record in `design.md`:
+- [x] 2.1 Run and record in `design.md`:
   - `delete_page_from_header_with_confirm` in `web/e2e/delete.spec.ts`, 240 runs with six runners at once
   - `pnpm --dir web typecheck`
   - `pnpm --dir web test`

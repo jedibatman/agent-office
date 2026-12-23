@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Sending a Delete
-Confirming SHALL send `DELETE /api/pages/{id}` with the Held count the confirm step shows. On success the UI SHALL clear the page's staged work and go to the page list. That list SHALL NOT show the deleted page at any moment, whether or not the listing has been read again since the delete; a page published again under the same id SHALL be listed. On `answers_pending` it SHALL read the page again and show the confirm step with the new counts.
+Confirming SHALL send `DELETE /api/pages/{id}` with the Held count the confirm step shows. On success the UI SHALL clear the page's staged work and go to the page list. The list it goes to SHALL NOT show the deleted page at any moment, whether or not the listing has been read again since the delete; a page published again under the same id SHALL be listed. On `answers_pending` it SHALL read the page again and show the confirm step with the new counts.
 
 #### Scenario: Delete from the page (`delete_page_from_header_with_confirm`)
 - **WHEN** you open a page with one Held message, choose Delete and confirm
