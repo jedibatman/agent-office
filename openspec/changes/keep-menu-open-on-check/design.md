@@ -56,7 +56,7 @@ Passed over: today's two lines moved below Check Now, and the state in the secti
 
 ### D4 The Design Rule for Drawn Items (Owner, 12/23/2026)
 
-The owner approved the wording after two independent reviews, and that a further drawn item needs the owner's yes and a reason. Two phrases follow D2 and D3: the sentence about the one coloured line goes, and the badge reads "Checked …". The Menu Bar section's second paragraph in `DESIGN.md` becomes:
+The owner approved the wording after two independent reviews, and that a further drawn item needs the owner's yes and a reason. The Voice paragraph, and "Now" in D3, are newer and await the owner's yes on the plan. Two phrases follow D2 and D3: the sentence about the one coloured line goes, and the badge reads "Checked …". The Menu Bar section's second paragraph in `DESIGN.md` becomes:
 
 > The menu follows macOS, not Blueprint: it has the system's font, colours, highlight, and light and dark look, and no Blueprint tokens apply. Every item but Check Now is a standard one, which macOS draws and makes work with the keyboard and VoiceOver. Agent Office gives these only plain text: section headers, items with check marks, a page's age as a trailing badge, and a second line under the last install. Before macOS 14, ages are appended to the title and headers are plain greyed items; before 14.4, the second line is appended too. Agent-written page titles are cleaned to one plain line before they become item titles. The Quit confirm and error alerts are macOS alerts too.
 >
@@ -117,7 +117,7 @@ A check started from the menu is spoken while the menu is open, since the lines 
 
 ### D9 Sizes on Older macOS
 
-The row height and the width of the check mark column are measured from standard menus that are never shown, so they follow the running macOS. The title starts at 14 points, plus that column while any item in the menu is checked (only Unattended Reopen can be). The highlight's inset is 5 points; its corner radius is 8 on macOS 26 and later and 4 before. Only macOS 27 can be checked by hand here, so an older one may be a pixel or two off. The behaviour doesn't depend on it.
+The row height and the width of the check mark column are measured from standard menus that are never shown, so they follow the running macOS. The title starts at 14 points, plus that column while any item in the menu is checked (only Unattended Reopen can be). The highlight's inset is 5 points; its corner radius is 8 on macOS 26 and later and 4 before. Only macOS 27 can be checked by hand here, so on an older one the title may be off, by up to the check mark column. The behaviour doesn't depend on it.
 
 ## Interfaces
 
@@ -172,6 +172,7 @@ Other items close the menu when you might want to see what they did: **Install <
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
 | Plan 1 | Fresh reviewer over the whole change, the code and Apple's headers | 4: a failed check could be spoken as a success; the held highlight could outlive the menu; nothing checked choosing Install, the announcements or the built item's accessibility; the Voice rule missed the "now" badge and page titles | All taken in, with its 10 minor findings (D3, D4, D5, D7, D8; tasks 1.1 to 1.4, 2.4 and 3.2) |
+| Plan 2 | The same reviewer over the fixes | 1: the new Install row could have replaced the real installed app | Taken in with its 5 minor findings (D4, D9; tasks 1.2 to 1.4 and 2.4). Closed with "No further material findings" |
 
 ## Validation Record
 

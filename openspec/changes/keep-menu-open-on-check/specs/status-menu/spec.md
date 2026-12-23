@@ -38,7 +38,7 @@ While a turn-on request is out, its item SHALL read "Confirm on Your Mac…" and
 - **THEN** the bodies are `{"mode":"off"}`, `{"mode":"notify"}`, `{"channel":"stable"}`, `{"channel":"prerelease"}` and `{"on":false}`, each with a 30 s limit and none shown as pending
 
 ### Requirement: Updates Section Status
-The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line ("Last Install: None Yet", or "Last Install, <ago>:" with the outcome in words), and the "finish updating" line when `plist_outdated`.
+The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line ("Last Install: None Yet", or "Last Install, <ago>:" with the outcome in the words `add-self-update` set for it), and the "finish updating" line when `plist_outdated`.
 
 #### Scenario: Status lines (`testUpdateStatusLines`)
 - **WHEN** the model is built for installing `0.2.0`, for `0.2.0` available, for a `fetch_failed` error with no update known, and for up to date with no error
