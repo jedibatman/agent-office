@@ -915,14 +915,48 @@ fn quiet_candidates_need_an_open_page_or_a_held_answer() {
     );
     assert_eq!(home.status("s3-closed-held", NOW).unwrap().held, 3);
 
-    // Once taken, an answer no longer lists its session.
+    // Neither a claimed answer nor a taken one lists its session.
+    let work_listed = || quiet_pages(&home).iter().any(|s| s.0 == "s5-work-held");
+    assert!(work_listed());
     let claimed = home
         .store
         .claim(&SessionId("s5-work-held".into()), 8, NOW)
         .unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert!(!work_listed(), "claimed");
     let acks: Vec<_> = claimed.iter().map(|c| (c.id, c.token.clone())).collect();
     home.store.ack(&acks).unwrap();
-    assert!(quiet_pages(&home).iter().all(|s| s.0 != "s5-work-held"));
+    assert!(!work_listed(), "taken");
+
+    // Every question type counts while it's open, and not once it's closed.
+    let questions = json!([{"id": "q1", "title": "Q", "options": [{"id": "a", "name": "A"}]}]);
+    let types = [
+        (PageType::Options, json!({"questions": questions})),
+        (
+            PageType::Decisions,
+            json!({"asks": [{"id": "x", "name": "X", "change": "c"}]}),
+        ),
+        (
+            PageType::Plan,
+            json!({"sections": [], "questions": questions}),
+        ),
+        (
+            PageType::Draft,
+            json!({"drafts": [{"id": "d", "target": "t", "name": "D", "text": "x"}]}),
+        ),
+        (
+            PageType::Blocks,
+            json!({"blocks": [{"type": "text", "body": "B"}]}),
+        ),
+    ];
+    for (page_type, data) in types {
+        let (page, session) = (format!("q-{page_type}"), format!("asks-{page_type}"));
+        let listed = || quiet_pages(&home).contains(&entry(&session, &[&page], 0));
+        home.publish_as(&page, &session, page_type, data, None);
+        assert!(listed(), "open {page_type}");
+        close(&home, &page);
+        assert!(!listed(), "closed {page_type}");
+    }
 }
 
 #[test]
