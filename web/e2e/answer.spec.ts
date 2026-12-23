@@ -1093,11 +1093,11 @@ test('set_aside_resend_survives_another_tab', async ({ page, context }) => {
   await expect.poll(() => held.length).toBe(1)
   await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
 
-  // The second tab reads the page again, then the first tab closes and its send dies with it.
+  // The second tab reads the page again, then the first tab closes before its send gets out.
   await patchState(svc, 'aside-tabs', { status: 'Looking at it.' })
   await expect(main(other).getByText('Looking at it.')).toBeVisible()
-  // Ended here, not by the close: closing a tab drops its routes, which can let a held request
-  // through to the service. The outbox's next try is a second away, after the close.
+  // The held send is ended first: closing a tab drops its routes, which can let a held request
+  // through to the service. The outbox would try again only a second later.
   await held[0]!.abort()
   await page.close()
 
@@ -1112,10 +1112,11 @@ test('set_aside_resend_survives_another_tab', async ({ page, context }) => {
 
   // Its Submit sends the resend's client id.
   await expect(submit(other)).toBeEnabled()
+  const before = sent.length
   await submit(other).click()
   await expect(answerRows(other)).toHaveCount(2)
   await expect(readOnly(other)).toBeVisible()
-  expect(sent[2]).toBe(resend)
+  expect(sent[before]).toBe(resend)
   expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
 })
 
@@ -1288,7 +1289,7 @@ test('unchanged_answer_keeps_submit_off', async ({ page }) => {
 /**
  * Lets the answer for page `id` reach the service but holds its reply, and
  * holds every later read of the page, until `open` (requests already held
- * stay held, and end with the tab's document).
+ * stay held, and end when the tab reloads; closing it may let them through).
  */
 async function cutOffAfterSubmit(page: Page, id: string): Promise<{ reached: () => boolean; open: () => void }> {
   let reached = false
