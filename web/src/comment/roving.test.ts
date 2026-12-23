@@ -87,5 +87,14 @@ describe('roving', () => {
     makeStop(button(2, 'comment'))
     keepStop(question)
     expect(stops()[1]).toBe(button(2, 'comment'))
+    // Two stops, as after an item was drawn anew: one stays, the one with focus if either has it.
+    button(1, 'comment').tabIndex = 0
+    button(2, 'comment').focus()
+    keepStop(question)
+    expect(stops()).toEqual([button(0, 'comment'), button(2, 'comment'), button(4, 'comment')])
+    button(2, 'comment').blur()
+    button(1, 'comment').tabIndex = 0
+    keepStop(question)
+    expect(stops()).toHaveLength(3)
   })
 })

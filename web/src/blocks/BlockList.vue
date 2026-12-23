@@ -46,7 +46,8 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
 <template>
   <template v-for="(block, i) in blocks" :key="blockKey(block, parentKey, i)">
     <div v-if="shown(block)" :id="ctx.id(pathOf(i))" class="block" :data-type="block.type" v-bind="itemMark(block, i)">
-      <CommentTools v-for="t in toolsOf(block, i)" :key="t.name" :item="t.item" :name="t.name" />
+      <!-- Keyed by place, not name: a new name must not draw them anew, or focus in them would be lost. -->
+      <CommentTools v-for="(t, k) in toolsOf(block, i)" :key="k" :item="t.item" :name="t.name" />
       <GroupBlock
         v-if="block.type === 'group'"
         :block="block"

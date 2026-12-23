@@ -20,7 +20,7 @@ On every page type a finished selection in the agent's text of an item SHALL off
 - **THEN** no control is offered for any
 
 ### Requirement: Item Icons
-Every item SHALL carry two icon buttons inside its top right corner, named "Comment on" and "Ask about" with the item's name, each with a tooltip. They SHALL show while the pointer is over the item, and no item inside it, or focus is in them, and always where the main pointer can't hover. Showing them SHALL move nothing. Pressing one SHALL open the compose box under it with the item's name as the quote, and send an anchor with no part.
+Every item SHALL carry two icon buttons inside its top right corner, named "Comment on" and "Ask about" with the item's name, each with a tooltip. They SHALL show while the pointer is over the item, and no item inside it, or focus is in them, and always where the main pointer can't hover. Showing them SHALL move nothing. No words, link or highlight SHALL ever lie under them. Pressing one SHALL open the compose box under it with the item's name as the quote, and send an anchor with no part.
 
 #### Scenario: Hover shows the innermost (`item_icons_show_for_the_innermost_item`)
 - **WHEN** the pointer rests on a question's title, then on one of its options, then leaves
@@ -33,6 +33,10 @@ Every item SHALL carry two icon buttons inside its top right corner, named "Comm
 #### Scenario: Touch (`item_icons_always_show_on_touch`)
 - **WHEN** an options page is open in a window whose main pointer can't hover
 - **THEN** every item's icons show, each at least 40 px square
+
+#### Scenario: Nothing under them (`nothing_lies_under_the_item_icons`)
+- **WHEN** at 1280, 600 and 375 px, you click a link, and then a highlighted word, that ends the first line of a summary and of a text block, and a highlighted table header
+- **THEN** each link opens, each highlight pins its thread, and no compose box opens
 
 ### Requirement: Commenting Never Picks
 Pressing an item's icon, or within 6 px of it, and clicking highlighted words SHALL never change a pick, words in an option's label included. Every other click on an option card SHALL pick it as before. A comment SHALL never stage, clear or submit anything, unlock a form or change Waiting on You, and icons and selections SHALL work on a read-only form and a closed page.
@@ -54,11 +58,11 @@ Pressing an item's icon, or within 6 px of it, and clicking highlighted words SH
 - **THEN** both comments are sent, and the form's picks, tags and lock are unchanged
 
 ### Requirement: Ask From the Page
-Ask SHALL open the compose box headed "Ask", with its text box named "Ask" and the line "The agent answers here and changes nothing.", and send the comment with `ask: true`. An Ask's thread SHALL carry an Ask tag in its card and its row in the list.
+Ask SHALL open the compose box headed "Ask", with its text box named "Ask" and the line "The agent answers here and changes nothing.", and send the comment with `ask: true`, the status then saying "Question sent". An Ask's thread SHALL carry an Ask tag in its card and its row in the list.
 
 #### Scenario: Ask from both places (`ask_sends_a_comment_that_wants_an_answer`)
 - **WHEN** you ask from a selection and from an item's icon
-- **THEN** `take` prints both with `"ask":true`, and their cards and rows show the Ask tag
+- **THEN** the status says "Question sent", `take` prints both with `"ask":true`, and their cards and rows show the Ask tag
 
 ### Requirement: Comments Carry Across Versions
 A comment from another version SHALL sit on the version shown when its item and part are there and its quote is at its offsets, or exactly once, in that part; a whole-item comment while its item is there; a report comment by the same rule over the report. Its card SHALL say "Made on version N". A plan section matches by its heading (among equal ones, at its index); a block without an id by position and type. Live text SHALL follow this rule on its own version too.

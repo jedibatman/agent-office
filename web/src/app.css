@@ -1535,13 +1535,16 @@ button.comment-index-dismiss:hover:not(:disabled) {
  * corner. They show for the innermost item under the pointer: each item says
  * for itself whether its own do, so an option's never brings its question's.
  * Hidden they are only transparent, so showing them moves nothing and Tab
- * reaches them. The toolbar's padding is the 6 px that never picks. `top` and
- * `right` centre the buttons on the item's first line, at its text's edge.
+ * reaches them. Nothing but an image block's picture ever lies under them or
+ * their margin, shown or not: a head keeps room for them, and an item without
+ * one has them in its text's corner, which its first line or two run round.
+ * `top` and `right` centre the buttons on the item's first line, at its
+ * text's edge.
  */
 [data-ao-item] {
   --comment-tools-shown: 0;
   --comment-tools-icon: none;
-  --comment-tools-room: 64px;
+  --comment-tools-room: 70px;
   position: relative;
 }
 
@@ -1552,11 +1555,11 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
 .comment-tools {
   position: absolute;
-  top: -9px;
+  top: -3px;
   right: -6px;
   z-index: 1;
   display: flex;
-  padding: 6px;
+  padding: 0 6px;
   opacity: var(--comment-tools-shown);
   cursor: default;
 }
@@ -1591,13 +1594,9 @@ button.comment-index-dismiss:hover:not(:disabled) {
   color: var(--ao-ink);
 }
 
-/* Over a corner with words in it they stand on the ground the words do. */
-.block:is([data-type='text'], [data-type='table'], [data-type='image']) > .comment-tools button:not(:hover) {
+/* Over a picture they carry their own ground. */
+.block[data-type='image'] > .comment-tools button:not(:hover) {
   background: var(--ao-surface);
-}
-
-.summary-item > .comment-tools button:not(:hover) {
-  background: var(--ao-bg);
 }
 
 /* Where the ground is `stripe` already: a card under the pointer, a diff's header. */
@@ -1608,49 +1607,47 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
 .card > .card-head > .comment-tools,
 .result > .comment-tools {
-  top: 11px;
+  top: 17px;
   right: 10px;
 }
 
 .draft > .card-head > .comment-tools {
-  top: 6px;
+  top: 12px;
 }
 
 .plan-section > .card-head > .comment-tools {
-  top: -5px;
+  top: 1px;
 }
 
+/* The 6 px round these never pick (D3). */
 .option-head > .comment-tools {
   top: -1px;
   right: 6px;
+  padding: 6px;
 }
 
 .block[data-type='callout'] > .comment-tools {
-  top: 1px;
+  top: 7px;
   right: 6px;
 }
 
 .block:is([data-type='code'], [data-type='diff']) > .comment-tools {
-  top: -3px;
+  top: 3px;
   right: 0;
 }
 
-.block[data-type='table'] > .comment-tools {
-  top: -10px;
-}
-
 .block[data-type='group'] > .comment-tools {
-  top: 4px;
+  top: 10px;
   right: 10px;
 }
 
 /* A folded group's toggle is taller than a title. */
 .block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
-  top: 9px;
+  top: 15px;
 }
 
 .block[data-type='image'] > .comment-tools {
-  top: 0;
+  top: 6px;
   right: 0;
 }
 
@@ -1667,20 +1664,46 @@ button.comment-index-dismiss:hover:not(:disabled) {
   padding-inline-end: var(--comment-tools-room);
 }
 
-/* A step has no head of its own: they float on its first line, as tall as it. */
-.step > .comment-tools {
-  position: relative;
-  inset: auto;
-  float: right;
-  margin: -9px -6px -9px 0;
+/* A tag too long for the room left wraps there. */
+[data-ao-item] > .card-head > .tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-/* Where the main pointer can't hover they always show, each a full touch target, and nothing lies under them. */
+/*
+ * An item with no head: they float in its corner, always, so its first line
+ * or two wrap round them and its paragraphs keep their full width. A box that
+ * can't wrap, such as a table, or code its text opens with, starts below.
+ */
+.summary-item > .comment-tools,
+.step > .comment-tools,
+.block:is([data-type='text'], [data-type='table']) > .comment-tools {
+  position: relative;
+  right: auto;
+  float: right;
+  margin-right: -6px;
+}
+
+/* A table's have a line of their own, drawn up into the gap above it. */
+.block[data-type='table'] > .comment-tools {
+  top: 0;
+  margin-top: -8px;
+}
+
+.comment-tools ~ .block-table-wrap,
+.comment-tools ~ .md > :is(pre, table, hr, .code-view, .diff-view) {
+  clear: right;
+}
+
+/* Where the main pointer can't hover they always show, each a full touch target. */
 @media (hover: none) {
   [data-ao-item] {
     --comment-tools-shown: 1;
     --comment-tools-icon: block;
-    --comment-tools-room: 88px;
+    --comment-tools-room: 94px;
   }
 
   .comment-tools button {
@@ -1704,13 +1727,13 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
   .comment-tools,
   .plan-section > .card-head > .comment-tools {
-    top: -6px;
+    top: 0;
   }
 
   .card > .card-head > .comment-tools,
   .draft > .card-head > .comment-tools,
   .result > .comment-tools {
-    top: 10px;
+    top: 16px;
   }
 
   .option-head > .comment-tools {
@@ -1720,7 +1743,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   .block[data-type='callout'] > .comment-tools,
   .block[data-type='group'] > .comment-tools,
   .block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
-    top: 6px;
+    top: 12px;
   }
 
   .option-head {
@@ -1728,26 +1751,28 @@ button.comment-index-dismiss:hover:not(:disabled) {
   }
 
   .block:is([data-type='code'], [data-type='diff']) > .comment-tools {
-    top: -5px;
+    top: 1px;
   }
 
-  /* An item with no head: its text runs round them, a box starts under them, and it is at least as tall as they are. */
+  /* An item with no head is at least as tall as they are, and a picture starts below them. */
   .summary-item,
-  .step,
   .block:is([data-type='text'], [data-type='table'], [data-type='image'])[data-ao-item] {
     display: flow-root;
   }
 
-  .summary-item > .comment-tools,
-  .step > .comment-tools,
-  .block:is([data-type='text'], [data-type='table'], [data-type='image']) > .comment-tools {
+  /* A step keeps its number, so it stays a list item. */
+  .step[data-ao-item] {
+    min-height: 40px;
+  }
+
+  .block[data-type='image'] > .comment-tools {
     position: relative;
     inset: auto;
     float: right;
-    margin: -6px -6px -6px 0;
+    margin-right: -6px;
   }
 
-  .comment-tools ~ :is(.block-table-wrap, .mockup-figure) {
+  .comment-tools ~ .mockup-figure {
     clear: right;
   }
 }
@@ -3779,5 +3804,14 @@ input[type='checkbox'].switch:indeterminate::before {
   *::backdrop {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Paper has no use for the ways to start a comment. Last, so it holds over their own `display`. */
+@media print {
+  .comment-tools,
+  .comment-tip,
+  .comment-control {
+    display: none;
   }
 }

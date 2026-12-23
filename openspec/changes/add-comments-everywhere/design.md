@@ -44,6 +44,7 @@ It is stored as `ask: true` in the comment's `data`. The thread keeps an Ask tag
 Every item carries two icon buttons, Comment and Ask, inside its top right corner. They show while the pointer is over the item or focus is in them, and always where the main pointer can't hover. Each has a tooltip with its word.
 
 - The icons and a small margin around them never pick an option. Everything else on the card picks as today. The owner wants that click area kept generous.
+- Nothing but an image block's picture lies under them or that margin, shown or not. A head keeps room for them. In an item without one, its first line or two wrap round them, and a table, or code or a table its text opens with, starts on the line below them.
 - Only the innermost item under the pointer shows its icons, so an option shows its own and not its question's.
 - The selection control uses the same two icons.
 - From the keyboard, a question and its options are one Tab stop. Arrow keys move between them.
@@ -217,7 +218,7 @@ While the selection control shows and focus isn't in a control or box, Tab goes 
 
 The 6 px margin belongs to the toolbar element, so a click on it reaches no label.
 
-Closing a box opened from an icon, Send included, returns focus to that icon.
+Closing a box opened from an icon, Send included, returns focus to that icon. If its item has gone from the page, focus goes to its question's icon, or else to the page's heading.
 
 ### D22. The Ask Pill
 
@@ -287,7 +288,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 - Produces: `CommentTools.vue` (`{item, name}`), `ToolsTip.vue` (their one tooltip, `{host}`), `roving.ts`; `verbs.ts`: `Verb = 'comment' | 'ask'` and `VERBS`, each verb's words; the surface's `start(verb, target, opener?)`, with `target = {anchor, version, at}`.
 - Produces, in `items.ts`: each kind's own `…Info` function, `blockName(block, path)` and `nameOf(name, info)`; in `context.ts`, `useComments().on`.
-- Produces, in `threads.ts`: `takesReply(thread)`, D13's Reply rule.
+- Produces, in `threads.ts`: `takesReply(thread)`, D13's Reply rule. In `web/src/icons/Icon.vue`: `drawIcon(name, size, label)`, an icon's elements without a component of its own.
 - `CommentThread.ask: boolean` and `byPerson: boolean` (from `made_by_person`; an outbox item is yours).
 
 ### Group 7: Item Markers and the List
@@ -365,7 +366,7 @@ None. The owner approved the plan on 12/23/2026 and answered its one question: c
 | The plan of `page_load_p95_under_200ms` | 6 | 118 ms | 119 ms | +1.4 ms |
 | 300 blocks (text, callouts, tables, fields) | 14 | 141 ms | 158 ms | +11 ms |
 
-The plan page stayed under 200 ms in every run. The 300-block page went over in 2 of 14 runs on each build (group 5 at 226 and 285 ms, group 6 at 201 and 211 ms), so the load is the likelier cause there. The +11 ms is real: about 0.04 ms an item, for the 600 buttons themselves. Two savings are in it: each verb's drawing is made once and copied, and hidden drawings aren't laid out. Leaving the drawings out altogether saved nothing more.
+The plan page stayed under 200 ms in every run. The 300-block page went over in 2 of 14 runs on each build (group 5 at 226 and 285 ms, group 6 at 201 and 211 ms), so the load is the likelier cause there. The +11 ms is real: about 0.04 ms an item, for the 600 buttons themselves. Two savings are in it: each verb's drawing is made once and copied, and hidden drawings aren't laid out. Leaving the drawings out altogether saved nothing more. Three more pairs on the 300-block page, measured in review at a load of 8 to 10, gave p95s of 107, 118 and 110 ms for group 5 and 119, 119 and 128 ms for group 6.
 
 ## Review Record
 

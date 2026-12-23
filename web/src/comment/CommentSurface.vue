@@ -16,7 +16,7 @@ import ThreadCard from './ThreadCard.vue'
 import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
-import { itemKey, itemsOf } from './items'
+import { type Item, itemKey, itemsOf } from './items'
 import { type Box, type Painted, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
@@ -999,11 +999,22 @@ function under(icon: HTMLElement): { x: number; y: number } | undefined {
   return box.width > 0 ? { x: box.left + window.scrollX, y: box.bottom + window.scrollY } : undefined
 }
 
-/** The icon that opened the box, or, where a new version drew its item anew, that item's same icon. */
+/**
+ * Where focus goes from a box an icon opened: that icon, or its item's same icon where a new version
+ * drew it anew. With the item gone or not drawn, its question's; with that gone too, the page's heading.
+ */
 function openerNow(d: Draft): HTMLElement | undefined {
-  if (!d.opener || d.opener.isConnected || !d.anchor.item) return d.opener
-  const item = articleRoot.value?.node.querySelector(`[data-ao-item="${CSS.escape(itemKey(d.anchor.item))}"]`)
-  return item?.querySelector<HTMLElement>(`${TOOLS} [data-verb="${d.verb}"]`) ?? undefined
+  const { item } = d.anchor
+  if (!d.opener || !item) return undefined
+  const icons = (key: string) =>
+    articleRoot.value?.node.querySelector<HTMLElement>(`[data-ao-item="${CSS.escape(key)}"] ${TOOLS} [data-verb="${d.verb}"]`)
+  const heads: Item[] = item.kind === 'option' ? [{ kind: 'question', id: item.of }, { kind: 'input', id: item.of }] : []
+  const places = [
+    d.opener,
+    ...[item, ...heads].map((i) => icons(itemKey(i))),
+    articleRoot.value?.node.querySelector<HTMLElement>('.page-head h1'),
+  ]
+  return places.find((el) => el?.isConnected && el.getClientRects().length > 0) ?? undefined
 }
 
 /** The pressed icon stays in sight while its box is open, wherever the pointer goes. */

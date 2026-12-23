@@ -10,7 +10,7 @@ import { VERBS, type Verb } from './verbs'
 // page of hundreds of icons has no tooltip each. It behaves as `Tip` does:
 // after the pointer has rested on an icon, or at once on keyboard focus; gone
 // when the pointer or focus leaves, and on Escape; it stays while the pointer
-// is on it. It says the icon's word, which its accessible name starts with,
+// is on it, and goes when its icon is taken from the page. It says the icon's word, which its accessible name starts with,
 // so it is hidden from assistive technology. Drawn in the top layer, in page
 // coordinates, so showing it changes nothing in the page.
 
@@ -32,13 +32,15 @@ let dismissed: HTMLElement | undefined
 const iconOf = (target: EventTarget | null) =>
   target instanceof Element ? (target.closest<HTMLElement>(`${TOOLS} button`) ?? undefined) : undefined
 
+const onTip = (target: EventTarget | null) => target instanceof Node && el.value?.contains(target) === true
+
 function clear(): void {
   if (timer !== undefined) clearTimeout(timer)
   timer = undefined
 }
 
 function show(icon: HTMLElement): void {
-  if (icon === dismissed) return
+  if (icon === dismissed || !icon.isConnected) return
   at.value = icon
   void nextTick(() => {
     const tip = el.value
@@ -59,6 +61,7 @@ function hide(): void {
 
 /** Each real move over an icon starts the rest over, until the tip shows. */
 function onMove(e: PointerEvent): void {
+  if (onTip(e.target)) return
   const icon = iconOf(e.target)
   if (icon !== over) {
     over = icon
@@ -70,9 +73,9 @@ function onMove(e: PointerEvent): void {
   timer = setTimeout(() => show(icon), TIP_DELAY_MS)
 }
 
-/** The pointer left the page's text; onto the tip itself, the tip stays. */
+/** The pointer left the page's text, or the tip; between the tip and its icon, the tip stays. */
 function onLeave(e: PointerEvent): void {
-  if (e.relatedTarget instanceof Node && el.value?.contains(e.relatedTarget)) return
+  if (onTip(e.relatedTarget) || (at.value !== undefined && iconOf(e.relatedTarget) === at.value)) return
   over = undefined
   dismissed = undefined
   hide()
@@ -100,9 +103,16 @@ function onKey(e: KeyboardEvent): void {
   dismissed = at.value
   hide()
 }
+/** Watches the page only while the tip shows. */
+const removals = new MutationObserver(() => {
+  if (at.value?.isConnected === false) hide()
+})
 watch(at, (now) => {
-  if (now) document.addEventListener('keydown', onKey)
-  else document.removeEventListener('keydown', onKey)
+  removals.disconnect()
+  if (now) {
+    document.addEventListener('keydown', onKey)
+    if (props.host) removals.observe(props.host, { childList: true, subtree: true })
+  } else document.removeEventListener('keydown', onKey)
 })
 
 watch(
@@ -125,6 +135,7 @@ watch(
 )
 onBeforeUnmount(() => {
   clear()
+  removals.disconnect()
   document.removeEventListener('keydown', onKey)
 })
 </script>

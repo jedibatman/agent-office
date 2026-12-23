@@ -61,8 +61,13 @@ export function makeStop(button: HTMLButtonElement): Element | undefined {
   return around[0]?.closest('[data-ao-item]') ?? undefined
 }
 
-/** Gives `head`'s icons their Tab stop back when a new version took away the option that held it. */
+/**
+ * Leaves `head`'s icons one Tab stop after a new version: their first when it took away the option
+ * that held it, and one of them, the one with focus if any, when it drew some anew with a second.
+ */
 export function keepStop(head: Element): void {
   const first = head.querySelector<HTMLButtonElement>(`${TOOLS} button`)
-  if (first && !toolsAround(first).some((tools) => tools.querySelector('button[tabindex="0"]'))) makeStop(first)
+  if (!first) return
+  const stops = toolsAround(first).flatMap(buttonsOf).filter((b) => b.tabIndex === 0)
+  if (stops.length !== 1) makeStop(stops.find((b) => b === document.activeElement) ?? stops.at(-1) ?? first)
 }
