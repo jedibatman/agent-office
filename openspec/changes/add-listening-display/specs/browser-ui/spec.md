@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Idle, Not Listening
-An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in rows and cards, named "Agent idle, not listening" with that name as its tooltip (one with an undelivered answer has its own). The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
+An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in rows and cards, named "Agent idle, not listening" with that name as its tooltip (an undelivered answer changes these words). The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
 
 #### Scenario: Nothing listening (`idle_session_without_a_wait_shows_unplugged`)
 - **WHEN** an idle session has had no wait for 11 seconds, and its page, not closed, is open in one tab and listed in another as a row and as a card

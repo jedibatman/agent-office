@@ -34,7 +34,7 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 - Words: "Idle, not listening" beside the icon; "Agent idle, not listening" as the name and tooltip where the icon stands alone.
 - With an undelivered answer: "Not listening, answer not delivered" beside the icon, "Agent not listening, answer not delivered" as the name and tooltip.
 - Icon: Lucide `Unplug`, named `not-listening` in `web/src/icons/map.ts`, 16 px, `ink`.
-- Warning: Lucide `TriangleAlert`, named `undelivered` in the map, 12 px, over the icon's bottom right corner. Filled `alert` (`#FBBE4E`), drawn in `on-alert` (`#0D1626`), the same in light and dark.
+- Warning: Lucide `TriangleAlert`, named `undelivered` in the map, 12 px, over the icon's bottom right corner and 4 px past its right and bottom edges, so it covers little of the icon and stays clear of the word 6 px away in the header. Filled `alert` (`#FBBE4E`), drawn in `on-alert` (`#0D1626`), the same in light and dark.
 - Undelivered means `held + claimed` above 0, as the cards and the page card count it today.
 - `waiting` in `GET /sessions/{id}` keeps its raw meaning.
 - No migration. No UI text names an agent host.
@@ -78,24 +78,27 @@ Nothing is stored, so there is no commit to follow. `EventBus` gets one public m
 The owner first asked for "open pages by default, with maybe some option or argument to get all pages if truly needed", then picked from sketches what a closed page with an undelivered answer shows:
 
 - **Rows and cards** of a closed page (`closed` in its summary) keep the plain idle dot, named "Agent idle", while nothing on it is undelivered. Such a page asks nothing, and marking every old page would bury the few that matter. With an undelivered answer it shows the icon and the warning (D9), like an open page.
-- **The page header and the page card** say "Idle, not listening" for any page, closed or not. So the way to find out needs no new control: in List, point at a closed page's title; in Cards, open it; in either, look at it in the finder's preview.
+- **The page header and the page card** say "Idle, not listening" for any page, closed or not, or D9's words when an answer is stuck. So the way to find out needs no new control: in List, point at a closed page's title; in Cards, open it; in either, look at it in the finder's preview.
 - **The API** needs no argument: `not_listening_since_ms` is there for every page's session, and leaving the mark out is the browser's choice.
 
 Passed over: a Show Everything switch for the mark, which would be one more control for a question the page card already answers.
 
 ### D8: One Component Draws the Mark (Planning, 12/23/2026)
 
-`AgentMark.vue` draws the dot or the icon. `AgentDot.vue` and `CardDetails.vue`, which draws its own dot today, both use it. The wrapper keeps the class `agent-dot`.
+`AgentMark.vue` draws the dot, the icon, or the icon with its warning. `AgentDot.vue` and `CardDetails.vue`, which draws its own dot today, both use it. The wrapper keeps the class `agent-dot`.
 
 ### D9: A Yellow Warning Marks a Stuck Answer (Owner, 12/23/2026)
 
 The owner found the bare icon too neutral and asked for a yellow warning attached to it. Picked from sketches: on the icon's corner, not beside it, because that keeps the icons aligned from row to row; and only when an answer is stuck, not on every session that isn't listening, so yellow always means there is something to do.
 
+The rest is planning (12/23/2026):
+
 - It shows wherever the not-listening icon shows: rows, cards, the page card and the header. A person who follows a yellow row finds the same mark on the page, where the answer's own entry says Held or Delivering.
 - It is laid over the icon and takes no room, so the icon sits at the same point with and without it.
 - It has words too ("answer not delivered"), so colour and shape are never the only sign. "Answer" covers messages and comments, as "answers not yet delivered" on the cards does.
 - A working or unattended session never shows it: its hooks deliver the answer.
-- It has its own colours, `alert` and `on-alert`. `waiting` is a brown-orange in light and would read as "waiting on you", and `caution` belongs to the warning callout. The dark outline sets it off on light grounds and the yellow does on dark ones.
+- It has its own colours, `alert` and `on-alert`. `waiting` is a brown-orange in light and would read as "waiting on you" there, and `caution` belongs to the warning callout. The dark outline sets it off on light grounds and the yellow does on dark ones. In dark `alert` is the same yellow as `waiting`, so there the triangle and the words tell them apart.
+- Its name is the longest tooltip in the lists (about 262 px against 158 px for "Agent idle, not listening"), too long for a card in a narrow window. Below 48 rem a card's agent tooltip wraps at 160 px; the shorter names stay on one line.
 
 Passed over: the warning beside the icon (twice the width, two things to read) and on every not-listening icon (after the Claude app restarts, most of a list would turn yellow at once).
 
@@ -140,7 +143,7 @@ Passed over: the warning beside the icon (twice the width, two things to read) a
 
 `origin/main` was `ec545267` on 12/23/2026 and is merged here. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. What landed since the plan was written, and what is still in progress:
 
-- **`fix-narrow-nav`** (merged) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The owner was asked and keeps both (12/23/2026): they mean different things in different places and each has its own words. Separate names in the map let either change alone. List rows now stack below 48 rem and the agent's tooltip starts at its cell's left edge. "Agent idle, not listening" is longer than any name it measured, so task 2.6 checks that tooltip at 320 px in `list_rows_stack_in_narrow_windows`.
+- **`fix-narrow-nav`** (merged) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The owner was asked and keeps both (12/23/2026): they mean different things in different places and each has its own words. Separate names in the map let either change alone. List rows now stack below 48 rem and the agent's tooltip starts at its cell's left edge. Both new names are longer than any it measured, so task 2.6 checks them in narrow windows and D9 lets the longest wrap on cards.
 - **`add-session-reconnect`** (merged) reads the raw count through `Waiters::count`, in `quiet_sessions` of `agent_api.rs`, which stays. Its "quiet" session is a narrower idea (an open page or an undelivered answer, and no wait), so this change never uses that word. The guide's Reconnecting Your Sessions is what the owner can do about the icon.
 - **`add-issue-parity`** (merged) brought issue forms, a pull request template and conventions, with no code this change touches.
 - **`add-comments-everywhere`** (planned at `2b178bd6`) also edits `app.css`, `map.ts`, `DESIGN.md`, the `browser-ui` spec and `crates/agent-office/tests/browser_api.rs`. Its tasks name none of the event, live-read or indicator files.
@@ -162,3 +165,4 @@ Filled in by task 4.1.
 | Plan 1 (12/23/2026, `83dcb57d`) | Fresh plan reviewer | 4: a test that allows no other SVG would meet the new icon on a slow run; the live test's fast-forward put the browser ahead of the service's clock; no delta for the previews route; the Agent Indicator delta contradicted the new state | All fixed, with 9 minor: the sibling opening for the new event, a sharper read-after-event test, the right test files, the second feed test, one fill helper, the blink in Risks, when the start time is taken, the menu, and the comments and Wake row to update. The live test checks at 5 s, not the 9 s suggested, for room on a slow run |
 | Plan 2 (12/23/2026, `1c2e9532`) | Same reviewer | None: "No further material findings" | 2 minor applied: the stale-turn wording, and the feed tests skip the new event by type |
 | Plan 3 (12/23/2026, `b30a5b71`) | Fresh reviewer, for the owner's answer on closed pages | 1: D7 said a closed page's row already shows an undelivered answer, and it doesn't | Reason corrected and the choice put to the owner. 3 minor applied: how to find out in Cards, leftovers of "every page", and the narrow tooltip on cards |
+| Plan 4 (12/23/2026, `49370bf8`) | Fresh reviewer, for the yellow warning | 1: the warning's tooltip runs out of the window on cards below 48 rem | It wraps there. 6 minor applied: the warning's offset, contrast checks per mode, overlap checks that see the new mark, the colour shared with `waiting` in dark, planning choices told apart from the owner's, and leftovers of the old rule |
