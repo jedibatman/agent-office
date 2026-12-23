@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use ao_core::model::{AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, SessionId};
+use ao_core::model::{
+    AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, QuietPage, QuietSession, SessionId,
+};
 use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
 use ao_core::{Error, Event, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const SESSION_A: &str = "session-a";
@@ -99,13 +101,25 @@ impl Home {
 
     /// Publishes a report page owned by `session` in `FOLDER`.
     fn publish(&self, page: &str, session: &str) {
+        let data = json!({"summary": "S", "format": "markdown", "body": "B"});
+        self.publish_as(page, session, PageType::Report, data, None);
+    }
+
+    fn publish_as(
+        &self,
+        page: &str,
+        session: &str,
+        page_type: PageType,
+        data: Value,
+        state: Option<Value>,
+    ) {
         self.store
             .publish(PublishInput {
                 id: PageId(page.into()),
-                page_type: PageType::Report,
+                page_type,
                 title: "A Page".into(),
-                data: json!({"summary": "S", "format": "markdown", "body": "B"}),
-                state: None,
+                data,
+                state,
                 create_only: false,
                 unattended_requested: false,
                 session: SessionId(session.into()),
@@ -825,4 +839,280 @@ fn owner_statuses_refuses_bad_session_id() {
         Err(Error::InvalidData { path }) => assert_eq!(path, "session"),
         other => panic!("expected InvalidData, got {other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Quiet session candidates
+
+fn quiet(home: &Home, now_ms: i64) -> Vec<QuietSession> {
+    home.store.quiet_candidates(now_ms).unwrap()
+}
+
+/// Each candidate's id with its page ids and held count, sorted by id.
+fn quiet_pages(home: &Home) -> Vec<(String, Vec<String>, usize)> {
+    let mut found: Vec<_> = quiet(home, NOW)
+        .into_iter()
+        .map(|s| {
+            let pages = s.pages.into_iter().map(|p| p.id.0).collect();
+            (s.id.0, pages, s.held)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn entry(session: &str, pages: &[&str], held: usize) -> (String, Vec<String>, usize) {
+    let pages = pages.iter().map(|p| (*p).to_owned()).collect();
+    (session.to_owned(), pages, held)
+}
+
+fn close(home: &Home, page: &str) {
+    home.store
+        .patch_state(&PageId(page.into()), json!({"closed": true}), None)
+        .unwrap();
+}
+
+#[test]
+fn quiet_candidates_need_an_open_page_or_a_held_answer() {
+    let home = Home::new();
+    assert_eq!(quiet(&home, NOW), []);
+    let work = |page, session| home.publish_as(page, session, PageType::Work, json!({}), None);
+    home.publish("p1", "s1-open");
+    home.publish("p2", "s2-closed");
+    close(&home, "p2");
+    home.publish("p3", "s3-closed-held");
+    home.message("p3");
+    close(&home, "p3");
+    work("p4", "s4-work");
+    work("p5", "s5-work-held");
+    home.message("p5");
+    // A session that owns no page.
+    home.hook("s6-no-page", Signal::Start, false, NOW);
+
+    assert_eq!(
+        quiet_pages(&home),
+        [
+            entry("s1-open", &["p1"], 0),
+            entry("s3-closed-held", &["p3"], 1),
+            entry("s5-work-held", &["p5"], 1),
+        ]
+    );
+
+    // Pages that don't qualify are left out of a listed session's pages, and
+    // `held` counts across the ones that do.
+    home.publish("p7", "s3-closed-held");
+    home.message("p7");
+    home.message("p7");
+    home.publish("p8", "s3-closed-held");
+    close(&home, "p8");
+    work("p9", "s1-open");
+    assert_eq!(
+        quiet_pages(&home)[..2],
+        [
+            entry("s1-open", &["p1"], 0),
+            entry("s3-closed-held", &["p3", "p7"], 3),
+        ]
+    );
+    assert_eq!(home.status("s3-closed-held", NOW).unwrap().held, 3);
+
+    // Once taken, an answer no longer lists its session.
+    let claimed = home
+        .store
+        .claim(&SessionId("s5-work-held".into()), 8, NOW)
+        .unwrap();
+    let acks: Vec<_> = claimed.iter().map(|c| (c.id, c.token.clone())).collect();
+    home.store.ack(&acks).unwrap();
+    assert!(quiet_pages(&home).iter().all(|s| s.0 != "s5-work-held"));
+}
+
+#[test]
+fn quiet_candidates_leave_out_finished_checks() {
+    let home = Home::new();
+    let checks = |page: &str, session: &str, states: &[&str]| {
+        let steps: serde_json::Map<String, Value> = states
+            .iter()
+            .enumerate()
+            .map(|(n, state)| (format!("step.{n}"), json!({"name": "S", "state": state})))
+            .collect();
+        let state = Some(json!({"steps": steps}));
+        home.publish_as(page, session, PageType::Checks, json!({}), state);
+    };
+    let done = ["pass", "fail", "skipped"];
+    checks("c1", "s1-running", &["pass", "running"]);
+    checks("c2", "s2-pending", &["pending", "pass"]);
+    checks("c3", "s3-finished", &done);
+    checks("c4", "s4-no-steps", &[]);
+    checks("c5", "s5-finished-held", &done);
+    home.message("c5");
+    // No state at all, and steps left null.
+    home.publish_as("c6", "s6-no-state", PageType::Checks, json!({}), None);
+    let null = Some(json!({"steps": null}));
+    home.publish_as("c7", "s7-null-steps", PageType::Checks, json!({}), null);
+
+    assert_eq!(
+        quiet_pages(&home),
+        [
+            entry("s1-running", &["c1"], 0),
+            entry("s2-pending", &["c2"], 0),
+            entry("s5-finished-held", &["c5"], 1),
+        ]
+    );
+
+    // Settling the last unsettled step takes the session off the list.
+    let settled = json!({"steps": {"step.1": {"state": "fail"}}});
+    home.store
+        .patch_state(&PageId("c1".into()), settled, None)
+        .unwrap();
+    assert!(quiet_pages(&home).iter().all(|s| s.0 != "s1-running"));
+}
+
+#[test]
+fn quiet_candidates_leave_out_an_open_run() {
+    let home = Home::new();
+    home.publish("p1", SESSION_A);
+    home.publish("p2", SESSION_B);
+    home.message("p1");
+    let run = home
+        .store
+        .open_bare_run(&SessionId(SESSION_A.into()), NOW)
+        .unwrap();
+    // Only the session with the run is left out, its Held answer included.
+    assert_eq!(quiet_pages(&home), [entry(SESSION_B, &["p2"], 0)]);
+
+    home.store
+        .close_run(&run, Some(0), ao_core::runs::RunOutcome::Done, NOW + 1)
+        .unwrap();
+    assert_eq!(
+        quiet_pages(&home),
+        [entry(SESSION_A, &["p1"], 1), entry(SESSION_B, &["p2"], 0)]
+    );
+}
+
+#[test]
+fn quiet_candidates_mark_a_reference_that_moved_on() {
+    let home = Home::new();
+    let hook = |session, host_ref, now_ms| {
+        hook_with_ref(&home, session, Signal::StopIdle, host_ref, now_ms).unwrap();
+    };
+    // Whether A, the only page owner, is marked.
+    let moved_on = || -> bool {
+        let found = quiet(&home, NOW);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id.as_str(), SESSION_A);
+        found[0].ref_moved_on
+    };
+    home.publish("p1", SESSION_A);
+    hook(SESSION_A, Some("local_1"), NOW);
+    assert!(!moved_on(), "alone");
+    hook("session-other", Some("local_2"), NOW + 9);
+    assert!(!moved_on(), "a later session with another reference");
+    hook(SESSION_B, Some("local_1"), NOW - 1);
+    assert!(!moved_on(), "an earlier one with the same reference");
+    hook(SESSION_B, None, NOW);
+    assert!(!moved_on(), "heard from at the same time");
+    hook(SESSION_B, None, NOW + 1);
+    assert!(moved_on(), "a later one");
+    assert_eq!(
+        quiet(&home, NOW)[0].host_ref.as_deref(),
+        Some("local_1"),
+        "the reference is still given"
+    );
+
+    // A session with no hook time was heard from before any that has one,
+    // and two without are level.
+    let forget = |session: &str| {
+        home.raw()
+            .execute(
+                "UPDATE sessions SET last_hook_ms = NULL WHERE id = ?1",
+                [session],
+            )
+            .unwrap();
+    };
+    forget(SESSION_A);
+    assert!(moved_on(), "only the other has a hook time");
+    forget(SESSION_B);
+    assert!(!moved_on(), "neither has one");
+    hook(SESSION_A, None, NOW + 2);
+    assert!(!moved_on(), "only this one has one");
+    hook(SESSION_B, None, NOW + 1);
+    assert!(!moved_on(), "this one is the later again");
+
+    // No reference never matches no reference.
+    home.publish("p2", "session-c");
+    hook("session-c", None, NOW);
+    hook("session-d", None, NOW + 5);
+    let found = quiet(&home, NOW);
+    let c = found.iter().find(|s| s.id.as_str() == "session-c").unwrap();
+    assert_eq!((c.host_ref.as_deref(), c.ref_moved_on), (None, false));
+}
+
+#[test]
+fn quiet_candidates_are_newest_first() {
+    let mut home = Home::new();
+    // Ids and publish order both disagree with the hook times.
+    let sessions = [
+        ("session-mid", Signal::StopIdle, NOW - 10),
+        ("session-new", Signal::Prompt, NOW - 5),
+        ("session-old", Signal::Prompt, NOW - STALE_TURN_MS - 1),
+    ];
+    home.publish("p-hookless", "hookless-session");
+    for (session, signal, at) in sessions {
+        home.hook(session, signal, false, at);
+        home.publish(&format!("p-{session}"), session);
+    }
+    // A page owner whose row is gone.
+    home.publish("p-no-row", "no-row-session");
+    home.raw()
+        .execute("DELETE FROM sessions WHERE id = 'no-row-session'", [])
+        .unwrap();
+
+    let seen = |home: &Home| -> Vec<(String, String, Turn, Option<i64>)> {
+        quiet(home, NOW)
+            .into_iter()
+            .map(|s| (s.id.0, s.label, s.turn, s.last_hook_ms))
+            .collect()
+    };
+    let row = |id: &str, label: &str, turn, at| (id.to_owned(), label.to_owned(), turn, at);
+    let old = NOW - STALE_TURN_MS - 1;
+    assert_eq!(
+        seen(&home),
+        [
+            row("session-new", "project", Turn::Busy, Some(NOW - 5)),
+            row("session-mid", "project", Turn::Idle, Some(NOW - 10)),
+            // Its turn was left busy too long ago.
+            row("session-old", "project", Turn::Idle, Some(old)),
+            row("hookless-session", "project", Turn::Idle, None),
+            row("no-row-session", "no-row-s", Turn::Idle, None),
+        ]
+    );
+    // The agent host's label rule applies.
+    home.store
+        .set_label_rule(Box::new(|_| Some("ruled".into())));
+    assert_eq!(seen(&home)[0].1, "ruled");
+
+    // A session's pages run oldest first, whatever their ids.
+    home.publish("a-later", "session-new");
+    home.raw()
+        .execute(
+            "UPDATE pages SET created_ms = created_ms + 1000 WHERE id = 'a-later'",
+            [],
+        )
+        .unwrap();
+    let page = |id: &str| QuietPage {
+        id: PageId(id.into()),
+        title: "A Page".into(),
+    };
+    let found = quiet(&home, NOW);
+    assert_eq!(found[0].pages, [page("p-session-new"), page("a-later")]);
+
+    // What the socket route sends.
+    assert_eq!(
+        serde_json::to_value(&found[1]).unwrap(),
+        json!({
+            "id": "session-mid", "label": "ruled", "turn": "idle", "last_hook_ms": NOW - 10,
+            "held": 0, "host_ref": null,
+            "pages": [{"id": "p-session-mid", "title": "A Page"}],
+            "ref_moved_on": false,
+        })
+    );
 }
