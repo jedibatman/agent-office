@@ -29,7 +29,7 @@ import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
-import { usePage } from '../live'
+import { dropDeleted, usePage } from '../live'
 import MockupHost from '../mockups/MockupHost.vue'
 import { forgetPage } from '../mockups/images'
 import { provideAssetPage } from '../mockups/scope'
@@ -983,7 +983,7 @@ function openDelete(): void {
 
 /**
  * Deletes the page with the Held count the confirm step showed. Done: its
- * staged work goes and you are back at the list. A count that changed
+ * staged work goes and you are back at the list, without the page. A count that changed
  * meanwhile is refused: the page is read again, and the confirm step shows
  * the new count.
  */
@@ -996,6 +996,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
   try {
     const out = await deletePage(pageId, heldShown)
     if (out.ok) {
+      dropDeleted(pageId, out.reply.last_version)
       if (!disposed && id.value === pageId) {
         deleteDialog.value?.close(false)
         await router.push({ name: 'list' })

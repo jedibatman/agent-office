@@ -141,10 +141,11 @@ Passed over: the warning beside the icon (twice the width, two things to read) a
 
 ## Ordering and Overlap
 
-`origin/main` was `ec545267` on 12/23/2026 and is merged here. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. What landed since the plan was written, and what is still in progress:
+`origin/main` was `c4a57520` on 12/23/2026 and is merged here. No issue started this change, so there is none to link, and its pull request drops the template's Closes line. What landed since the plan was written, and what is still in progress:
 
 - **`fix-narrow-nav`** (merged) uses the same Lucide picture, `Unplug`, for the top bar's "Reconnecting…" status, under the name `reconnecting`. The owner was asked and keeps both (12/23/2026): they mean different things in different places and each has its own words. Separate names in the map let either change alone. List rows now stack below 48 rem and the agent's tooltip starts at its cell's left edge. Both new names are longer than any it measured, so task 2.6 checks them in narrow windows and D9 lets the longest wrap on cards.
 - **`add-session-reconnect`** (merged) reads the raw count through `Waiters::count`, in `quiet_sessions` of `agent_api.rs`, which stays. Its "quiet" session is a narrower idea (an open page or an undelivered answer, and no wait), so this change never uses that word. The guide's Reconnecting Your Sessions is what the owner can do about the icon.
+- **`fix-deleted-page-still-listed`** (merged) also edits `web/src/live.ts` and its tests: a page deleted from its header leaves the list at once. It touches none of the lines this change adds; only the tests conflicted, and both sets stay.
 - **`add-issue-parity`** (merged) brought issue forms, a pull request template and conventions, with no code this change touches.
 - **`add-comments-everywhere`** (planned at `2b178bd6`) also edits `app.css`, `map.ts`, `DESIGN.md`, the `browser-ui` spec and `crates/agent-office/tests/browser_api.rs`. Its tasks name none of the event, live-read or indicator files.
 
