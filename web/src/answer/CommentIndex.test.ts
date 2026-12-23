@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import type { CommentState, CommentThread } from '../report/comments'
+import type { CommentState, CommentThread } from '../comment/threads'
 import CommentIndex from './CommentIndex.vue'
 
 // The Comments index (add-comment-popover D8, D9, D25): one row per comment,

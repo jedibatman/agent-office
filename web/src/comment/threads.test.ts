@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OutItem } from '../answer/outbox'
 import type { AnswerView, ReplyView } from '../types'
-import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord } from './comments'
+import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord } from './threads'
 
 const anchor = (start: number, quote = 'Text') => ({ start, end: start + quote.length, quote })
 

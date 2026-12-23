@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import { textNodes } from './anchor'
-import { type CommentThread, stateWord } from './comments'
+import { type CommentThread, stateWord } from './threads'
 import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers } from './layer'
 
 // The comment layer (add-comment-popover D7, D17): a box laid over the

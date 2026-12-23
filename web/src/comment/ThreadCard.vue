@@ -6,7 +6,7 @@ import Tip from '../icons/Tip.vue'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
 import CommentBox from './CommentBox.vue'
-import { type CommentEntry, type CommentThread, stateWord } from './comments'
+import { type CommentEntry, type CommentThread, stateWord } from './threads'
 import type { Box } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,

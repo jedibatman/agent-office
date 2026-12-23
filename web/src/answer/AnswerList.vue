@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { CommentThread } from '../comment/threads'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
-import type { CommentThread } from '../report/comments'
 import type { AnswerView, PageType, ReplyView } from '../types'
 import AnswerEntry from './AnswerEntry.vue'
 import CommentIndex from './CommentIndex.vue'

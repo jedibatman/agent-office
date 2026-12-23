@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { h, nextTick, render } from 'vue'
 import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor, walk } from './anchor'
 import CodeView from '../code/CodeView.vue'
-import ReportChart from './chart/ReportChart.vue'
-import type { ChartSpec, Series } from './chart/spec'
+import ReportChart from '../report/chart/ReportChart.vue'
+import type { ChartSpec, Series } from '../report/chart/spec'
 
 type Child = Node | string
 

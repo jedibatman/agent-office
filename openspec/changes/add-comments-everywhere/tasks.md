@@ -47,7 +47,7 @@ Review tier: T3 (starts a process with nobody watching).
 
 Review tier: T2 (a large move that must change nothing).
 
-- [ ] 4.1 Move `web/src/report/{anchor,layer,finish}.ts`, `comments.ts` (as `threads.ts`), their tests, and `Comment{Control,Box,Layer,Sheet,Status}.vue` and `ThreadCard.vue` to `web/src/comment/` with `git mv`; fix imports only. Test: `pnpm --dir web typecheck` and `test` pass with no assertion changed.
+- [x] 4.1 Move `web/src/report/{anchor,layer,finish}.ts`, `comments.ts` (as `threads.ts`), their tests, and `Comment{Control,Box,Layer,Sheet,Status}.vue` and `ThreadCard.vue` to `web/src/comment/` with `git mv`; fix imports only. Test: `pnpm --dir web typecheck` and `test` pass with no assertion changed.
 - [ ] 4.2 New `web/src/comment/CommentSurface.vue` from `ReportView.vue`'s comment code (D15; Interfaces, Group 4), mounted by `web/src/views/PageView.vue` right after `ReportView`, on report pages only for now. `ReportView.vue` keeps the body. `web/src/comment/highlight.css` takes the `::highlight` rules, loaded by `report.css` and `app.css` (D20). Test: every test in `web/e2e/{comments,report,chart,code,replies,a11y,preview}.spec.ts` passes with no assertion changed, except paths in `comment_highlight_skips_code_view_parts` and any that read the moved CSS (`web/src/design/tokens.test.ts` lists the sheets and the pinned rule).
 - [ ] 4.3 Run the web checks; commit "Move report comments into one comment surface".
 

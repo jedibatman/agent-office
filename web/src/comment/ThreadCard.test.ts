@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it } from 'vitest'
 import ThreadCard from './ThreadCard.vue'
-import type { CommentEntry, CommentThread } from './comments'
+import type { CommentEntry, CommentThread } from './threads'
 
 // The thread card's contents (add-comment-popover D5, D21, D29). jsdom has
 // no top layer, so `showPopover` is a no-op here; placement is checked in
