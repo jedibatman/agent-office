@@ -8,9 +8,9 @@
 
 ## 2. Conventions and Docs (Review Tier T1)
 
-- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1 with its label table, D4, the forms' fixed names and ids from D2, and how an agent files one with `gh`, from the design's Risks) above the area table, and add the new files to Repo Layout. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web test` still passes.
+- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1 with its label table, D4, the forms' fixed names and ids from D2, and how an agent files one with `gh`, from the design's Risks) above the area table, and add the new files to Repo Layout. Change the Roadmap entry from "the one place status lives" to the full list of work and its status, with an issue's label showing its own stage. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web test` still passes.
 - [ ] 2.2 Add `rules.proposal` to `openspec/config.yaml` (D4). Test: `openspec instructions proposal --change add-issue-parity --json` shows the rule.
-- [ ] 2.3 Add one line on issues to `AGENTS.md` Conventions, linking `docs/development.md`, and note the issue link in the roadmap's OpenSpec Change column in `docs/roadmap.md` (D4). In the same file, add the planned row "Report an issue from Agent Office" (D9) and correct this change's row for D1. Test: `sh scripts/docs/check-links.sh` prints no broken link.
+- [ ] 2.3 Add one line on issues to `AGENTS.md` Conventions, linking `docs/development.md`, and note the issue link in the roadmap's OpenSpec Change column in `docs/roadmap.md` (D4). Make the same status wording change as 2.1 in `AGENTS.md` Conventions, the `docs/roadmap.md` summary and this change's row. In `docs/roadmap.md`, add the row "Report an issue from Agent Office", quoting the owner (D9), with "Not yet proposed", "Planned (owner, 12/23/2026)" and depending on GitHub issue parity. Test: `sh scripts/docs/check-links.sh` prints no broken link. `git grep -n 'one place status lives' -- AGENTS.md docs` prints nothing.
 
 ## 3. Acceptance
 

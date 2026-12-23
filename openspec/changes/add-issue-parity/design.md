@@ -38,8 +38,9 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
     | `in progress` (replaces `planned`) | Its plan is approved and it is being built | The plan is approved |
     | Closed | Done, or won't be done | The PR merges, or the owner closes it |
 
-  - Labels are moved by hand, with the owner's yes like any other issue write. Why labels: they can be read and filtered from the issue list. Their risk is going stale, so they change only at steps where the owner is already approving something.
+  - Labels are moved by hand, with the owner's yes like any other issue write. Why labels: they can be read and filtered from the issue list. Their risk is going stale, so they change only at the steps in the table.
   - The roadmap lists all work, including work with no issue. If the two disagree, the roadmap is right.
+  - Two details are the planner's, not in the owner's answers: closing an issue that won't be done, and the roadmap winning a disagreement. The merge approval page names them.
 - **D2: two issue forms, Bug and Request, and no blank issues.**
   - Bug asks for (field ids in brackets): What Happened (`what-happened`), How to See It (`how-to-see-it`), What You Expected (`expected`), Version (`version`, from `agent-office --version`), Area (`area`) and Evidence (`evidence`: screenshots, log lines).
   - Request asks for: The Problem (`problem`), What You Want (`want`), What Done Looks Like (`done`) and Area (`area`).
@@ -88,7 +89,8 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
 
   These settle on one set of the headings recent PRs have used, with a `Closes` line under OpenSpec Change, and HTML comments saying what goes in each. Agents still draft PR text on a `draft` page; the template is the default for anyone opening a PR by hand.
 - **D6: a unit test keeps them in step.** `web/src/repo/issueForms.test.ts` runs in `pnpm --dir web test`, which every change runs, and uses the `yaml` package already in `web/`. It checks that:
-  - each form parses and has `name`, `description` and `body`; its `labels` are exactly its one label; its field ids are exactly D2's, and the ones marked required are exactly D2's required ones;
+  - `.github/ISSUE_TEMPLATE/` holds exactly `bug.yml`, `request.yml` and `config.yml`;
+  - each form parses and has `name`, `description` and `body`; its `labels` are exactly `[bug]` for `bug.yml` and `[enhancement]` for `request.yml`; its field ids are exactly D2's, and the ones marked required are exactly D2's required ones;
   - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and the capabilities in that table are exactly the folders in `openspec/specs/`, each once, so a new capability can't go unmapped;
   - `config.yml` turns off blank issues and its contact link is the address in `SECURITY.md`;
   - the PR template has the D5 headings.
@@ -97,7 +99,7 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
 - **D7: no backfill.** Existing roadmap rows don't get issues. The first real issue is the next bug or request someone files. Why: backfilled issues would only copy the roadmap. Parity matters from intake onward.
 
 - **D8: the merge cuts a release, and that's accepted.** `release.yml` builds a prerelease for any change outside `docs/`, `openspec/` and Markdown, so the new YAML forms and the test file trigger one, and the installed service in auto mode updates itself to a build with no product change. Excluding `.github/ISSUE_TEMPLATE/**` would still leave the test file, and excluding test files from releases is a wider choice than this change should make. One no-op update is harmless.
-- **D9: reporting from Agent Office is its own change.** The owner wants the app to help others give feedback ("report an issue" or "request a feature"), landing in these issues. This change adds a roadmap row for it, "Report an issue from Agent Office", and keeps the forms ready for it (D2). Why separate: it needs UI, mock-ups and its own design. The starting idea is a control that opens the right form with the version filled in, so the person submits it on GitHub under their own account and the app sends nothing itself.
+- **D9: reporting from Agent Office is its own change.** The owner's words (12/23/2026): "I envision having functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature', and that needs to land somewhere." It lands in these issues. This change adds a roadmap row for it, "Report an issue from Agent Office", and keeps the forms ready for it (D2). Why separate: it needs UI, mock-ups and its own design. The starting idea is a control that opens the right form with the version filled in, so the person submits it on GitHub under their own account and the app sends nothing itself.
 
 ## Risks / Trade-offs
 
@@ -107,7 +109,7 @@ The owner approved these on 12/23/2026 on the plan page, in two rounds: round 1 
 
 ## Migration Plan
 
-The labels `planned` and `in progress` are created on GitHub right after the merge, on the same approval as the PR. New files, docs and one planning rule. Revert the merge commit to undo it. Merging it cuts a prerelease (D8).
+The labels `planned` and `in progress` are created on GitHub right after the merge, on the merge approval page's yes, which names them. New files, docs and one planning rule. Revert the merge commit and delete the two labels to undo it. Merging it cuts a prerelease (D8).
 
 ## Open Questions
 
@@ -131,3 +133,4 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Plan 3 (12/23/2026, `317e013`) | Fresh plan reviewer, on the drift corrections | None | No further material findings. Five minors taken: the test checks the exact fields and which are required, form control types and the contact link's wording, the New Issue page check moved out of the tracked tasks, D5's source of headings, the rollback note |
+| Plan 4 (12/23/2026, `5f49d74`) | Same reviewer, on the owner's answers | 2: "the one place status lives" would survive in three docs against the new D1; the roadmap row was approved in the owner's words, which the plan didn't hold | Tasks 2.1 and 2.3 reword all three docs, checked with `git grep`; D9 quotes the owner and 2.3 gives the row's cells. Minors taken: D6 names the files and labels, the planner's own additions are marked, the rollback covers the labels |

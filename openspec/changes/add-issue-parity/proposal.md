@@ -19,7 +19,7 @@ The owner wants parity between the two: a bug or request can start as a GitHub i
   - A roadmap row whose change is "Not yet proposed" can link its issue in the OpenSpec Change column.
 - **Status on issues.** Two new labels, `planned` and `in progress`, show where an issue stands; the merge closes it. The roadmap stays the full list of work.
 - **A roadmap row** for reporting an issue from inside Agent Office, which is its own later change.
-- **Docs.** `docs/development.md` Conventions gets an Issues entry, including how an agent files one from the command line, and the table mapping each form's areas to spec capabilities. `AGENTS.md` gets one line, and `docs/roadmap.md` describes the column's new use.
+- **Docs.** `docs/development.md` Conventions gets an Issues entry, including how an agent files one from the command line, and the table mapping each form's areas to spec capabilities. `AGENTS.md` gets one line, and `docs/roadmap.md` describes the column's new use. All three stop calling the roadmap "the one place status lives": it is the full list of work and its status, and an issue's label shows its own stage.
 - **A unit test** keeps the forms, the area table and the PR template in step (`web/src/repo/issueForms.test.ts`).
 
 ## Capabilities
