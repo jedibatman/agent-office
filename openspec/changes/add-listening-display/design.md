@@ -131,3 +131,4 @@ Filled in by task 4.1.
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Plan 1 (12/23/2026, `83dcb57d`) | Fresh plan reviewer | 4: a test that allows no other SVG would meet the new icon on a slow run; the live test's fast-forward put the browser ahead of the service's clock; no delta for the previews route; the Agent Indicator delta contradicted the new state | All fixed, with 9 minor: the sibling opening for the new event, a sharper read-after-event test, the right test files, the second feed test, one fill helper, the blink in Risks, when the start time is taken, the menu, and the comments and Wake row to update. The live test checks at 5 s, not the 9 s suggested, for room on a slow run |
+| Plan 2 (12/23/2026, `1c2e9532`) | Same reviewer | None: "No further material findings" | 2 minor applied: the stale-turn wording, and the feed tests skip the new event by type |

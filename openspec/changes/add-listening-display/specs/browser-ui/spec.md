@@ -26,12 +26,12 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 ## MODIFIED Requirements
 
 ### Requirement: Agent Indicator
-The page header and each list row SHALL show the owning session's state, live: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or "Idle, not listening". The mark is a dot, or the unplugged icon when not listening. The header adds its words; a row names it "Agent working", "Running unattended", "Agent idle" or "Agent idle, not listening", also as its tooltip. A busy turn SHALL end 30 minutes after `last_hook_ms`, by one shared timer, never by polling.
+The page header and each list row SHALL show the owning session's live state: Running Unattended while it has an open run, else Working while its turn is busy, else Idle or "Idle, not listening". The mark is a dot, or the unplugged icon when not listening. The header adds words; a row's name and tooltip are "Agent working", "Running unattended", "Agent idle" or "Agent idle, not listening". A busy turn SHALL end 30 minutes after `last_hook_ms` with no new event, by one shared timer, not polling.
 
 #### Scenario: Follows the turn (`agent_indicator_follows_turn_live`)
 - **WHEN** a page is open and listed in a second tab, and its session sends the signals `prompt` and then `stop_idle`
 - **THEN** both tabs show Working and then Idle, without a reload (the header by its word, the row by its agent cell's name)
 
 #### Scenario: Stale busy turn (`busy_turn_reads_idle_after_30_minutes_without_event`)
-- **WHEN** the indicator is shown for a busy turn whose last hook was 29 minutes ago, and 2 minutes pass with no event
+- **WHEN** the indicator is shown for a busy turn whose last hook was 29 minutes ago, its session has a wait connected, and 2 minutes pass with no event
 - **THEN** it reads Working and then Idle
