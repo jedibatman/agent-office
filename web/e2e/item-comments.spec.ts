@@ -1139,7 +1139,6 @@ test('triple_click_before_code_offers_a_comment', async ({ page }) => {
   }
 })
 
-/** 45 lines of code, of which 20 show, and seven files of one change each, of which the last two start collapsed. */
 /** The page is drawn and its code has its colours: until then a report's text is still being replaced. */
 async function coloured(page: Page): Promise<void> {
   await expect(page.locator('[data-ao-colour="done"]').first()).toBeAttached({ timeout: 15_000 })
@@ -1147,6 +1146,7 @@ async function coloured(page: Page): Promise<void> {
   await frames(page)
 }
 
+/** 45 lines of code, of which 20 show, and seven files of one change each, of which the last two start collapsed. */
 const FOLDED = Array.from({ length: 45 }, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n')
 const SEVEN_FILES = Array.from({ length: 7 }, (_, i) =>
   [`diff --git a/f${i + 1}.ts b/f${i + 1}.ts`, `--- a/f${i + 1}.ts`, `+++ b/f${i + 1}.ts`, '@@ -1,2 +1,2 @@', ' keep', `-was ${i + 1}`, `+now ${i + 1}`].join('\n'),

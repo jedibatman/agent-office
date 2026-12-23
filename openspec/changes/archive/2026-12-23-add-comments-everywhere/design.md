@@ -429,6 +429,8 @@ The plan page stayed under 200 ms in every run. The 300-block page went over in 
 
 12/23/2026, at `0b6ba529`, with `main` (`c4a57520`) merged in, every review fix and the archive: every Acceptance command passes in one run, with no reruns (the change itself is validated with `openspec validate --all --strict` now). Rust 984 passed and 3 ignored; web unit 500 passed; browser 489 passed; page load p95 95 ms.
 
+The same at `a560690c`, the last commit that changes code: Rust 984 passed and 3 ignored; web unit 500 passed; browser 492 passed, with no reruns; page load p95 95.1 ms.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -439,3 +441,4 @@ The plan page stayed under 200 ms in every run. The 300-block page went over in 
 | 3, 12/23/2026 | Whole change, fresh | None: "No further material findings" | Six minors taken: D9, D16, D17, tasks 6.2 and 8.1, and one scenario's order |
 | Branch review, 12/23/2026, at `19d1ca49` | Six reviewers and a verifier | 4: a quote could take in hidden text after a fold or a diff file; Show left code you had closed shut over its comment; a long word in a plan heading ran under the icons; a run's note didn't say that a comment is never a yes | All four, and 11 minors, in `tasks.md` group 12; D11, D14, D16, D17, D20, D21 and D23 say what changed |
 | Confirmation, 12/23/2026, at `193cec97` | Two fresh reviewers, over the fixes and the merge of `main` | None in the code: "No further material findings". The drafted pull request text had old test counts | Nine minors taken, in `tasks.md` 12.15 and 12.16 |
+| Confirmation, 12/23/2026, `4e55344b` to `a560690c` | The browser-side reviewer again, four passes over those minors' fixes | Three, each found and fixed in turn: an old quote after text changed in place, a selection lost to late colours, Escape undone by an opened fold. Closed at `a560690c`: "No further material findings" | `tasks.md` 12.17 to 12.19 |
