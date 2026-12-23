@@ -188,6 +188,13 @@ async function check(page: Page, screen: string, rules: string[] = []): Promise<
   expect(found, `axe findings on ${screen}`).toEqual([])
 }
 
+/** Runs axe as `check` does and fails on any finding at all, of any impact. */
+async function clean(page: Page, screen: string): Promise<void> {
+  await check(page, screen)
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), screen).toEqual([])
+}
+
 /**
  * A paired tab in its own context, bypassing the CSP for axe, in `scheme`.
  * Its listings are held until `listed` is called, so the list's skeleton
@@ -1190,13 +1197,6 @@ test('open_in_claude_is_accessible', async ({ browser }) => {
     await page.evaluate(() => (document.activeElement as HTMLElement).blur())
   }
 
-  /** Axe finds nothing at all, of any impact. */
-  const clean = async (page: Page, screen: string) => {
-    await check(page, screen)
-    const { violations } = await new AxeBuilder({ page }).analyze()
-    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), screen).toEqual([])
-  }
-
   for (const scheme of ['light', 'dark'] as const) {
     const { page, listed } = await openTab(browser, scheme)
     listed()
@@ -1224,6 +1224,61 @@ test('open_in_claude_is_accessible', async ({ browser }) => {
     await clean(page, `the page (${scheme})`)
     await walk(page, main(page).getByRole('button', { name: 'Delete', exact: true }), headerOpen)
     await page.context().close()
+  }
+})
+
+/** The WCAG contrast ratio of two opaque computed colours, `rgb(r, g, b)`. */
+function contrast(a: string, b: string): number {
+  const luminance = (colour: string) => {
+    const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(colour)?.slice(1)
+    if (!channels) throw new Error(`not an opaque colour: ${colour}`)
+    const [r, g, b] = channels.map((c) => {
+      const v = Number(c) / 255
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light! + 0.05) / (dark! + 0.05)
+}
+
+test('narrow_top_bar_is_accessible', async ({ browser }) => {
+  test.setTimeout(60_000)
+  await hook(svc, SESSION, 'start', undefined, undefined, 'local_e2e-a11y')
+  await publish(svc, 'shut', 'options', 'Old Question', OPTIONS)
+  await patchState(svc, 'shut', { closed: true })
+  await publish(svc, 'plain', 'checks', 'Build Checks')
+  await publish(svc, 'ask', 'options', 'Pick A Database', OPTIONS)
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme, viewport: { width: 375, height: 900 } })
+    const page = await context.newPage()
+    // The live connection stays down, so the bar shows its status.
+    await page.route('**/api/events', (route) => route.abort())
+    await pair(page, svc, '/')
+    const header = page.getByRole('banner')
+    const status = header.getByRole('img', { name: 'Reconnecting…' })
+    await expect(status).toBeVisible()
+
+    for (const layout of ['List', 'Cards'] as const) {
+      await layoutButton(page, layout).click()
+      await page.mouse.move(5, 5)
+      await expect(page.locator('.tip')).toHaveCount(0)
+      await expect((layout === 'List' ? row : tile)(page, 'Pick A Database')).toBeVisible()
+      for (const width of [375, 320]) {
+        await page.setViewportSize({ width, height: 900 })
+        await clean(page, `the page list as ${layout} at ${width} (${scheme})`)
+      }
+    }
+
+    // Axe doesn't check focus rings: each is drawn, and stands out from the bar.
+    const bar = await header.evaluate((el) => getComputedStyle(el).backgroundColor)
+    await header.getByRole('link', { name: 'Agent Office' }).focus()
+    for (const stop of [...(await header.getByRole('navigation').getByRole('link').all()), status]) {
+      await tabTo(page, stop, 1)
+      const ring = await stop.evaluate((el) => getComputedStyle(el).outlineColor)
+      expect(contrast(ring, bar), `ring against the bar on ${String(stop)} (${scheme})`).toBeGreaterThanOrEqual(3)
+    }
+    await context.close()
   }
 })
 

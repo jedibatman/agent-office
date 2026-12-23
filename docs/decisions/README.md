@@ -548,3 +548,17 @@ How sessions that stopped listening for answers are found, messaged and reported
 | D8 | The Command Writes the Message (Planning, 12/23/2026) |
 | D9 | No Lock Between Two Reconnects (Planning, 12/23/2026) |
 | D10 | Success Is a Session That Left the List (Planning, 12/23/2026) |
+
+### [`fix-narrow-nav`](../../openspec/changes/archive/2026-12-23-fix-narrow-nav/design.md)
+
+How the top bar, page header and page list fit windows from 320 px wide.
+
+| Number | Decision |
+|---|---|
+| D1 | Icon-Only Nav Links When the Labels Don't Fit (Owner, 12/23/2026) |
+| D2 | An Icon-Only Link Shows Its Label in a Tooltip |
+| D3 | Three Measured Breakpoints, and the Status Goes First |
+| D4 | The Page Header Stacks Below 40 Rem (Owner, 12/23/2026) |
+| D5 | The Overflow Test Covers Every Top-Level View, and Can't Be Fooled by Clipping |
+| D6 | The Reconnecting Status Shows as an Icon Below 49 Rem (Owner, 12/23/2026) |
+| D7 | Below 48 Rem a Page List Row Stacks (Owner, 12/23/2026) |
