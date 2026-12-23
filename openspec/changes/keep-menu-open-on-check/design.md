@@ -1,0 +1,161 @@
+## Context
+
+The menu is an `NSMenu` built from a pure model (`MenuModel` in `AgentOfficeKit`) by `MenuController`. `POST /api/updates/check` answers with the whole updates view once the check ends; a check that couldn't reach the releases is in `last_error`, not an error reply. The request may take up to 70 s.
+
+**What a trial showed** (macOS 27.2.1, a stand-alone app, 12/23/2026):
+
+| Question | Finding |
+|---|---|
+| Does an item with its own view keep the menu open? | Yes, on a click, Return and Space |
+| Is a result drawn while the menu is open? | Yes, unless the menu was opened from inside a `DispatchQueue.main` block or a main-actor task: then nothing queued on the main actor runs until it closes. `openMenu()` does this today |
+| Does it look like a standard item? | Close to identical in light and dark. After a click the highlight dropped until the pointer moved, which D7 fixes |
+| What does accessibility see? | The menu item, with no action, and the view inside it, which can be pressed. D8 makes that one item |
+| Does closing and reopening the menu work instead? | It does, with a flash of about 60 ms, and it loses the keyboard's place |
+
+Not tried: macOS 13 to 26, a disabled look, and VoiceOver itself.
+
+## Goals / Non-Goals
+
+**Goals:** choosing Check Now keeps the menu open and shows checking, then an update to install, up to date, or why it failed. It works the same by pointer, keyboard and VoiceOver.
+
+**Non-Goals:** keeping the menu open for any other item (see Follow-Ups); any change to how the service checks or installs; the browser UI.
+
+## Global Constraints
+
+- macOS 13 is the deployment target. No new dependency.
+- Logic, wording, order, item identity and spoken text live in `AgentOfficeKit` with tests. `MenuController` and `CheckNowView` only draw, pass events on and post announcements.
+- Titles stay plain text, never parsed; versions go through `cleanLine`, a check's error detail through `cleanTitle` cut to 80.
+- Log lines stay event names and codes only.
+- Check request limit: 70 s, unchanged.
+
+## Decisions
+
+### D1 Agent Office Draws Check Now (Owner, 12/23/2026)
+
+Check Now is an `NSMenuItem` with its own `view`, `CheckNowView`. Passed over: closing and reopening the menu, which flashes and loses the keyboard's place; and a notification with the result, which leaves the menu closed.
+
+### D2 One Line Under Check Now That Becomes Install (Owner, 12/23/2026)
+
+The Updates section reads, in order: the heading, Check Now, the **outcome line**, an optional **note line**, Last Install, the "finish updating" line, the two submenus.
+
+| Outcome Line, First That Applies | Kind |
+|---|---|
+| "Installing <to>…" | Text |
+| "Install <version>", when an update is available ("Install Update" when its version cleans to nothing) | Item: `installNow` |
+| Why the last check failed | Text |
+| "Up To Date" | Text |
+
+The note line shows only under an "Install <version>" item: why the last install was refused, else why the last check failed.
+
+Passed over: today's two lines moved below Check Now, and the state in the section heading. The orange colour goes, with `MenuEntry.isCaution`: an update is now the one black line among grey ones.
+
+### D3 Title Case for Every Short Label (Owner, 12/23/2026)
+
+"Up To Date", "Last Install: None Yet", "Last Install, 2h Ago:" ("Just Now"), "Checked 4m Ago", "Nothing Waiting", "Confirm on Your Mac…", "Running · Reconnecting…". Lines that explain what happened or what to do stay sentences: refusals, "Couldn't check: …", the Last Install outcome, "Run agent-office service install to finish updating". `RelativeTime.age` ("4m") doesn't change; `RelativeTime.ago` gives "Just Now" and "4m Ago", and only these labels use it.
+
+### D4 The Design Rule for Drawn Items (Owner, 12/23/2026)
+
+The owner approved the wording after two independent reviews, and that a further drawn item needs the owner's yes and a reason. Two phrases follow D2 and D3: the sentence about the one coloured line goes, and the badge reads "Checked …". The Menu Bar section's second paragraph in `DESIGN.md` becomes:
+
+> The menu follows macOS, not Blueprint: it has the system's font, colours, highlight, and light and dark look, and no Blueprint tokens apply. Every item but Check Now is a standard one, which macOS draws and makes work with the keyboard and VoiceOver. Agent Office gives these only plain text: section headers, items with check marks, a page's age as a trailing badge, and a second line under the last install. Before macOS 14, ages are appended to the title and headers are plain greyed items; before 14.4, the second line is appended too. Agent-written page titles are cleaned to one plain line before they become item titles. The Quit confirm and error alerts are macOS alerts too.
+>
+> Agent Office draws Check Now itself, because choosing a standard item closes the menu, and Check Now keeps it open to show the result in place. It shows its "Checked …" time where a badge would sit, on every macOS version. A drawn item must pass for a standard one: the same font, colours, spacing and highlight, in light and dark; greyed when disabled; reached with the arrow keys and chosen with Return or Space; and read and pressed by VoiceOver as one item. Draw another only with the owner's yes, and only when a standard item can't do the job, never for looks; name it here with its reason.
+
+The first paragraph of Voice & Content Strategy becomes:
+
+> Short, plain words, the way a colleague would say them. Title Case for headings, buttons and, in the menu bar menu, every short label: items, states, badges and status lines. Sentence case for everything else, including a menu line that explains what happened or what to do. In Title Case, write "Up To Date".
+
+### D5 What a Check Remembers
+
+`MenuState` gains two things:
+
+- **`pendingCheck`:** true from the request until its reply or failure. Another Check Now meanwhile does nothing (`accepts(_:)`), so a second press can't start a second check. Check Now isn't greyed while checking, since a greyed item loses the highlight and the keyboard's place.
+- **`checkFailure`:** why the last request got no usable answer, with the `last_check_ms` known at the time.
+
+| Request Ended With | Reason After "Couldn't check: " |
+|---|---|
+| `noHome`, `noService`, `unreachable`, `streamClosed` | Agent Office didn't answer |
+| `timedOut` | no answer yet |
+| `unauthorized` | reconnecting to Agent Office |
+| `refused`, `badReply`, or a reply that isn't an updates view | the log code, in brackets: "it stopped (refused)" |
+
+It clears on the next Check Now or Install Now, on a view with a different `last_check_ms`, when the menu closes (it has been seen), and when the service is Restarting, Starting or Not Running, where the header already explains it. In those states a failure isn't recorded either. One that arrives after the menu closed waits for the next opening.
+
+Where both exist, `checkFailure` is shown before `last_error`, as the newer.
+
+### D6 Check Now's Badge
+
+The first that applies: "Checking…" while a check is out and nothing is installing; "Check Failed" when there is a `checkFailure` or a `last_error`; "Checked <ago>"; nothing before the first check. While installing, Check Now is greyed and a press does nothing.
+
+### D7 The Menu Is Edited in Place
+
+Today any change replaces every item, which would drop the highlight, an open submenu and the drawn view. Each `MenuEntry` gets an `id`, unique in its menu and stable while it means the same thing (`check`, `outcome`, `page:<id>`). `MenuEdits` compares the old ids with the new and gives the removals and insertions; items that stay are updated where they are, submenus the same way. Check Now keeps one item and one view for the life of the app.
+
+**Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves or another item is highlighted. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
+
+**Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open.
+
+**Size.** The view's least width fits its longest usual badge ("Checked Just Now"), so the menu doesn't change width as the badge changes.
+
+### D8 VoiceOver Sees One Item
+
+Accessibility sees one element for Check Now: a menu item with the title and badge as its label, its enabled state, and a press action that checks. Task 1.1 settles how, trying in order: an `NSMenuItem` subclass that answers `accessibilityPerformPress` itself, with the view hidden from accessibility; else the view as the element and the outer item with no label of its own.
+
+A check started from the menu is spoken while the menu is open, since the lines that change aren't where VoiceOver is: "Checking for updates", then the outcome once ("0.2.0 is available", "Up to date", "Couldn't check: …", "Installing 0.2.0"). A check the service runs by itself says nothing. `MenuModel.checkAnnouncement` gives the text; the controller posts it on the application, as Apple's header asks.
+
+### D9 Sizes on Older macOS
+
+The row's height, corner radius, inset and title indent come from the running macOS: the trial's values on 27, and the best known ones for 13 to 26. Only macOS 27 can be checked by hand here, so an older one may be a pixel or two off. The behaviour doesn't depend on it.
+
+## Interfaces
+
+**Group 1 (`AgentOfficeKit`) produces:**
+
+```swift
+// MenuModel.swift
+public struct MenuEntry { public var id: String  /* isCaution removed */ }
+extension MenuModel {
+    /// What VoiceOver says about a check started from the menu, for the state now.
+    public static func checkAnnouncement(_ state: MenuState) -> String
+    /// The badges Check Now is made wide enough for.
+    public static let checkBadgeSamples: [String]
+}
+
+// State.swift
+extension MenuState {
+    public private(set) var pendingCheck: Bool
+    public private(set) var checkFailure: CheckFailure?
+    /// False for a check while one is out or an install is under way.
+    public func accepts(_ write: OwnerWrite) -> Bool
+    /// The menu closed: a failure it showed has been seen.
+    public mutating func menuClosed()
+}
+public struct CheckFailure: Equatable, Sendable { public let reason: String }
+
+// MenuEdits.swift
+public enum MenuEdit: Equatable, Sendable { case remove(at: Int), insert(at: Int) }
+/// Turns `old` into `new`, applied in order. Ids in both, in the same order, are never touched.
+public func menuEdits(from old: [String], to new: [String]) -> [MenuEdit]
+```
+
+**Group 2 (the app) consumes** all of the above, and produces `CheckNowView` (`update(title:badge:enabled:)`, `setHighlighted(_:)`, `onChoose`).
+
+## Risks / Trade-offs
+
+- **The drawn item can drift from macOS's look** in a later release. `DESIGN.md` names it as the one place to check.
+- **An update stands out less** without the orange line (owner's choice, D2). The update notification still comes.
+- **"Install <version>" installs whatever is newest when the request arrives,** as Install Now does today.
+- **A long failure line can widen the open menu.** It is cut to 80 characters, as today.
+
+## Follow-Ups (Named, Not Changed Here)
+
+Other items close the menu when you might want to see what they did: **Install <version>** (its refusal shows only at the next opening), **Unattended Reopen**, the **Updates** and **Channel** choices, and **Start Service**. Each would need the owner's yes under D4.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Outcome |
+|---|---|---|---|
+
+## Validation Record
+
+Filled in by task 4.1.
