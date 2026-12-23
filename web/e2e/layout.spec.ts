@@ -1057,7 +1057,7 @@ test('narrowest_window_card_footer_fits', async ({ page }) => {
   await expect(tiles).toHaveCount(3)
   const parts = ['.tile-type .icon', '.tile-state .tag', '.tile-agent .dot', '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
   // Either side of the width where the footer tightens, too.
-  for (const width of [320, 351, 352]) {
+  for (const width of [320, 367, 368]) {
     const where = `at ${width}`
     await page.setViewportSize({ width, height: 900 })
     await noSidewaysScroll(page, where)

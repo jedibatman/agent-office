@@ -574,7 +574,7 @@ Ages, counts and anything else that lines up in a column use `font-variant-numer
 
 ## Layout
 
-A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. The layout holds in windows from 320 px wide up: the page never scrolls sideways.
+A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. The layout holds in windows from 320 px wide up, at the browser's usual 16 px text size: the page never scrolls sideways. Widths given in rem are at that size too.
 
 The main column is centred, with `xl` side padding outside its width, and widens in two steps with the window:
 
@@ -626,7 +626,7 @@ The page list can also be drawn as **Cards**, picked with the Layout switch. Eac
 | Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
 | Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent dot, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
 
-The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 22 rem of window, where a tile is narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
 
 ## Elevation & Depth
 

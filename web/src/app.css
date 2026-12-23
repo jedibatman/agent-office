@@ -1905,7 +1905,7 @@ button.thread-card-dismiss {
 
 .tool-search {
   flex: 1;
-  min-width: 12rem;
+  min-width: min(12rem, 100%);
 }
 
 .list-search {
@@ -2414,8 +2414,12 @@ button.thread-card-dismiss {
   text-decoration: line-through;
 }
 
-/* Where a card is narrower than 19 rem its footer tightens, so three buttons fit in a 320 px window (fix-narrow-nav D7). */
-@media (width < 22rem) {
+/*
+ * Where a card can be narrower than 19 rem its footer tightens, so three
+ * buttons fit in a 320 px window (fix-narrow-nav D7). A rem of the width is
+ * for a scrollbar that takes space, which the media query counts.
+ */
+@media (width < 23rem) {
   .tile-footer {
     grid-template-columns: 1.5rem 4.75rem minmax(1.75rem, 1fr) auto;
     column-gap: var(--ao-spacing-xs);

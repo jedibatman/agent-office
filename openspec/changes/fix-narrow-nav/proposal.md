@@ -12,7 +12,7 @@ This was there before `add-comment-popover`: `web/src/App.vue` and the top bar's
 
 - **The top bar fits every width from 320 px up.** As the window narrows, the Reconnecting status turns into an icon first (49 rem), then the nav's links show their icons only (45 rem), then the brand keeps its mark and drops its words (29 rem). The Waiting count stays, and each link keeps its accessible name. Wider windows look exactly as they do today.
 - **An icon-only link shows its label in a tooltip,** on pointer rest or keyboard focus, through the existing `Tip` component.
-- **The page header stacks in narrow windows.** Below 40 rem the title takes its own line and Message and Delete sit under it at the right, so the title wraps between words.
+- **The page header stacks in narrow windows.** Below 40 rem the title takes its own line and Message and Delete sit under it at the right, so the title wraps between words. The unattended mark's Settings link wraps too, instead of running off a 320 px window.
 - **The page list fits too.** Below 48 rem each row stacks, with nothing dropped: the title with its age and state at the right, then agent, repo and buttons. A card is never wider than the window's column.
 - **No page scrolls sideways** at 320 px or wider. A new end-to-end test checks this on the page list, a page view, Waiting on You and Settings.
 
@@ -24,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: five new requirements (The Top Bar Fits Narrow Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows, The Page List Fits Narrow Windows, Cards Fit Narrow Windows) and three changed ones (List Table Layout, Card Grid Widens With the Column, Open Control Fits and Is Accessible), whose fixed columns and 19 rem cards now start at a width.
+- `browser-ui`: five new requirements (The Top Bar Fits Narrow Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows, The Page List Fits Narrow Windows, Cards Fit Narrow Windows) and four changed ones: List Table Layout, Card Grid Widens With the Column and Open Control Fits and Is Accessible, whose fixed columns and 19 rem cards now start at a width, and Loading States, whose rows stack like the list's.
 
 ## Impact
 

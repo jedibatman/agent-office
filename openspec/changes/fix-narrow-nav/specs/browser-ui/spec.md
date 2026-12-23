@@ -105,3 +105,10 @@ The card footer SHALL hold the type, state, agent and three buttons without over
 #### Scenario: Axe and keyboard (`open_in_claude_is_accessible`)
 - **WHEN** a page, the list and the cards show the control, in light and dark
 - **THEN** axe finds nothing, and Tab reaches the control before Pin
+
+### Requirement: Loading States
+Until its data arrives, each view SHALL show a skeleton of its layout instead of a word: the list its heading row and six striped skeleton rows (stacked below 48 rem, with the heading row out of sight; in Cards, six skeleton cards) with a "Loading pages" status for assistive technology, the page view its header and three card blocks, the finder five rows, the page card its preview frame, and Settings one line.
+
+#### Scenario: List skeleton (`list_shows_skeleton_until_first_listing`)
+- **WHEN** the first listing is delayed
+- **THEN** skeleton rows and the "Loading pages" status show, then the real rows replace them
