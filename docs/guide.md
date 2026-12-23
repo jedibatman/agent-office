@@ -149,7 +149,7 @@ Nothing runs by itself: no session is messaged until you ask, and none is opened
 | Listening again, or nothing left to wait for | Your answers reach it as usual | Nothing |
 | Still working | It got the message and its turn is still going | Nothing |
 | Didn't respond | The message went out, but nothing is listening yet; the app may be holding it for your approval | Open the session and send it any message |
-| Not reached | It wasn't messaged, or the message failed; the report gives its pages and the reason | See below |
+| Not reached | It wasn't messaged, the message failed, or it reached another conversation; the report gives its pages and the reason | See below |
 | New on the list | It went quiet after the first check | Ask again |
 
 For most sessions it couldn't reach, open the session and send it any message. That hands over your answers and gets its wait started again. By reason:
@@ -159,7 +159,7 @@ For most sessions it couldn't reach, open the session and send it any message. T
 - **It is working.** If its turn is still going, leave it; it is reminded to start its wait when the turn ends. The app also shows a session as working when only something it left in the background is running, such as a dev server. If its turn is over, send it any message.
 - **It isn't running, or is archived.** Open the ones you care about and send each a message. The rest keep their answers until you do.
 - **Its desktop session now holds another conversation** (`moved_on`), usually because you cleared it. The new conversation can't see the old one's pages or get their answers. If you still need something from an old page, tell the new conversation what it was about, ask for a new page and answer there. Then [delete the old pages](#deleting-pages). If you find the conversation that made the pages still there, send it any message instead.
-- **The app doesn't list it.** You may have deleted it. Delete its pages; if you still need something from one, ask another session for a new page.
+- **The app doesn't list it.** You may have deleted it. If you still need something from its pages, tell another session what they were about and ask for a new page. Then delete the old ones.
 
 If the app's own session tools are missing, nothing is sent and every session is reported as not reached.
 
