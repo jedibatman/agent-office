@@ -8,18 +8,25 @@ The Claude Code binding SHALL give a quiet session's address as its desktop sess
 - **THEN** only the first has one, equal to the id
 
 ### Requirement: Reconnect Message
-The reconnect message SHALL start `agent-office reconnect` and be fixed text around one Claude Code session id. It SHALL say that the session owns agent-office pages and the service sees no `agent-office wait` running for it, and that if `CLAUDE_CODE_SESSION_ID` is that id the agent starts one with a Bash call with `run_in_background: true`, then ends its turn.
+The reconnect message SHALL start `agent-office reconnect` and be fixed text around one Claude Code session id. It SHALL say that the session owns agent-office pages and the service sees no `agent-office wait` running for it, and that if `CLAUDE_CODE_SESSION_ID` is that id the agent starts one with a Bash call with `run_in_background: true`.
 
 #### Scenario: Message text (`reconnect_message_names_only_the_session`)
 - **WHEN** the message is made for a session id
 - **THEN** it holds that id, `CLAUDE_CODE_SESSION_ID`, `agent-office wait` and `run_in_background`, and differs from another session's message only in the id
 
 ### Requirement: Reconnect Message Trusts the Service
-The reconnect message SHALL say to start a wait even if the transcript shows an earlier one, and to skip it only when the agent has started one since this or an earlier reconnect message and it hasn't exited.
+The reconnect message SHALL say to start a wait even if the transcript shows an earlier one, and to skip it for an earlier one only when the agent can confirm that one it started since this or an earlier reconnect message is still running.
 
 #### Scenario: Earlier waits don't count (`reconnect_message_trusts_the_service`)
 - **WHEN** the message is made for a session id
 - **THEN** it holds `even if` and `earlier reconnect message`
+
+### Requirement: Reconnect Message Fits the Session
+The reconnect message SHALL say to start no wait when nobody attends the session (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run), and then to go on with any work in progress, ending the turn only when there was none.
+
+#### Scenario: Unfinished work and unattended sessions (`reconnect_message_fits_the_session`)
+- **WHEN** the message is made for a session id
+- **THEN** it holds `CLAUDE_CODE_SESSION_ATTENDED`, `any work you had in progress` and `if there was none, end your turn`
 
 ### Requirement: Reconnect Message Never Costs an Answer
 The reconnect message SHALL tell the agent, whichever session it is, to act as usual on any agent-office answers delivered during the turn, because the hooks have already marked them taken. Beyond that and the wait it SHALL ask for no other work and no reply. It SHALL hold no title, label, answer or path.
