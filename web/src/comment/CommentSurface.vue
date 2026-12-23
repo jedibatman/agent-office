@@ -119,7 +119,7 @@ interface Picked {
   tooLong: boolean
 }
 
-/** The current selection, recorded on every `selectionchange`; undefined when there is none to comment on. */
+/** The current selection, recorded on `selectionchange` and with the control offered for it; undefined when there is none to comment on. */
 let selected: Picked | undefined
 /** The Comment control: what it offers to quote, and the end of the selection's last line box in page coordinates. */
 const control = shallowRef<Picked & { at: { x: number; y: number; height: number } }>()
@@ -1019,6 +1019,17 @@ function endOf({ range, text }: { range: AbstractRange; text: PartText }): { x: 
   return end && { x: end.x + window.scrollX, y: end.y + window.scrollY, height: end.height }
 }
 
+/**
+ * Shows the control for a selection, and records the selection with it: the
+ * pointer can go up before the browser says the selection changed, and while
+ * the control is up for it, `onSelection` leaves it alone.
+ */
+function offer({ anchor, version, tooLong }: Picked, at: { x: number; y: number; height: number }): void {
+  selected = { anchor, version, tooLong }
+  control.value = { ...selected, at }
+  offeredFor = selectedRange()
+}
+
 /** A selection was finished (D2): offer the Comment control at its end, or take it away if there's nothing to comment on. */
 function onFinish(): void {
   if (stillOffered()) return
@@ -1030,8 +1041,7 @@ function onFinish(): void {
   if (sameAnchor(spent, now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
   const at = endOf(now)
   if (!at) return
-  control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
-  offeredFor = selectedRange()
+  offer(now, at)
   status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
 }
 
@@ -1255,8 +1265,7 @@ function backToText(d: Draft, sent: boolean): void {
     const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
     if (now && at) {
       spent = undefined
-      control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
-      offeredFor = selectedRange()
+      offer(now, at)
       void nextTick(() => controlView.value?.focus(d.verb))
       return
     }

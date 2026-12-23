@@ -686,6 +686,49 @@ test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
   }
 })
 
+test('late_colour_keeps_a_selection_made_by_clicks', async ({ page }) => {
+  await publish(svc, 'sel-2', 'report', 'A Report With Code', { format: 'markdown', body: pythonReport() })
+  await pair(page, svc, '/')
+  const commentButton = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  // The pointer goes up before the browser says the selection changed.
+  for (const [clicks, quote] of [
+    [2, 'return'],
+    [3, 'return f"hi {name}"'],
+  ] as const) {
+    await page.unrouteAll()
+    const release = await holdHighlighter(page)
+    await page.goto(`${svc.origin}/pages/sel-2`)
+    await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
+    // Past the 3-second wait the report is filled with its code still plain.
+    await page.waitForTimeout(3_500)
+    const at = await reportView(page).evaluate((view) => {
+      const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const start = (node.nodeValue ?? '').indexOf('return')
+        if (start < 0) continue
+        const range = document.createRange()
+        range.setStart(node, start)
+        range.setEnd(node, start + 'return'.length)
+        range.startContainer.parentElement?.scrollIntoView({ block: 'center' })
+        const box = range.getBoundingClientRect()
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      throw new Error('no return')
+    })
+    await page.mouse.click(at.x, at.y, { clickCount: clicks })
+    await expect(commentButton).toBeVisible()
+    const placed = await commentControl(page).boundingBox()
+    release()
+    await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+    expect(await reportView(page).locator('.code-token').count()).toBeGreaterThan(0)
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => document.getSelection()?.toString().trim())).toBe(quote)
+    expect(await commentControl(page).boundingBox()).toEqual(placed)
+    await commentButton.click()
+    await expect(page.getByRole('form', { name: 'Comment on the Report' }).locator('.comment-box-quote')).toHaveText(quote)
+  }
+})
+
 test('comment_on_folded_code_unfolds_its_view', async ({ page }) => {
   await publish(svc, 'fold-r', 'report', 'A Report With Long Code', {
     format: 'markdown',
