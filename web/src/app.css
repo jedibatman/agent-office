@@ -2177,11 +2177,27 @@ button.thread-card-dismiss {
     grid-area: delete;
   }
 
+  /* The icon, the title's first line and the age start the row level. The
+     icon's cell stays as tall as the title, so all of it answers the pointer. */
+  .row-type {
+    align-items: flex-start;
+    padding-top: 3px;
+  }
+
   .row-page {
     flex-direction: column;
     align-items: flex-start;
-    justify-content: center;
+    align-self: start;
     gap: 0;
+  }
+
+  .row-age,
+  .skeleton-row .skeleton-age {
+    margin: 2px 0 -2px;
+  }
+
+  .row-age {
+    align-self: start;
   }
 
   .row-title {
@@ -2214,12 +2230,12 @@ button.thread-card-dismiss {
  * narrower column), three across in the main column. A tile, top to bottom:
  * the preview (the tile's full width, its top corners clipped to the
  * tile's), the title, the undelivered line, the meta line and the footer.
- * The lower three lines sit at the tile's foot, so they line up across a row. The footer's type and state cells
- * are the table's widths, its agent cell takes the free space with the dot
- * at its start, and its buttons end at the right edge, so each field sits
- * in the same place on every tile, with or without the open button.
- * Only the preview and the text clip, so tooltips below a control show
- * whole.
+ * The lower three lines sit at the tile's foot, so they line up across a
+ * row. The footer's type and state cells are the table's widths, its agent
+ * cell takes the free space with the dot at its start, and its buttons end at
+ * the right edge, so each field sits in the same place on every tile, with or
+ * without the open button. Only the preview and the text clip, so tooltips
+ * below a control show whole.
  */
 .tile-grid {
   display: grid;

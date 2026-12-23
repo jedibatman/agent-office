@@ -938,18 +938,34 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
   const all = page.getByRole('region', { name: 'All Pages' })
   const rows = all.locator('.row')
   await expect(rows).toHaveCount(3)
-  const [long, plain] = [rows.nth(0), rows.nth(1)]
+  const [long, plain, closed] = [rows.nth(0), rows.nth(1), rows.nth(2)]
   const boxOf = (loc: Locator) =>
     loc.evaluate((el) => {
       const { left, right, top, bottom, width, height } = el.getBoundingClientRect()
       return { left, right, top, bottom, width, height }
     })
-  /** The shape of one loading row or listed row: its height, and where its title, repo and age sit. */
-  const shape = async (row: Locator, parts: [string, string, string]) => {
+  /** The shape of one loading row or listed row: its height, where its title, repo and age sit, and how far down its type, title and age are. */
+  const shape = async (row: Locator, [type, title, repo, age]: [string, string, string, string]) => {
     const outer = await boxOf(row)
-    const [title, repo, age] = await Promise.all(parts.map((p) => boxOf(row.locator(p))))
-    return [outer.height, title!.left, repo!.left, age!.right].map(Math.round)
+    const down = async (part: string) => {
+      const { top, height } = await boxOf(row.locator(part))
+      return top + height / 2 - outer.top
+    }
+    const across = [(await boxOf(row.locator(title))).left, (await boxOf(row.locator(repo))).left, (await boxOf(row.locator(age))).right]
+    return [outer.height, ...across, await down(type), await down(title), await down(age)].map(Math.round)
   }
+  /** How far the type icon's middle and the title's first line's middle are from the age's. */
+  const offTheAge = (row: Locator) =>
+    row.evaluate((el) => {
+      const middle = ({ top, height }: DOMRect) => top + height / 2
+      const line = document.createRange()
+      line.selectNodeContents(el.querySelector('.row-title')!)
+      const age = middle(el.querySelector('.row-age')!.getBoundingClientRect())
+      return Math.max(
+        Math.abs(middle(el.querySelector('.row-type .icon')!.getBoundingClientRect()) - age),
+        Math.abs(middle(line.getClientRects()[0]!) - age),
+      )
+    })
   const listed: Record<number, number[]> = {}
 
   const stacked = [320, 375, 767]
@@ -974,6 +990,11 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
         expect((await boxOf(state)).right, `state ends where the age does, ${where}`).toBeCloseTo((await boxOf(row.locator('.row-age'))).right, 0)
       }
     }
+    // The type and the title start at the row's top, level with the age, beside a state and over two lines.
+    await expect(closed.locator('.row-state')).toHaveText('Closed')
+    expect(await offTheAge(closed), `one-line title with a state, ${where}`).toBeLessThanOrEqual(2)
+    expect(await offTheAge(long), `two-line title, ${where}`).toBeLessThanOrEqual(2)
+
     expect(await showsWhole(plain.locator('.row-title')), `short title shows whole, ${where}`).toBe(true)
     // A long title takes two lines, the second cut short.
     const title = await long.locator('.row-title').evaluate((el) => ({
@@ -989,7 +1010,7 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
     expect(await radius(page.getByRole('region', { name: 'Waiting on You' }).locator('.row')), `only row's corners, ${where}`).toBe('5px')
 
     await expectTipsFit(page, long, 'row', 'Decisions page', where)
-    listed[width] = await shape(plain, ['.row-page', '.row-owner', '.row-age'])
+    listed[width] = await shape(plain, ['.row-type .icon', '.row-title', '.row-owner', '.row-age'])
   }
 
   // From 48 rem a row is one line, under its heading row.
@@ -1023,7 +1044,7 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
   await expect(loading).toBeVisible()
   for (const width of stacked) {
     await page.setViewportSize({ width, height: 900 })
-    expect(await shape(loading, ['.skeleton-title', '.skeleton-repo', '.skeleton-age']), `loading row at ${width}`).toEqual(listed[width])
+    expect(await shape(loading, ['.skeleton-type', '.skeleton-title', '.skeleton-repo', '.skeleton-age']), `loading row at ${width}`).toEqual(listed[width])
     await noSidewaysScroll(page, `loading at ${width}`)
   }
 })
