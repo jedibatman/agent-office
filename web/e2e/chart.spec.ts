@@ -586,8 +586,9 @@ test('chart_table_works_from_keyboard', async ({ page }) => {
 })
 
 /**
- * How many pixels differ between two screenshots of one size. Chromium draws the start of a chart's line
- * a little differently from paint to paint, up to 18 pixels as measured; a highlight fills the words it covers (one word: 765).
+ * How many pixels differ between two screenshots of one size, by more than 16 of 255 in a colour. Chromium
+ * draws a rounded corner, such as the focus ring's, a little differently from paint to paint: at most 4 such
+ * pixels in 100 runs, where a highlight on the table's caption alone makes 2,914.
  */
 function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
   return page.evaluate(
@@ -603,7 +604,7 @@ function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
       if (one.length !== two.length) throw new Error('the screenshots differ in size')
       let count = 0
       for (let i = 0; i < one.length; i += 4) {
-        if (one[i] !== two[i] || one[i + 1] !== two[i + 1] || one[i + 2] !== two[i + 2]) count++
+        if ([0, 1, 2].some((colour) => Math.abs((one[i + colour] ?? 0) - (two[i + colour] ?? 0)) > 16)) count++
       }
       return count
     },
@@ -659,18 +660,27 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   await page.evaluate(() => document.getSelection()?.removeAllRanges())
   await page.mouse.move(5, 5)
   await expect(report(page).locator('p').first()).toBeVisible()
-  const lit = await chart.screenshot({ animations: 'disabled' })
+  // Without the plotted line: Chromium draws it a little differently from paint to paint, and a
+  // highlight, which paints text, can't touch it.
+  await page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    if (!root) throw new Error('no shadow root')
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync('[data-ao-chart] path { visibility: hidden !important }')
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+  })
+  const shot = () => chart.screenshot({ animations: 'disabled' })
+  const lit = await shot()
   // The chart is steady: a second shot with the highlight matches the first, so a difference
   // without it is the highlight's.
-  expect(await differingPixels(page, lit, await chart.screenshot({ animations: 'disabled' }))).toBeLessThan(100)
+  expect(await differingPixels(page, await shot(), lit)).toBeLessThan(50)
   const highlight = await page.evaluate(() => {
     const h = CSS.highlights.get('ao-comment')
     CSS.highlights.delete('ao-comment')
     return h
   })
   expect(highlight).toBeTruthy()
-  const plain = await chart.screenshot({ animations: 'disabled' })
-  expect(await differingPixels(page, lit, plain)).toBeLessThan(100)
+  expect(await differingPixels(page, await shot(), lit)).toBeLessThan(50)
   // The text around it is painted: the same check sees a highlight there.
   const words = report(page).locator('p').first()
   const wordsPlain = await words.screenshot()
