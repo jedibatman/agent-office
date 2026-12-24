@@ -6,6 +6,16 @@ import AnswerList from '../answer/AnswerList.vue'
 import MessageBox from '../answer/MessageBox.vue'
 import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
+import {
+  type EarlierEdit,
+  type EarlierEdits,
+  clearEarlier,
+  dropEarlier,
+  keepEarlier,
+  loadEarlier,
+  withEdits,
+  withoutEdits,
+} from '../answer/earlier'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
 import { buildAnswer } from '../answer/payloads'
@@ -176,8 +186,8 @@ const shown = computed<Staged>(() => {
 const nothingStaged = (): Staged => ({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
 const staged = ref<Staged>(nothingStaged())
 const marks = ref<Marks>({})
-/** Your edits to draft texts the agent has since changed, offered back with Restore. */
-const earlierEdits = ref<Record<string, string>>({})
+/** Your edits to draft texts the agent has since changed, offered back with Restore, and stored until you submit. */
+const earlierEdits = ref<EarlierEdits>({})
 /** The page `staged` belongs to. */
 const stagedFor = ref<string>()
 /**
@@ -325,14 +335,17 @@ watch(
       let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
       // Work that is just your answer, or a copy whose client id is listed (saved by a tab that
       // reloaded or closed before its reply), is nothing staged.
-      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, restored))) {
+      const landed = usedUp(p, restored)
+      // That answer was saved with no reply seen here, so it takes the earlier edits with it.
+      if (landed) clearEarlier(p.id)
+      if (restored.version === p.version && (unchangedOn(p, d, restored) || landed)) {
         clearStaged(p.id)
         restored = fresh(d, p.version, p.title, p.created_ms)
       }
       staged.value = restored
       changing.value = hasChoices(restored)
       marks.value = {}
-      earlierEdits.value = {}
+      earlierEdits.value = loadEarlier(p.id, p.created_ms)
       othersSending.value = undefined
       editedDuringNote = false
       // A copy sent on an earlier version you have answered: whether it is just that answer needs
@@ -347,8 +360,16 @@ watch(
       staged.value = fresh(d, p.version, p.title, p.created_ms)
       changing.value = false
       restoring.value = undefined
+      earlierEdits.value = {}
       clearStaged(p.id)
+      clearEarlier(p.id)
       return
+    }
+    // Sent by this tab before a reload and saved since: no reply will come to take the earlier edits out.
+    // Looked at before the work moves on, which drops its client id.
+    const sent = staged.value.sending
+    if (sent !== undefined && usedUp(p, staged.value) && !following.has(sent) && othersSending.value === undefined) {
+      dropEdits(p, earlierEdits.value)
     }
     if (staged.value.version !== p.version && restoring.value === undefined) {
       const from = staged.value
@@ -409,11 +430,22 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   const carried = carryOver(from, d, p.version, p.title)
   staged.value = carried.staged
   changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
-  // Marks and earlier edits from before stay while their item does, until you answer.
-  const stillThere = <T,>(map: Record<string, T>) =>
-    Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
-  marks.value = { ...stillThere(marks.value), ...carried.marks }
-  earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+  // Marks from before stay while their item does, until you answer.
+  const stillThere = Object.entries(marks.value).filter(([key]) => Object.hasOwn(carried.staged.prints, key))
+  marks.value = { ...Object.fromEntries(stillThere), ...carried.marks }
+  keepEdits(p, carried.earlierEdits)
+}
+
+/** Adds to your earlier edits on `p`, here and in storage. */
+function keepEdits(p: PageWithAnswers, added: EarlierEdits): void {
+  earlierEdits.value = withEdits(earlierEdits.value, added)
+  keepEarlier(p.id, p.created_ms, added)
+}
+
+/** Takes `gone` out of your earlier edits on `p`, here and in storage. */
+function dropEdits(p: PageWithAnswers, gone: EarlierEdits): void {
+  earlierEdits.value = withoutEdits(earlierEdits.value, gone)
+  dropEarlier(p.id, p.created_ms, gone)
 }
 
 /** How long restored work waits for the read of the version it was sent on. */
@@ -478,6 +510,7 @@ watch(staged, (s) => {
 watch(error, (err) => {
   if (err?.code !== 'not_found') return
   clearStaged(id.value)
+  clearEarlier(id.value)
   forgetPage(id.value)
   forgetPill(id.value)
   stagedFor.value = undefined
@@ -542,7 +575,7 @@ async function tryPrefill(): Promise<void> {
   const carried = prefill(now.page_type, fromData, from, d, now.version, now.title, now.created_ms)
   if (!carried) return
   marks.value = carried.marks
-  earlierEdits.value = carried.earlierEdits
+  keepEdits(now, carried.earlierEdits)
   if (!hasChoices(carried.staged)) return
   staged.value = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
   changing.value = true
@@ -670,10 +703,12 @@ async function changeAnswer(): Promise<void> {
   if (form.value) firstControl(form.value)?.focus()
 }
 
-function restored(key: string): void {
-  const rest = { ...earlierEdits.value }
-  delete rest[key]
-  earlierEdits.value = rest
+/** An earlier edit was put back in its draft: it swaps places with `typed`, your text it replaced. */
+function restored(key: string, edit: EarlierEdit, typed: string | undefined): void {
+  const p = page.value
+  if (!p) return
+  if (typed !== undefined) keepEdits(p, { [key]: [{ version: p.version, text: typed }] })
+  dropEdits(p, { [key]: [edit] })
 }
 
 /** Waits for an answer's reply (once per view), then deals with it. */
@@ -692,15 +727,17 @@ function follow(item: OutItem): void {
  * when the reply comes deals with it.
  */
 async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
-  const { pageId, clientId, pageCreated } = item
+  const { pageId, clientId, pageCreated, earlier = {} } = item
   const { version, data: sent } = item.body
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
   // are, while it still holds that send (not newer work, nor another page's
   // published under the id since: pages never share a client id), and a refused
   // one lets go of its client id.
-  if (!(reply instanceof ApiError)) clearSent(pageId, clientId)
-  else releaseClientId(pageId, clientId)
+  if (!(reply instanceof ApiError)) {
+    clearSent(pageId, clientId)
+    if (pageCreated !== undefined) dropEarlier(pageId, pageCreated, earlier)
+  } else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
@@ -743,7 +780,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
     standIn.value = { answer, pageId: p.id, created: p.created_ms }
     if (!holdsStandIn(p)) standIn.value = undefined
   }
-  earlierEdits.value = {}
+  earlierEdits.value = withoutEdits(earlierEdits.value, earlier)
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
   banner.value =
@@ -777,7 +814,13 @@ function submit(): void {
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
   editedDuringNote = false
-  const item = { clientId, pageId: p.id, pageCreated: p.created_ms, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
+  const item = {
+    clientId,
+    pageId: p.id,
+    pageCreated: p.created_ms,
+    earlier: earlierEdits.value,
+    body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload },
+  }
   void send(item)
   follow({ ...item, state: 'sending' })
 }

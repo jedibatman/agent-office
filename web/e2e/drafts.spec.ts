@@ -265,7 +265,9 @@ test('typing_goes_on_at_the_end_of_a_rewritten_draft', async ({ page }) => {
   await expect(box).toBeFocused()
   await page.keyboard.type(' And mine.')
   await expect(box).toHaveValue('Completely new words here. And mine.')
+  await card.getByRole('tab', { name: 'Earlier Edits (1)' }).click()
   await expect(card.locator('.earlier-edit .draft-text')).toHaveText('Mine Old words.')
+  await card.getByRole('tab', { name: 'Draft' }).click()
 
   // The words before the caret stay as they were: it stays after them, and so does what you type.
   await page.getByRole('button', { name: 'Reset to Agent Text' }).click()
@@ -305,12 +307,15 @@ test('restore_is_named_for_its_draft', async ({ page }) => {
   }
   await publish(svc, 'restore', 'draft', 'Restore', drafts('Two.'))
   for (const name of ['The PR', 'Rendered']) {
+    await cardOf(page, name).getByRole('tab', { name: 'Earlier Edits (1)' }).click()
     const restore = cardOf(page, name).locator('.earlier-edit button')
     await expect(restore).toHaveText('Restore')
-    await expect(restore).toHaveAccessibleName(`Restore Your Edit of ${name}`)
+    await expect(restore).toHaveAccessibleName(`Restore Your Edit to Version 1 of ${name}`)
   }
-  await page.getByRole('button', { name: 'Restore Your Edit of Rendered', exact: true }).click()
+  await page.getByRole('button', { name: 'Restore Your Edit to Version 1 of Rendered', exact: true }).click()
   await expect(boxOf(page, 'Rendered')).toHaveValue('Mine for Rendered')
+  await expect(boxOf(page, 'Rendered')).toBeFocused()
+  await cardOf(page, 'The PR').getByRole('tab', { name: 'Draft' }).click()
   await expect(boxOf(page, 'The PR')).toHaveValue('Two.')
 })
 
@@ -387,4 +392,256 @@ test('unsent_edit_checked_on_load_opens_in_its_box', async ({ page }) => {
   fail()
   await expect(box).toHaveValue('Checked words')
   await expect(box).toBeEnabled()
+})
+
+// Earlier edits (fix-lost-draft-edits): what you typed is on offer until you submit.
+
+const rewrite = (id: string, text: string) => publish(svc, id, 'draft', 'Earlier', { drafts: [{ ...pr, text }] })
+const tab = (card: Locator, name: string | RegExp) => card.getByRole('tab', { name })
+const stored = (page: Page, id: string) => page.evaluate((key) => localStorage.getItem(key), `ao:earlier:${id}`)
+/** The earlier edits listed, each as its version's line and its text exactly, newest first. Leaves the list open. */
+async function listed(card: Locator): Promise<[string, string][]> {
+  await tab(card, /^Earlier Edits/).click()
+  return card.locator('.earlier-edit').evaluateAll((els) =>
+    els.map((el): [string, string] => [el.querySelector('summary > span')!.textContent!, el.querySelector('.draft-text')!.textContent!]),
+  )
+}
+/** Edits the draft of a new page to `mine`, and has the agent rewrite it: the edit is on offer on version 2. */
+async function setAside(page: Page, id: string, mine: string): Promise<{ card: Locator; box: Locator }> {
+  await rewrite(id, 'One.')
+  await pair(page, svc, `/pages/${id}`)
+  const [card, box] = [cardOf(page, 'The PR'), boxOf(page, 'The PR')]
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  await edit(card).click()
+  await box.fill(mine)
+  await rewrite(id, 'Two.')
+  await expect(box).toHaveValue('Two.')
+  return { card, box }
+}
+
+test('second_rewrite_keeps_the_first_earlier_edit', async ({ page }) => {
+  const { card, box } = await setAside(page, 'twice', MINE)
+  await box.press('ControlOrMeta+a')
+  await box.press('ArrowRight')
+  await box.pressSequentially('x')
+  await rewrite('twice', 'Three.')
+  await expect(box).toHaveValue('Three.')
+  // The box you were typing in is the same one, still with focus.
+  await expect(box).toBeFocused()
+  const both: [string, string][] = [['Your edit to version 2', 'Two.x'], ['Your edit to version 1', MINE]]
+  expect(await listed(card)).toEqual(both)
+  await page.reload()
+  expect(await listed(card)).toEqual(both)
+})
+
+test('reload_keeps_earlier_edits', async ({ page }) => {
+  const { card } = await setAside(page, 'reload', MINE)
+  await page.reload()
+  await expect(tab(card, 'Draft')).toHaveAttribute('aria-selected', 'true')
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+  // Rewritten while no tab was open.
+  await page.goto('about:blank')
+  await rewrite('reload', 'Three.')
+  await page.goto(`${svc.origin}/pages/reload`)
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+})
+
+test('prefill_keeps_earlier_edits', async ({ page }) => {
+  // Answered with one edit, then edited again with Change Answer: the next version is picked from
+  // the answer, which offers the edit it sent, beside the one set aside.
+  await rewrite('pre', 'One.')
+  await pair(page, svc, '/pages/pre')
+  const [card, box] = [cardOf(page, 'The PR'), boxOf(page, 'The PR')]
+  await edit(card).click()
+  await box.fill('Sent words')
+  await approve(card).check()
+  await submit(page).click()
+  await expect(lockLine(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Change Answer' }).click()
+  await edit(card).click()
+  await box.fill('Changed after sending')
+  await rewrite('pre', 'Two.')
+  await expect(tab(card, 'Earlier Edits (2)')).toBeVisible()
+  expect((await listed(card)).map(([, text]) => text).sort()).toEqual(['Changed after sending', 'Sent words'])
+  // The pre-fill offers the sent edit again on each version and load: it stays one.
+  await rewrite('pre', 'Three.')
+  await page.reload()
+  await expect(tab(card, 'Earlier Edits (2)')).toBeVisible()
+})
+
+test('restore_keeps_what_you_typed_since', async ({ page }) => {
+  const { card, box } = await setAside(page, 'swap', MINE)
+  await box.fill('Second edit')
+  await listed(card)
+  await card.getByRole('button', { name: /^Restore/ }).click()
+  await expect(box).toHaveValue(MINE)
+  await expect(box).toBeFocused()
+  expect(await listed(card)).toEqual([['Your edit to version 2', 'Second edit']])
+  // And back, after a reload.
+  await page.reload()
+  await listed(card)
+  await card.getByRole('button', { name: /^Restore/ }).click()
+  await expect(box).toHaveValue('Second edit')
+  expect(await listed(card)).toEqual([['Your edit to version 2', MINE]])
+  // Nothing typed in its place: the list, and its tabs, are gone.
+  await tab(card, 'Draft').click()
+  await card.getByRole('button', { name: /^Reset/ }).click()
+  await listed(card)
+  await card.getByRole('button', { name: /^Restore/ }).click()
+  await expect(box).toHaveValue(MINE)
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  expect(await stored(page, 'swap')).toBeNull()
+})
+
+test('submit_clears_the_earlier_edits_it_showed', async ({ page }) => {
+  const { card } = await setAside(page, 'sent', MINE)
+  await approve(card).check()
+  // Refused: still on offer.
+  await page.route('**/api/pages/sent/answers', (route) =>
+    route.fulfill({ status: 400, contentType: 'application/json', body: '{"code":"invalid_data","detail":"no"}' }),
+  )
+  await submit(page).click()
+  await expect(main(page).locator('.problem')).toContainText('invalid_data')
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+  await page.unroute('**/api/pages/sent/answers')
+  await submit(page).click()
+  await expect(lockLine(page)).toBeVisible()
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  await expect(card.locator('.draft-text')).toHaveText('Two.')
+  expect(await stored(page, 'sent')).toBeNull()
+  await page.reload()
+  await expect(lockLine(page)).toBeVisible()
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Change Answer' }).click()
+  await expect(lockLine(page)).toHaveCount(0)
+  await expect(card.getByRole('tab')).toHaveCount(0)
+})
+
+test('sent_edit_rewritten_before_the_reply_is_listed', async ({ page }) => {
+  const { card, box } = await setAside(page, 'race', MINE)
+  await box.fill('Sent words')
+  await approve(card).check()
+  let release: () => void = () => {}
+  const gate = new Promise<void>((done) => (release = done))
+  let saved = false
+  await page.route('**/api/pages/race/answers', async (route) => {
+    const response = await route.fetch()
+    saved = true
+    await gate
+    await route.fulfill({ response })
+  })
+  await submit(page).click()
+  await expect.poll(() => saved).toBe(true)
+  await rewrite('race', 'Three.')
+  await expect(card.locator('.draft-text')).toHaveText('Three.')
+  release()
+  await expect(main(page).getByRole('status')).toContainText('Your answer was saved for version 2')
+  await expect(tab(card, 'Earlier Edits (1)')).toBeVisible()
+  expect(await listed(card)).toEqual([['Your edit to version 2', 'Sent words']])
+})
+
+for (const later of [false, true]) test(`reload_mid_send_clears_earlier_edits${later ? ' with a new version' : ''}`, async ({ page }) => {
+  const { card } = await setAside(page, 'mid', MINE)
+  await approve(card).check()
+  let saved = false
+  await page.route('**/api/pages/mid/answers', async (route) => {
+    await route.fetch()
+    saved = true
+  })
+  // The page's reads are held back, so nothing tells this tab before it reloads.
+  await page.route(`${svc.origin}/api/pages/mid`, () => {})
+  await submit(page).click()
+  await expect.poll(() => saved).toBe(true)
+  expect(await stored(page, 'mid')).toContain('kept *exactly*')
+  if (later) await rewrite('mid', 'Three.')
+  await page.unroute(`${svc.origin}/api/pages/mid`)
+  await page.reload()
+  if (later) await expect(card.locator('.draft-text')).toHaveText('Three.')
+  else await expect(lockLine(page)).toBeVisible()
+  await expect(main(page).getByText('Checking your last answer…')).toHaveCount(0)
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  expect(await stored(page, 'mid')).toBeNull()
+})
+
+test('earlier_edit_waits_for_a_draft_that_comes_back', async ({ page }) => {
+  const { card } = await setAside(page, 'back', MINE)
+  await publish(svc, 'back', 'draft', 'Earlier', { summary: 'Without it.', drafts: [{ ...pr, id: 'other', name: 'Other' }] })
+  await expect(main(page).getByText('Without it.')).toBeVisible()
+  await expect(main(page).getByRole('tab')).toHaveCount(0)
+  await rewrite('back', 'Four.')
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+})
+
+test('deleted_page_drops_earlier_edits', async ({ page }) => {
+  // Deleted by its agent while you look at it, then by you.
+  const { card } = await setAside(page, 'gone', MINE)
+  expect(await stored(page, 'gone')).not.toBeNull()
+  expect((await cli(svc, 'delete', 'gone', '--session', SESSION)).code).toBe(0)
+  await expect(card).toHaveCount(0)
+  await expect.poll(() => stored(page, 'gone')).toBeNull()
+  await rewrite('gone', 'Again.')
+  await page.goto(`${svc.origin}/pages/gone`)
+  await edit(card).click()
+  await boxOf(page, 'The PR').fill(MINE)
+  await rewrite('gone', 'Again, reworded.')
+  await expect(tab(card, 'Earlier Edits (1)')).toBeVisible()
+  await main(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page).toHaveURL(`${svc.origin}/`)
+  expect(await stored(page, 'gone')).toBeNull()
+})
+
+test('closed_page_drops_earlier_edits', async ({ page }) => {
+  const { card } = await setAside(page, 'done', MINE)
+  await listed(card)
+  await card.locator('summary').focus()
+  await patchState(svc, 'done', { closed: true })
+  await expect(main(page).locator('.tag.closed')).toBeVisible()
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  await expect(card.locator('.draft-text')).toHaveText('Two.')
+  // Focus was in the list, which went.
+  await expect(card.locator('.draft-title > button')).toBeFocused()
+  expect(await stored(page, 'done')).toBeNull()
+})
+
+test('earlier_edits_open_in_a_tab', async ({ page }) => {
+  const { card, box } = await setAside(page, 'tabs', MINE)
+  await box.fill('Second edit')
+  await rewrite('tabs', 'Three.')
+  await expect(box).toHaveValue('Three.')
+  await listed(card)
+  await expect(box).toHaveCount(0)
+  const texts = card.locator('.earlier-edit .draft-text')
+  // Of two, neither is opened for you.
+  await expect(texts.first()).toBeHidden()
+  await card.getByText('Your edit to version 1').click()
+  await expect(texts.last()).toBeVisible()
+  await expect(texts.first()).toBeHidden()
+  // A new version leaves the tab and the edit as you had them.
+  await publish(svc, 'tabs', 'draft', 'Earlier', { summary: 'Fourth.', drafts: [{ ...pr, text: 'Four.' }] })
+  await expect(main(page).getByText('Fourth.')).toBeVisible()
+  await expect(texts.last()).toBeVisible()
+  await expect(tab(card, 'Earlier Edits (2)')).toHaveAttribute('aria-selected', 'true')
+  // No verdict on a text you can't see.
+  await expect(card.getByRole('radio')).toHaveCount(0)
+  // The button on the title row goes back to the draft, as it says.
+  await show(card).click()
+  await expect(card.locator('.draft-text')).toHaveText('Four.')
+  await expect(tab(card, 'Draft')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('earlier_edits_tab_from_the_keyboard', async ({ page }) => {
+  const { card } = await setAside(page, 'keys', MINE)
+  await tab(card, 'Draft').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(card, 'Earlier Edits (1)')).toBeFocused()
+  await expect(tab(card, 'Earlier Edits (1)')).toHaveAttribute('aria-selected', 'true')
+  // The only edit is open, so Restore is two stops away.
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(card.getByRole('button', { name: 'Restore Your Edit to Version 1 of The PR' })).toBeFocused()
+  await tab(card, 'Earlier Edits (1)').focus()
+  await page.keyboard.press('Home')
+  await expect(tab(card, 'Draft')).toBeFocused()
+  await expect(boxOf(page, 'The PR')).toHaveValue('Two.')
 })

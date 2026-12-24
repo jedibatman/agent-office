@@ -8,6 +8,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| Lost draft edits | [`fix-lost-draft-edits`](../openspec/changes/fix-lost-draft-edits/) | In review (12/24/2026): an edit an agent's new version rewrites is kept in an Earlier Edits tab on its draft until you submit | Comments everywhere (done) |
 | Wake by direct push, as an opt-in | Not yet proposed | Planned (owner, 12/21/2026), second route in [0002](decisions/0002-wake-by-session-push.md): the service messages a session's own inbox, off by default; the plan must settle how agent-office knows a push was held by a bypass-mode session | The reconnect change (done) |
 | Report an issue from Agent Office | Not yet proposed | Planned (owner, 12/23/2026): "functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature'", landing in the GitHub issue forms | GitHub issue parity (done) |
 | Resolve a comment (part 3) | `add-comment-resolve`, not yet proposed | Planned (owner, 12/23/2026): the owner or the agent closes a thread; one more column on `answers`, so a migration | Comments everywhere (done) |
