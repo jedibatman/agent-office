@@ -124,7 +124,11 @@ printf '\n' >> "$FAKE_LOG"
 case "$1" in
     rev-list) [ -n "${FAKE_TAG_SHA:-}" ] && echo "$FAKE_TAG_SHA" ;;
     merge-base) [ "${FAKE_NOT_ANCESTOR:-no}" != yes ] ;;
-    tag) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
+    tag)
+        case " $* " in
+            *" --no-merged "*) printf '%s\n' ${FAKE_NEWER_TAGS:-} ;;
+            *) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
+        esac ;;
     *) : ;;
 esac
 FAKE
@@ -303,6 +307,27 @@ guard_reports_released_on_rerun() {
         FAKE_EXISTS=yes FAKE_TAG_SHA=bbbb2222
     [ "$rc" -ne 0 ] || return 1
     ! grep -q released "$work/gh_output" || return 1
+}
+
+guard_refuses_a_stable_tag_behind_its_prerelease() {
+    # 0.2.0 sorts above every 0.2.0-pre.N, so publishing it from a commit
+    # older than one of them would put older code on the Macs that run it.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.7 v0.2.0-pre.9"
+    [ "$rc" -ne 0 ] || return 1
+    logged 'git|tag|--list|v0.2.0-pre.*|--no-merged|aaaa1111' || return 1
+    grep -q 'v0.2.0-pre.7 v0.2.0-pre.9' "$work/run_out" || return 1
+    ! grep -q . "$work/gh_output" || return 1
+    # A re-run of a release already out still repairs the feed.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.9" FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -eq 0 ] || return 1
+    output_is released=true || return 1
+    # A prerelease isn't held to it.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.2.0-pre.8 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.9"
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
 }
 
 workflow_runs_by_hand_only_from_main() {
@@ -711,6 +736,10 @@ workflow_stable_release_uses_written_notes() {
         ! logged '--notes-file' || return 1
         grep -F -q "no notes in docs/releases/$v.md" "$work/run_out" || return 1
     done
+    # The real folder, with the real notes of 0.1.0.
+    run publish.sh GITHUB_REF_TYPE=tag VERSION=0.1.0 TARBALL="$work/a.tar.gz"
+    [ "$rc" -eq 0 ] || return 1
+    logged '/docs/releases/0.1.0.md|--verify-tag' || return 1
     # A prerelease never takes them, even if a file has its version.
     echo 'x' > "$work/notes/0.2.1-pre.1.md"
     run publish.sh GITHUB_REF_TYPE=branch VERSION=0.2.1-pre.1 TARBALL="$work/a.tar.gz" NOTES_DIR="$work/notes"
@@ -1199,10 +1228,18 @@ workflow_tests_run_every_suite() {
     awk '/^## Tests/ { on = 1; next } on && /^## / { exit } on && /^\| `/' "$root/docs/development.md" |
         sed 's/^| `\([^`]*\)`.*/\1/' | grep -v 'notices.sh' > "$work/suites"
     [ "$(wc -l < "$work/suites")" -ge 9 ] || { echo "can't read the Tests table"; return 1; }
+    # Whole lines, so a suite can't be commented out or have its failure
+    # hidden (`|| true`). cargo test and the browser tests add these flags.
     while IFS= read -r suite; do
-        grep -F -q -- "run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
+        case "$suite" in
+            'cargo test') suite='cargo test --locked' ;;
+            'pnpm --dir web e2e') suite='pnpm --dir web e2e --shard=${{ matrix.part }}/2' ;;
+        esac
+        grep -F -x -q -- "        run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
     done < "$work/suites"
-    ! grep -q 'continue-on-error' "$test_wf" || return 1
+    grep -F -x -q '        part: [1, 2]' "$test_wf" || { echo "not every browser part"; return 1; }
+    # No job or step is skipped, and none may fail quietly.
+    ! grep -q -E 'continue-on-error|^ +(- )?if:' "$test_wf" || { echo "a job or step can be skipped"; return 1; }
 }
 
 workflow_tests_hold_no_secret() {
@@ -1231,6 +1268,7 @@ for t in \
     workflow_fails_on_unreleased_tag_elsewhere \
     guard_lets_a_new_version_through \
     guard_reports_released_on_rerun \
+    guard_refuses_a_stable_tag_behind_its_prerelease \
     workflow_runs_by_hand_only_from_main \
     workflow_keeps_newest_twenty_prereleases \
     prune_never_deletes_update_feed \

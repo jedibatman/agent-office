@@ -28,19 +28,21 @@ Run on 12/24/2026 with GitVersion 7.0.2 (the workflow pins `7.0.x`), in scratch 
 - **D3: stable releases only.** Tests gate a tag, not a merge. A prerelease goes to the owner's own Mac, and gating every merge would slow it from minutes to most of an hour. Known Gaps keeps a line on it.
 - **D4: missing or blank notes don't stop a release.** The tag can't be moved, so refusing would waste its number over text that can be edited on GitHub afterwards. `publish.sh` falls back to the generated list and says so in its log.
 - **D5: the notes live in `docs/releases/`.** A merge that only adds notes then publishes no prerelease, and the tagged commit carries the notes it was released with.
+- **D6: never release older code over newer.** `0.1.0` sorts above every `0.1.0-pre.<n>`. Tagging a commit older than a published prerelease would offer the Macs on it older code, or a schema they are past. On a tag run the guard refuses when a prerelease of the same version comes from a commit the tag doesn't contain. The check comes after the one for a release already out, so a re-run can still repair the feed.
 
 ## Workflow Shape
 
 - `release.yml` gains a job `test` with `if: github.ref_type == 'tag'` and `uses: ./.github/workflows/test.yml`.
 - `release` needs `test`, and runs when it succeeded, or when it was skipped on a branch run: `!cancelled() && (needs.test.result == 'success' || (github.ref_type == 'branch' && needs.test.result == 'skipped'))`.
 - `feed` needs `release`. Its condition must name a status function too: GitHub's implied `success()` also looks at jobs further back, so a skipped `test` would skip `feed` on every merge. It becomes `!cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true'`.
-- `test.yml` has three jobs on `macos-15`: `service` (format, clippy, `cargo test`, the Swift tests, the release and docs script tests, the link check), `web` (types, unit tests, the design lint) and `browser` (Playwright, in three parts at once).
+- `test.yml` has two jobs on `macos-15`: `code` (the script tests and link check, format, clippy, `cargo test`, the Swift tests, then the UI's types, unit tests and design lint) and `browser` (Playwright, in two parts at once). Three Macs in all, since GitHub sometimes assigns none: the `feed` job of 12/24/2026's `0.1.0-pre.1218` failed that way.
 
 ## Risks
 
 - **The suites have never run on GitHub's Macs.** They are slower than the owner's, and some tests are timed. The first run is started by hand on `main` after the merge, before any tag. What fails there is fixed before `v0.1.0`.
 - **A failed test leaves a tag with no release.** Re-run the failed jobs when the cause is the runner. When it is the code, use the next patch number. Reusing the number means deleting the tag, as an admin, before the fix merges: a merge while the tag stands publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered it.
 - **A tag run's path can't be tested before the merge.** Calling `test.yml` from `release.yml`, `release` starting after a success, and D1 on a real checkout first run on GitHub. A run of `release.yml` started by hand on a prerelease's tag takes all of it and then stops at the guard, so it is the rehearsal after the merge.
+- **A prerelease can overtake the stable release.** A merge while the tag's run waits publishes `0.1.1-pre.<n>`. A Mac that gets that first stays on prereleases and never sees `0.1.0`. The steps say to hold merges until the release is out.
 
 ## Review Record
 

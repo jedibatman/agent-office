@@ -17,9 +17,11 @@ env:
   DO_NOT_TRACK: '1'
 
 jobs:
-  service:
+  # Everything but the browser tests. One job, since GitHub sometimes finds
+  # no free Mac for one of several.
+  code:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,15 +57,6 @@ jobs:
       - name: Test the Mac app
         run: swift test --package-path macos/notifier
 
-  web:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -92,15 +85,15 @@ jobs:
       - name: Check the design file
         run: pnpm --dir web design:lint
 
-  # Three parts at once, each on its own Mac. Within a part the tests run
+  # Two parts at once, each on its own Mac. Within a part the tests run
   # one at a time (web/playwright.config.ts).
   browser:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,7 +106,7 @@ jobs:
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The three parts build the same thing.
+          # Both parts build the same thing.
           shared-key: browser
 
       - name: Install pnpm
@@ -138,4 +131,4 @@ jobs:
         run: pnpm --dir web exec playwright install chromium
 
       - name: Test in the browser
-        run: pnpm --dir web e2e --shard=${{ matrix.part }}/3
+        run: pnpm --dir web e2e --shard=${{ matrix.part }}/2

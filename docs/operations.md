@@ -333,18 +333,21 @@ To make a stable release:
    gh workflow run test.yml --ref main
    ```
 
-4. Tag that commit by its full SHA, and push the tag:
+4. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over it. Then tag the tested commit by its full SHA, and push the tag:
 
    ```bash
+   git fetch origin && git log --oneline <sha>..origin/main
    git tag v0.1.0 <sha>
    git push origin v0.1.0
    ```
 
-**When a tag's tests fail,** nothing is published. If the runner was at fault, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
+5. Hold merges until the release is out. A merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
+
+**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
 
 **Rehearsing a tag run.** `gh workflow run release.yml --ref v<version>-pre.<n>`, on a prerelease's tag, runs the tests and works out the version as a stable tag's run does. Then the guard refuses it as a prerelease, so the run ends red and publishes nothing. Use it after changing either workflow.
 
-**Update channels.** A Mac on a prerelease installs a newer stable release like any other. If no channel was picked there, it follows stable releases from then on ([Modes and Channels](#modes-and-channels)).
+**Update channels.** A Mac on a prerelease installs a stable release like any other, unless a newer prerelease is out by then. If no channel was picked there, it follows stable releases once it is on one ([Modes and Channels](#modes-and-channels)).
 
 Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds `agent-office-<version>/Agent Office.app`, whose `agent-office` (with the web UI and the plugin inside) and the app itself are signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
