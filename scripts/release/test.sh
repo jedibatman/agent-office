@@ -126,7 +126,9 @@ case "$1" in
     merge-base) [ "${FAKE_NOT_ANCESTOR:-no}" != yes ] ;;
     tag)
         case " $* " in
-            *" --no-merged "*) printf '%s\n' ${FAKE_NEWER_TAGS:-} ;;
+            *" --no-merged "*)
+                [ -z "${FAKE_TAG_LIST_FAILS:-}" ] || exit 1
+                printf '%s\n' ${FAKE_NEWER_TAGS:-} ;;
             *) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
         esac ;;
     *) : ;;
@@ -330,6 +332,11 @@ guard_refuses_a_stable_tag_behind_its_prerelease() {
         FAKE_NEWER_TAGS="v0.2.1-pre.1"
     [ "$rc" -eq 0 ] || return 1
     output_is publish=true || return 1
+    # If git can't list the tags, nothing is published.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_TAG_LIST_FAILS=yes
+    [ "$rc" -ne 0 ] || return 1
+    ! grep -q . "$work/gh_output" || return 1
     # A re-run of a release already out still repairs the feed.
     run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
         FAKE_NEWER_TAGS="v0.2.0-pre.9" FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111

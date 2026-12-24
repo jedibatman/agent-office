@@ -106,8 +106,10 @@ fi
 # If one of those came from a commit this one doesn't contain, the Macs that
 # run it would "update" to older code.
 if [ "$GITHUB_REF_TYPE" = tag ]; then
+    # Its own line, so a git failure stops the run.
+    unmerged=$(git tag --list 'v*-pre.*' --no-merged "$GITHUB_SHA")
     newer=
-    for tag in $(git tag --list 'v*-pre.*' --no-merged "$GITHUB_SHA"); do
+    for tag in $unmerged; do
         base=${tag#v}
         base=${base%%-*}
         if [ "$(printf '%s\n' "$base" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then

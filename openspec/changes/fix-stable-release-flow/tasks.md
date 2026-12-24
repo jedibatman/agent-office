@@ -21,6 +21,6 @@ Review tier: T2 (the release workflow's gates; what gets published to every inst
 
 ## 5. Acceptance
 
-- [ ] 5.1 Run and record in `design.md`: `sh scripts/release/test.sh`; both workflow files parse as YAML; every command in `test.yml` passes from a fresh checkout; `sh scripts/docs/check-links.sh`; `openspec validate fix-stable-release-flow --strict`
+- [x] 5.1 Run and record in `design.md`: `sh scripts/release/test.sh`; both workflow files parse as YAML; every command in `test.yml` passes from a fresh checkout; `sh scripts/docs/check-links.sh`; `openspec validate fix-stable-release-flow --strict`
 
 After the merge (tracked in the roadmap, not here): see the merge's own prerelease and feed go out; rehearse a tag run on that prerelease's tag (`docs/operations.md`, Releasing) and get its tests green; then, with the owner's yes, fetch and tag the tested commit `v0.1.0` by its SHA.
