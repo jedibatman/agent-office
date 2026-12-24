@@ -15,6 +15,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
+| `.github/workflows/test.yml` | Every test suite, run before a stable release or by hand ([Tests](#tests)) |
 | `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The Bug Report and Request issue forms, the New Issue page's settings, and the pull request template ([Conventions](#conventions)) |
 | `DESIGN.md` | The visual design system |
 | `docs/` | The guide, operations, development, [architecture](architecture/), roadmap and decisions |
