@@ -71,6 +71,7 @@ const { cards, enlarge } = useOptionMockups(key.value, {
         ref="cards"
         :key="o.id"
         :option="o"
+        :of="input.id"
         kind="checkbox"
         :checked="picked.includes(o.id)"
         :sent="sent.includes(o.id)"

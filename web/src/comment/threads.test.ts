@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OutItem } from '../answer/outbox'
 import type { AnswerView, ReplyView } from '../types'
-import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord } from './comments'
+import { type CommentState, type CommentThread, commentThreads, indexOrder, stateWord, threadWord } from './threads'
 
 const anchor = (start: number, quote = 'Text') => ({ start, end: start + quote.length, quote })
 
@@ -164,6 +164,19 @@ describe('comments', () => {
     expect(again.awaiting).toBe(false)
   })
 
+  it('refused_reply_leaves_the_comment_awaiting', () => {
+    // The comment itself was sent, so the agent still has it, whatever became of your later words.
+    const back1 = out('b1', 'failed', {
+      code: 'too_long',
+      body: { version: 1, kind: 'message', client_id: 'b1', data: { text: 'and?', thread: 'c' } },
+    })
+    const t = only(commentThreads([comment('c', 10)], [], [back1]))
+    expect(t.state).toEqual({ kind: 'not_sent', code: 'too_long', clientId: 'b1' })
+    expect(t.awaiting).toBe(true)
+    // Not once it was set aside.
+    expect(only(commentThreads([comment('c', 10, { status: 'set_aside' })], [], [back1])).awaiting).toBe(false)
+  })
+
   it('card_entries_are_in_time_order', () => {
     const answers = [
       comment('c', 10),
@@ -208,8 +221,8 @@ describe('comments', () => {
       [out('new', 'sending', { body: { version: 1, kind: 'comment', client_id: 'new', data: { text: 'x' }, anchor: anchor(0) } })],
     )
     expect(indexOrder(more, 3, new Map()).map((t) => t.id)).toEqual(['lost', 'v1-early', 'v1-late', 'out:new'])
-    // A located start for a thread on another version is ignored.
-    expect(indexOrder(threads, 3, new Map([['v1', 0]])).map((t) => t.id)).toEqual(['last', 'first', 'v2', 'v1'])
+    // A comment made on another version that sits on the one shown takes its place there (add-comments-everywhere D4).
+    expect(indexOrder(threads, 3, new Map([['v1', 0]])).map((t) => t.id)).toEqual(['v1', 'last', 'first', 'v2'])
   })
 
   it('state_words_match_the_design', () => {
@@ -219,5 +232,21 @@ describe('comments', () => {
     expect(stateWord({ kind: 'set_aside' })).toBe('Set Aside')
     expect(stateWord({ kind: 'set_aside', reason: 'Not mine' })).toBe('Set Aside: Not mine')
     expect(stateWord({ kind: 'not_sent', code: 'version_gone', clientId: 'c1' })).toBe('Not Sent (version_gone)')
+  })
+
+  it('thread_words_name_a_refused_reply_and_the_wait', () => {
+    const refused = out('b1', 'failed', {
+      code: 'version_gone',
+      body: { version: 1, kind: 'message', client_id: 'b1', data: { text: 'and?', thread: 'c' } },
+    })
+    const words = (...of: Parameters<typeof commentThreads>) => threadWord(only(commentThreads(...of)))
+    // The agent still has the comment: both are said.
+    expect(words([comment('c', 10)], [], [refused])).toBe('Reply Not Sent (version_gone), waiting for the agent')
+    // It has answered or set it aside, or the comment itself was refused: nothing waits.
+    expect(words([comment('c', 10)], [reply('r', 'c', 'c', 20)], [refused])).toBe('Not Sent (version_gone)')
+    expect(words([comment('c', 10, { status: 'set_aside' })], [], [refused])).toBe('Not Sent (version_gone)')
+    expect(words([], [], [out('c1', 'failed', { code: 'version_gone' })])).toBe('Not Sent (version_gone)')
+    // Any other state in its own words.
+    expect(words([comment('c', 10)], [], [])).toBe('Taken')
   })
 })

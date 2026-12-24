@@ -55,7 +55,7 @@ describe('Icon', () => {
         // add-block-pages: callout tones, an invalid value, a folded group.
         'calloutInfo', 'calloutWarning', 'calloutRisk', 'invalid', 'expand',
         // add-comment-popover: the Comment control, a focused idle marker, the awaiting clock.
-        'comment', 'comment-idle', 'awaiting-reply',
+        'comment', 'comment-idle', 'awaiting-reply', 'ask',
         // add-option-mockups: a mock-up in a preview.
         'mockup',
         // fix-narrow-nav: the Reconnecting status in a narrow window.

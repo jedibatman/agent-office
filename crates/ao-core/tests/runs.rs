@@ -8,9 +8,9 @@ use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, Sessi
 use ao_core::runs::{OpenedRun, RunId, RunLimits, RunOutcome, StopResult};
 use ao_core::sessions::Signal;
 use ao_core::settings::UnattendedSetting;
-use ao_core::{PublishInput, Store};
+use ao_core::{PublishInput, ReplyInput, Store};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::broadcast::error::TryRecvError;
 
@@ -66,13 +66,25 @@ impl Home {
     }
 
     fn publish(&self, page: &str, session: &str, requested: bool) -> u32 {
+        let data = json!({"questions": [{"id": "q", "title": "Q",
+                                         "options": [{"id": "a", "name": "A"}]}]});
+        self.publish_as(page, session, requested, PageType::Options, data)
+    }
+
+    fn publish_as(
+        &self,
+        page: &str,
+        session: &str,
+        requested: bool,
+        page_type: PageType,
+        data: Value,
+    ) -> u32 {
         self.store
             .publish(PublishInput {
                 id: pid(page),
-                page_type: PageType::Options,
+                page_type,
                 title: "A Page".into(),
-                data: json!({"questions": [{"id": "q", "title": "Q",
-                                            "options": [{"id": "a", "name": "A"}]}]}),
+                data,
                 state: None,
                 create_only: false,
                 unattended_requested: requested,
@@ -86,15 +98,60 @@ impl Home {
 
     /// A message on `page` at `version`, with `made_ms` set to `ms`.
     fn answer(&self, page: &str, version: u32, ms: i64, person: bool) -> AnswerId {
+        let data = json!({"text": "hello"});
+        self.send(page, version, AnswerKind::Message, data, ms, person)
+    }
+
+    /// A person's Submit of the page `publish` makes.
+    fn submit(&self, page: &str, ms: i64) -> AnswerId {
+        let data = json!({"answers": {"q": "a"}});
+        self.send(page, 1, AnswerKind::Answer, data, ms, true)
+    }
+
+    /// A person's plain comment on `page`.
+    fn comment(&self, page: &str, ms: i64) -> AnswerId {
+        let data = json!({"text": "hm"});
+        self.send(page, 1, AnswerKind::Comment, data, ms, true)
+    }
+
+    /// A person's Ask on `page`.
+    fn ask(&self, page: &str, ms: i64) -> AnswerId {
+        let data = json!({"text": "why?", "ask": true});
+        self.send(page, 1, AnswerKind::Comment, data, ms, true)
+    }
+
+    /// A person's message in the thread `entry` starts.
+    fn reply_back(&self, page: &str, entry: AnswerId, ms: i64) -> AnswerId {
+        let data = json!({"text": "and?", "thread": entry.to_string()});
+        self.send(page, 1, AnswerKind::Message, data, ms, true)
+    }
+
+    fn send(
+        &self,
+        page: &str,
+        version: u32,
+        kind: AnswerKind,
+        data: Value,
+        ms: i64,
+        person: bool,
+    ) -> AnswerId {
+        // A comment is on the page's question, or on a report's first word.
+        let anchor = (kind == AnswerKind::Comment).then(|| {
+            if self.store.page(&pid(page)).unwrap().page_type == PageType::Report {
+                json!({"start": 0, "end": 5, "quote": "Hello"})
+            } else {
+                json!({"item": {"kind": "question", "id": "q"}, "quote": "Q"})
+            }
+        });
         let id = self
             .store
             .submit_answer(SubmitInput {
                 page: pid(page),
                 version,
-                kind: AnswerKind::Message,
+                kind,
                 client_id: ulid::Ulid::generate().to_string(),
-                data: json!({"text": "hello"}),
-                anchor: None,
+                data,
+                anchor,
                 made_by_person: person,
             })
             .unwrap();
@@ -105,6 +162,16 @@ impl Home {
             )
             .unwrap();
         id
+    }
+
+    /// A session that has sent a hook and owns `page`, a requested options
+    /// page that is Waiting on You, with the setting on at `ON`.
+    fn waiting(&self, session: &str, page: &str) {
+        self.hook(session);
+        self.publish(page, session, true);
+        if !self.store.unattended_setting().unwrap().on {
+            self.store.set_unattended(true, ON).unwrap();
+        }
     }
 
     /// A session that has sent a hook and owns a requested page, the
@@ -411,6 +478,194 @@ fn session_without_hooks_is_never_reopened() {
     // The same session once its plugin has reported.
     h.hook(SESSION_A);
     assert_eq!(h.candidates(), [SESSION_A]);
+}
+
+// ---------------------------------------------------------------------------
+// Comments that ride along
+
+#[test]
+fn plain_comment_rides_until_the_page_stops_waiting() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    let comment = h.comment("p", ON + 1);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(comment), AnswerStatus::Held);
+
+    // The Submit takes the page off Waiting on You as it is stored.
+    let submit = h.submit("p", ON + 2);
+    assert_eq!(h.candidates(), [SESSION_A]);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [submit, comment]);
+    assert_eq!(opened.lead, 1);
+    let listed = h.run_row(&opened.run).3;
+    assert_eq!(listed, [submit.to_string(), comment.to_string()]);
+}
+
+#[test]
+fn ask_starts_a_run_while_the_page_waits() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "a");
+    let rider = h.comment("a", ON + 1);
+    h.assert_no_run(SESSION_A);
+    let ask = h.ask("a", ON + 2);
+    // Newer than the Ask, but it starts nothing, so nothing waits for it.
+    let late = h.comment("a", ON + 3);
+    let candidates = h.store.run_candidates().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].session, sid(SESSION_A));
+    assert_eq!(candidates[0].newest_made_ms, ON + 2);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [ask, rider, late]);
+    assert_eq!(opened.lead, 1);
+
+    // Another session, whose comments the agent has already taken.
+    h.waiting(SESSION_B, "b");
+    let plain = h.comment("b", ON + 1);
+    let ask = h.ask("b", ON + 2);
+    let taken: Vec<_> = h
+        .store
+        .claim(&sid(SESSION_B), 8, NOW)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.id, c.token))
+        .collect();
+    assert_eq!(taken.len(), 2);
+    h.store.ack(&taken).unwrap();
+    let in_plain = h.reply_back("b", plain, ON + 3);
+    h.assert_no_run(SESSION_B);
+    let in_ask = h.reply_back("b", ask, ON + 4);
+    assert_eq!(h.candidates(), [SESSION_B]);
+    let opened = h.open(SESSION_B, NOW).unwrap();
+    assert_eq!(ids(&opened), [in_ask, in_plain]);
+    assert_eq!(opened.lead, 1);
+}
+
+#[test]
+fn message_in_a_messages_thread_starts_a_run_while_the_page_waits() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    let first = h.answer("p", 1, ON + 1, true);
+    let taken: Vec<_> = h
+        .store
+        .claim(&sid(SESSION_A), 8, NOW)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.id, c.token))
+        .collect();
+    h.store.ack(&taken).unwrap();
+    h.store
+        .reply(ReplyInput {
+            page: pid("p"),
+            session: sid(SESSION_A),
+            to: first.to_string(),
+            client_id: "r1".into(),
+            text: "done".into(),
+        })
+        .unwrap();
+    assert!(h.candidates().is_empty());
+    h.reply_back("p", first, ON + 2);
+    assert_eq!(h.candidates(), [SESSION_A]);
+}
+
+#[test]
+fn plain_comment_starts_a_run_on_a_report_or_closed_page() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.hook(SESSION_B);
+    h.store.set_unattended(true, ON).unwrap();
+    let report = json!({"format": "markdown", "body": "Hello"});
+    h.publish_as("report", SESSION_A, true, PageType::Report, report);
+    let plan = json!({"sections": [{"heading": "Do It", "body": "Now."}],
+                      "questions": [{"id": "q", "title": "Q",
+                                     "options": [{"id": "a", "name": "A"}]}]});
+    h.publish_as("plan", SESSION_B, true, PageType::Plan, plan);
+
+    let on_report = h.comment("report", ON + 1);
+    let on_plan = h.comment("plan", ON + 2);
+    assert_eq!(h.candidates(), [SESSION_A]);
+    assert!(h.open(SESSION_B, NOW).is_none());
+
+    h.store
+        .patch_state(&pid("plan"), json!({"closed": true}), None)
+        .unwrap();
+    assert_eq!(h.candidates(), [SESSION_A, SESSION_B]);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!((ids(&opened), opened.lead), (vec![on_report], 1));
+    let opened = h.open(SESSION_B, NOW).unwrap();
+    assert_eq!((ids(&opened), opened.lead), (vec![on_plan], 1));
+}
+
+#[test]
+fn open_run_claims_starters_before_riders() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    let comments: Vec<AnswerId> = (0..9).map(|i| h.comment("p", ON + 1 + i)).collect();
+    h.assert_no_run(SESSION_A);
+    let submit = h.submit("p", ON + 100);
+
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    let mut want = vec![submit];
+    want.extend(&comments[..7]);
+    assert_eq!(ids(&opened), want);
+    assert_eq!(opened.lead, 1);
+    for left in &comments[7..] {
+        assert_eq!(h.status(*left), AnswerStatus::Held);
+    }
+
+    // With nothing but plain comments, those that may start a run go before
+    // the ones riding along, however old those are.
+    h.waiting(SESSION_B, "b");
+    let rider = h.comment("b", ON + 1);
+    let report = json!({"format": "markdown", "body": "Hello"});
+    h.publish_as("report", SESSION_B, true, PageType::Report, report);
+    let starters = [h.comment("report", ON + 2), h.comment("report", ON + 3)];
+    let opened = h.open(SESSION_B, NOW).unwrap();
+    assert_eq!(ids(&opened), [starters[0], starters[1], rider]);
+    assert_eq!(opened.lead, 2);
+}
+
+#[test]
+fn riders_pass_the_eligibility_predicate() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    h.publish("plain", SESSION_A, false);
+    let before = h.comment("p", ON);
+    let by_agent = h.send(
+        "p",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "hm"}),
+        ON + 1,
+        false,
+    );
+    let unrequested = h.comment("plain", ON + 2);
+    let rider = h.comment("p", ON + 3);
+    let ask = h.ask("p", ON + 4);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [ask, rider]);
+    for id in [before, by_agent, unrequested] {
+        assert_eq!(h.status(id), AnswerStatus::Held);
+    }
+
+    // The run's hooks take a rider too, in delivery order, and nothing that
+    // fails the predicate.
+    let late = h.comment("p", ON + 5);
+    let late_ask = h.ask("p", ON + 6);
+    let hooked = h.store.claim(&sid(SESSION_A), 8, NOW).unwrap();
+    let hooked: Vec<AnswerId> = hooked.iter().map(|c| c.id).collect();
+    assert_eq!(hooked, [late, late_ask]);
+}
+
+#[test]
+fn comments_ride_again_once_the_submit_is_set_aside() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    let comment = h.comment("p", ON + 1);
+    let submit = h.submit("p", ON + 2);
+    assert_eq!(h.candidates(), [SESSION_A]);
+    h.store.set_aside(&[submit], "stopped", NOW).unwrap();
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(comment), AnswerStatus::Held);
 }
 
 // ---------------------------------------------------------------------------

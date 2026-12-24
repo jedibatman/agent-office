@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { ReplyView } from '../types'
-import { inViewEntry, markSeen, nextThread, readReplies, settle, sightOf, waitingThreads } from './replyNotes'
+import { commentThreads } from '../comment/threads'
+import type { AnswerView, ReplyView } from '../types'
+import type { OutItem } from './outbox'
+import { type Notes, inViewEntry, joinAgain, markSeen, nextThread, pillOf, pillThreads, readReplies, settle, sightOf, waitingThreads } from './replyNotes'
 
 const reply = (id: string, thread: string, made_ms: number): ReplyView => ({ id, to: thread, thread, text: id, made_ms })
 
@@ -162,5 +164,132 @@ describe('reply notes', () => {
     expect(seen.candidates).toEqual([])
     expect(waitingThreads(seen)).toEqual([])
     expect(seen.arrivals).toBe(1)
+  })
+
+  it('ask_reply_is_seen_only_by_its_card', () => {
+    // An Ask's row in view is no sight of its answer; its open card is, while the answer in it can
+    // be read (add-comments-everywhere D22).
+    const threadOf = (id: string) => ({ ra: 'ask', rc: 'comment' })[id]
+    const inSight = new Map([
+      ['ask', true],
+      ['comment', true],
+    ])
+    const asks = new Set(['ask'])
+    const onlyIn = (seen: string) => (id: string) => id === seen
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(), asks, onlyIn('ra'))).toBe(false)
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('ra'))).toBe(true)
+    expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('another'))).toBe(false)
+    // Any other comment's open card counts wherever it is.
+    expect(sightOf('rc', threadOf, new Map(), new Map(), new Set(['comment']), asks, onlyIn('another'))).toBe(true)
+    expect(sightOf('rc', threadOf, new Map(), inSight, new Set(), asks)).toBe(true)
+    // Known at once, before any row has been watched.
+    expect(sightOf('ra', threadOf, new Map(), new Map(), new Set(), asks)).toBe(false)
+  })
+})
+
+describe('a page left and opened again', () => {
+  it('unread_answers_to_asks_outlast_leaving_the_page', () => {
+    const before = [reply('read', 'ask', 1), reply('unread', 'ask', 2), reply('plain', 'comment', 3)]
+    let notes = settle(readReplies(readReplies(undefined, before.slice(0, 1)), before), () => false)
+    expect(waitingThreads(notes)).toEqual(['ask', 'comment'])
+    // While you were away: an answer to another Ask, and a reply to a message.
+    const now = [...before, reply('away', 'other', 4), reply('note', 'message', 5)]
+    notes = joinAgain(notes, now, new Set(['ask', 'other']))
+    expect(notes.waiting.map((w) => w.reply)).toEqual(['unread', 'away'])
+    expect([...notes.known]).toEqual(now.map((r) => r.id))
+    // Only what comes from here on is announced.
+    expect(notes).toMatchObject({ candidates: [], arrivals: 0 })
+    // One not settled when you left is unread too.
+    const early = readReplies(readReplies(undefined, []), [reply('r', 'ask', 1)])
+    expect(waitingThreads(joinAgain(early, [reply('r', 'ask', 1)], new Set(['ask'])))).toEqual(['ask'])
+  })
+})
+
+describe('the Ask pill', () => {
+  const anchor = { start: 0, end: 4, quote: 'Text' }
+  const stored = (id: string, over: Partial<AnswerView> = {}): AnswerView => ({
+    id,
+    page: 'p1',
+    client_id: `c-${id}`,
+    version: 1,
+    kind: 'comment',
+    data: { text: id, ask: true },
+    anchor,
+    made_ms: 1,
+    made_by_person: true,
+    status: 'held',
+    taken_ms: null,
+    set_aside_ms: null,
+    set_aside_reason: null,
+    ...over,
+  })
+  const sent = (clientId: string, state: OutItem['state'], code?: string): OutItem => ({
+    clientId,
+    pageId: 'p1',
+    body: { version: 1, kind: 'comment', client_id: clientId, data: { text: clientId, ask: true }, anchor },
+    state,
+    code,
+  })
+  /** Notes with every one of `unseen` arrived out of view, after a first read with nothing. */
+  const notesWith = (...unseen: ReplyView[]): Notes => settle(readReplies(readReplies(undefined, []), unseen), () => false)
+  const NONE = { kind: 'none' }
+
+  it('ask_pill_states', () => {
+    const plain = stored('plain', { data: { text: 'plain' } })
+    const aside = stored('aside', { status: 'set_aside', set_aside_ms: 2, set_aside_reason: 'The run was stopped' })
+    const pill = (answers: AnswerView[], replies: ReplyView[] = [], unseen = replies, hidden = false) =>
+      pillOf(notesWith(...unseen), commentThreads(answers, replies, []), hidden)
+
+    // The requirement's cases, in its order.
+    expect(pill([stored('a')])).toEqual({ kind: 'waiting', count: 1 })
+    expect(pill([stored('a'), stored('b')])).toEqual({ kind: 'waiting', count: 2 })
+    expect(pill([plain])).toEqual(NONE)
+    expect(pill([stored('a'), stored('b')], [reply('r', 'a', 2)])).toEqual({ kind: 'answered', count: 1 })
+    expect(pill([stored('a')], [reply('r', 'a', 2), reply('m', 'message', 3)])).toEqual({ kind: 'replied', count: 2 })
+    expect(pill([aside])).toEqual(NONE)
+
+    // Answered in two threads; an Ask with a plain comment; replies to plain comments alone.
+    expect(pill([stored('a'), stored('b')], [reply('r', 'a', 2), reply('s', 'b', 3)])).toEqual({ kind: 'answered', count: 2 })
+    expect(pill([stored('a'), plain], [reply('r', 'a', 2), reply('s', 'plain', 3)])).toEqual({ kind: 'replied', count: 2 })
+    expect(pill([stored('a'), plain], [reply('s', 'plain', 3)])).toEqual({ kind: 'replied', count: 1 })
+    // An answer you have seen stops the wait; the other Ask still waits.
+    expect(pill([stored('a')], [reply('r', 'a', 2)], [])).toEqual(NONE)
+    expect(pill([stored('a'), stored('b')], [reply('r', 'a', 2)], [])).toEqual({ kind: 'waiting', count: 1 })
+    // Your message in an answered Ask's thread waits again, and one in a plain comment's doesn't.
+    const back = (thread: string) => stored('back', { kind: 'message', data: { text: 'And?', thread }, anchor: null, made_ms: 9 })
+    expect(pill([stored('a'), back('a')], [reply('r', 'a', 2)], [])).toEqual({ kind: 'waiting', count: 1 })
+    expect(pill([plain, back('plain')], [reply('r', 'plain', 2)], [])).toEqual(NONE)
+    // An agent's own Ask waits for nobody.
+    expect(pill([stored('a', { made_by_person: false })])).toEqual(NONE)
+    // Nothing is known before the page's first read.
+    expect(pillOf(undefined, commentThreads([stored('a')], [], []), false)).toEqual(NONE)
+  })
+
+  it('ask_pill_waits_from_sent_to_answered', () => {
+    const pill = (answers: AnswerView[], outbox: OutItem[] = []) => pillOf(notesWith(), commentThreads(answers, [], outbox), false)
+    const waiting = { kind: 'waiting', count: 1 }
+    // On its way, waiting to be tried again, held, claimed, taken: not answered yet.
+    expect(pill([], [sent('x', 'sending')])).toEqual(waiting)
+    expect(pill([], [sent('x', 'waiting')])).toEqual(waiting)
+    // Stored and still in the outbox: one Ask, not two.
+    expect(pill([stored('x', { client_id: 'x' })], [sent('x', 'sending')])).toEqual(waiting)
+    for (const status of ['held', 'claimed', 'taken'] as const) expect(pill([stored('x', { status })]), status).toEqual(waiting)
+    // Refused: nobody will answer it.
+    expect(pill([], [sent('x', 'failed', 'version_gone')])).toEqual(NONE)
+  })
+
+  it('hide_puts_away_both_ask_forms_alone', () => {
+    const threads = commentThreads([stored('a'), stored('b')], [reply('r', 'a', 2)], [])
+    expect(pillOf(notesWith(), threads, true)).toEqual(NONE)
+    expect(pillOf(notesWith(reply('r', 'a', 2)), threads, true)).toEqual(NONE)
+    // A reply to something else is not an Ask's: Hide has no say in it.
+    expect(pillOf(notesWith(reply('m', 'message', 2)), threads, true)).toEqual({ kind: 'replied', count: 1 })
+  })
+
+  it('pill_threads_are_those_it_counts', () => {
+    const threads = commentThreads([stored('a'), stored('b'), stored('c')], [], [])
+    expect(pillThreads(notesWith(), threads, false)).toEqual(['a', 'b', 'c'])
+    expect(pillThreads(notesWith(reply('r', 'b', 2)), threads, false)).toEqual(['b'])
+    expect(pillThreads(notesWith(), threads, true)).toEqual([])
   })
 })

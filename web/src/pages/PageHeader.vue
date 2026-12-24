@@ -4,6 +4,9 @@ import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
 import { useOpenSession } from '../agent/openSession'
+import CommentTools from '../comment/CommentTools.vue'
+import { useComments } from '../comment/context'
+import { isBlankText, summaryInfo } from '../comment/items'
 import Icon from '../icons/Icon.vue'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -26,6 +29,12 @@ const emit = defineEmits<{
 }>()
 
 const data = computed(() => commonData(props.page.data))
+const comments = useComments()
+/** What the summary's icons call it; none for a blank one, which is no item. */
+const summaryName = computed(() => {
+  const { summary } = data.value
+  return comments.on && summary && !isBlankText(summary) ? summaryInfo(summary).name : undefined
+})
 const state = computed(() => questionState(props.page.state))
 const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
@@ -73,6 +82,9 @@ const {
       <span v-if="data.expires" class="expires">Answer by {{ shortDate(data.expires) }}</span>
     </p>
     <p v-if="state.status" class="status">{{ state.status }}</p>
-    <Markdown v-if="data.summary" class="summary" :text="data.summary" />
+    <div v-if="data.summary" class="summary-item" v-bind="comments.item({ kind: 'summary' })">
+      <CommentTools v-if="summaryName !== undefined" :item="{ kind: 'summary' }" :name="summaryName" />
+      <Markdown class="summary" :text="data.summary" v-bind="comments.part('summary')" />
+    </div>
   </header>
 </template>

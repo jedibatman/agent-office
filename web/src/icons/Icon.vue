@@ -1,6 +1,28 @@
 <script lang="ts">
-import { type PropType, defineComponent, h } from 'vue'
+import { type PropType, type VNode, defineComponent, h } from 'vue'
 import { ICONS, type IconName } from './map'
+
+/** The icon's elements: for `Icon`, and for a component that draws many and needs no instance for each. */
+export function drawIcon(name: IconName, size: 12 | 16 | 18 | 20 = 16, label?: string): VNode {
+  return h(
+    'svg',
+    {
+      class: 'icon',
+      xmlns: 'http://www.w3.org/2000/svg',
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      focusable: 'false',
+      ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }),
+    },
+    ICONS[name].map(([tag, attrs]) => h(tag, attrs)),
+  )
+}
 
 /**
  * A Lucide icon drawn as SVG elements from its icon node, never from an
@@ -17,25 +39,7 @@ export default defineComponent({
     label: { type: String as PropType<string | undefined>, default: undefined },
   },
   setup(props) {
-    return () =>
-      h(
-        'svg',
-        {
-          class: 'icon',
-          xmlns: 'http://www.w3.org/2000/svg',
-          width: props.size,
-          height: props.size,
-          viewBox: '0 0 24 24',
-          fill: 'none',
-          stroke: 'currentColor',
-          'stroke-width': 2,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          focusable: 'false',
-          ...(props.label ? { role: 'img', 'aria-label': props.label } : { 'aria-hidden': 'true' }),
-        },
-        ICONS[props.name].map(([tag, attrs]) => h(tag, attrs)),
-      )
+    return () => drawIcon(props.name, props.size, props.label)
   },
 })
 </script>

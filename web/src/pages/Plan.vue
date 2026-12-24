@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import CommentTools from '../comment/CommentTools.vue'
+import { useComments } from '../comment/context'
+import { nameOf, sectionInfo } from '../comment/items'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import type { PageWithAnswers } from '../types'
@@ -17,6 +20,7 @@ const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => planData(props.page.data))
 const scoped = useScopedId()
+const comments = useComments()
 const noteId = scoped('page-note')
 const byId = computed(() => new Map(data.value.questions.map((q) => [q.id, q])))
 const inSections = computed(() => new Set(data.value.sections.flatMap((s) => s.questions)))
@@ -42,12 +46,18 @@ function typeNote(e: Event): void {
     :key="i"
     class="plan-section"
     :class="marks[sectionKey(i)] ? `mark-${marks[sectionKey(i)]}` : undefined"
+    v-bind="comments.item({ kind: 'section', index: i, heading: s.heading })"
   >
     <div class="card-head">
-      <h2>{{ s.heading }}</h2>
+      <h2 v-bind="comments.part('heading')">{{ s.heading }}</h2>
       <MarkTag :mark="marks[sectionKey(i)]" />
+      <CommentTools
+        v-if="comments.on"
+        :item="{ kind: 'section', index: i, heading: s.heading }"
+        :name="nameOf(s.heading, () => sectionInfo(s, i))"
+      />
     </div>
-    <Markdown :text="s.body" />
+    <Markdown :text="s.body" v-bind="comments.part('body')" />
     <QuestionCard
       v-for="q in sectionQuestions(s.questions)"
       :key="q.id"

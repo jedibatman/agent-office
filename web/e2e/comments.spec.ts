@@ -328,7 +328,7 @@ test('hover_rings_and_pinned_underlines', async ({ page }) => {
   })
   expect(ring).toEqual({ width: '2px', style: 'solid', colour: ring.waiting, waiting: ring.waiting, hidden: 'true' })
 
-  // report.css underlines the pinned highlight in ink, 2 px, with no offset.
+  // highlight.css, in the report's own stylesheet, underlines the pinned highlight in ink, 2 px, with no offset.
   const pinnedRule = await page.evaluate(() => {
     const root = document.querySelector('.report-host')?.shadowRoot
     for (const sheet of root?.adoptedStyleSheets ?? []) {
@@ -340,6 +340,21 @@ test('hover_rings_and_pinned_underlines', async ({ page }) => {
   })
   expect(pinnedRule).toMatch(/text-decoration: underline 2px var\(--ao-ink\)/)
   expect(pinnedRule).not.toMatch(/text-underline-offset/)
+
+  // The document loads the same rules, for highlighted text outside a report's body.
+  const inDocument = await page.evaluate(() => {
+    const found: string[] = []
+    const walk = (rules: CSSRuleList) => {
+      for (const r of rules) {
+        if (r instanceof CSSStyleRule) found.push(r.selectorText)
+        else if (r instanceof CSSImportRule && r.styleSheet) walk(r.styleSheet.cssRules)
+        else if (r instanceof CSSGroupingRule) walk(r.cssRules)
+      }
+    }
+    for (const sheet of document.styleSheets) walk(sheet.cssRules)
+    return found.filter((s) => s.startsWith('::highlight('))
+  })
+  expect(inDocument).toEqual(expect.arrayContaining(['::highlight(ao-comment)', '::highlight(ao-comment-pinned)']))
 
   // Enter on the pinned marker unpins it; leaving the report drops the hover ring.
   await marker(page, 'second phrase').focus()
@@ -643,6 +658,7 @@ test('ring_skips_a_chart_host', async ({ page }) => {
 // The Comment control and the compose box (group 3).
 
 interface Taken {
+  id: string
   version: number
   kind: string
   data: { text?: string }
@@ -772,6 +788,14 @@ test('comment_control_sits_at_the_selection_end', async ({ page }) => {
     expect(box.top, `${name}: top within the line`).toBeLessThanOrEqual(lastBox.bottom)
     for (const r of rects) expect(intersects(box, r), `${name}: covers ${JSON.stringify(r)}`).toBe(false)
     await expect(commentControl(page)).toHaveAttribute('data-side', 'right')
+    // Two icons, Comment and Ask, side by side, with no word printed.
+    const verbs = commentControl(page).getByRole('button')
+    await expect(verbs).toHaveCount(2)
+    for (const [i, verb] of ['Comment', 'Ask'].entries()) {
+      await expect(verbs.nth(i)).toHaveAccessibleName(verb)
+      await expect(verbs.nth(i)).toHaveText('')
+      await expect(verbs.nth(i).locator('svg')).toHaveCount(1)
+    }
   }
 
   // At a line's right end in a narrower window there's no room on the right: it flips to the left
@@ -1525,28 +1549,45 @@ test('reply_from_the_thread_card_reaches_the_agent', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
-test('thread_card_offers_no_reply_before_the_agent_replies', async ({ page }) => {
+test('thread_card_offers_reply_before_the_agent_replies', async ({ page }) => {
   const problems = await watchForScript(page)
-  await publish(svc, 'noreply', 'report', 'No Reply', { format: 'markdown', body: 'The waiting phrase has no reply yet.' })
-  await pair(page, svc, '/pages/noreply')
+  await publish(svc, 'early', 'report', 'Early', { format: 'markdown', body: 'The waiting phrase has no reply yet.' })
+  await pair(page, svc, '/pages/early')
   await expect(page.locator('.report-host')).toContainText('waiting phrase')
-  await comment(page, 'noreply', 'waiting phrase')
-  await takeAll()
-  await expect(marker(page, 'waiting phrase')).toHaveAccessibleName('Comment: waiting phrase, Taken')
 
-  await hover(page, 'waiting phrase')
-  const preview = previewCard(page)
-  await expect(preview).toBeVisible()
-  await expect(preview).toContainText('About waiting phrase')
-  await expect(preview.locator('.thread-card-state')).toHaveText('Taken')
-  await expect(preview.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
-
+  // The comment's send is held back: nothing is stored to reply to.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/pages/early/answers', async (route: Route) => {
+    if (route.request().method() === 'POST') await gate
+    await route.continue()
+  })
+  await commentFromSelection(page, 'waiting phrase', 'About waiting phrase')
+  await page.getByRole('heading', { level: 1 }).click()
   await clickText(page, 'waiting phrase')
   const card = pinnedCard(page)
   await expect(card).toBeVisible()
   await expect(card).toContainText('About waiting phrase')
-  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
-  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
+  await expect(card.locator('.thread-card-state')).toHaveText('Not Delivered')
+  const replyButton = card.getByRole('button', { name: 'Reply', exact: true })
+  await expect(replyButton).toHaveCount(0)
+
+  // Let through and stored: Reply, before the agent has taken anything, beside the comment's state.
+  release()
+  await expect(replyButton).toBeVisible()
+  await expect(card.locator('.thread-card-state')).toHaveText('Not Delivered')
+  await replyButton.click()
+  await expect(card.getByRole('textbox', { name: 'Reply' })).toBeFocused()
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/pages/early/answers') && r.request().method() === 'POST')
+  await page.keyboard.type('And one more thing.')
+  await page.keyboard.press('Enter')
+  await expect(replyButton).toBeFocused()
+  expect((await posted).status()).toBeLessThan(300)
+
+  const taken = await take()
+  expect(taken.map((t) => t.kind)).toEqual(['comment', 'message'])
+  expect(taken[0]?.data).toEqual({ text: 'About waiting phrase' })
+  expect(taken[1]?.data).toEqual({ text: 'And one more thing.', thread: taken[0]?.id })
   expect(await problems()).toEqual([])
 })
 
@@ -2133,7 +2174,7 @@ test('comments_index_lists_every_comment', async ({ page }) => {
   await expect(rows.nth(1).locator('.comment-index-state')).toHaveText('Taken')
   await expect(rows.nth(2)).toContainText('old phrase')
   await expect(rows.nth(2).locator('.comment-index-state')).toHaveText('Taken')
-  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   for (let i = 0; i < 3; i++) await expect(rows.nth(i).getByRole('button', { name: /^Show: / })).toBeVisible()
 
   // Under Messages, the message alone: no comment, and no agent reply to one.
@@ -2249,8 +2290,8 @@ test('comments_index_follows_the_report_then_older_versions', async ({ page }) =
   const rows = page.locator('.comment-index [data-comment-thread]')
   await expect(rows).toHaveCount(4)
   await expect(rows.locator('.comment-index-text')).toHaveText(['On the first', 'On the last', 'On version two', 'On version one'])
-  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 2')
-  await expect(rows.nth(3).locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('Made on version 2 · Outdated')
+  await expect(rows.nth(3).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   expect(await problems()).toEqual([])
 })
 
@@ -2267,7 +2308,7 @@ test('older_version_comment_is_listed_not_highlighted', async ({ page }) => {
   await expect(page.locator('.report-host')).toContainText('Something else entirely.')
 
   const row = indexRow(page, 'vanishing phrase')
-  await expect(row.locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(row.locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
   expect(await highlighted(page)).toEqual([])
 
@@ -2417,7 +2458,7 @@ test('closing_a_card_whose_quote_went_returns_to_its_row', async ({ page }) => {
 
   await publish(svc, 'gone', 'report', 'Gone', { format: 'markdown', body: `Different words now.\n\n${FILLER}` })
   await expect(page.locator('.report-host')).toContainText('Different words now.')
-  await expect(indexRow(page, 'going phrase').locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(indexRow(page, 'going phrase').locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
   await expect(card).toBeVisible()
   await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
 
@@ -2769,14 +2810,14 @@ test('sheet_keeps_the_pill_toasts_and_focus_clear', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
-test('index_says_text_not_found_only_once_the_report_is_drawn', async ({ page }) => {
+test('index_says_outdated_only_once_the_page_is_drawn', async ({ page }) => {
   const problems = await watchForScript(page)
-  // Whether a row ever said "Text not found", from the very first paint.
+  // Whether a row ever said "Outdated", from the very first paint.
   await page.addInitScript(() => {
-    const w = window as unknown as { __aoNotFound: boolean }
-    w.__aoNotFound = false
+    const w = window as unknown as { __aoOutdated: boolean }
+    w.__aoOutdated = false
     new MutationObserver(() => {
-      for (const el of document.querySelectorAll('.comment-index-note')) if (el.textContent?.includes('Text not found')) w.__aoNotFound = true
+      for (const el of document.querySelectorAll('.comment-index-note')) if (el.textContent?.includes('Outdated')) w.__aoOutdated = true
     }).observe(document, { childList: true, subtree: true, characterData: true })
   })
   // A report with code is drawn only once its colours are ready: held back here, the index lists
@@ -2799,11 +2840,11 @@ test('index_says_text_not_found_only_once_the_report_is_drawn', async ({ page })
     .poll(() => page.locator('.report-host').evaluate((el) => !!el.shadowRoot?.querySelector('[data-ao-colour="pending"]')))
     .toBe(true)
   await page.waitForTimeout(300)
-  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound), 'before the report was drawn').toBe(false)
+  expect(await page.evaluate(() => (window as unknown as { __aoOutdated: boolean }).__aoOutdated), 'before the report was drawn').toBe(false)
   release()
   await expect(marker(page, 'found phrase')).toHaveCount(1, { timeout: 15_000 })
   await frames(page)
-  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound)).toBe(false)
+  expect(await page.evaluate(() => (window as unknown as { __aoOutdated: boolean }).__aoOutdated)).toBe(false)
   await expect(indexRow(page, 'found phrase').locator('.comment-index-note')).toHaveCount(0)
   expect(await problems()).toEqual([])
 })

@@ -573,6 +573,37 @@ Why a page deleted from its header could show on the list, and how it leaves at 
 | D2 | The Tab Drops the Page From Its Own Copy of the List When the Service Confirms |
 | D3 | A Listing Read From Before the Delete Can't Bring the Page Back |
 
+### [`add-comments-everywhere`](../../openspec/changes/archive/2026-12-23-add-comments-everywhere/design.md)
+
+Comments and Asks on every page type: where they start, what they are on, how they follow a page's versions, and what an agent may do because of one; part 2 of comments on any line.
+
+| Number | Decision |
+|---|---|
+| D1 | Three Changes (Owner, 12/23/2026) |
+| D2 | Ask Means Answer Me, Change Nothing (Owner, 12/23/2026) |
+| D3 | Icons Inside the Card, and the Rest Still Picks (Owner, 12/23/2026) |
+| D4 | A Comment Carries While Its Quote Is Still There (Owner, 12/23/2026; Amends D12 of 12/17/2026) |
+| D5 | Outdated: a Marker on the Item, and the List (Owner, 12/23/2026) |
+| D6 | Live Text: Steps, Results and Summaries (Owner, 12/23/2026) |
+| D7 | Which Comments Start an Unattended Run (Owner, 12/23/2026; Amends D14 of 12/17/2026) |
+| D8 | The Pill, From Ask to Answer (Owner, 12/23/2026) |
+| D9 | Drafts Open as Text (Owner, 12/23/2026) |
+| D10 | Either Side Resolves (Owner, 12/23/2026) |
+| D11 | The Anchor |
+| D12 | What the Service Checks |
+| D13 | Threads, Reply and Retention |
+| D14 | Run Starters |
+| D15 | One Comment Surface, Moved Out of the Report |
+| D16 | Text Is Marked, Never Guessed |
+| D17 | Where a Thread Sits |
+| D18 | Markers on Items |
+| D19 | Clicks on Highlighted Words |
+| D20 | Repainting |
+| D21 | Keyboard |
+| D22 | The Ask Pill |
+| D23 | What the Agent Is Told |
+| D24 | Comments Don't Touch the Form |
+
 ### [`add-listening-display`](../../openspec/changes/archive/2026-12-23-add-listening-display/design.md)
 
 How a page and the lists show that nothing would tell a session about your answer, and when one is stuck.

@@ -4,6 +4,8 @@
  * `css_uses_only_theme_properties` keeps raw colours out.
  */
 
+@import './comment/highlight.css';
+
 :root {
   color-scheme: light dark;
   font-family: var(--ao-font-family);
@@ -241,6 +243,12 @@ a:hover {
  */
 html {
   scroll-padding-bottom: var(--ao-sheet-inset, 0px);
+}
+
+/* The Ask pill can wait at the bottom edge for long: what a key moves focus to stops above it too, by the room the page's foot
+   keeps for it. ReplyPill.vue sets this only while that key press is handled, so typing never scrolls the page for it. */
+html.clear-of-pill {
+  scroll-padding-bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl) + 3.5rem);
 }
 
 .main {
@@ -867,6 +875,12 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xl) 0;
 }
 
+/* A long unbroken word in the heading wraps short of the icons. */
+.plan-section > .card-head {
+  overflow-wrap: anywhere;
+}
+
+/* As written, spaces and line breaks too, so it is what would be posted. */
 .draft-text.plain {
   box-sizing: border-box;
   padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
@@ -1119,6 +1133,7 @@ fieldset:disabled .choice {
   border-left: 2px solid var(--ao-control);
 }
 
+.tag.ask,
 .tag.thread-agent {
   border-color: var(--ao-primary);
   color: var(--ao-primary);
@@ -1185,7 +1200,7 @@ button.reply-chip-clear:hover:not(:disabled) {
 
 /*
  * The Comments index (add-comment-popover D8): above the message rows when a
- * report has comments. One row per comment on `surface`: the quote beside a
+ * page has comments. One row per comment on `surface`: the quote beside a
  * 3 px `highlight` edge, the comment, its state, and Show, each on one line.
  */
 .answers-sub {
@@ -1200,8 +1215,9 @@ button.reply-chip-clear:hover:not(:disabled) {
 
 .comment-index {
   display: grid;
-  /* The rows share these columns (subgrid), so states and Show line up down the list. */
-  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) minmax(7.5rem, auto) auto;
+  /* The rows share these columns (subgrid), so states and Show line up down the list.
+     A long state wraps at 15rem, and the comment always has 10rem. */
+  grid-template-columns: minmax(0, 26rem) minmax(10rem, 1fr) fit-content(15rem) auto;
   column-gap: var(--ao-spacing-md);
   list-style: none;
   margin: 0 0 var(--ao-spacing-md);
@@ -1245,6 +1261,7 @@ button.reply-chip-clear:hover:not(:disabled) {
 }
 
 .comment-index-status {
+  min-width: 7.5rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1292,7 +1309,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /* Narrow: the quote and the comment take the row's width, state and Show below them. */
-@media (width < 40rem) {
+@media (width < 48rem) {
   .comment-index {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--ao-spacing-sm);
@@ -1376,6 +1393,11 @@ button.comment-index-dismiss:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
+/* As tall as their letters, so a wrapped one's lines don't run into each other or into the item icons beside them. */
+.md :is(h1, h2) {
+  line-height: 1.25;
+}
+
 /* Fences are code views (code/code.css); inline code spans keep this. */
 .md :not(pre) > code {
   font-size: 0.9em;
@@ -1425,10 +1447,18 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
- * The comment layer's place in the flow, just after the report's host: no
- * height, and positioned, so the layer inside is placed from it and moves
- * with the report. `.report` itself stays unpositioned: positioning it
- * changes how Chromium paints a chart under a comment highlight.
+ * The layer covers the whole article, so the browser would hold on to it when
+ * something above the window grows, and let what you are reading move.
+ */
+.comment-surface {
+  overflow-anchor: none;
+}
+
+/*
+ * The comment layer's place in the flow, just after the form or the report:
+ * no height, and positioned, so the layer inside is placed from it and moves
+ * with the article. The article and `.report` stay unpositioned: positioning
+ * the report changes how Chromium paints a chart under a comment highlight.
  */
 .comment-anchor {
   position: relative;
@@ -1436,10 +1466,9 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
- * Beside the report's shadow root, over its host: rings and markers, placed
- * through the CSSOM. It takes no pointer except on its markers, and draws
- * nothing outside the report but a focused marker's ring, which the clip
- * leaves room for at the edges.
+ * Over the article: rings and markers, placed through the CSSOM. It takes no
+ * pointer except on its markers, and draws nothing outside the article but a
+ * focused marker's ring, which the clip leaves room for at the edges.
  */
 .comment-layer {
   position: absolute;
@@ -1512,12 +1541,396 @@ button.comment-index-dismiss:hover:not(:disabled) {
   visibility: visible;
 }
 
+/*
+ * An item's own marker (add-comments-everywhere D18), for its comments with no
+ * highlight: one is as wide as it is tall, several show their number too. It
+ * always shows, idle too, on `surface` with an edge, since nothing else says
+ * it is there. The layer places it; the widths are its as well.
+ */
+.item-marker {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid currentcolor;
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  pointer-events: auto;
+}
+
+.item-marker.counted {
+  width: 30px;
+}
+
+.item-marker[hidden] {
+  display: none;
+}
+
+.item-marker[data-mark='awaiting'] {
+  color: var(--ao-waiting);
+}
+
+.item-marker[data-mark='unseen'] {
+  color: var(--ao-primary);
+}
+
+.item-marker.outdated {
+  border-style: dashed;
+  color: var(--ao-muted);
+}
+
+.comment-layer .item-marker:hover {
+  background: var(--ao-stripe);
+}
+
+.item-marker:focus-visible {
+  outline-offset: 0;
+}
+
+.item-marker .icon {
+  width: 10px;
+  height: 10px;
+}
+
+.item-marker-count {
+  color: var(--ao-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
 /* An unseen reply: an 8 px `primary` dot. */
 .comment-dot {
   width: 8px;
   height: 8px;
   border-radius: var(--ao-rounded-full);
   background: var(--ao-primary);
+}
+
+/*
+ * An item's two icons (add-comments-everywhere D3), inside its top right
+ * corner. They show for the innermost item under the pointer: each item says
+ * for itself whether its own do, so an option's never brings its question's.
+ * Hidden they are only transparent, so showing them moves nothing and Tab
+ * reaches them. Nothing but an image block's picture ever lies under them or
+ * their margin, shown or not: a head keeps room for them, and an item without
+ * one has them in its text's corner, which its first line or two run round.
+ * `top` and `right` centre the buttons on the item's first line, at its
+ * text's edge.
+ *
+ * `--comment-marker-top` is where the item's own marker starts, from the
+ * item's top edge, left of the icons (`CommentLayer.vue` reads it): across
+ * the edge of a box, and higher where words follow close under it. With
+ * `beside` it stands in the room kept left of the icons, where the lines above
+ * and below are too close for it to stand on the edge.
+ */
+[data-ao-item] {
+  --comment-tools-shown: 0;
+  --comment-tools-icon: none;
+  /* The icons, and a highlight's marker before them. */
+  --comment-tools-room: 78px;
+  --comment-marker-top: -8px;
+  position: relative;
+}
+
+.summary-item,
+.step,
+.block[data-type='text'] {
+  --comment-marker-top: beside;
+}
+
+.block:is([data-type='code'], [data-type='diff']),
+.plan-section {
+  --comment-marker-top: -12px;
+}
+
+.block:has(> .block-input) {
+  --comment-marker-top: -14px;
+}
+
+[data-ao-item]:hover:not(:has([data-ao-item]:hover)) {
+  --comment-tools-shown: 1;
+  --comment-tools-icon: block;
+}
+
+.comment-tools {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  z-index: 1;
+  display: flex;
+  padding: 0 6px;
+  opacity: var(--comment-tools-shown);
+  cursor: default;
+}
+
+.comment-tools:focus-within,
+.comment-tools[data-held] {
+  --comment-tools-icon: block;
+  opacity: 1;
+}
+
+/* A page can have hundreds, so their drawings are left out until they show; the buttons keep their size without. */
+.comment-tools .icon {
+  display: var(--comment-tools-icon);
+}
+
+.comment-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--ao-rounded-sm);
+  background: transparent;
+  color: var(--ao-muted);
+}
+
+.comment-tools button:hover {
+  background: var(--ao-stripe);
+  color: var(--ao-ink);
+}
+
+/* Over a picture they carry their own ground. */
+.block[data-type='image'] > .comment-tools button:not(:hover) {
+  background: var(--ao-surface);
+}
+
+/* Where the ground is `stripe` already: a card under the pointer, a diff's header. */
+.option-head > .comment-tools button:hover,
+.block[data-type='diff'] > .comment-tools button:hover {
+  background: var(--ao-surface);
+}
+
+.card > .card-head > .comment-tools,
+.result > .comment-tools {
+  top: 17px;
+  right: 10px;
+}
+
+.draft > .card-head > .comment-tools {
+  top: 12px;
+}
+
+.plan-section > .card-head > .comment-tools {
+  top: 1px;
+}
+
+/* The 6 px round these never pick (D3). */
+.option-head > .comment-tools {
+  top: -1px;
+  right: 6px;
+  padding: 6px;
+}
+
+.block[data-type='callout'] > .comment-tools {
+  top: 7px;
+  right: 6px;
+}
+
+.block:is([data-type='code'], [data-type='diff']) > .comment-tools {
+  top: 3px;
+  right: 0;
+}
+
+.block[data-type='group'] > .comment-tools {
+  top: 10px;
+  right: 10px;
+}
+
+/* A folded group's toggle is taller than a title. */
+.block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
+  top: 15px;
+}
+
+.block[data-type='image'] > .comment-tools {
+  top: 6px;
+  right: 0;
+}
+
+/* A word longer than the line wraps, as in a card. */
+.summary-item {
+  overflow-wrap: anywhere;
+}
+
+/* Room kept for them in each head, so they never cover its words or its own controls. */
+[data-ao-item] > .card-head,
+[data-ao-item] > .option-head,
+.result[data-ao-item] > h2,
+[data-ao-item] > .block-input > .block-input-head,
+[data-ao-item] > .block-group > .block-group-head,
+[data-ao-item] > .callout > .callout-head,
+[data-ao-item] > .code-view > .code-bar,
+[data-ao-item] > .diff-view > .diff-title,
+[data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+  padding-inline-end: var(--comment-tools-room);
+}
+
+/* A tag too long for the room left wraps there. */
+[data-ao-item] > .card-head > .tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/*
+ * An item with no head: they float in its corner, always, so its first line
+ * or two wrap round them and its paragraphs keep their full width. A box that
+ * can't wrap, such as a table, or code its text opens with, starts below.
+ */
+.summary-item > .comment-tools,
+.step > .comment-tools,
+.block:is([data-type='text'], [data-type='table']) > .comment-tools {
+  position: relative;
+  right: auto;
+  float: right;
+  margin-right: -6px;
+}
+
+/* The room for the item's marker. */
+.summary-item > .comment-tools,
+.step > .comment-tools,
+.block[data-type='text'] > .comment-tools {
+  margin-left: 32px;
+}
+
+/* A table's have a line of their own, drawn up into the gap above it. */
+.block[data-type='table'] > .comment-tools {
+  top: 0;
+  margin-top: -8px;
+}
+
+.comment-tools ~ .block-table-wrap,
+.comment-tools ~ .md :is(pre, table, hr, .code-view, .diff-view) {
+  clear: right;
+}
+
+/* In a narrow window a diff's header has no room for its path, buttons and these on one line: the path takes theirs, and the rest the next. */
+@media (width < 29rem) {
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 0 var(--ao-spacing-xs) var(--ao-spacing-xs);
+  }
+
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-toggle {
+    flex: none;
+    width: calc(100% - var(--comment-tools-room));
+    margin: var(--ao-spacing-xs) var(--comment-tools-room) var(--ao-spacing-xs) 0;
+  }
+
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-counts {
+    flex: 1;
+    padding-left: var(--ao-spacing-xs);
+  }
+}
+
+/* Where the main pointer can't hover they always show, each a full touch target. */
+@media (hover: none) {
+  [data-ao-item] {
+    --comment-tools-shown: 1;
+    --comment-tools-icon: block;
+    --comment-tools-room: 102px;
+  }
+
+  .comment-tools button {
+    width: 40px;
+    height: 40px;
+  }
+
+  [data-ao-item] > .card-head,
+  [data-ao-item] > .option-head,
+  .result[data-ao-item] > h2,
+  [data-ao-item] > .block-input > .block-input-head,
+  [data-ao-item] > .block-group > .block-group-head,
+  [data-ao-item] > .callout > .callout-head,
+  [data-ao-item] > .code-view > .code-bar,
+  [data-ao-item] > .diff-view > .diff-title,
+  [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head {
+    box-sizing: border-box;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .comment-tools,
+  .plan-section > .card-head > .comment-tools {
+    top: 0;
+  }
+
+  .card > .card-head > .comment-tools,
+  .draft > .card-head > .comment-tools,
+  .result > .comment-tools {
+    top: 16px;
+  }
+
+  .option-head > .comment-tools {
+    top: 2px;
+  }
+
+  .block[data-type='callout'] > .comment-tools,
+  .block[data-type='group'] > .comment-tools,
+  .block[data-type='group']:has(> .block-group > .block-group-head .group-toggle) > .comment-tools {
+    top: 12px;
+  }
+
+  .option-head {
+    flex-wrap: wrap;
+  }
+
+  .block:is([data-type='code'], [data-type='diff']) > .comment-tools {
+    top: 1px;
+  }
+
+  @media (width < 29rem) {
+    [data-ao-item] > .diff-view > .diff-file:first-child > .diff-head > .diff-toggle {
+      margin-block: var(--ao-spacing-sm);
+    }
+  }
+
+  /* An item with no head is at least as tall as they are, and a picture starts below them. */
+  .summary-item,
+  .block:is([data-type='text'], [data-type='table'], [data-type='image'])[data-ao-item] {
+    display: flow-root;
+  }
+
+  /* A step keeps its number, so it stays a list item. */
+  .step[data-ao-item] {
+    min-height: 40px;
+  }
+
+  .block[data-type='image'] > .comment-tools {
+    position: relative;
+    inset: auto;
+    float: right;
+    margin-right: -6px;
+  }
+
+  .comment-tools ~ .mockup-figure {
+    clear: right;
+  }
+}
+
+/* Their one tooltip: `Tip`'s look, in the top layer and placed in page coordinates. */
+.tip.comment-tip {
+  right: auto;
+  bottom: auto;
+  width: max-content;
+  margin: var(--ao-spacing-xs) 0 0;
+  overflow: visible;
+  border: 0;
+  transform: none;
 }
 
 /*
@@ -1536,7 +1949,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   box-shadow: var(--ao-elevation-3);
 }
 
-/* A row that grows to the right from its left edge: one verb now, room for a second (D4). */
+/* A row of two icons, Comment and Ask. */
 .comment-control {
   display: flex;
   flex-direction: row;
@@ -1557,7 +1970,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 .comment-verb {
   display: inline-flex;
   align-items: center;
-  gap: var(--ao-spacing-xs);
+  justify-content: center;
   border-color: transparent;
 }
 
@@ -1585,6 +1998,13 @@ button.comment-index-dismiss:hover:not(:disabled) {
   margin: 0 0 var(--ao-spacing-xs);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* What an Ask does. */
+.comment-box-note {
+  margin: 0 0 var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 13px;
 }
 
 /* The quote on one line, cut with "…"; the whole quote is its title and the box's description. */
@@ -1662,22 +2082,63 @@ button.comment-index-dismiss:hover:not(:disabled) {
   border-top: 1px solid var(--ao-line);
 }
 
+/* The quote, which of an item's threads it is, and the pin, on one line as tall as its buttons, with or without them. */
 .thread-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--ao-spacing-sm);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  min-height: 32px;
 }
 
-/* "On" and the quote, on one line, cut with "…"; the whole quote is its title. */
+.thread-card-head > * {
+  grid-row: 1;
+}
+
+.thread-card-head > .tip-anchor {
+  grid-column: 3;
+  margin-left: var(--ao-spacing-sm);
+}
+
+/* "On" and the quote, on one line, cut with "…"; a cut one is a button (`CardQuote.vue`). */
 .thread-card-quote {
-  flex: 1;
-  min-width: 0;
+  grid-column: 1;
   margin: 0;
+}
+
+.thread-card-words {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--ao-spacing-xs));
+  min-height: 0;
+  margin-inline: calc(-1 * var(--ao-spacing-xs));
+  padding: 0 var(--ao-spacing-xs);
   overflow: hidden;
+  border: 0;
+  border-radius: var(--ao-rounded-sm);
+  background: transparent;
+  color: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 32px;
+  text-align: start;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Whole, the quote starts under the line, the card's full width: Previous and Next can come on that line and move nothing. */
+.thread-card-quote.whole {
+  grid-column: 1 / -1;
+}
+
+.whole > .thread-card-words {
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.whole > .thread-card-words > .thread-card-on {
+  display: block;
+  line-height: 32px;
 }
 
 .thread-card-on {
@@ -1734,6 +2195,44 @@ button.thread-card-dismiss {
   gap: var(--ao-spacing-sm);
   margin-top: var(--ao-spacing-sm);
   font-size: 13px;
+}
+
+/* Which of an item's threads this is, with Previous and Next, on the quote's line. */
+.thread-card-steps {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  margin-left: var(--ao-spacing-sm);
+  gap: var(--ao-spacing-xs);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.thread-card-steps .previous .icon {
+  transform: rotate(180deg);
+}
+
+/* "Made on version N" can come while the card is open, and wraps nothing: the time is cut short to give it room. */
+.thread-card-entry > time {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card-entry > time + .thread-card-made {
+  flex: none;
+}
+
+/* With no time yet it is cut short itself. */
+.thread-card-made {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The reply box, in the card's flow. */
@@ -3575,5 +4074,20 @@ input[type='checkbox'].switch:indeterminate::before {
   *::backdrop {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Paper has no use for the ways to start a comment, nor for a box or card open over the page.
+   Last, so it holds over their own `display`. */
+@media print {
+  .item-marker,
+  .comment-tools,
+  .comment-tip,
+  .comment-control,
+  .comment-box,
+  .comment-sheet,
+  .thread-card,
+  .reply-pill {
+    display: none;
   }
 }

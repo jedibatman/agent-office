@@ -8,7 +8,7 @@
 // becomes text nodes.
 
 import { Lexer, type Token, type Tokens } from 'marked'
-import { type VNode, defineComponent, h } from 'vue'
+import { type VNode, defineComponent, h, isVNode } from 'vue'
 import CodeView from '../code/CodeView.vue'
 import DiffView from '../code/DiffView.vue'
 import { isDiffFence } from '../code/patch'
@@ -138,6 +138,21 @@ function draw(text: string, interactive: boolean): Child[] {
     // The lexer gave up: show the source as typed.
     return [h('p', text)]
   }
+}
+
+/** The text of drawn children, code views read as the text they draw. */
+function textOf(kids: unknown): string {
+  if (typeof kids === 'string') return kids
+  if (Array.isArray(kids)) return kids.map(textOf).join('')
+  if (!isVNode(kids)) return ''
+  if (kids.type === CodeView) return String(kids.props?.code)
+  if (kids.type === DiffView) return String(kids.props?.patch)
+  return textOf(kids.children)
+}
+
+/** A Markdown field's text as drawn: its text nodes joined, without the parts a code view adds. */
+export function markdownText(text: string): string {
+  return textOf(draw(text, true))
 }
 
 /**

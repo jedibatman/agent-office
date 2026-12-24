@@ -149,6 +149,8 @@ async function publishAll(): Promise<void> {
 async function open(page: Page, id: string): Promise<void> {
   await page.goto(`${svc.origin}/pages/${id}`)
   await expect(page.locator('.page-head h1')).toBeVisible()
+  // The Slack draft opens as text.
+  if (id === 'drf') await page.getByRole('button', { name: 'Edit Text' }).click()
 }
 
 /** How a text item is measured: its box, or the content width of a box you type in. */

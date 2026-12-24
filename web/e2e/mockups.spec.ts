@@ -1105,7 +1105,7 @@ test('image_blocks_keep_apart_in_groups_and_behind_a_condition', async ({ page }
   await opens(0, RED)
   await opens(1, GREEN)
   // In a folded group it had no width to draw at, so nothing was drawn until you open it.
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await opens(2, BLUE)
   expect(await widthOf(canvas(thumbs.nth(2)))).toBe(60)
   await expect(thumbs).toHaveCount(3)

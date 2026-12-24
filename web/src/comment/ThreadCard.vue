@@ -5,14 +5,17 @@ import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
+import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
-import { type CommentEntry, type CommentThread, stateWord } from './comments'
+import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
 import type { Box } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
 // placed in page coordinates, so it scrolls with its text. Each thread shows
-// "On" and its quote on one line, your comment, the agent's replies (marked
+// "On" and its quote on one line (`CardQuote`: pressed, a cut one shows
+// whole), your comment (saying "Made on version N"
+// when that isn't the one shown), the agent's replies (marked
 // Agent, drawn as Markdown, each carrying `data-reply-id` for the reply
 // pill) and your reply-backs with their state, in the order made. An entry
 // still in the outbox has no time yet, so it shows its state instead.
@@ -32,9 +35,19 @@ import type { Box } from './layer'
 // sheet is the dialog, named as the pinned card would be, and holds the close
 // button.
 //
-// Reply shows once the agent has replied, since the service refuses a
-// reply-back before that; until then the thread's state shows in its place.
-// Reply opens a reply box in the card (the compose box, drawn in the flow);
+// Pinned from an item's marker that stands for several threads (`step`), the
+// quote's line also says which one this is, with Previous and Next, which show
+// another in the same card (add-comments-everywhere D18). They can come while
+// the card is open, when the agent makes another thread Outdated, so that line
+// is as tall without them and the quote, cut to one line, gives them the room:
+// nothing under it moves. They stay for as long as the card is open, and are
+// never `disabled`, so what the agent does can't take focus from them.
+//
+// Reply shows once a comment of yours is stored, beside its state until the
+// agent has replied; an agent's comment has the state alone, since the
+// service refuses a reply-back to it (add-comments-everywhere D13), and is
+// marked Agent, as its replies are. An Ask's
+// comment carries the Ask tag. Reply opens a reply box in the card (the compose box, drawn in the flow);
 // Send and Cancel close it and give focus back to Reply.
 
 const props = defineProps<{
@@ -47,6 +60,10 @@ const props = defineProps<{
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
+  /** The version shown: a comment made on another says which. */
+  shown?: number
+  /** Which of its item's threads a pinned one is, from 1, and of how many. */
+  step?: { at: number; of: number }
 }>()
 
 const emit = defineEmits<{
@@ -56,6 +73,8 @@ const emit = defineEmits<{
   reply: [text: string]
   /** A reply-back the outbox gave up on is let go. */
   dismiss: [clientId: string]
+  /** Previous (-1) or Next (1) was pressed. */
+  step: [by: -1 | 1]
   enter: []
   leave: []
 }>()
@@ -85,6 +104,28 @@ const replyText = computed({
   get: () => reply.value ?? '',
   set: (text: string) => (reply.value = text),
 })
+
+/** Whether Previous and Next show: from the first time there is another thread to go to. */
+const steps = ref(false)
+watch(
+  () => (props.step?.of ?? 1) > 1,
+  (more) => {
+    if (more) steps.value = true
+  },
+  { immediate: true },
+)
+/** Another thread in the same card starts at its top, and a reply kept for it takes no focus. */
+watch(
+  () => props.threads[0]?.clientId,
+  () => {
+    replyFocus.value = false
+    ;(props.sheet ? el.value?.closest('.comment-sheet') : el.value)?.scrollTo({ top: 0 })
+  },
+)
+function onStep(by: -1 | 1): void {
+  const to = (props.step?.at ?? 1) + by
+  if (to >= 1 && to <= (props.step?.of ?? 1)) emit('step', by)
+}
 
 const finite = (e: CommentEntry) => Number.isFinite(e.madeMs)
 /** Your entries show their state where it says something: a reply-back always, and anything not stored yet. */
@@ -164,7 +205,8 @@ function dismiss(clientId: string): void {
 
 /** Opens the reply box, or focuses it if open (Reply pressed in a preview that then pinned). */
 function openReply(): void {
-  if (!props.pinned || !props.threads[0]?.hasReply) return
+  const thread = props.threads[0]
+  if (!props.pinned || !thread || !takesReply(thread)) return
   replyFocus.value = true
   // A kept reply is open already: focus goes into it.
   if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
@@ -206,11 +248,24 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
     @pointerenter="emit('enter')"
     @pointerleave="emit('leave')"
   >
-    <section v-for="t in threads" :key="t.clientId" class="thread-card-thread">
+    <!-- A pinned card keeps its one section as it steps, and so focus on Previous or Next. -->
+    <section v-for="t in threads" :key="pinned ? 'pinned' : t.clientId" class="thread-card-thread">
       <div class="thread-card-head">
-        <p class="thread-card-quote" :title="t.anchor.quote">
-          <span class="thread-card-on">On</span> “{{ t.anchor.quote }}”
-        </p>
+        <!-- Another thread stepped to starts with its quote cut. -->
+        <CardQuote :key="t.clientId" :quote="t.anchor.quote" />
+        <div v-if="steps && step" class="thread-card-steps">
+          <span class="muted" aria-live="polite">{{ step.at }} of {{ step.of }}</span>
+          <Tip text="Previous">
+            <button type="button" class="icon-button previous" aria-label="Previous" :aria-disabled="step.at <= 1 ? 'true' : undefined" @click="onStep(-1)">
+              <Icon name="expand" />
+            </button>
+          </Tip>
+          <Tip text="Next">
+            <button type="button" class="icon-button" aria-label="Next" :aria-disabled="step.at >= step.of ? 'true' : undefined" @click="onStep(1)">
+              <Icon name="expand" />
+            </button>
+          </Tip>
+        </div>
         <!-- In the bottom sheet, the sheet is the dialog and holds the close button. -->
         <Tip v-if="!sheet" :text="pinned ? 'Close thread' : 'Pin thread'">
           <button
@@ -231,8 +286,14 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
             <Markdown class="thread-reply-text" :text="e.text" />
           </li>
           <li v-else class="thread-card-entry">
-            <span class="thread-card-who">You</span>
-            <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
+            <span v-if="t.byPerson" class="thread-card-who">You</span>
+            <span v-else class="tag thread-agent">Agent</span>
+            <span v-if="e.kind === 'comment' && t.ask" class="tag ask">Ask</span>
+            <time v-if="finite(e)" class="muted" :title="shortTime(e.madeMs)">{{ shortTime(e.madeMs) }}</time>
+            <!-- On the line that is there already, where the time gives it room: a new version arriving grows no open card. -->
+            <span v-if="e.kind === 'comment' && shown !== undefined && t.version !== shown" class="muted thread-card-made">
+              Made on version {{ t.version }}
+            </span>
             <span v-if="showsState(e) && e.state" class="muted thread-card-state">{{ stateWord(e.state) }}</span>
             <button
               v-if="e.state?.kind === 'not_sent'"
@@ -247,9 +308,12 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
         </template>
       </ul>
       <div class="thread-card-foot">
-        <template v-if="t.hasReply">
+        <!-- A comment not stored yet already says its state on its own line. -->
+        <span v-if="!t.hasReply && !(pinned && replying) && !t.entries.some(showsState)" class="muted thread-card-state">{{ stateWord(t.state) }}</span>
+        <template v-if="takesReply(t)">
           <CommentBox
             v-if="pinned && replying"
+            :key="t.clientId"
             v-model="replyText"
             quote=""
             label="Reply"
@@ -261,8 +325,6 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
           />
           <button v-else type="button" class="thread-card-reply" @click="onReply(t)">Reply</button>
         </template>
-        <!-- A comment not stored yet already says its state on its own line. -->
-        <span v-else-if="!t.entries.some(showsState)" class="muted thread-card-state">{{ stateWord(t.state) }}</span>
       </div>
     </section>
   </div>

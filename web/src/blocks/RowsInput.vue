@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { useComments } from '../comment/context'
 import type { InputRow, RowPick, RowsInput } from '../pages/shapes'
 import { clearRow, setRowChoice, setRowNote } from '../pages/stage'
 import InputFrame from './InputFrame.vue'
@@ -12,6 +13,7 @@ import { rowsAtFault } from './validate'
 // rows at fault (or every row, when none is) are marked invalid and
 // described by it. An optional input's rows can each be cleared.
 const props = defineProps<{ input: RowsInput; path: string; mark?: 'new' | 'changed' }>()
+const comments = useComments()
 const { ctx, key, ids, message, sentValue, describedBy, aria, on } = useInput(props)
 
 const asPicks = (v: unknown): Record<string, RowPick> =>
@@ -55,15 +57,20 @@ async function clear(row: InputRow, r: number): Promise<void> {
       <table ref="table" class="block-table rows-table">
         <thead>
           <tr>
-            <th v-for="(column, c) in input.columns" :key="c" scope="col">{{ column }}</th>
-            <th scope="col">Pick</th>
+            <th v-for="(column, c) in input.columns" :key="c" scope="col" v-bind="comments.part('cells')">{{ column }}</th>
+            <th scope="col" data-ao-ui>Pick</th>
           </tr>
         </thead>
         <!-- A body per row, so a row and its note stripe together. -->
         <tbody v-for="(row, r) in input.rows" :key="row.id" :class="{ 'row-invalid': invalidRows.has(row.id) }">
           <tr class="rows-row">
-            <td v-for="(cell, c) in row.cells" :key="c" :class="{ num: typeof cell === 'number' }">{{ cellText(cell) }}</td>
-            <td class="row-pick">
+            <td
+              v-for="(cell, c) in row.cells"
+              :key="c"
+              :class="{ num: typeof cell === 'number' }"
+              v-bind="comments.part('cells')"
+            >{{ cellText(cell) }}</td>
+            <td class="row-pick" data-ao-ui>
               <div class="row-pick-line">
                 <div role="radiogroup" class="choices inline" :aria-label="nameOf(row)" v-bind="rowAria(row)">
                   <template v-for="(choice, i) in input.choices" :key="i">
@@ -93,7 +100,7 @@ async function clear(row: InputRow, r: number): Promise<void> {
               </div>
             </td>
           </tr>
-          <tr v-if="input.note" class="rows-note">
+          <tr v-if="input.note" class="rows-note" data-ao-ui>
             <td :colspan="input.columns.length + 1">
               <input
                 type="text"
