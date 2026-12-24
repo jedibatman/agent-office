@@ -315,9 +315,21 @@ guard_refuses_a_stable_tag_behind_its_prerelease() {
     run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
         FAKE_NEWER_TAGS="v0.2.0-pre.7 v0.2.0-pre.9"
     [ "$rc" -ne 0 ] || return 1
-    logged 'git|tag|--list|v0.2.0-pre.*|--no-merged|aaaa1111' || return 1
+    logged 'git|tag|--list|v*-pre.*|--no-merged|aaaa1111' || return 1
     grep -q 'v0.2.0-pre.7 v0.2.0-pre.9' "$work/run_out" || return 1
     ! grep -q . "$work/gh_output" || return 1
+    # main counts toward the next patch, so what precedes a minor or major
+    # version has another number. Compared as numbers: 0.10.0 is above 0.9.1.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.10.0 VERSION=0.10.0 \
+        FAKE_NEWER_TAGS="v0.9.1-pre.10 v0.10.1-pre.1"
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'v0.9.1-pre.10' "$work/run_out" || return 1
+    ! grep -q 'v0.10.1-pre.1' "$work/run_out" || return 1
+    # A prerelease of a later version sorts above the tag, so it can stay.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.1-pre.1"
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
     # A re-run of a release already out still repairs the feed.
     run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
         FAKE_NEWER_TAGS="v0.2.0-pre.9" FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111

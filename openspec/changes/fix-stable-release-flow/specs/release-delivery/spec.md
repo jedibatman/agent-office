@@ -63,8 +63,8 @@ A stable release SHALL carry the text of `docs/releases/<version>.md` from the t
 - **THEN** the release's notes are that file, and when the file is missing or blank they are GitHub's generated list
 
 ### Requirement: Stable Never Replaces Newer Code
-A tag run SHALL fail without publishing when a prerelease of the same version comes from a commit the tagged commit doesn't contain, since the stable version sorts above it and would be offered to the Macs that run it. A re-run of a stable release that is already out SHALL still rebuild the feed.
+A tag run SHALL fail without publishing when a prerelease that sorts below its version comes from a commit the tagged commit doesn't contain, since the Macs that run that prerelease would be offered older code. A re-run of a stable release that is already out SHALL still rebuild the feed.
 
 #### Scenario: Tag behind its own prerelease (`guard_refuses_a_stable_tag_behind_its_prerelease`)
 - **WHEN** `v0.2.0` is pushed on a commit older than the one `v0.2.0-pre.9` was built from
-- **THEN** the run fails, names that prerelease, and publishes nothing
+- **THEN** the run fails, names that prerelease, and publishes nothing; a `v0.1.1-pre.9` stops it the same way, and a `v0.2.1-pre.1` doesn't

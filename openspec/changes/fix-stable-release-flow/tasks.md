@@ -3,7 +3,7 @@ Review tier: T2 (the release workflow's gates; what gets published to every inst
 ## 1. The Tag's Version
 
 - [x] 1.1 `.github/workflows/release.yml`: on a tag run, a step after the checkout and before GitVersion runs `git checkout -B main`. Test: `workflow_tag_run_versions_the_tagged_commit` in `scripts/release/test.sh`
-- [x] 1.2 `scripts/release/guard.sh`: a tag run fails when a prerelease of its version comes from a commit it doesn't contain (D6). Test: `guard_refuses_a_stable_tag_behind_its_prerelease` in `scripts/release/test.sh`
+- [x] 1.2 `scripts/release/guard.sh`: a tag run fails when a prerelease that sorts below its version comes from a commit it doesn't contain (D6). Test: `guard_refuses_a_stable_tag_behind_its_prerelease` in `scripts/release/test.sh`
 
 ## 2. Tests Before a Stable Release
 

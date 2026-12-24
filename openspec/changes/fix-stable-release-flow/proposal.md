@@ -4,10 +4,10 @@ No stable release has been made yet, and the owner wants `0.1.0` soon. A simulat
 
 ## What Changes
 
-- A tag run puts the tagged commit on a local `main` before GitVersion runs, so the version is right wherever `main` has got to. The guard's checks stay as they are.
+- A tag run puts the tagged commit on a local `main` before GitVersion runs, so the version is right wherever `main` has got to. The guard's existing checks stay.
 - A new workflow, `test.yml`, runs the full test suites. A tag run calls it and publishes only when it passes. It can also be started by hand, so `main` can be tested on GitHub before it is tagged.
 - A stable release uses the notes in `docs/releases/<version>.md` from the tagged commit, and GitHub's generated list when that file is missing or blank.
-- The guard refuses a stable tag on a commit older than a prerelease of the same version, which would put older code on the Macs that run it.
+- The guard refuses a stable tag on a commit older than a prerelease that sorts below it, which would put older code on the Macs that run that prerelease.
 - The notes for `0.1.0` are written.
 - Merges to `main` publish prereleases as before, without the tests.
 

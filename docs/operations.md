@@ -333,10 +333,10 @@ To make a stable release:
    gh workflow run test.yml --ref main
    ```
 
-4. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over it. Then tag the tested commit by its full SHA, and push the tag:
+4. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over that. Then tag the tested commit by its full SHA, and push the tag:
 
    ```bash
-   git fetch origin && git log --oneline <sha>..origin/main
+   git fetch origin && git diff --name-only <sha> origin/main
    git tag v0.1.0 <sha>
    git push origin v0.1.0
    ```
