@@ -11,7 +11,7 @@ Review tier: T2 (the release workflow's gates; what gets published to every inst
 
 ## 3. Written Notes
 
-- [x] 3.1 `scripts/release/publish.sh`: a tag run passes `--notes-file docs/releases/<version>.md` when the file exists, else `--generate-notes`. Test: `workflow_stable_release_uses_written_notes` in `scripts/release/test.sh`; `workflow_tag_publishes_stable` still passes
+- [x] 3.1 `scripts/release/publish.sh`: a tag run passes `--notes-file docs/releases/<version>.md` when the file has text, else `--generate-notes`. Test: `workflow_stable_release_uses_written_notes` in `scripts/release/test.sh`; `workflow_tag_publishes_stable` still passes
 - [x] 3.2 New `docs/releases/0.1.0.md`. Test: `sh scripts/docs/check-links.sh`
 
 ## 4. Docs
@@ -22,4 +22,4 @@ Review tier: T2 (the release workflow's gates; what gets published to every inst
 
 - [ ] 5.1 Run and record in `design.md`: `sh scripts/release/test.sh`; both workflow files parse as YAML; every command in `test.yml` passes from a fresh checkout; `sh scripts/docs/check-links.sh`; `openspec validate fix-stable-release-flow --strict`
 
-After the merge (tracked in the roadmap, not here): start `test.yml` by hand on `main` and get it green, then tag `v0.1.0` with the owner's yes.
+After the merge (tracked in the roadmap, not here): see the merge's own prerelease and feed go out; rehearse a tag run on that prerelease's tag (`docs/operations.md`, Releasing) and get its tests green; then, with the owner's yes, fetch and tag the tested commit `v0.1.0` by its SHA.

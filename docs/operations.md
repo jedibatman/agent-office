@@ -320,21 +320,29 @@ Releases are signed with a self-signed certificate. Its public half is committed
 
 To make a stable release:
 
-1. Write its notes in `docs/releases/<version>.md` and merge them. Use full `https://` links, since GitHub shows the text away from the repo. With no such file on the tagged commit, the release gets GitHub's generated list of pull requests, which you can edit there afterwards.
-2. Run the tests on GitHub for `main`, and fix what fails. A tag can't be moved, so find problems before it exists:
+1. Write its notes in `docs/releases/<version>.md` and merge them. Use full `https://` links, since GitHub shows the text away from the repo. When that file is missing or blank on the tagged commit, the release gets GitHub's generated list of pull requests, which you can edit there afterwards.
+2. Pick the commit, and check that it carries the notes. Fetch first, or you may tag an older `main`:
+
+   ```bash
+   git fetch origin && git rev-parse origin/main && git show origin/main:docs/releases/0.1.0.md
+   ```
+
+3. Run the tests on GitHub, and fix what fails. A tag can't be moved, so find problems before it exists. The run's page names the commit it tested:
 
    ```bash
    gh workflow run test.yml --ref main
    ```
 
-3. Tag the commit and push the tag:
+4. Tag that commit by its full SHA, and push the tag:
 
    ```bash
-   git tag v0.1.0 origin/main
+   git tag v0.1.0 <sha>
    git push origin v0.1.0
    ```
 
-**When a tag's tests fail,** nothing is published. If the runner was at fault, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number, or delete the tag (an admin can) and tag again.
+**When a tag's tests fail,** nothing is published. If the runner was at fault, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
+
+**Rehearsing a tag run.** `gh workflow run release.yml --ref v<version>-pre.<n>`, on a prerelease's tag, runs the tests and works out the version as a stable tag's run does. Then the guard refuses it as a prerelease, so the run ends red and publishes nothing. Use it after changing either workflow.
 
 **Update channels.** A Mac on a prerelease installs a newer stable release like any other. If no channel was picked there, it follows stable releases from then on ([Modes and Channels](#modes-and-channels)).
 

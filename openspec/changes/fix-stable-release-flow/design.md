@@ -26,7 +26,7 @@ Run on 12/24/2026 with GitVersion 7.0.2 (the workflow pins `7.0.x`), in scratch 
 - **D1: put the tagged commit on a local `main`.** On a tag run, `git checkout -B main` runs before GitVersion. GitVersion then reads the commit by the rules for `main`, and its answer is still checked against the tag. Passed over: taking the version from the tag's name, which would leave nothing to check the tag against.
 - **D2: a workflow of its own for the tests.** `test.yml` is called by a tag run and can be started by hand. Started on `main` before tagging, it finds a problem while no tag exists yet. Passed over: steps inside the `release` job, which would run test code beside the signing secrets.
 - **D3: stable releases only.** Tests gate a tag, not a merge. A prerelease goes to the owner's own Mac, and gating every merge would slow it from minutes to most of an hour. Known Gaps keeps a line on it.
-- **D4: missing notes don't stop a release.** The tag can't be moved, so refusing would waste its number over text that can be edited on GitHub afterwards. `publish.sh` falls back to the generated list and says so in its log.
+- **D4: missing or blank notes don't stop a release.** The tag can't be moved, so refusing would waste its number over text that can be edited on GitHub afterwards. `publish.sh` falls back to the generated list and says so in its log.
 - **D5: the notes live in `docs/releases/`.** A merge that only adds notes then publishes no prerelease, and the tagged commit carries the notes it was released with.
 
 ## Workflow Shape
@@ -39,9 +39,11 @@ Run on 12/24/2026 with GitVersion 7.0.2 (the workflow pins `7.0.x`), in scratch 
 ## Risks
 
 - **The suites have never run on GitHub's Macs.** They are slower than the owner's, and some tests are timed. The first run is started by hand on `main` after the merge, before any tag. What fails there is fixed before `v0.1.0`.
-- **A failed test leaves a tag with no release.** Re-run the failed jobs when the cause is the runner. When it is the code, use the next patch number, or delete the tag as an admin.
+- **A failed test leaves a tag with no release.** Re-run the failed jobs when the cause is the runner. When it is the code, use the next patch number. Reusing the number means deleting the tag, as an admin, before the fix merges: a merge while the tag stands publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered it.
+- **A tag run's path can't be tested before the merge.** Calling `test.yml` from `release.yml`, `release` starting after a success, and D1 on a real checkout first run on GitHub. A run of `release.yml` started by hand on a prerelease's tag takes all of it and then stops at the guard, so it is the rehearsal after the merge.
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
+| Plan 1 (12/24/2026) | Fresh reviewer, who also checked GitHub's docs on skipped jobs, conditions and called workflows | 1: the tagging steps tagged `origin/main` with no fetch, so an older commit without its notes could be released. 4 minor: no rehearsal of a tag run, reusing a tag's number, blank notes, Release Workflow too strong | All applied: fetch, check the notes and tag the tested commit by its SHA; the rehearsal; when a number can be reused; "missing or blank" throughout; Release Workflow modified |
