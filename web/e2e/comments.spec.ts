@@ -512,7 +512,7 @@ test('rings_follow_a_late_font', async ({ page }) => {
     return Math.max(...(['left', 'top', 'right', 'bottom'] as const).map((side) => Math.abs(ring[side] - text[side])))
   }
   expect(await off()).toBeLessThanOrEqual(1)
-  // Opening the card has asked for a placement: let it land before the text grows.
+  // The layer places itself once more just after it mounts: let that land before the text grows.
   await frames(page)
   // A web font that loads late changes the text's size and nothing else: the host's height is held,
   // so no resize places the layer, and only `loadingdone` can.
