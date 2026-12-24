@@ -539,6 +539,11 @@ textarea {
   border-color: var(--ao-control);
 }
 
+/* Beside the draft's target tag, leaving the New or Changed mark at the head's right (add-edited-tag D1). */
+.tag.edited {
+  margin-right: auto;
+}
+
 .tag.waiting {
   border-color: var(--ao-waiting);
   background: var(--ao-waiting);

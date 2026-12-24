@@ -652,6 +652,16 @@ How your edits to a draft are kept when an agent's new version rewrites it.
 | D8 | A Submit Marks the Edits on Offer |
 | D9 | The Same Text Is Kept Once per Draft |
 
+### [`add-edited-tag`](../../openspec/changes/archive/2026-12-24-add-edited-tag/design.md)
+
+When a draft card says its text is yours.
+
+| Number | Decision |
+|---|---|
+| D1 | An Outlined Edited Tag After the Target Tag (Owner, 12/23/2026) |
+| D2 | Shown Whenever the Text Differs From the Agent's |
+| D3 | It Stays While Earlier Edits Is Open |
+
 ### [`fix-stable-release-flow`](../../openspec/changes/archive/2026-12-24-fix-stable-release-flow/design.md)
 
 How a pushed tag becomes a stable release that is tested, has written notes and never replaces newer code.

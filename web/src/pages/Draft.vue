@@ -59,8 +59,10 @@ const VERDICTS = [
 
 /** The text on screen: your edit, or the agent's, which is all a fixed draft has. */
 const text = (d: Draft) => (d.editable ? props.staged.drafts[draftKey(d.id)]?.text : undefined) ?? d.text
-/** Marks the text for comments only while it is the agent's, not your edit. */
-const textMark = (d: Draft) => (text(d) === d.text ? comments.part('text') : {})
+/** Whether that text is yours, sent or not, rather than the agent's. */
+const edited = (d: Draft) => text(d) !== d.text
+/** Marks the text for comments only while it is the agent's. */
+const textMark = (d: Draft) => (edited(d) ? {} : comments.part('text'))
 const showsBox = (d: Draft) => d.editable && editing.has(d.id)
 const toggleLabel = (d: Draft) => (!editing.has(d.id) ? 'Edit Text' : draftIsMarkdown(d) ? 'Show Rendered' : 'Show Text')
 /** The button's name for a screen reader: its words, and whose text. */
@@ -69,7 +71,7 @@ const toggleName = (d: Draft) => `${toggleLabel(d)}${toggleLabel(d) === 'Show Re
 /** Whether a draft holds an edit you haven't sent: not the one in your answer, nor one picked again from an earlier answer. */
 function unsent(d: Draft): boolean {
   const sent = props.submitted?.drafts[draftKey(d.id)]?.text
-  return props.staged.prefilledFrom === undefined && text(d) !== d.text && text(d) !== sent
+  return props.staged.prefilledFrom === undefined && edited(d) && text(d) !== sent
 }
 
 // How the drafts of a page start, once your stored work is on the form. A
@@ -191,7 +193,7 @@ watch(
 /** Puts an earlier edit back as an edit of the current agent text, in place of what you have typed since. */
 async function restore(d: Draft, edit: EarlierEdit, e: Event): Promise<void> {
   const card = cardOf(e.currentTarget as HTMLElement)
-  const typed = text(d) === d.text ? undefined : text(d)
+  const typed = edited(d) ? text(d) : undefined
   emit('stage', setDraftText(props.staged, draftKey(d.id), edit.text, d.text))
   emit('restored', draftKey(d.id), edit, typed)
   listing.delete(d.id)
@@ -224,6 +226,7 @@ function typeNote(d: Draft, e: Event): void {
   >
     <div class="card-head">
       <span class="tag">{{ d.target }}</span>
+      <span v-if="edited(d)" class="tag edited">Edited</span>
       <MarkTag :mark="marks[draftKey(d.id)]" />
       <CommentTools v-if="comments.on" :item="{ kind: 'draft', id: d.id }" :name="nameOf(d.name, () => draftInfo(d))" />
     </div>
