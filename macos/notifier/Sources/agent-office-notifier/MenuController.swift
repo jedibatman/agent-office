@@ -157,7 +157,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Event or a distributed notification returns before the menu tracks.
     /// Not from a main queue block or a main-actor task: those wait for each
     /// other, so nothing would be drawn until the menu closed. Does nothing
-    /// while the menu is open or about to be; in the common modes, so a
+    /// while the menu is open or about to be, or an alert is up; in the common modes, so a
     /// request can't wait for an open menu to close and then open it again.
     private func openMenu() {
         guard !menuIsOpen, !openQueued else { return }
@@ -165,7 +165,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.perform(inModes: [.common]) {
             MainActor.assumeIsolated {
                 self.openQueued = false
-                guard !self.menuIsOpen else { return }
+                guard !self.menuIsOpen, NSApp.modalWindow == nil else { return }
                 _ = self.statusItem?.button?.performClick(nil)
             }
         }

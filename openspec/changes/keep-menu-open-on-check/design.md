@@ -80,7 +80,7 @@ The first paragraph of Voice & Content Strategy becomes:
 | `unauthorized` | reconnecting to Agent Office |
 | `refused`, `badReply`, or a reply that isn't an updates view (`bad_reply`) | the log code, in brackets: "it stopped (refused)" |
 
-It clears on the next Check Now or Install Now, on a view with a different `last_check_ms`, when the menu closes (it has been seen), and when the service is Restarting, Starting or Not Running, where the header already explains it. In those states a failure isn't recorded either. One that arrives after the menu closed waits for the next opening.
+It clears on the next Check Now or Install, on a view with a different `last_check_ms`, when the menu closes (it has been seen), and when the service is Restarting, Starting or Not Running, where the header already explains it. In those states a failure isn't recorded either. One that arrives after the menu closed waits for the next opening.
 
 Where both exist, `checkFailure` is shown before `last_error`, as the newer.
 
@@ -105,7 +105,7 @@ Today any change replaces every item, which would drop the highlight, an open su
 
 **Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves, another item is highlighted, Check Now is greyed or taken out, or the menu closes. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
 
-**Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open. A request to open the menu while it is open, or about to be, is dropped; held back, it would open the menu again after the owner closed it.
+**Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open. A request to open the menu while it is open or about to be, or while an alert is up, is dropped; held back, it would open the menu again after the owner closed it.
 
 **Size.** The view's least width fits its longest usual badge ("Checked Just Now"), so the menu doesn't change width as the badge changes.
 
@@ -174,6 +174,8 @@ Other items close the menu when you might want to see what they did: **Install <
 |---|---|---|---|
 | Plan 1 | Fresh reviewer over the whole change, the code and Apple's headers | 4: a failed check could be spoken as a success; the held highlight could outlive the menu; nothing checked choosing Install, the announcements or the built item's accessibility; the Voice rule missed the "now" badge and page titles | All taken in, with its 10 minor findings (D3, D4, D5, D7, D8; tasks 1.1 to 1.4, 2.4 and 3.2) |
 | Plan 2 | The same reviewer over the fixes | 1: the new Install row could have replaced the real installed app | Taken in with its 5 minor findings (D4, D9; tasks 1.2 to 1.4 and 2.4). Closed with "No further material findings" |
+| Branch (T2) | Four fresh reviewers in parallel over the whole branch | 1, raised by three of them: a request to open the menu that came while it was open waited, then opened it again after the owner closed it | Fixed with their minor findings: the highlight left on when Check Now is taken out, a submenu's own action wiped by a second update, a missing test for a check that outlives the menu, one constant for the title, and wording |
+| Confirmation | A fifth reviewer over the fixes | None; 3 minor | Taken in: no menu under an alert, and wording. "No further material findings" |
 
 ## Validation Record
 
