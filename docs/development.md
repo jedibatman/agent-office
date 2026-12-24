@@ -61,10 +61,10 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
 | `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
-| `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |
+| `pnpm --dir web test` | The UI's unit tests (Vitest). Build the UI first: some read `web/dist`. Includes the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
-| `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
+| `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, and that `test.yml` runs every suite here, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
 | `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac the check differs |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
@@ -87,7 +87,7 @@ The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures
 
 `sh scripts/release/test.sh` covers the update feed too: `feed.sh` rebuilding both manifests, comparing versions as semver, skipping unchanged manifests, refusing a legacy signature, an empty tarball or another repo, accepting any listed key, and uploading only after every signature verifies; the guard's `released` output on a re-run; `prune.sh` never deleting `update-feed`; and the workflow giving the signing secret to the `feed` job alone.
 
-The release workflow doesn't run these tests before it publishes, so run them before you merge.
+On GitHub, [`test.yml`](../.github/workflows/test.yml) runs every command in the table but the notices check, which the release build runs. A stable release waits for it, and `gh workflow run test.yml --ref <branch>` starts it by hand. A merge to `main` publishes its prerelease without it, so run the tests before you merge. A new test command goes in both the table and `test.yml`; `sh scripts/release/test.sh` fails when one is missing.
 
 ## Conventions
 

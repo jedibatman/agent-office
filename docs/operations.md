@@ -312,7 +312,7 @@ Then `/reload-plugins` or restart open sessions.
 Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change the certificate and the two `.req` files in `macos/signing/` together; `cargo test` checks that they match. Every installed build checks a new release against the requirements built into it, so after a certificate change each one refuses updates (`signature_mismatch`) until a release with the new certificate is installed on it by hand ([Upgrading by Hand](#upgrading-by-hand)).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
-- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.
+- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` runs every test suite on that commit ([`test.yml`](../.github/workflows/test.yml)) and, when all pass, publishes a stable release with exactly that number. The tag is the only way to make one. `main` can move on while the run waits.
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`, or plain `0.0.0-dev` when git gives no commit.
 - **Pruning.** The workflow keeps the newest 20 prereleases, deleting older ones with their tags, and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
@@ -320,10 +320,23 @@ Releases are signed with a self-signed certificate. Its public half is committed
 
 To make a stable release:
 
-```bash
-git tag v0.1.0 origin/main
-git push origin v0.1.0
-```
+1. Write its notes in `docs/releases/<version>.md` and merge them. Use full `https://` links, since GitHub shows the text away from the repo. With no such file on the tagged commit, the release gets GitHub's generated list of pull requests, which you can edit there afterwards.
+2. Run the tests on GitHub for `main`, and fix what fails. A tag can't be moved, so find problems before it exists:
+
+   ```bash
+   gh workflow run test.yml --ref main
+   ```
+
+3. Tag the commit and push the tag:
+
+   ```bash
+   git tag v0.1.0 origin/main
+   git push origin v0.1.0
+   ```
+
+**When a tag's tests fail,** nothing is published. If the runner was at fault, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number, or delete the tag (an admin can) and tag again.
+
+**Update channels.** A Mac on a prerelease installs a newer stable release like any other. If no channel was picked there, it follows stable releases from then on ([Modes and Channels](#modes-and-channels)).
 
 Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds `agent-office-<version>/Agent Office.app`, whose `agent-office` (with the web UI and the plugin inside) and the app itself are signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 

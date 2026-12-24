@@ -39,6 +39,7 @@ The schema version is the count of migrations, so two branches that each add one
 | [`docs/development.md`](docs/development.md) | Repo layout, prerequisites, build, every test command, conventions |
 | [`docs/architecture/`](docs/architecture/) | The architecture, concepts first: [`concepts.md`](docs/architecture/concepts.md) (roles, contracts, rules in neutral terms), `bindings/` (each component's contract and how Claude Code and macOS meet it), then the as-built pages: components, runtime, storage, flows, security, design choices, Known Gaps |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status of every change, planned work and the long-range direction |
+| [`docs/releases/`](docs/releases/) | The notes of each stable release, one file per version, published with it |
 | [`docs/decisions/`](docs/decisions/) | Decision records and the index of each change's numbered decisions |
 | [`DESIGN.md`](DESIGN.md) | The visual design system |
 | [`openspec/specs/`](openspec/specs/) | Requirements in force, by capability |

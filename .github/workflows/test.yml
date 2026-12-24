@@ -1,0 +1,141 @@
+# Runs every test suite. A vX.Y.Z tag's release run calls it and publishes
+# only when it passes; started by hand (gh workflow run test.yml --ref main),
+# it tests a branch before it is tagged. It holds no secret and only reads
+# the repo. scripts/release/test.sh checks that it runs every command in the
+# Tests table of docs/development.md, but the notices check, which the
+# release job runs.
+name: Test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: '1'
+
+jobs:
+  service:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The app's build number is the commit count, which its tests read.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check the release scripts
+        run: sh scripts/release/test.sh
+
+      - name: Check the docs link checker
+        run: sh scripts/docs/test.sh
+
+      - name: Check the docs' links
+        run: sh scripts/docs/check-links.sh
+
+      - name: Check the Rust format
+        run: cargo fmt --check
+
+      - name: Lint the Rust code
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test the Rust code
+        run: cargo test --locked
+
+      - name: Test the Mac app
+        run: swift test --package-path macos/notifier
+
+  web:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+          cache: true
+          cache_dependency_path: web/pnpm-lock.yaml
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install the web packages
+        run: pnpm --dir web install --frozen-lockfile
+
+      # Some unit tests read the built UI.
+      - name: Build the UI
+        run: pnpm --dir web build
+
+      - name: Check the UI's types
+        run: pnpm --dir web typecheck
+
+      - name: Test the UI
+        run: pnpm --dir web test
+
+      - name: Check the design file
+        run: pnpm --dir web design:lint
+
+  # Three parts at once, each on its own Mac. Within a part the tests run
+  # one at a time (web/playwright.config.ts).
+  browser:
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The three parts build the same thing.
+          shared-key: browser
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+          cache: true
+          cache_dependency_path: web/pnpm-lock.yaml
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Build the UI and the service
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build
+          cargo build --locked
+
+      - name: Install the test browser
+        run: pnpm --dir web exec playwright install chromium
+
+      - name: Test in the browser
+        run: pnpm --dir web e2e --shard=${{ matrix.part }}/3
