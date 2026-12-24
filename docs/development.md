@@ -60,6 +60,8 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | Command | What It Checks |
 |---|---|
 | `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
+| `cargo fmt --check` | The Rust format |
+| `cargo clippy --all-targets -- -D warnings` | Lints in the Rust code, tests included |
 | `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
 | `pnpm --dir web test` | The UI's unit tests (Vitest). Build the UI first: some read `web/dist`. Includes the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |

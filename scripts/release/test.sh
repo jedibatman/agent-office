@@ -1246,20 +1246,25 @@ workflow_tests_run_every_suite() {
     # notices check, which the release job runs.
     awk '/^## Tests/ { on = 1; next } on && /^## / { exit } on && /^\| `/' "$root/docs/development.md" |
         sed 's/^| `\([^`]*\)`.*/\1/' | grep -v 'notices.sh' > "$work/suites"
-    [ "$(wc -l < "$work/suites")" -ge 9 ] || { echo "can't read the Tests table"; return 1; }
+    [ "$(wc -l < "$work/suites")" -ge 11 ] || { echo "can't read the Tests table"; return 1; }
     # Whole lines, so a suite can't be commented out or have its failure
-    # hidden (`|| true`). cargo test adds a flag.
+    # hidden (`|| true`). cargo test and clippy add a flag.
     while IFS= read -r suite; do
         case "$suite" in
             'cargo test') suite='cargo test --locked' ;;
+            'cargo clippy --all-targets -- -D warnings') suite='cargo clippy --all-targets --locked -- -D warnings' ;;
         esac
         grep -F -x -q -- "        run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
+        # It runs even after an earlier check failed.
+        grep -F -x -B1 -- "        run: $suite" "$test_wf" | grep -F -x -q '        if: ${{ !cancelled() }}' ||
+            { echo "a failure before it skips: $suite"; return 1; }
     done < "$work/suites"
     # One Mac for all of it: GitHub often finds none for one of several.
     [ "$(grep -c 'runs-on:' "$test_wf")" -eq 1 ] || { echo "more than one job"; return 1; }
     ! grep -q 'matrix' "$test_wf" || { echo "the job is split"; return 1; }
-    # No job or step is skipped, and none may fail quietly.
-    ! grep -q -E 'continue-on-error|^ +(- )?if:' "$test_wf" || { echo "a job or step can be skipped"; return 1; }
+    # No other condition can skip a job or step, and none may fail quietly.
+    ! grep -F -x -v '        if: ${{ !cancelled() }}' "$test_wf" | grep -q -E 'continue-on-error|^ +(- )?if:' ||
+        { echo "a job or step can be skipped"; return 1; }
 }
 
 # A floating `stable` gave GitHub a newer rustfmt and clippy than the ones
