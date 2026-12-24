@@ -285,7 +285,7 @@ describe('starting a new version from your answer', () => {
     expect(draft.staged.verdicts).toEqual({ 'd:sl': 'change' })
     expect(draft.staged.notes).toEqual({ 'd:sl': 'Warmer' })
     expect(draft.staged.drafts).toEqual({})
-    expect(draft.earlierEdits).toEqual({ 'd:pr': 'My edit' })
+    expect(draft.earlierEdits).toEqual({ 'd:pr': [{ version: 1, text: 'My edit' }] })
     // The same agent text: the edit carries as staged work.
     const same = prefill('draft', r1, { version: 1, data: drafts }, r1, 2)!
     expect(same.staged.drafts).toEqual({ 'd:pr': { text: 'My edit', base: 'Agent v1' } })

@@ -182,7 +182,7 @@ describe('carry-over', () => {
     const out = carryOver(s, d2, 2)
     expect(out.staged.drafts).toEqual({})
     expect(out.staged.verdicts).toEqual({})
-    expect(out.earlierEdits).toEqual({ 'd:pr': 'My edit' })
+    expect(out.earlierEdits).toEqual({ 'd:pr': [{ version: 1, text: 'My edit' }] })
     // A draft that is gone takes its edit with it.
     expect(carryOver(s, draftData({ drafts: [] }), 2).earlierEdits).toEqual({})
   })
