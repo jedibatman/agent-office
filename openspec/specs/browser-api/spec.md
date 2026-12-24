@@ -26,7 +26,7 @@ Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind t
 - **THEN** it gets 413 `too_large` and nothing is stored
 
 ### Requirement: Page List With Waiting on You
-`GET /api/pages` SHALL return `{boot, seq, pages, waiting, sessions}`: M1's snapshot (position and page summaries), the ids from M1's Waiting on You query, and `sessions`, an object keyed by session id holding the owner status (`label`, `turn`, `last_hook_ms`, `run_open`, `open_label`) of every session that owns a listed page, all read in one store call. No session's folder, records folder or host reference SHALL be in the reply.
+`GET /api/pages` SHALL return `{boot, seq, pages, waiting, sessions}`: M1's snapshot (position and page summaries), the ids from M1's Waiting on You query, and `sessions`, an object keyed by session id holding the owner status (`label`, `turn`, `last_hook_ms`, `run_open`, `open_label`, `not_listening_since_ms`) of every session that owns a listed page, all but `not_listening_since_ms` read in one store call. No session's folder, records folder or host reference SHALL be in the reply.
 
 #### Scenario: List and waiting together (`api_pages_lists_summaries_and_waiting_in_one_read`)
 - **WHEN** two question pages exist, one answered by a person and one not, plus a work page
@@ -137,11 +137,11 @@ Loopback TCP SHALL serve `GET /api/settings`, returning `{unattended: {on, on_ms
 - **THEN** the reply has `unattended: {requested: true, setting_on: true, run: {id, started_ms, stopped: false}}`, and after a Stop on any of the session's pages, `stopped: true` until the run closes
 
 ### Requirement: Page Owner Status
-`GET /api/pages/{id}` SHALL also return `owner`: the owner status of the page's session as in `GET /api/pages`, read in the same store call as the page. No folder, records folder, host reference or session link SHALL be in the reply.
+`GET /api/pages/{id}` SHALL also return `owner`: the owner status of the page's session as in `GET /api/pages`, read in the same store call as the page except for `not_listening_since_ms`. No folder, records folder, host reference or session link SHALL be in the reply.
 
 #### Scenario: Owner on the page (`api_page_includes_owner`)
 - **WHEN** a page whose session is busy, with folder `/u/repos/alpha`, is read
-- **THEN** `owner` is `{label: "alpha", turn: "busy", last_hook_ms, run_open: false, open_label: null}` and the reply doesn't contain the folder
+- **THEN** `owner` is `{label: "alpha", turn: "busy", last_hook_ms, run_open: false, open_label: null, not_listening_since_ms}` and the reply doesn't contain the folder
 
 #### Scenario: Label without the reference (`api_owner_status_has_label_and_no_reference`)
 - **WHEN** a page's session has the host reference `local_0f1e2d3c`, and the page, the page list and the page's preview are read
@@ -167,7 +167,7 @@ Loopback TCP SHALL serve `GET /api/settings`, returning `{unattended: {on, on_ms
 - **THEN** it gets 401, 403 and 403, and the page is not pinned
 
 ### Requirement: Page Previews Route
-`POST /api/page-previews` with `{ids}` (1 to 50 valid page ids, no other field; a repeated id is answered once, at its first position) SHALL return `{boot, seq, pages, missing}` from one store read: for each listed page in the order asked, its page view plus `closed`, `pinned_ms`, `held`, `claimed`, `owner` and, for a report, `report_html` rendered as `GET /api/pages/{id}` renders it; `missing` SHALL list ids with no page.
+`POST /api/page-previews` with `{ids}` (1 to 50 valid page ids, no other field; a repeated id is answered once, at its first position) SHALL return `{boot, seq, pages, missing}`, all but `not_listening_since_ms` in each `owner` from one store read: for each listed page in the order asked, its page view plus `closed`, `pinned_ms`, `held`, `claimed`, `owner` and, for a report, `report_html` rendered as `GET /api/pages/{id}` renders it; `missing` SHALL list ids with no page.
 
 #### Scenario: Many in one reply (`api_page_previews_reads_many_in_one_reply`)
 - **WHEN** a paired browser asks for three pages, one of them twice, and one unknown id
@@ -327,3 +327,10 @@ A page that doesn't exist, or an image its kept versions don't use (another page
 #### Scenario: Gone with its version (`page_image_route_stops_when_the_version_is_pruned`)
 - **WHEN** the only version that used an image is pruned by a publish
 - **THEN** the route answers 404 `not_found` for it
+
+### Requirement: Owner Status Says Since When Nobody Listens
+Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews` SHALL carry `not_listening_since_ms`: null while at least one wait for the session is connected, else the time in milliseconds since when none has been. It SHALL be read after the reply's position. It is the raw time: the service applies no delay to it.
+
+#### Scenario: The three reads agree (`api_owner_reads_carry_not_listening_since`)
+- **WHEN** a session that owns a page has no wait, then one connects, then it disconnects, and the page list, the page and its preview are read each time
+- **THEN** all three carry the service's start time, then null, then one and the same time no earlier than the disconnect

@@ -262,6 +262,10 @@ pub struct OwnerStatus {
     /// The text of the control that opens the session in its agent host;
     /// `None` when the host has no way to open it.
     pub open_label: Option<String>,
+    /// Since when no wait for the session has been connected; `None` while
+    /// at least one is. Waits aren't stored, so the store always leaves it
+    /// `None` and the service fills it in after the store call.
+    pub not_listening_since_ms: Option<i64>,
 }
 
 /// A page as a preview shows it: the page view's fields without the

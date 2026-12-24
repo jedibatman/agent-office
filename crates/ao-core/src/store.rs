@@ -55,7 +55,7 @@ impl Store {
         self.open_label_rule = Some(rule);
     }
 
-    /// A receiver for every event committed from now on. Subscribe before
+    /// A receiver for every event sent from now on. Subscribe before
     /// reading a [`snapshot`](Self::snapshot) so nothing falls in between.
     pub fn subscribe(&self) -> broadcast::Receiver<Envelope> {
         self.bus.subscribe()
@@ -72,8 +72,11 @@ impl Store {
         &self.bus
     }
 
-    /// Every page plus the position it was read at. Events are sent only
-    /// from store calls, so none can land between the two reads.
+    /// Every page plus the position it was read at. An event that follows a
+    /// commit is sent only from a store call, so none can land between the
+    /// two reads. [`Event::ListeningChanged`] may, and does no harm: it
+    /// changes nothing stored, and whoever reports the connected waits
+    /// counts them after this position, so the change is in that count.
     pub fn snapshot(&self) -> Result<Snapshot, Error> {
         let pages = self.pages()?;
         let (boot, seq) = self.position();

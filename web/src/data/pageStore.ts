@@ -106,6 +106,7 @@ function names(slot: Slot, e: Event): boolean {
       return e.page === slot.id
     case 'session_changed':
     case 'run_changed':
+    case 'listening_changed':
       return slot.owner !== undefined && e.session === slot.owner
     default:
       return false

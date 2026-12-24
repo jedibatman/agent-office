@@ -1491,6 +1491,17 @@ fn quiet_sessions_give_a_reason_without_an_address() {
     );
 }
 
+/// The next event on `events` that isn't a `listening_changed`: a `wait`
+/// that connects sends one, wherever it falls among the others.
+fn next_but_listening(events: &mut common::Events) -> Value {
+    loop {
+        let event = events.next().data["event"].clone();
+        if event["type"] != "listening_changed" {
+            return event;
+        }
+    }
+}
+
 #[test]
 fn wait_ignores_session_and_pin_events() {
     let svc = Service::start();
@@ -1515,13 +1526,39 @@ fn wait_ignores_session_and_pin_events() {
     assert_eq!(pinned.status, 200, "{}", pinned.text());
     // Both events went out to every subscriber, `wait` included.
     assert_eq!(
-        events.next().data["event"],
+        next_but_listening(&mut events),
         json!({"type": "session_changed", "session": SESSION, "turn": "busy"})
     );
     assert_eq!(
-        events.next().data["event"],
+        next_but_listening(&mut events),
         json!({"type": "page_pinned", "page": "p1", "pinned": true})
     );
+    thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().unwrap().is_none(), "wait returned early");
+    assert!(waiting(&svc));
+    // Only a held answer ends it.
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+#[test]
+fn wait_ignores_listening_events() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let mut events = svc.events();
+    let mut child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    let listening = |session: &str| json!({"type": "listening_changed", "session": session});
+    assert_eq!(events.next().data["event"], listening(SESSION));
+    // A second wait for the session, and one for another session, connect
+    // and disconnect. Only the other session's send events.
+    let second = svc.events_for(SESSION);
+    let other = svc.events_for("session-b");
+    assert_eq!(events.next().data["event"], listening("session-b"));
+    drop(second);
+    drop(other);
+    assert_eq!(events.next().data["event"], listening("session-b"));
     thread::sleep(Duration::from_millis(500));
     assert!(child.try_wait().unwrap().is_none(), "wait returned early");
     assert!(waiting(&svc));
@@ -2709,7 +2746,7 @@ fn wait_ignores_reply_events() {
     let reply = reply_line(&svc, "p1", &message, "on it");
     // The event went out to every subscriber, `wait` included.
     assert_eq!(
-        events.next().data["event"],
+        next_but_listening(&mut events),
         json!({"type": "reply_added", "reply": reply["id"], "page": "p1",
                "thread": message, "session": SESSION})
     );

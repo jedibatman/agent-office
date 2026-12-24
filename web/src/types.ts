@@ -9,8 +9,8 @@ export type Turn = 'busy' | 'idle'
  * A page owner's session as the browser sees it: a label made from its
  * folder (never the folder itself), its turn with the service's stale-turn
  * rule applied when read, its last hook, whether it has an open unattended
- * run, and the words for the control that opens it (null when it can't be
- * opened).
+ * run, the words for the control that opens it (null when it can't be
+ * opened), and since when no wait is connected for it (null while one is).
  */
 export interface OwnerStatus {
   label: string
@@ -18,6 +18,7 @@ export interface OwnerStatus {
   last_hook_ms: number | null
   run_open: boolean
   open_label: string | null
+  not_listening_since_ms: number | null
 }
 
 /** One page in `GET /api/pages`. */
@@ -179,6 +180,7 @@ export type Event =
   | { type: 'run_changed'; session: string; run: string; open: boolean }
   | { type: 'setting_changed'; unattended: boolean }
   | { type: 'session_changed'; session: string; turn: Turn }
+  | { type: 'listening_changed'; session: string }
   | { type: 'page_pinned'; page: string; pinned: boolean }
   | { type: 'reply_added'; reply: string; page: string; thread: string; session: string }
   | { type: 'resync' }

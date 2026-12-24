@@ -70,8 +70,9 @@ function onClickCapture(e: MouseEvent): void {
 
 const tileEl = ref<HTMLElement>()
 const near = useNearScreen(tileEl)
+const undeliveredCount = computed(() => props.page.held + props.page.claimed)
 const undelivered = computed(() => {
-  const n = props.page.held + props.page.claimed
+  const n = undeliveredCount.value
   return n === 0 ? '' : `${n} ${n === 1 ? 'answer' : 'answers'} not yet delivered`
 })
 </script>
@@ -108,7 +109,7 @@ const undelivered = computed(() => {
         <span v-if="waiting" class="tag waiting">Waiting</span>
         <span v-else-if="page.closed" class="tag closed">Closed</span>
       </span>
-      <AgentDot v-if="owner" class="tile-agent" :owner="owner" bare />
+      <AgentDot v-if="owner" class="tile-agent" :owner="owner" :undelivered="undeliveredCount" :closed="page.closed" bare />
       <span v-else class="tile-agent"></span>
       <div class="tile-actions">
         <Tip v-if="openLabel" class="tile-open" :text="openLabel">

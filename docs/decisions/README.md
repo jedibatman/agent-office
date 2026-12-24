@@ -603,3 +603,19 @@ Comments and Asks on every page type: where they start, what they are on, how th
 | D22 | The Ask Pill |
 | D23 | What the Agent Is Told |
 | D24 | Comments Don't Touch the Form |
+
+### [`add-listening-display`](../../openspec/changes/archive/2026-12-23-add-listening-display/design.md)
+
+How a page and the lists show that nothing would tell a session about your answer, and when one is stuck.
+
+| Number | Decision |
+|---|---|
+| D1 | The Agent Icon Changes (Owner, 12/23/2026) |
+| D2 | Only an Idle Session Can Read Not Listening (Owner, 12/23/2026) |
+| D3 | The Service Gives a Time, the Browser Applies the Delay (Planning, 12/23/2026) |
+| D4 | Ten Seconds, Counted From the Later of Two Moments (Planning, 12/23/2026) |
+| D5 | After a Restart, the Time Starts at the Service's Start (Planning, 12/23/2026) |
+| D6 | An Event Outside a Commit, for This Alone (Planning, 12/23/2026) |
+| D7 | In Lists, a Closed Page Is Marked Only When an Answer Is Stuck (Owner, 12/23/2026) |
+| D8 | One Component Draws the Mark (Planning, 12/23/2026) |
+| D9 | A Yellow Warning Marks a Stuck Answer (Owner, 12/23/2026) |

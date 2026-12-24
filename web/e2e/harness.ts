@@ -198,6 +198,38 @@ export function socket(svc: Service, method: string, path: string, body?: unknow
 }
 
 /**
+ * Connects a wait for `session` (`SESSION` unless given) over the socket, as
+ * `agent-office wait` does, and returns a function that ends it. The service
+ * counts a wait before it answers the request, so it is connected once this
+ * resolves; its own stream never carries the event for that. The service may
+ * take up to 15 s to notice that it ended.
+ */
+export function listen(svc: Service, session = SESSION): Promise<() => void> {
+  const token = readFileSync(join(svc.home, 'socket-token'), 'utf8').trim()
+  return new Promise((done, fail) => {
+    const req = request(
+      {
+        socketPath: join(svc.home, 'agent-office.sock'),
+        path: `/events?session=${encodeURIComponent(session)}`,
+        headers: { Host: 'localhost', 'X-Agent-Office-Token': token },
+      },
+      (res) => {
+        // The stream breaks off when the service stops first.
+        res.on('error', () => {})
+        res.resume()
+        if (res.statusCode === 200) done(() => req.destroy())
+        else {
+          req.destroy()
+          fail(new Error(`listening for ${session} failed: ${res.statusCode}`))
+        }
+      },
+    )
+    req.on('error', fail)
+    req.end()
+  })
+}
+
+/**
  * Keeps the store busy for `ms` (debug build, `startService({ hooks: true })`).
  * Store calls run in order, so every call sent after this waits for it.
  */

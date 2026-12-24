@@ -5,6 +5,7 @@ import {
   cli,
   failOpening,
   hook,
+  listen,
   opened,
   pair,
   patchState,
@@ -244,6 +245,7 @@ test('card_shows_row_fields_and_undelivered_line', async ({ page }) => {
   await agentMessage('ask', version, 'First')
   await agentMessage('ask', version, 'Second')
   await publish(svc, 'plain', 'checks', 'Plain Checks')
+  await listen(svc)
   await startInCards(page)
   await page.clock.install()
   await pair(page, svc)
@@ -1271,6 +1273,8 @@ test('card_opens_the_session', async ({ page }) => {
   await deskReports()
   await publish(svc, 'term', 'checks', 'From a Terminal')
   await publish(svc, 'desk', 'checks', 'From the Desktop', {}, undefined, DESK)
+  await listen(svc)
+  await listen(svc, DESK)
   await startInCards(page)
   await pair(page, svc)
   const tile = tileOf(page, 'From the Desktop')

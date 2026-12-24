@@ -18,7 +18,7 @@ const preview: Preview = {
   created_ms: 1,
   updated_ms: 1,
   closed: false,
-  owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
+  owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null, not_listening_since_ms: null },
   pinned_ms: null,
   held: 0,
   claimed: 0,

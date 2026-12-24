@@ -691,6 +691,7 @@ fn session_label_falls_back_and_is_cut() {
             last_hook_ms: None,
             run_open: false,
             open_label: None,
+            not_listening_since_ms: None,
         }
     );
     assert_eq!(session_label("", &unknown, None), "unknown-");
@@ -741,6 +742,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     last_hook_ms: Some(a_hook),
                     run_open: true,
                     open_label: None,
+                    not_listening_since_ms: None,
                 }
             ),
             (
@@ -751,6 +753,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     last_hook_ms: Some(b_hook),
                     run_open: false,
                     open_label: None,
+                    not_listening_since_ms: None,
                 }
             ),
         ])
@@ -767,7 +770,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
     assert_eq!(
         wire,
         json!({"label": "project", "turn": "idle", "last_hook_ms": a_hook, "run_open": true,
-               "open_label": null})
+               "open_label": null, "not_listening_since_ms": null})
     );
 }
 

@@ -556,6 +556,8 @@ fn names_session(event: &Event) -> Option<&SessionId> {
         | Event::PagePinned { .. }
         | Event::ReplyAdded { .. }
         | Event::UpdateChanged
+        // A wait says nothing about whether a run may start.
+        | Event::ListeningChanged { .. }
         | Event::Resync => None,
     }
 }
@@ -1370,6 +1372,17 @@ mod tests {
 
     fn id() -> AnswerId {
         AnswerId(ulid::Ulid::generate())
+    }
+
+    /// A wait that connects or ends neither makes a candidate nor has a
+    /// session that is held back checked again.
+    #[test]
+    fn listening_event_wakes_no_run_check() {
+        let event = Event::ListeningChanged {
+            session: SessionId("s1".into()),
+        };
+        assert!(!wakes(&event));
+        assert_eq!(names_session(&event), None);
     }
 
     /// A pass already under way when shutdown begins opens no run.

@@ -14,7 +14,7 @@ import { type PinAct, useListedPage } from './listedPage'
 // One page in a list table, one line high (stacked in a narrow window,
 // fix-narrow-nav D7), a cell per column (add-visual-identity D6): the type as
 // a named icon, the title (cut short on screen, whole for assistive
-// technology), owner, Waiting or Closed, the agent as a named dot, age, a
+// technology), owner, Waiting or Closed, the agent as a named mark, age, a
 // button that opens the owner's session (its cell is empty where there is none
 // to open), a Pin toggle whose pressed state says pinned, and Delete. Each
 // icon cell is its tooltip's anchor, so the whole cell answers the pointer and
@@ -109,7 +109,7 @@ function onFocusOut(e: FocusEvent): void {
       <span v-if="waiting" class="tag waiting">Waiting</span>
       <span v-else-if="page.closed" class="tag closed">Closed</span>
     </span>
-    <AgentDot v-if="owner" role="cell" class="row-agent" :owner="owner" bare />
+    <AgentDot v-if="owner" role="cell" class="row-agent" :owner="owner" :undelivered="page.held + page.claimed" :closed="page.closed" bare />
     <span v-else role="cell" class="row-agent"></span>
     <span role="cell" class="row-age">{{ age }}</span>
     <Tip v-if="openLabel" role="cell" class="row-open" :text="openLabel">

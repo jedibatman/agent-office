@@ -38,6 +38,8 @@ const summaryName = computed(() => {
 const state = computed(() => questionState(props.page.state))
 const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
+/** How many of the page's answers its session hasn't received yet: Held and Claimed. */
+const undelivered = computed(() => props.page.answers.filter((a) => a.status === 'held' || a.status === 'claimed').length)
 /** Why the last press opened nothing. */
 const problem = ref('')
 const {
@@ -61,7 +63,7 @@ const {
       <button type="button" class="message" @click="emit('message')"><Icon name="message" />Message</button>
       <button type="button" class="delete" @click="emit('delete')"><Icon name="delete" />Delete</button>
     </div>
-    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}<template v-if="openLabel !== null"> · <button
+    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" :undelivered="undelivered" /> · changed {{ age }}<template v-if="openLabel !== null"> · <button
       type="button"
       class="open-session"
       :aria-disabled="withdrawn ? 'true' : undefined"

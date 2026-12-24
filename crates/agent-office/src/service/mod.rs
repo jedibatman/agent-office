@@ -347,7 +347,7 @@ async fn serve(
     let state = agent_api::AppState {
         store,
         bus,
-        waiters: waiters::Waiters::default(),
+        waiters: waiters::Waiters::new(now_ms()),
         runner: runner.clone(),
         host,
         dialog: dialog::dialog_program_from_env(),

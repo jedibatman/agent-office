@@ -4,8 +4,8 @@ name: Agent Office
 description: >-
   Blueprint: a calm, drafting-table look for a local tool where coding agents
   put decisions in front of you as pages. Cool blue-grey surfaces, indigo for
-  action, amber for anything waiting on you, a deep navy top bar. Light and
-  dark follow the system setting.
+  action, amber for anything waiting on you or an answer that is stuck, a deep
+  navy top bar. Light and dark follow the system setting.
 colors:
   primary: "{colors.light.primary}"
   light:
@@ -27,6 +27,8 @@ colors:
     on-danger: "#FFFFFF"
     highlight: "#FFE08A"
     caution: "#725F00"
+    alert: "#FBBE4E"
+    on-alert: "#0D1626"
     diff-added: "#FBFFFB"
     diff-removed: "#FFFEFE"
     bar: "#16204A"
@@ -61,6 +63,8 @@ colors:
     on-danger: "#0B111E"
     highlight: "#4A3800"
     caution: "#F0E68C"
+    alert: "#FBBE4E"
+    on-alert: "#0D1626"
     diff-added: "#122C21"
     diff-removed: "#3A1820"
     bar: "#070B14"
@@ -338,6 +342,14 @@ components:
     backgroundColor: "{colors.dark.working}"
     size: 8px
     rounded: "{rounded.full}"
+  agent-warning:
+    backgroundColor: "{colors.light.alert}"
+    textColor: "{colors.light.on-alert}"
+    size: 12px
+  agent-warning-dark:
+    backgroundColor: "{colors.dark.alert}"
+    textColor: "{colors.dark.on-alert}"
+    size: 12px
   tooltip:
     backgroundColor: "{colors.light.ink}"
     textColor: "{colors.light.surface}"
@@ -504,7 +516,7 @@ Agent-office is a desk where coding agents leave pages for one person: options t
 Blueprint is meant to feel like a drafting table: precise, quiet and well lit. It is a working tool, not a showcase.
 
 - **Calm by default.** Cool blue-grey surfaces and one indigo accent. Nothing moves or flashes on its own, with one exception the owner chose: the Cards layout keeps its grid current while the pointer rests on it, so its tiles slide to their new places instead of jumping (see Motion).
-- **Waiting is the loudest thing.** Amber is reserved for work that needs the person: the Waiting pill, the edge of a waiting row, the count in the top bar.
+- **Waiting is the loudest thing.** Amber is reserved for work that needs the person: the Waiting pill, the edge of a waiting row, the count in the top bar. Its yellow also marks an answer that is stuck because its session isn't listening, which needs the person too.
 - **Definition over decoration.** Firm lines, striped rows and real contrast do the work that shadows and gradients do elsewhere.
 - **Dense but readable.** A laptop screen should show a full list without scrolling much; every field sits in a fixed column so the eye can run down it.
 - **The person drives.** Nothing an agent does opens a dialog, moves focus (beyond putting back focus a change dropped), scrolls or changes the route. Cards, dialogs and the finder open only from the person's own pointer, key or click.
@@ -536,6 +548,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 - **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
 - **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights. Text under a comment highlight draws in `ink`, code included, since the code colours aren't checked on it.
 - **Caution (`caution`):** a dark olive-gold in light, a pale khaki in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
+- **Alert (`alert`), with On Alert (`on-alert`):** the warning on an agent's icon when an answer is stuck, and nothing else. A yellow triangle with a dark outline, the same in both modes: the outline sets it off on light grounds, the yellow on dark ones. In dark, `alert` is the same yellow as `waiting`, so there the triangle and its words tell them apart.
 
 **Top bar**
 
@@ -547,14 +560,14 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Diff tints (`diff-added`, `diff-removed`):** the grounds of added and removed rows in a diff view (add-code-blocks D12). Every code colour must stay readable on them, so in light they are barely off white; a changed row's real signal is its `+` or `-` mark and a 3 px edge in `working` or `danger`. In dark they are deep green and deep wine.
 
-**Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; amber still means waiting and danger still means an error everywhere else.
+**Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; everywhere else amber still means waiting on you or, on an agent's icon, an answer that is stuck, and danger still means an error.
 
 **Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code grounds, `surface`, `diff-added` and `diff-removed`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
 - At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`; `ink` and `muted` on `diff-added` and `diff-removed`.
-- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
+- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit; on `bg`, `surface`, `stripe` and `stripe-hover`, `on-alert` in light and `alert` in dark, whichever sets the warning off in that mode. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
 
@@ -600,7 +613,7 @@ The page list is a table laid out with CSS grid. In a window 48 rem or wider eve
 | Page | the rest (min 0) | Title link, one line, ellipsis |
 | Repo | 9 rem | Repo label, muted, ellipsis |
 | State | 5.75 rem | Waiting or Closed pill, or nothing |
-| Agent | 1.75 rem | Agent dot |
+| Agent | 1.75 rem | Agent mark: a dot or the unplugged icon |
 | Age | 4.5 rem | Changed age, right-aligned, tabular |
 | Open | 2 rem | Button that opens the page's session, or nothing |
 | Pin | 2 rem | Pin toggle |
@@ -614,7 +627,7 @@ Below 48 rem a row stacks, with every field kept, on the columns `1.5rem minmax(
 |---|---|
 | First | Type icon, title (up to two lines, then an ellipsis), age at the right |
 | Second | State pill at the right, under the age, beside the title |
-| Third | Agent dot, repo, then Open, Pin and Delete at the right |
+| Third | Agent mark, repo, then Open, Pin and Delete at the right |
 
 The type icon, the title's first line and the age sit level at the row's top.
 
@@ -626,9 +639,9 @@ The page list can also be drawn as **Cards**, picked with the Layout switch. Eac
 | Title | Up to two lines | Title link in `row-title`, ellipsis after the second line |
 | Undelivered | One `body-sm` line, always kept | "<n> answers not yet delivered" in `waiting`, only when there are any |
 | Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
-| Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent dot, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
+| Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent mark, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
 
-The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its mark at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
 
 ## Elevation & Depth
 
@@ -675,8 +688,8 @@ Short, plain words, the way a colleague would say them. Title Case for headings 
 
 - Column headings: Page, Repo, State, Agent, Age.
 - Pills: Waiting, Closed.
-- Agent states: Agent working, Running unattended, Agent idle.
-- Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (or "Idle · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
+- Agent states, where the mark stands alone: "Agent working", "Running unattended", "Agent idle", "Agent idle, not listening", "Agent not listening, answer not delivered". Beside the mark: "Working", "Running Unattended", "Idle", "Idle, not listening", "Not listening, answer not delivered". "Answer" covers messages and comments too.
+- Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (the other states' words take the same place, as in "Idle, not listening · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
 - Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
 - Layout switch: the group is "Layout", its buttons "List" and "Cards". The card grid's tiles use the row's words and the card line for undelivered answers.
 - Block pages: an optional input says "Optional" after its label; callouts lead with their tone's word, Note, Warning or Risk.
@@ -754,7 +767,7 @@ It sits inside the page body, in reading order with the other blocks: `surface`,
 
 ### Made-By Line
 
-The line under a page's title, in `muted`: "By <session label> · <agent dot and word> · changed <age>". When the page's session can be opened, a text button ends the line: the `open` icon and the label the service gives, today "Open in Claude". It adds no height to the line. Without a session to open, the line ends at the age.
+The line under a page's title, in `muted`: "By <session label> · <agent mark and words> · changed <age>". When the page's session can be opened, a text button ends the line: the `open` icon and the label the service gives, today "Open in Claude". It adds no height to the line. Without a session to open, the line ends at the age. The line says when the session isn't listening on any page, closed or not.
 
 A press that fails shows "Not opened (<code>)" beside the button in `danger`, as an alert, until the next press. Success shows nothing, since the app comes forward. The button is never disabled while it works, so it keeps focus; a second press meanwhile does nothing. When the page passes to a session that can't be opened, the button goes, but one that has focus stays, unavailable, until focus leaves it. The open buttons in rows and cards do the same.
 
@@ -773,7 +786,7 @@ The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) o
 - **Type cell:** the page-type icon as an image named "<Type> page".
 - **Title cell:** the title link in `row-title`.
 - **Repo and Age:** `muted`; age is tabular and right-aligned.
-- **Agent cell:** a dot named "Agent working", "Running unattended" or "Agent idle". The word lives in the name and the tooltip, not on screen.
+- **Agent cell:** the agent's mark, named by its state (see Voice & Content Strategy). The words live in the name and the tooltip, not on screen. The mark is a dot, or the unplugged icon once an idle session has had nothing listening for 10 seconds, with the warning on it while the page holds an answer not yet delivered. A closed page with nothing undelivered keeps the idle dot, named "Agent idle": it asks nothing, and marking every old page would bury the few that matter. The row's height and columns are the same with each mark.
 - **Open:** an icon button named "<label>: <title>", with the label as its tooltip, that opens the page's session. With no session to open the cell is empty and holds nothing to focus, so Pin and Delete stay put. A failure shows in the row's problem line, which it shares with Pin. In a stacked row that line sits under the title, which keeps its width, and wraps.
 - **Pin:** one toggle button, `aria-pressed`, always named "Pin <title>". Pressed, its icon fills with `primary`. There is no separate Pinned badge and no Unpin name.
 - **Delete:** an icon button named "Delete <title>" that opens a confirm dialog.
@@ -787,7 +800,7 @@ The Cards layout of the page list, on the grid described under Layout. Each sect
 - **Look:** `surface`, `lg` radius, a 1 px `line` edge, Elevation 1, `md` padding around the lines under the preview. A waiting tile has the 3 px `waiting` left edge. The pointer over a tile turns its edge `control`. A tile whose page is gone greys out as a gone row does.
 - **Preview:** the same live preview as the page card, drawn at 40% (a 48 rem canvas shown 19.2 rem wide) on `stripe`, clipped to the tile's width and 12 rem, with the card's bottom fade. It is inert and hidden from assistive technology. Only tiles on screen or within one screen of it draw their preview; the others show the preview skeleton until they come near. Every tile's data stays live either way.
 - **Title:** the title link, whole in its accessible name. Its click area stretches over the preview and the title, so a click on either opens the page. The lines below sit above that area and keep their own controls.
-- **Fields:** type icon, pill, agent dot, repo, age, Open, Pin and Delete are the row's, with the same names, tooltips and behaviour. Delete opens the same confirm. The agent dot's tooltip names its state.
+- **Fields:** type icon, pill, agent mark, repo, age, Open, Pin and Delete are the row's, with the same names, tooltips and behaviour. Delete opens the same confirm. The agent mark's tooltip names its state, and a closed tile leaves out not listening as a closed row does.
 - **Keyboard:** Tab goes title, Open (where there is one), Pin, Delete in each tile, tile after tile in reading order. There is no arrow-key navigation.
 - **No page card.** Resting on, focusing or clicking a tile opens no popover; the tile already shows what a glance needs.
 - **Holding still:** the grid applies changes as they arrive, under a still pointer too, and shows them with the moves under Motion. It holds still only while keyboard focus is inside it or a confirm opened from it is up; focus from a mouse click doesn't hold it. While held it behaves as the table does: changes wait, counted beside Show Now.
@@ -832,18 +845,18 @@ An option or a decisions page's ask can carry a mock-up: an agent's picture in u
 
 ### Icons
 
-Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers.
+Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers; 12 px for the warning on an agent's icon.
 
 - **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`, blocks `Blocks`.
 - **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, the live connection down `Unplug` (`reconnecting`), find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
-- **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
+- **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`, an idle session not listening `Unplug` (`not-listening`), an answer stuck because of that `TriangleAlert` (`undelivered`). `not-listening` shares its picture with `reconnecting` on purpose: each has its own place and words.
 - **Comments:** Comment `MessageSquarePlus` (`comment`) and Ask `MessageCircleQuestionMark` (`ask`), on an item and in the Comment control, a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 - **Mock-ups:** a mock-up in a preview `Image` (`mockup`).
 
-The working and idle agent marks are not icons: a filled `working` dot with a soft ring, and a hollow `control` ring.
+The working, unattended and idle agent marks are not icons but 8 px dots: a filled `working` dot with a soft ring, a filled `primary` dot, and a hollow `control` ring. Not listening is an icon: 16 px, in `ink`, centred where the dot was in rows and cards. Its warning is a 12 px triangle filled `alert` and drawn in `on-alert`, over the icon's bottom right corner and 4 px past its right and bottom edges. The warning takes no room, so the icon sits at the same point with and without it.
 
 An icon beside a word is hidden from assistive technology. An icon alone gets its meaning from the name of its control or cell, and shows a tooltip.
 
@@ -851,13 +864,13 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 
 A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name, or, on the comment icons, its verb; it never holds the only copy of anything.
 
-It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge.
+It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
 
 ### Page Card and Preview
 
 The page card gives the detail of one page without opening it.
 
-- **Content:** type icon and name, title, state (Waiting, Closed or Open), owner, agent state and last activity ("Working · last hook 2 min ago", or "Running unattended"), changed age, undelivered answers, whether it is pinned, and a live preview.
+- **Content:** type icon and name, title, state (Waiting, Closed or Open), owner, agent state and last activity ("Working · last hook 2 min ago", or "Running unattended"; not listening shows here for any page, closed or not), changed age, undelivered answers, whether it is pinned, and a live preview.
 - **Look:** `surface`, `lg` radius, Elevation 3, about 26 rem wide.
 - **Placement:** to the right of the row's title cell when there is room, else below; never over the row it describes. It is a popover (`role="dialog"`, named "<title>: details") in the top layer.
 - **Opens:** after 500 ms of pointer rest on a row (not on its Open, Pin or Delete), after 500 ms of keyboard focus on the title link, or at once, pinned open, on a click on the type, state or agent cell.
@@ -989,7 +1002,7 @@ The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, ligh
 ## Do's and Don'ts
 
 - Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css`, `highlight.css` or a component style.
-- Do keep amber for things that wait on the person; don't use it for decoration or warnings that need no action.
+- Do keep amber and yellow for things that wait on the person and for an answer that is stuck; don't use them for decoration or warnings that need no action.
 - Do give every icon-only control an accessible name and a tooltip; don't let a tooltip hold the only copy of information.
 - Do keep every row's fields in their fixed columns; don't let a badge's word width push the next field.
 - Do let every box span the column and keep the text inside it at `text-max`, with tables and code taking the rest; don't widen text past the laptop measure or narrow it below, and don't stop a box short of the column's edge.
@@ -1005,5 +1018,5 @@ The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, ligh
 - Do use series colours only for chart marks and their swatches; don't use them for text, borders or UI state.
 - Do draw block pages only from these tokens and components; agents choose no colours, sizes or styles, and a block page carries none.
 - Do keep callouts inside the page body; don't give one a banner's or toast's place, edge, shadow or dismiss button.
-- Do use `caution` only for the warning callout; don't use amber for it.
+- Do use `caution` only for the warning callout and `alert` only for the warning on an agent's icon; don't use amber for a callout.
 - Don't add a second accent colour, gradients or heavy shadows.

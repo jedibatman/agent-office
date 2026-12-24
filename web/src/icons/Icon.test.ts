@@ -60,6 +60,8 @@ describe('Icon', () => {
         'mockup',
         // fix-narrow-nav: the Reconnecting status in a narrow window.
         'reconnecting',
+        // add-listening-display: an idle session nothing listens for, and an answer stuck because of it.
+        'not-listening', 'undelivered',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {
@@ -74,6 +76,12 @@ describe('Icon', () => {
     for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report', 'blocks'] as const) {
       expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
     }
+  })
+
+  it('listening_icons_are_mapped', () => {
+    // add-listening-display's Global Constraints.
+    expect(ICONS['not-listening']).toBe(lucide.Unplug)
+    expect(ICONS.undelivered).toBe(lucide.TriangleAlert)
   })
 
   it('comment_icons_are_mapped', () => {
