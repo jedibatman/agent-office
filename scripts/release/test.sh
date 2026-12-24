@@ -1248,17 +1248,24 @@ workflow_tests_run_every_suite() {
         sed 's/^| `\([^`]*\)`.*/\1/' | grep -v 'notices.sh' > "$work/suites"
     [ "$(wc -l < "$work/suites")" -ge 9 ] || { echo "can't read the Tests table"; return 1; }
     # Whole lines, so a suite can't be commented out or have its failure
-    # hidden (`|| true`). cargo test and the browser tests add these flags.
+    # hidden (`|| true`). cargo test adds a flag.
     while IFS= read -r suite; do
         case "$suite" in
             'cargo test') suite='cargo test --locked' ;;
-            'pnpm --dir web e2e') suite='pnpm --dir web e2e --shard=${{ matrix.part }}/2' ;;
         esac
         grep -F -x -q -- "        run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
     done < "$work/suites"
-    grep -F -x -q '        part: [1, 2]' "$test_wf" || { echo "not every browser part"; return 1; }
+    # One Mac for all of it: GitHub often finds none for one of several.
+    [ "$(grep -c 'runs-on:' "$test_wf")" -eq 1 ] || { echo "more than one job"; return 1; }
+    ! grep -q 'matrix' "$test_wf" || { echo "the job is split"; return 1; }
     # No job or step is skipped, and none may fail quietly.
     ! grep -q -E 'continue-on-error|^ +(- )?if:' "$test_wf" || { echo "a job or step can be skipped"; return 1; }
+}
+
+# A floating `stable` gave GitHub a newer rustfmt and clippy than the ones
+# the code was checked with.
+rust_version_is_pinned() {
+    grep -E -x -q 'channel = "[0-9]+\.[0-9]+\.[0-9]+"' "$root/rust-toolchain.toml"
 }
 
 workflow_tests_hold_no_secret() {
@@ -1309,6 +1316,7 @@ for t in \
     workflow_tag_run_versions_the_tagged_commit \
     workflow_tests_gate_only_a_tag \
     workflow_tests_run_every_suite \
+    rust_version_is_pinned \
     workflow_tests_hold_no_secret \
     workflow_skips_docs_only_push \
     notices_list_every_shipped_package \

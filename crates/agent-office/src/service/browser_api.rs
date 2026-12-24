@@ -798,18 +798,26 @@ async fn open_session(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
     body: Result<Bytes, BytesRejection>,
-) -> Result<Json<Opened>, Response> {
-    let id = path_page_id(OPEN_SESSION, path).map_err(IntoResponse::into_response)?;
-    let OpenSessionBody {} =
-        parse_body(OPEN_SESSION, body).map_err(|e| e.on(&id).into_response())?;
+) -> Response {
+    let id = match path_page_id(OPEN_SESSION, path) {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    if let Err(e) = parse_body::<OpenSessionBody>(OPEN_SESSION, body) {
+        return e.on(&id).into_response();
+    }
     let page = id.clone();
     tokio::spawn(async move {
-        launch_session(&app, &page).await.map_err(|e| e.on(&page))?;
-        tracing::info!(route = OPEN_SESSION, page = page.as_str(), "session opened");
-        Ok(Json(Opened { opened: true }))
+        match launch_session(&app, &page).await {
+            Ok(()) => {
+                tracing::info!(route = OPEN_SESSION, page = page.as_str(), "session opened");
+                Json(Opened { opened: true }).into_response()
+            }
+            Err(e) => e.on(&page),
+        }
     })
     .await
-    .unwrap_or_else(|_| Err(OpenSessionError::OpenFailed.on(&id)))
+    .unwrap_or_else(|_| OpenSessionError::OpenFailed.on(&id))
 }
 
 async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionError> {

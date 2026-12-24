@@ -23,7 +23,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 
 ## Prerequisites
 
-- Rust, stable, with `clippy` and `rustfmt` ([`rust-toolchain.toml`](../rust-toolchain.toml) picks it).
+- Rust, with `clippy` and `rustfmt`. [`rust-toolchain.toml`](../rust-toolchain.toml) names one exact version, so the format and lint checks agree on every machine and on GitHub. rustup installs it on first use. To move to a newer one, change the version there and fix what the checks then report.
 - Node 24 and pnpm (the version is pinned in [`web/package.json`](../web/package.json)).
 - Xcode or its command line tools, with Swift 6, for `swift` and `codesign`.
 - macOS. The service, the notifier and the install are macOS only.

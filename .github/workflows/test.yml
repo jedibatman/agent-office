@@ -17,11 +17,11 @@ env:
   DO_NOT_TRACK: '1'
 
 jobs:
-  # Everything but the browser tests. One job, since GitHub sometimes finds
-  # no free Mac for one of several.
-  code:
+  # One job, one step after another: GitHub often finds no free Mac for one
+  # of several jobs and cancels it after 15 minutes.
+  suites:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,15 +47,6 @@ jobs:
 
       - name: Check the Rust format
         run: cargo fmt --check
-
-      - name: Lint the Rust code
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Test the Rust code
-        run: cargo test --locked
-
-      - name: Test the Mac app
-        run: swift test --package-path macos/notifier
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -85,50 +76,21 @@ jobs:
       - name: Check the design file
         run: pnpm --dir web design:lint
 
-  # Two parts at once, each on its own Mac. Within a part the tests run
-  # one at a time (web/playwright.config.ts).
-  browser:
-    runs-on: macos-15
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2]
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Lint the Rust code
+        run: cargo clippy --all-targets --locked -- -D warnings
 
-      - name: Install the Rust toolchain
-        run: rustup show active-toolchain || rustup toolchain install
+      - name: Test the Rust code
+        run: cargo test --locked
 
-      - name: Cache Rust builds
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Both parts build the same thing.
-          shared-key: browser
+      - name: Test the Mac app
+        run: swift test --package-path macos/notifier
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: web/package.json
-          cache: true
-          cache_dependency_path: web/pnpm-lock.yaml
-
-      - name: Install Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Build the UI and the service
-        run: |
-          pnpm --dir web install --frozen-lockfile
-          pnpm --dir web build
-          cargo build --locked
+      - name: Build the service
+        run: cargo build --locked
 
       - name: Install the test browser
         run: pnpm --dir web exec playwright install chromium
 
+      # One test at a time (web/playwright.config.ts).
       - name: Test in the browser
-        run: pnpm --dir web e2e --shard=${{ matrix.part }}/2
+        run: pnpm --dir web e2e
