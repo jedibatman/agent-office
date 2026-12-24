@@ -135,7 +135,7 @@ Passed over: the warning beside the icon (twice the width, two things to read) a
 - **A wake slower than 10 s shows the icon briefly.** The hands-on check measures real ones. The delay is one constant.
 - **A short blink back to the dot.** A start signal on an idle session moves `last_hook_ms` but sends no event unless the host reference changed. If something else makes a view read within the next 10 s, the icon turns to the dot until they are up. The session has just started, so it may be about to start its wait.
 - **A very long step looks like not listening.** A turn with no hook for 30 minutes reads idle, a rule older than this change. A session on one such step with no wait shows as not listening, with the warning if an answer is held, until its next hook.
-- **The warning before an unattended run.** On a page Unattended Reopen will answer, the warning shows until the run starts: about 5 s, or up to 5 minutes after the session's last run. The guide says to leave it if the session is closed. Hiding it there would be a new rule, for the owner to choose.
+- **The warning before an unattended run.** On a page Unattended Reopen will answer, the warning shows until the run starts: about 5 s, or up to 5 minutes after the session's last run. The guide says to leave it if the session is closed. A plain comment on a page still waiting on the owner starts no run, so there the warning stays until a Submit or an Ask; the guide says so too. Hiding it there would be a new rule, for the owner to choose.
 - **More reads.** Each answer handed over adds two events, and each makes the open views and the menu read again, as a turn change does.
 - **After a clear,** the old session id may still have a wait running, so its pages could read as listening until the next answer ends it. The hands-on check looks at this.
 - **A closed session may still be reached** by Unattended Reopen, though its pages say not listening. The guide says so.
@@ -167,6 +167,8 @@ On 12/23/2026, with `origin/main` `c4a57520` merged in. Rust at `ec4d36c9` (only
 - `sh scripts/docs/check-links.sh` and `openspec validate --all --strict`: pass
 - Screenshots of rows, cards, the page card and the header in light and dark, and the tooltips at 320 px, compared with the owner's sketch: they match
 
+Again at `1068daed`, with `origin/main` `df53d6be` (`add-comments-everywhere`) merged in: the same commands, all clean. `cargo test`: 994 passed, 3 ignored; `pnpm --dir web test`: 509 passed; `pnpm --dir web e2e`: 499 passed. Only a test and the guide changed after it
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -181,3 +183,4 @@ On 12/23/2026, with `origin/main` `c4a57520` merged in. Rust at `ec4d36c9` (only
 | Group 3 (12/23/2026, `6dd49c31`) | Fresh reviewer, T1 | None: "No further material findings" | 3 minor applied: what a reconnect skips, when the warning goes, and the event in the topology diagram |
 | Branch (12/23/2026, `f5de84a0`) | Four fresh reviewers, T2 | None from any: "No further material findings" | 6 minor applied, words only: the long step and the unattended run in the guide and Risks, the force of the Agent Indicator requirement, and three comments and a `DESIGN.md` line about where the mark sits |
 | Confirmation (12/23/2026, `cc8b4331`, archive included) | Fresh reviewer | 1: the guide said to do nothing before an unattended run, which is wrong while the session is still open | Guide and Risks corrected; 1 minor applied, the header's SHALL |
+| Merge of `main` (12/23/2026, `1068daed`) | Fresh reviewer | 2: `item_markers_cover_nothing_and_move_nothing` measured the header while the mark could change; the guide's advice for closed sessions was wrong for a plain comment | `item-comments.spec.ts` keeps a wait connected (with the test slowed past 10 s it failed before and passes after); the guide and Risks name the exception |
