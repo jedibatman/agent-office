@@ -1,5 +1,6 @@
 # Builds, signs, smoke-tests and publishes a release. A merge to main that
-# changes more than docs is a prerelease; a pushed vX.Y.Z tag is stable.
+# changes more than docs is a prerelease; a pushed vX.Y.Z tag is stable, and
+# is published only when every test in test.yml passes on it.
 # Then the `feed` job signs and uploads the update manifests that installed
 # builds read. The decisions (version checks, the "already published"
 # checks, publishing, pruning, the feed) live in scripts/release/, which
@@ -41,7 +42,19 @@ env:
   AGENT_OFFICE_REPO: jedibatman/agent-office
 
 jobs:
+  # Every test suite, on the tagged commit, with no secret in reach.
+  test:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  # The conditions here and on `feed` name a status function: GitHub's
+  # implied success() would skip both on every push to main, where `test` is
+  # skipped.
   release:
+    needs: test
+    if: ${{ !cancelled() && (needs.test.result == 'success' || (github.ref_type == 'branch' && needs.test.result == 'skipped')) }}
     runs-on: macos-15
     timeout-minutes: 30
     # The signing secrets live in this environment, which only main and v*
@@ -61,6 +74,14 @@ jobs:
           # from GH_TOKEN in the steps that need it.
           fetch-depth: 0
           persist-credentials: false
+
+      # A tag's checkout is on no branch. GitVersion would version it as a
+      # commit of its own once main has moved past it, so it goes on a local
+      # main. guard.sh still checks the tag against the version that gives,
+      # and the commit against origin/main.
+      - name: Put the tagged commit on main
+        if: github.ref_type == 'tag'
+        run: git checkout -B main
 
       - name: Install GitVersion
         uses: GitTools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
@@ -235,7 +256,7 @@ jobs:
   # repairs a failed upload. The only job given the update signing secret.
   feed:
     needs: release
-    if: needs.release.outputs.released == 'true'
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true' }}
     runs-on: macos-15
     timeout-minutes: 15
     environment: release

@@ -12,7 +12,9 @@
 # by hand) is on a branch other than main; a tag run (pushed or by hand) is
 # for a prerelease version; a tag's version differs from VERSION; a
 # tag's commit is not on origin/main; a main push's version is stable but the
-# commit carries no tag for it (a config drift, not a push to defer); a draft
+# commit carries no tag for it (a config drift, not a push to defer); a
+# prerelease that sorts below a stable tag comes from a commit the tag doesn't
+# contain; a draft
 # release v$VERSION is left over from a failed run; or v$VERSION (a release or
 # a bare tag) belongs to another commit. Exits 0 with publish=false when
 # there is nothing to do: a main push whose version is stable and tagged (the
@@ -98,6 +100,26 @@ tagged=$(git rev-list -n1 "v$VERSION" 2> /dev/null || true)
 if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
     echo "the tag v$VERSION already points at $tagged, not $GITHUB_SHA, though it has no release" >&2
     exit 1
+fi
+
+# A stable version sorts above every prerelease of its own or a lower number.
+# If one of those came from a commit this one doesn't contain, the Macs that
+# run it would "update" to older code.
+if [ "$GITHUB_REF_TYPE" = tag ]; then
+    # Its own line, so a git failure stops the run.
+    unmerged=$(git tag --list 'v*-pre.*' --no-merged "$GITHUB_SHA")
+    newer=
+    for tag in $unmerged; do
+        base=${tag#v}
+        base=${base%%-*}
+        if [ "$(printf '%s\n' "$base" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
+            newer="$newer $tag"
+        fi
+    done
+    if [ -n "$newer" ]; then
+        echo "prereleases below $VERSION are out from commits $GITHUB_REF_NAME doesn't contain:$newer" >&2
+        exit 1
+    fi
 fi
 
 decide true true "v$VERSION is new"

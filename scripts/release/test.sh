@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests for the release scripts (guard.sh, publish.sh, prune.sh, feed.sh,
-# notices.sh) and for the workflow's `paths` filter, notices check, packing
-# and feed job. A fake `gh`, `git`, `cargo`, `pnpm` and `minisign` on PATH
+# notices.sh) and for the workflow's `paths` filter, tag version, notices
+# check, packing and feed job, and the test workflow a tag waits for. A fake `gh`, `git`, `cargo`, `pnpm` and `minisign` on PATH
 # record their arguments (one `gh|arg|arg` line per call) and serve
 # fixtures; no network, no real repository, no real key. Run from anywhere:
 # `sh scripts/release/test.sh`.
@@ -124,7 +124,13 @@ printf '\n' >> "$FAKE_LOG"
 case "$1" in
     rev-list) [ -n "${FAKE_TAG_SHA:-}" ] && echo "$FAKE_TAG_SHA" ;;
     merge-base) [ "${FAKE_NOT_ANCESTOR:-no}" != yes ] ;;
-    tag) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
+    tag)
+        case " $* " in
+            *" --no-merged "*)
+                [ -z "${FAKE_TAG_LIST_FAILS:-}" ] || exit 1
+                printf '%s\n' ${FAKE_NEWER_TAGS:-} ;;
+            *) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
+        esac ;;
     *) : ;;
 esac
 FAKE
@@ -303,6 +309,44 @@ guard_reports_released_on_rerun() {
         FAKE_EXISTS=yes FAKE_TAG_SHA=bbbb2222
     [ "$rc" -ne 0 ] || return 1
     ! grep -q released "$work/gh_output" || return 1
+}
+
+guard_refuses_a_stable_tag_behind_its_prerelease() {
+    # 0.2.0 sorts above every 0.2.0-pre.N, so publishing it from a commit
+    # older than one of them would put older code on the Macs that run it.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.7 v0.2.0-pre.9"
+    [ "$rc" -ne 0 ] || return 1
+    logged 'git|tag|--list|v*-pre.*|--no-merged|aaaa1111' || return 1
+    grep -q 'v0.2.0-pre.7 v0.2.0-pre.9' "$work/run_out" || return 1
+    ! grep -q . "$work/gh_output" || return 1
+    # main counts toward the next patch, so what precedes a minor or major
+    # version has another number. Compared as numbers: 0.10.0 is above 0.9.1.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.10.0 VERSION=0.10.0 \
+        FAKE_NEWER_TAGS="v0.9.1-pre.10 v0.10.1-pre.1"
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'v0.9.1-pre.10' "$work/run_out" || return 1
+    ! grep -q 'v0.10.1-pre.1' "$work/run_out" || return 1
+    # A prerelease of a later version sorts above the tag, so it can stay.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.1-pre.1"
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
+    # If git can't list the tags, nothing is published.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_TAG_LIST_FAILS=yes
+    [ "$rc" -ne 0 ] || return 1
+    ! grep -q . "$work/gh_output" || return 1
+    # A re-run of a release already out still repairs the feed.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.9" FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -eq 0 ] || return 1
+    output_is released=true || return 1
+    # A prerelease isn't held to it.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.2.0-pre.8 \
+        FAKE_NEWER_TAGS="v0.2.0-pre.9"
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
 }
 
 workflow_runs_by_hand_only_from_main() {
@@ -691,6 +735,38 @@ workflow_tag_publishes_stable() {
     ! logged '|release|create' || return 1
 }
 
+workflow_stable_release_uses_written_notes() {
+    : > "$work/a.tar.gz"
+    : > "$work/a.tar.gz.sha256"
+    rm -rf "$work/notes"
+    mkdir "$work/notes"
+    echo 'What 0.2.0 brings.' > "$work/notes/0.2.0.md"
+    printf ' \n\n' > "$work/notes/0.3.0.md"
+    run publish.sh GITHUB_REF_TYPE=tag VERSION=0.2.0 TARBALL="$work/a.tar.gz" NOTES_DIR="$work/notes"
+    [ "$rc" -eq 0 ] || return 1
+    logged "|--notes-file|$work/notes/0.2.0.md" || return 1
+    logged '|--verify-tag' || return 1
+    ! logged '--generate-notes' || return 1
+    # A blank file or none falls back to GitHub's list, and says so.
+    for v in 0.3.0 0.4.0; do
+        run publish.sh GITHUB_REF_TYPE=tag VERSION=$v TARBALL="$work/a.tar.gz" NOTES_DIR="$work/notes"
+        [ "$rc" -eq 0 ] || return 1
+        logged '|--generate-notes' || return 1
+        ! logged '--notes-file' || return 1
+        grep -F -q "no notes in docs/releases/$v.md" "$work/run_out" || return 1
+    done
+    # The real folder, with the real notes of 0.1.0.
+    run publish.sh GITHUB_REF_TYPE=tag VERSION=0.1.0 TARBALL="$work/a.tar.gz"
+    [ "$rc" -eq 0 ] || return 1
+    logged '/docs/releases/0.1.0.md|--verify-tag' || return 1
+    # A prerelease never takes them, even if a file has its version.
+    echo 'x' > "$work/notes/0.2.1-pre.1.md"
+    run publish.sh GITHUB_REF_TYPE=branch VERSION=0.2.1-pre.1 TARBALL="$work/a.tar.gz" NOTES_DIR="$work/notes"
+    [ "$rc" -eq 0 ] || return 1
+    logged '|--generate-notes' || return 1
+    ! logged '--notes-file' || return 1
+}
+
 # --- notices -------------------------------------------------------------
 
 # notices_fixtures: writes a Cargo graph and a pnpm licence list under
@@ -1077,7 +1153,7 @@ workflow_feed_job_alone_holds_signing_secret() {
     job=$(job_of feed)
     [ -n "$job" ] || { echo "no feed job"; return 1; }
     for line in '    needs: release' \
-        "    if: needs.release.outputs.released == 'true'" \
+        "    if: \${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true' }}" \
         '    runs-on: macos-15' \
         '    environment: release' \
         '      group: update-feed' \
@@ -1133,6 +1209,73 @@ workflow_feed_job_pins_minisign() {
     [ "$(line_of '      - name: Install minisign')" -gt "$(line_of '  feed:')" ] || return 1
 }
 
+# --- the tag's version and the tests before a stable release --------------
+
+# GitVersion names a commit after the branch it is on, and a tag's checkout
+# is on none once main has moved past it.
+workflow_tag_run_versions_the_tagged_commit() {
+    step=$(step_of 'Put the tagged commit on main')
+    [ -n "$step" ] || { echo "no step puts the tagged commit on main"; return 1; }
+    echo "$step" | grep -F -x -q "        if: github.ref_type == 'tag'" || return 1
+    echo "$step" | grep -F -x -q '        run: git checkout -B main' || return 1
+    at=$(line_of '      - name: Put the tagged commit on main')
+    [ "$(line_of '      - name: Check out the repository')" -lt "$at" ] || return 1
+    [ "$at" -lt "$(line_of '      - name: Work out the version')" ] || return 1
+}
+
+# A tag builds only once the tests passed; a push to main skips them. Both
+# conditions name a status function, since GitHub's implied success() would
+# skip `release`, and `feed` after it, whenever `test` is skipped.
+workflow_tests_gate_only_a_tag() {
+    job=$(job_of test)
+    echo "$job" | grep -F -x -q "    if: github.ref_type == 'tag'" || { echo "test job's if"; return 1; }
+    echo "$job" | grep -F -x -q '    uses: ./.github/workflows/test.yml' || return 1
+    job=$(job_of release)
+    echo "$job" | grep -F -x -q '    needs: test' || { echo "release doesn't need test"; return 1; }
+    echo "$job" | grep -F -x -q "    if: \${{ !cancelled() && (needs.test.result == 'success' || (github.ref_type == 'branch' && needs.test.result == 'skipped')) }}" ||
+        { echo "release job's if"; return 1; }
+}
+
+test_wf=$root/.github/workflows/test.yml
+
+workflow_tests_run_every_suite() {
+    [ -f "$test_wf" ] || { echo "no test.yml"; return 1; }
+    grep -x -q '  workflow_call:' "$test_wf" || return 1
+    grep -x -q '  workflow_dispatch:' "$test_wf" || return 1
+    # Every command in the Tests table of docs/development.md, but the
+    # notices check, which the release job runs.
+    awk '/^## Tests/ { on = 1; next } on && /^## / { exit } on && /^\| `/' "$root/docs/development.md" |
+        sed 's/^| `\([^`]*\)`.*/\1/' | grep -v 'notices.sh' > "$work/suites"
+    [ "$(wc -l < "$work/suites")" -ge 9 ] || { echo "can't read the Tests table"; return 1; }
+    # Whole lines, so a suite can't be commented out or have its failure
+    # hidden (`|| true`). cargo test and the browser tests add these flags.
+    while IFS= read -r suite; do
+        case "$suite" in
+            'cargo test') suite='cargo test --locked' ;;
+            'pnpm --dir web e2e') suite='pnpm --dir web e2e --shard=${{ matrix.part }}/2' ;;
+        esac
+        grep -F -x -q -- "        run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
+    done < "$work/suites"
+    grep -F -x -q '        part: [1, 2]' "$test_wf" || { echo "not every browser part"; return 1; }
+    # No job or step is skipped, and none may fail quietly.
+    ! grep -q -E 'continue-on-error|^ +(- )?if:' "$test_wf" || { echo "a job or step can be skipped"; return 1; }
+}
+
+workflow_tests_hold_no_secret() {
+    [ -f "$test_wf" ] || { echo "no test.yml"; return 1; }
+    ! grep -q -E 'secrets|environment:|github\.token|: write' "$test_wf" || return 1
+    [ "$(grep -c 'permissions:' "$test_wf")" -eq 1 ] || return 1
+    grep -A1 -x 'permissions:' "$test_wf" | grep -x -q '  contents: read' || return 1
+    ! job_of test | grep -q 'secrets' || return 1
+    # The actions are the ones release.yml uses, at the same commits.
+    grep -o 'uses: .*' "$test_wf" | sort -u > "$work/uses"
+    [ -s "$work/uses" ] || return 1
+    while IFS= read -r use; do
+        grep -F -q -- "$use" "$root/.github/workflows/release.yml" ||
+            { echo "not pinned as in release.yml: $use"; return 1; }
+    done < "$work/uses"
+}
+
 for t in \
     workflow_fails_on_tag_version_mismatch \
     workflow_skips_rerun_of_existing_release \
@@ -1144,6 +1287,7 @@ for t in \
     workflow_fails_on_unreleased_tag_elsewhere \
     guard_lets_a_new_version_through \
     guard_reports_released_on_rerun \
+    guard_refuses_a_stable_tag_behind_its_prerelease \
     workflow_runs_by_hand_only_from_main \
     workflow_keeps_newest_twenty_prereleases \
     prune_never_deletes_update_feed \
@@ -1161,6 +1305,11 @@ for t in \
     workflow_feed_job_pins_minisign \
     workflow_main_push_publishes_prerelease \
     workflow_tag_publishes_stable \
+    workflow_stable_release_uses_written_notes \
+    workflow_tag_run_versions_the_tagged_commit \
+    workflow_tests_gate_only_a_tag \
+    workflow_tests_run_every_suite \
+    workflow_tests_hold_no_secret \
     workflow_skips_docs_only_push \
     notices_list_every_shipped_package \
     notices_print_each_licence_text_once \

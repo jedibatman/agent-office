@@ -312,7 +312,7 @@ Then `/reload-plugins` or restart open sessions.
 Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change the certificate and the two `.req` files in `macos/signing/` together; `cargo test` checks that they match. Every installed build checks a new release against the requirements built into it, so after a certificate change each one refuses updates (`signature_mismatch`) until a release with the new certificate is installed on it by hand ([Upgrading by Hand](#upgrading-by-hand)).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
-- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.
+- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` runs every test suite on that commit ([`test.yml`](../.github/workflows/test.yml)) and, when all pass, publishes a stable release with exactly that number. The tag is the only way to make one. The version stays right if `main` moves on while the run waits, but hold merges all the same (step 5 below).
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`, or plain `0.0.0-dev` when git gives no commit.
 - **Pruning.** The workflow keeps the newest 20 prereleases, deleting older ones with their tags, and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
@@ -320,10 +320,34 @@ Releases are signed with a self-signed certificate. Its public half is committed
 
 To make a stable release:
 
-```bash
-git tag v0.1.0 origin/main
-git push origin v0.1.0
-```
+1. Write its notes in `docs/releases/<version>.md` and merge them. Use full `https://` links, since GitHub shows the text away from the repo. When that file is missing or blank on the tagged commit, the release gets GitHub's generated list of pull requests, which you can edit there afterwards.
+2. Pick the commit, and check that it carries the notes. Fetch first, or you may tag an older `main`:
+
+   ```bash
+   git fetch origin && git rev-parse origin/main && git show origin/main:docs/releases/0.1.0.md
+   ```
+
+3. Run the tests on GitHub, and fix what fails. A tag can't be moved, so find problems before it exists. The run's page names the commit it tested:
+
+   ```bash
+   gh workflow run test.yml --ref main
+   ```
+
+4. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over that. Then tag the tested commit by its full SHA, and push the tag:
+
+   ```bash
+   git fetch origin && git diff --name-only <sha> origin/main
+   git tag v0.1.0 <sha>
+   git push origin v0.1.0
+   ```
+
+5. Hold merges until the release is out. A merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
+
+**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
+
+**Rehearsing a tag run.** `gh workflow run release.yml --ref v<version>-pre.<n>`, on a prerelease's tag, runs the tests and works out the version as a stable tag's run does. Then the guard refuses it as a prerelease, so the run ends red and publishes nothing. Use it after changing either workflow.
+
+**Update channels.** A Mac on a prerelease installs a stable release like any other, unless a newer prerelease is out by then. If no channel was picked there, it follows stable releases once it is on one ([Modes and Channels](#modes-and-channels)).
 
 Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds `agent-office-<version>/Agent Office.app`, whose `agent-office` (with the web UI and the plugin inside) and the app itself are signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
