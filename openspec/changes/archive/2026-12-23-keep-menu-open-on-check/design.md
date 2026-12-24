@@ -213,3 +213,5 @@ Other items close the menu when you might want to see what they did: **Install <
 | Press the lamp, drag to Check Now, let go | The check ran and the menu closed (Risks) |
 
 Not tried: `local.agent-office.menu.show` itself, which the installed menu would have answered too (it calls the same `openMenu()` as the two rows above); VoiceOver; macOS before 27.
+
+**Hands-on check, 12/24/2026, on the installed 0.1.0-pre.1225 (macOS 27.2.1).** Click, Return, Space, and the menu opened by opening Agent Office: the menu stayed open each time, with "Checking…" and then the result in place, "Up To Date" and later "Install 0.1.0-pre.1240". VoiceOver reads "Check Now, Checked Just Now" once and "Up To Date, dimmed" on the next line. It doesn't speak the two announcements, although the app posts each once; that is left as a [Known Gap](../../../../docs/architecture/README.md#known-gaps).
