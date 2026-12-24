@@ -184,6 +184,8 @@ async function hover(page: Page, text: string): Promise<void> {
 
 /** Whether `quote`'s marker sits at the end of its last line box: within 4 px across, level with its top. */
 async function markerAtEnd(page: Page, quote: string, mark: Locator = marker(page, quote)): Promise<string> {
+  // A comment just posted may not be painted yet: say so, for the caller to ask again.
+  if (!(await highlighted(page)).includes(quote)) return `no painted range for ${quote}`
   const rects = await rangeRects(page, quote)
   const last = rects[rects.length - 1]
   const box = await mark.boundingBox()
@@ -1322,11 +1324,37 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
   // Out of view and unread, the reply is in the marker's name (D29).
   await expect(marker(page, 'hovered phrase')).toHaveAccessibleName('Comment: hovered phrase, Replied, new reply')
 
+  // Timed in the page, so a slow machine's round trips don't count: from the pointer's last
+  // move to the card's showing, and from its first move off the card to the card's going.
+  await page.evaluate(() => {
+    const times: { rest?: number; gone?: number } = {}
+    ;(window as unknown as { __aoCard: typeof times }).__aoCard = times
+    let moved = 0
+    let left: number | undefined
+    let shown = false
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        moved = performance.now()
+        if (e.target instanceof Element && e.target.closest('.thread-card')) left = undefined
+        else left ??= moved
+      },
+      true,
+    )
+    new MutationObserver(() => {
+      const now = document.querySelector('.thread-card[data-card="preview"]') !== null
+      if (now && !shown) times.rest ??= performance.now() - moved
+      if (!now && shown && left !== undefined) times.gone = performance.now() - left
+      shown = now
+    }).observe(document, { subtree: true, childList: true })
+  })
+  const cardTimes = () => page.evaluate(() => (window as unknown as { __aoCard: { rest?: number; gone?: number } }).__aoCard)
+
   await hover(page, 'hovered phrase')
   const card = previewCard(page)
-  // Not at once: after a rest.
-  expect(await card.count()).toBe(0)
   await expect(card).toBeVisible()
+  // Not at once: after a rest.
+  expect((await cardTimes()).rest).toBeGreaterThanOrEqual(290)
   expect(await card.getAttribute('role')).toBeNull()
   await expect(card.locator('.thread-card-quote')).toHaveText('On “hovered phrase”')
   await expect(card.locator('.thread-card-entry').first()).toContainText('About hovered phrase')
@@ -1347,12 +1375,10 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
   await expect(card).toBeVisible()
   // Gone 250 ms after the pointer leaves both.
   await page.mouse.move(2, 2, { steps: 2 })
-  const left = Date.now()
-  await page.waitForTimeout(100)
-  expect(await card.count()).toBe(1)
   await expect(card).toHaveCount(0)
-  expect(Date.now() - left).toBeGreaterThanOrEqual(240)
-  expect(Date.now() - left).toBeLessThan(1500)
+  const { gone } = await cardTimes()
+  expect(gone).toBeGreaterThanOrEqual(240)
+  expect(gone).toBeLessThan(1500)
   expect(await problems()).toEqual([])
 })
 

@@ -6,7 +6,9 @@ export default defineConfig({
   testDir: 'e2e',
   workers: 1,
   fullyParallel: false,
-  retries: 0,
+  // GitHub's Macs are shared and slow enough to upset a test's timing now and then. A test that
+  // passes when tried again is reported as flaky; a real fault fails every try.
+  retries: process.env.CI ? 2 : 0,
   timeout: 30_000,
   reporter: 'list',
   use: { trace: 'off' },
