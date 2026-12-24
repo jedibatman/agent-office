@@ -1003,11 +1003,53 @@ fieldset:disabled .choice {
   color: var(--ao-muted);
 }
 
+/* A draft with earlier edits: itself and the list of them, as two tabs. */
+.draft-tabs {
+  display: flex;
+  gap: var(--ao-spacing-lg);
+  margin: var(--ao-spacing-sm) 0;
+  border-bottom: 1px solid var(--ao-line);
+}
+
+.draft-tabs [role='tab'] {
+  margin-bottom: -1px;
+  padding-inline: 0;
+  border-color: transparent;
+  border-bottom-width: 3px;
+  border-radius: 0;
+  background: none;
+  color: var(--ao-muted);
+}
+
+.draft-tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--ao-primary);
+  color: var(--ao-ink);
+}
+
 .earlier-edit {
   margin: var(--ao-spacing-sm) 0;
   padding: var(--ao-spacing-sm) var(--ao-spacing-md);
   border: 1px dashed var(--ao-control);
   border-radius: var(--ao-rounded-md);
+}
+
+/* The version, then the edit's first line cut to the row: two edits can be to one version. */
+.earlier-edit > summary {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.earlier-start {
+  margin-left: var(--ao-spacing-sm);
+  color: var(--ao-muted);
+  font-weight: 400;
+}
+
+.earlier-edit > .draft-text {
+  margin-block: var(--ao-spacing-sm);
 }
 
 .work-group summary {

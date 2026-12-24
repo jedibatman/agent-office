@@ -1,6 +1,7 @@
 // The delete a person sends, shared by the page header, a list row and
 // Clear Closed Pages.
 
+import { clearEarlier } from '../answer/earlier'
 import { clearStaged } from '../answer/staged'
 import { ApiError, api } from '../api'
 import type { DeletedPage } from '../types'
@@ -11,12 +12,13 @@ export type DeleteOutcome = { ok: true; reply: DeletedPage } | { ok: false; code
 /**
  * Deletes page `id` with the Held count the person was shown: the service
  * refuses with `answers_pending` if it no longer matches. Done, the page's
- * staged work goes too.
+ * staged work and earlier edits go too.
  */
 export async function deletePage(id: string, heldShown: number): Promise<DeleteOutcome> {
   try {
     const reply = await api<DeletedPage>('DELETE', `/api/pages/${encodeURIComponent(id)}`, { held_shown: heldShown })
     clearStaged(id)
+    clearEarlier(id)
     return { ok: true, reply }
   } catch (e) {
     return { ok: false, code: e instanceof ApiError ? e.code : 'network' }

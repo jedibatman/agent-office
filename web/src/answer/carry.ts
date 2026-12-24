@@ -6,14 +6,15 @@
 import { carryBlocks } from '../blocks/carry'
 import { HEADER, PAGE } from '../pages/stage'
 import type { Ask, Draft, Question } from '../pages/shapes'
+import type { EarlierEdits } from './earlier'
 import { fingerprints, itemsOf } from './staged'
 import type { Marks, PageData, Staged } from './types'
 
 export interface Carried {
   staged: Staged
   marks: Marks
-  /** Draft key to your edit of an agent text that has since changed: offered back, never staged. */
-  earlierEdits: Record<string, string>
+  /** Your edits of agent texts that have since changed, with the version `s` was on: offered back, never staged. */
+  earlierEdits: EarlierEdits
 }
 
 /**
@@ -68,14 +69,14 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
   }
 
   const drafts: Staged['drafts'] = {}
-  const earlierEdits: Record<string, string> = {}
+  const earlierEdits: EarlierEdits = {}
   for (const [key, edit] of Object.entries(s.drafts)) {
     const draft = items.get(key) as Draft | undefined
     // Typed back to the text it started from: no edit at all.
     // A draft that is gone or no longer editable can't take the edit back.
     if (!draft || !draft.editable || !key.startsWith('d:') || edit.text === edit.base) continue
     if (draft.text === edit.base) drafts[key] = edit
-    else if (edit.text !== draft.text) earlierEdits[key] = edit.text
+    else if (edit.text !== draft.text) earlierEdits[key] = [{ version: s.version, text: edit.text }]
   }
 
   const staged: Staged = { version: toVersion, prints, values, other, notes, verdicts, drafts }
