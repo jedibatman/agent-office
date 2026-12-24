@@ -255,7 +255,7 @@ public enum MenuModel {
         let failure = checkFailure(state).map { "Couldn't check: \($0)" }
         var entries: [MenuEntry] = [.heading("updates", "Updates")]
         entries.append(.item(
-            MenuEntry.checkNowId, "Check Now", .checkNow, detail: checkBadge(updates, state: state, now: now),
+            MenuEntry.checkNowId, checkNowTitle, .checkNow, detail: checkBadge(updates, state: state, now: now),
             enabled: !installing))
 
         if let to = updates.installing?.to {
@@ -303,6 +303,8 @@ public enum MenuModel {
         if checkFailure(state) != nil { return "Check Failed" }
         return updates.lastCheckMs.map { "Checked \(RelativeTime.ago(ms: $0, now: now))" }
     }
+
+    public static let checkNowTitle = "Check Now"
 
     /// Check Now is made wide enough for these, so the menu keeps its width
     /// while they change (D7).

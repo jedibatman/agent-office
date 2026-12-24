@@ -739,6 +739,14 @@ final class MenuModelTests: XCTestCase {
         state = failed()
         state.menuClosed()
         XCTAssertNil(state.checkFailure)
+        // A check outlives the menu: still the only one, and its failure
+        // waits for the next opening.
+        state = Fixture.state()
+        state.began(.checkUpdates)
+        state.menuClosed()
+        XCTAssertFalse(state.accepts(.checkUpdates))
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertNotNil(state.checkFailure)
         // The header says what is wrong.
         for service in [ServiceState.notRunning, .starting, .restarting] {
             state = failed()

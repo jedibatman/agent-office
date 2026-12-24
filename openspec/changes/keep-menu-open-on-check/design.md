@@ -130,6 +130,7 @@ extension MenuModel {
     /// What VoiceOver says about a check started from the menu, for the state
     /// now; nil when there is nothing true to say (D8).
     public static func checkAnnouncement(_ state: MenuState) -> String?
+    public static let checkNowTitle: String
     /// The badges Check Now is made wide enough for.
     public static let checkBadgeSamples: [String]
 }

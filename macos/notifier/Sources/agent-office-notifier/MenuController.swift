@@ -61,7 +61,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuIsOpen = false
     /// `openMenu` will open the menu on the next turn of the run loop.
     private var openQueued = false
-    private lazy var checkNow = CheckNowItem(title: "Check Now", badges: MenuModel.checkBadgeSamples) { [weak self] in
+    private lazy var checkNow = CheckNowItem(title: MenuModel.checkNowTitle, badges: MenuModel.checkBadgeSamples) { [weak self] in
         self?.perform(.checkNow)
     }
 
