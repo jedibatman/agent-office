@@ -256,6 +256,10 @@ test('comment_highlights_show_their_states', async ({ page }) => {
   await expect(marker(page, 'replied phrase').locator('svg')).toBeVisible()
   expect((await highlighted(page)).sort()).toEqual(['held phrase', 'late phrase', 'pending phrase', 'replied phrase', 'taken phrase'])
 
+  // The focused marker opens its card over the text below: close it, so the drag starts on the text.
+  await marker(page, 'replied phrase').blur()
+  await expect(page.locator('.thread-card')).toHaveCount(0)
+
   // A comment the service has stored but the page hasn't read back stays painted (D23).
   let release!: () => void
   const gate = new Promise<void>((resolve) => (release = resolve))

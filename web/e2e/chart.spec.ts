@@ -585,6 +585,32 @@ test('chart_table_works_from_keyboard', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+/**
+ * How many pixels differ between two screenshots of one size. Chromium draws the start of a chart's line
+ * a little differently from paint to paint, a few dozen pixels; a highlight fills the words it covers.
+ */
+function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async (shots) => {
+      const pixels = async (shot: string) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (c) => c.charCodeAt(0))], { type: 'image/png' }))
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')
+        if (!canvas) throw new Error('no canvas')
+        canvas.drawImage(image, 0, 0)
+        return canvas.getImageData(0, 0, image.width, image.height).data
+      }
+      const [one, two] = [await pixels(shots[0]), await pixels(shots[1])]
+      if (one.length !== two.length) throw new Error('the screenshots differ in size')
+      let count = 0
+      for (let i = 0; i < one.length; i += 4) {
+        if (one[i] !== two[i] || one[i + 1] !== two[i + 1] || one[i + 2] !== two[i + 2]) count++
+      }
+      return count
+    },
+    [a.toString('base64'), b.toString('base64')] as const,
+  )
+}
+
 test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   const problems = await watchForScript(page)
   await publish(svc, 'across', 'report', 'Across Report', {
@@ -611,10 +637,7 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   // The quote is the report text on both sides (and the line breaks between blocks), never the chart's.
   await expect(form.locator('.comment-box-quote')).toHaveText(/^before the chart\.\s+Words$/)
   await form.getByRole('textbox', { name: 'Comment' }).fill('Across the chart.')
-  // Sent from the keyboard, with the pointer away from the report: while the pointer rests on the
-  // report (where Comment was pressed), Chromium's drawing of the chart's line varies from paint to
-  // paint (a few pixels of its first segment, up to 8 of 255), which the exact comparison below
-  // would count as the highlight's.
+  // Sent from the keyboard, with the pointer away from the report, so nothing on the chart is hovered.
   await page.mouse.move(5, 5)
   await form.getByRole('button', { name: 'Send', exact: true }).press('Enter')
   await expect(form).toHaveCount(0)
@@ -639,7 +662,7 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   const lit = await chart.screenshot({ animations: 'disabled' })
   // The chart is steady: a second shot with the highlight matches the first, so a difference
   // without it is the highlight's.
-  expect((await chart.screenshot({ animations: 'disabled' })).equals(lit)).toBe(true)
+  expect(await differingPixels(page, lit, await chart.screenshot({ animations: 'disabled' }))).toBeLessThan(100)
   const highlight = await page.evaluate(() => {
     const h = CSS.highlights.get('ao-comment')
     CSS.highlights.delete('ao-comment')
@@ -647,7 +670,7 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   })
   expect(highlight).toBeTruthy()
   const plain = await chart.screenshot({ animations: 'disabled' })
-  expect(lit.equals(plain)).toBe(true)
+  expect(await differingPixels(page, lit, plain)).toBeLessThan(100)
   // The text around it is painted: the same check sees a highlight there.
   const words = report(page).locator('p').first()
   const wordsPlain = await words.screenshot()
@@ -660,6 +683,6 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
     range.setEnd(p, 12)
     CSS.highlights.set('ao-comment', new Highlight(range))
   })
-  expect((await words.screenshot()).equals(wordsPlain)).toBe(false)
+  expect(await differingPixels(page, await words.screenshot(), wordsPlain)).toBeGreaterThan(300)
   expect(await problems()).toEqual([])
 })
