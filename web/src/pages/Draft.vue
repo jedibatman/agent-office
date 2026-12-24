@@ -160,7 +160,7 @@ async function openTab(d: Draft, tab: 'draft' | 'earlier', card: HTMLElement | n
 
 /** The arrow keys, Home and End move between the two tabs, opening the one they reach. */
 function tabKey(d: Draft, e: KeyboardEvent): void {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
   e.preventDefault()
   const tab = e.key === 'Home' || (e.key !== 'End' && lists(d)) ? 'draft' : 'earlier'
   void openTab(d, tab, cardOf(e.currentTarget as HTMLElement))

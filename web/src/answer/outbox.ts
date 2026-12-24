@@ -7,7 +7,6 @@
 import { type ComputedRef, type MaybeRefOrGetter, computed, reactive, toValue } from 'vue'
 import { ApiError, api } from '../api'
 import type { AnswerKind } from '../types'
-import type { EarlierEdits } from './earlier'
 
 /** `POST /api/pages/{id}/answers`. */
 export interface SubmitBody {
@@ -24,8 +23,6 @@ export interface OutItem {
   body: SubmitBody
   /** The page's `created_ms` when an answer was sent: its reply is for that page, not another under the same id. */
   pageCreated?: number
-  /** The earlier edits on offer when an answer was sent: they go once it is saved. */
-  earlier?: EarlierEdits
   /** `sending` on the first try; `waiting` once a try has failed and another is due; `failed` after a 4xx. */
   state: 'sending' | 'waiting' | 'failed'
   /** The refusal's code, when `failed`. */

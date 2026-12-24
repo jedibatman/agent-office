@@ -11,10 +11,14 @@ import {
   type EarlierEdits,
   clearEarlier,
   dropEarlier,
+  dropSent,
   keepEarlier,
   loadEarlier,
+  markSent,
   withEdits,
   withoutEdits,
+  withoutSent,
+  withSent,
 } from '../answer/earlier'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
@@ -335,10 +339,7 @@ watch(
       let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
       // Work that is just your answer, or a copy whose client id is listed (saved by a tab that
       // reloaded or closed before its reply), is nothing staged.
-      const landed = usedUp(p, restored)
-      // That answer was saved with no reply seen here, so it takes the earlier edits with it.
-      if (landed) clearEarlier(p.id)
-      if (restored.version === p.version && (unchangedOn(p, d, restored) || landed)) {
+      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, restored))) {
         clearStaged(p.id)
         restored = fresh(d, p.version, p.title, p.created_ms)
       }
@@ -365,12 +366,8 @@ watch(
       clearEarlier(p.id)
       return
     }
-    // Sent by this tab before a reload and saved since: no reply will come to take the earlier edits out.
-    // Looked at before the work moves on, which drops its client id.
-    const sent = staged.value.sending
-    if (sent !== undefined && usedUp(p, staged.value) && !following.has(sent) && othersSending.value === undefined) {
-      dropEdits(p, earlierEdits.value)
-    }
+    // A saved answer takes out the earlier edits it was sent with, whether or not its reply came.
+    dropSentEdits(p.id, answersOf(p).map((a) => a.client_id))
     if (staged.value.version !== p.version && restoring.value === undefined) {
       const from = staged.value
       const oldData =
@@ -446,6 +443,12 @@ function keepEdits(p: PageWithAnswers, added: EarlierEdits): void {
 function dropEdits(p: PageWithAnswers, gone: EarlierEdits): void {
   earlierEdits.value = withoutEdits(earlierEdits.value, gone)
   dropEarlier(p.id, p.created_ms, gone)
+}
+
+/** Takes out the earlier edits on the page shown that were on offer in the saved answers `clientIds`, here and in storage. */
+function dropSentEdits(pageId: string, clientIds: string[]): void {
+  earlierEdits.value = withoutSent(earlierEdits.value, clientIds)
+  dropSent(pageId, clientIds)
 }
 
 /** How long restored work waits for the read of the version it was sent on. */
@@ -727,7 +730,7 @@ function follow(item: OutItem): void {
  * when the reply comes deals with it.
  */
 async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
-  const { pageId, clientId, pageCreated, earlier = {} } = item
+  const { pageId, clientId, pageCreated } = item
   const { version, data: sent } = item.body
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
@@ -736,7 +739,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   // one lets go of its client id.
   if (!(reply instanceof ApiError)) {
     clearSent(pageId, clientId)
-    if (pageCreated !== undefined) dropEarlier(pageId, pageCreated, earlier)
+    dropSent(pageId, [clientId])
   } else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
@@ -780,7 +783,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
     standIn.value = { answer, pageId: p.id, created: p.created_ms }
     if (!holdsStandIn(p)) standIn.value = undefined
   }
-  earlierEdits.value = withoutEdits(earlierEdits.value, earlier)
+  earlierEdits.value = withoutSent(earlierEdits.value, [clientId])
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
   banner.value =
@@ -814,11 +817,13 @@ function submit(): void {
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
   editedDuringNote = false
+  // The earlier edits on offer now go once this answer is saved.
+  markSent(p.id, p.created_ms, earlierEdits.value, clientId)
+  earlierEdits.value = withSent(earlierEdits.value, earlierEdits.value, clientId)
   const item = {
     clientId,
     pageId: p.id,
     pageCreated: p.created_ms,
-    earlier: earlierEdits.value,
     body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload },
   }
   void send(item)

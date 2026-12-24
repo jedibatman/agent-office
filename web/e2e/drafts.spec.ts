@@ -553,6 +553,9 @@ for (const later of [false, true]) test(`reload_mid_send_clears_earlier_edits${l
   await submit(page).click()
   await expect.poll(() => saved).toBe(true)
   expect(await stored(page, 'mid')).toContain('kept *exactly*')
+  // The form is read-only until the reply: nothing is restored under it.
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+  await expect(card.getByRole('button', { name: /^Restore/ })).toBeDisabled()
   if (later) await rewrite('mid', 'Three.')
   await page.unroute(`${svc.origin}/api/pages/mid`)
   await page.reload()
@@ -561,6 +564,57 @@ for (const later of [false, true]) test(`reload_mid_send_clears_earlier_edits${l
   await expect(main(page).getByText('Checking your last answer…')).toHaveCount(0)
   await expect(card.getByRole('tab')).toHaveCount(0)
   expect(await stored(page, 'mid')).toBeNull()
+})
+
+test('reload_after_the_rewrite_clears_earlier_edits', async ({ page }) => {
+  // As above, but the tab has drawn the new version before it reloads.
+  const { card } = await setAside(page, 'seen', MINE)
+  await approve(card).check()
+  let saved = false
+  await page.route('**/api/pages/seen/answers', async (route) => {
+    await route.fetch()
+    saved = true
+  })
+  await submit(page).click()
+  await expect.poll(() => saved).toBe(true)
+  await rewrite('seen', 'Three.')
+  await expect(card.locator('.draft-text')).toHaveText('Three.')
+  await page.reload()
+  await expect(card.locator('.draft-text')).toHaveText('Three.')
+  await expect(card.getByRole('tab')).toHaveCount(0)
+  expect(await stored(page, 'seen')).toBeNull()
+})
+
+test('submit_in_another_tab_keeps_this_tabs_earlier_edits', async ({ page, context }) => {
+  await rewrite('tabs', 'One.')
+  await pair(page, svc, '/pages/tabs')
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/tabs`)
+  const [card, box] = [cardOf(page, 'The PR'), boxOf(page, 'The PR')]
+  await edit(card).click()
+  await box.fill(MINE)
+  await expect(cardOf(other, 'The PR').locator('.draft-text')).toHaveText('One.')
+  await rewrite('tabs', 'Two.')
+  await expect(tab(card, 'Earlier Edits (1)')).toBeVisible()
+  // The other tab never listed the edit, so its Submit doesn't take it.
+  await expect(cardOf(other, 'The PR').locator('.draft-text')).toHaveText('Two.')
+  await expect(cardOf(other, 'The PR').getByRole('tab')).toHaveCount(0)
+  await approve(cardOf(other, 'The PR')).check()
+  // This tab sees the send start and end in storage before it reads the page that lists the answer.
+  let release: () => void = () => {}
+  const gate = new Promise<void>((done) => (release = done))
+  await page.route(`${svc.origin}/api/pages/tabs`, async (route) => {
+    await gate
+    await route.continue()
+  })
+  await submit(other).click()
+  await expect(lockLine(other)).toBeVisible()
+  release()
+  await expect(lockLine(page)).toBeVisible()
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
+  await page.reload()
+  await expect(lockLine(page)).toBeVisible()
+  expect(await listed(card)).toEqual([['Your edit to version 1', MINE]])
 })
 
 test('earlier_edit_waits_for_a_draft_that_comes_back', async ({ page }) => {
@@ -641,6 +695,9 @@ test('earlier_edits_tab_from_the_keyboard', async ({ page }) => {
   await page.keyboard.press('Tab')
   await expect(card.getByRole('button', { name: 'Restore Your Edit to Version 1 of The PR' })).toBeFocused()
   await tab(card, 'Earlier Edits (1)').focus()
+  // With a modifier a key is the browser's, such as its Back.
+  await page.keyboard.press('Shift+ArrowLeft')
+  await expect(tab(card, 'Earlier Edits (1)')).toBeFocused()
   await page.keyboard.press('Home')
   await expect(tab(card, 'Draft')).toBeFocused()
   await expect(boxOf(page, 'The PR')).toHaveValue('Two.')

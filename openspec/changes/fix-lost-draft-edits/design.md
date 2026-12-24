@@ -29,7 +29,7 @@
 - **D5: storage is changed by adding and taking out edits, never by writing a view's whole list.** Two tabs on one page each hold their own list, so writing one whole would drop what the other set aside.
 - **D6: the verdict is on the Draft tab.** The picture the owner chose from still showed the verdict under the list. A new version leaves the open tab alone, so there you could approve a rewritten text you hadn't seen, which Changed Draft Text Is Never Approved Unseen rules out. The counter, Reset and the note go with it.
 - **D7: the list is newest version first, and each line has the edit's first words.** Two edits can be to one version, after a swap or a pre-fill, and only the words tell them apart.
-- **D8: a saved Submit takes out the edits that were on offer when you pressed it.** The outbox item carries them, so it works from any view and leaves alone what another tab set aside. The form is read-only while an answer is on its way, so the one edit that can be set aside meanwhile in this tab is the one you sent; it stays listed, as the pre-fill would list it anyway. After a reload mid-send the outbox item is gone: once the page lists the answer under the stored work's client id, all the earlier edits go. That is looked at before the work moves to a newer version, which drops its client id, and not in a tab that only shows another tab's send.
+- **D8: a Submit marks the edits on offer with its client id, and they go once that answer is saved.** The mark is on each edit, here and in the stored record. A page read that lists the answer, or its reply, takes out the edits marked with it. So it needs no knowledge of which tab sent, whether that tab reloaded, or which version it has drawn since, and an edit another tab set aside carries no mark and stays. The form is read-only while an answer is on its way, so the one edit that can be set aside meanwhile is the one you sent; it stays listed, as the pre-fill would list it anyway. Passed over: working out from the staged work and the outbox what a saved answer had on offer. The branch review found two orders of events that got it wrong.
 - **D9: the same text is kept once per draft.** A pre-fill offers the edit in your last answer again on every version, so without this it would pile up. An emptied box holds no text and is not kept.
 
 ## Interfaces
@@ -37,23 +37,27 @@
 `web/src/answer/earlier.ts`:
 
 ```ts
-export interface EarlierEdit { version: number; text: string }   // version: the one the edit was last on
+export interface EarlierEdit { version: number; text: string; sent?: string }   // version: the one the edit was last on; sent: D8
 export type EarlierEdits = Record<string, EarlierEdit[]>          // by draft key, newest version first
 export function withEdits(held: EarlierEdits, added: EarlierEdits): EarlierEdits      // D9
 export function withoutEdits(held: EarlierEdits, gone: EarlierEdits): EarlierEdits    // by key and text
+export function withSent(held: EarlierEdits, offered: EarlierEdits, clientId: string): EarlierEdits   // D8
+export function withoutSent(held: EarlierEdits, clientIds: string[]): EarlierEdits                   // D8
 export const earlierKey: (pageId: string) => string
 export function loadEarlier(pageId: string, created: number): EarlierEdits
 export function keepEarlier(pageId: string, created: number, added: EarlierEdits): void
 export function dropEarlier(pageId: string, created: number, gone: EarlierEdits): void
+export function markSent(pageId: string, created: number, offered: EarlierEdits, clientId: string): void
+export function dropSent(pageId: string, clientIds: string[]): void
 export function clearEarlier(pageId: string): void
 ```
 
-`Carried.earlierEdits` becomes `EarlierEdits`; `OutItem` gains `earlier?: EarlierEdits`; `Draft.vue` takes `earlierEdits?: EarlierEdits` and emits `restored: [key: string, edit: EarlierEdit, typed: string | undefined]`.
+A view of an older page never writes over the record of a newer one under the same id. `Carried.earlierEdits` becomes `EarlierEdits`; `Draft.vue` takes `earlierEdits?: EarlierEdits` and emits `restored: [key: string, edit: EarlierEdit, typed: string | undefined]`.
 
 ## Risks / Trade-offs
 
 - **Storage full or off:** earlier edits then last until a reload, as staged work does.
-- **Two tabs:** an edit set aside in one shows in the other after a reload, and one that a Submit took out in one stays listed in the other until then. After a reload mid-send, D8 clears edits another tab stored too; that tab still holds them until it reloads.
+- **Two tabs:** an edit set aside in one shows in the other after a reload, and one that a Submit took out in one stays listed in the other until then.
 - **A page closed while you type** still drops your unsent work and earlier edits, as today.
 
 ## Review Record
@@ -61,6 +65,7 @@ export function clearEarlier(pageId: string): void
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
 | Plan | Fresh reviewer over the plan commit | 4: a reload mid-send with a newer version kept the edits; the drop of edits whose draft a version lacks wasn't named; a rewritten text could be approved behind the list; focus wasn't specified | All four taken into the spec and design (D6, D8), with tests. Of the minor ones: first words on each line (D7), delete tests, two-tab risk, fixed drafts, attribution of D1, a roadmap row |
+| Branch 1 | Fresh reviewer (T1) over `f78a5ffd` | 3: a Submit in one tab took out another tab's edits; a reload after the new version was drawn kept edits a Submit had used; a late reply for a deleted page wiped the record of the new page under its id | All fixed by the marks (D8, rewritten) and by never writing over a newer page's record, each with a test that failed first. Of the minor ones: "last on" and Restore's wording in the docs, tab keys left alone with a modifier, a test that Restore is off on a read-only form |
 
 ## Validation Record
 
@@ -70,10 +75,10 @@ Run on 12/24/2026, on this branch over `main` at `2e0cb7f3`.
 |---|---|
 | Four new browser tests on the code before the fix (`df53d6be`) | All four failed, one per place in Context |
 | `pnpm --dir web typecheck` | No errors |
-| `pnpm --dir web test` | 517 passed |
+| `pnpm --dir web test` | 519 passed |
 | `pnpm --dir web build`, `cargo build` | Built |
-| `cargo test` | All passed |
-| `pnpm --dir web e2e`, as six shards side by side | 511 passed, 1 failed: `staged_choices_carry_over_and_changes_are_highlighted` found the edit's words twice, now that the closed line shows them. The test's check was narrowed, and all of `answer.spec.ts` then passed |
+| `cargo test`, before those fixes, which touch no Rust | All passed |
+| `pnpm --dir web e2e`, as eight shards side by side, after the branch review's fixes | 514 passed |
 | `swift test --package-path macos/notifier`, `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh` | All passed |
 | `pnpm --dir web design:lint` | No errors |
 | `sh scripts/docs/check-links.sh` | No broken links |

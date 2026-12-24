@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearEarlier, dropEarlier, earlierKey, keepEarlier, loadEarlier, withEdits, withoutEdits } from './earlier'
+import { clearEarlier, dropEarlier, dropSent, earlierKey, keepEarlier, loadEarlier, markSent, withEdits, withoutEdits, withoutSent, withSent } from './earlier'
 
 const edit = (version: number, text: string) => ({ version, text })
 
@@ -55,6 +55,34 @@ describe('earlier edits', () => {
     expect(loadEarlier('p1', 10)).toEqual({ 'd:pr': [edit(1, 'Second tab')] })
     dropEarlier('p1', 10, { 'd:pr': [edit(1, 'Second tab')] })
     expect(localStorage.getItem(earlierKey('p1'))).toBeNull()
+  })
+
+  it('a_saved_answer_takes_out_what_it_was_sent_with', () => {
+    const mine = { 'd:pr': [edit(1, 'Mine')] }
+    keepEarlier('p1', 10, mine)
+    keepEarlier('p1', 10, { 'd:pr': [edit(1, 'Another tab')] })
+    // Sent from a view that lists only one of them; one more is set aside while it is on its way.
+    markSent('p1', 10, mine, 'S1')
+    keepEarlier('p1', 10, { 'd:pr': [edit(2, 'Later')] })
+    dropSent('p1', ['S0'])
+    expect(loadEarlier('p1', 10)['d:pr']).toHaveLength(3)
+    dropSent('p1', ['S0', 'S1'])
+    expect(loadEarlier('p1', 10)['d:pr']!.map((e) => e.text)).toEqual(['Later', 'Another tab'])
+    // A second Submit, after the first was refused, is the one that counts.
+    const twice = withSent(withSent(mine, mine, 'S1'), mine, 'S2')
+    expect(withoutSent(twice, ['S1'])['d:pr']).toHaveLength(1)
+    expect(withoutSent(twice, ['S2'])).toEqual({})
+  })
+
+  it('an_older_page_leaves_a_newer_ones_record', () => {
+    // A view, or a late reply, of a page since deleted and published again under the id.
+    const kept = { 'd:pr': [edit(1, 'New page')] }
+    keepEarlier('p1', 20, kept)
+    dropSent('p1', ['S1'])
+    dropEarlier('p1', 10, kept)
+    markSent('p1', 10, kept, 'S1')
+    keepEarlier('p1', 10, { 'd:pr': [edit(1, 'Old page')] })
+    expect(loadEarlier('p1', 20)).toEqual(kept)
   })
 
   it('unreadable_record_loads_nothing', () => {

@@ -20,7 +20,7 @@ An edit of yours that a new version sets aside, because the agent's text changed
 - **THEN** the edit is listed again
 
 ### Requirement: How Long Earlier Edits Last
-Earlier edits SHALL be kept in local storage under `ao:earlier:<page id>` with the page's creation time, and loaded only when it matches. A saved Submit SHALL remove those that were on offer when it was pressed; one set aside while that answer was on its way SHALL stay. All SHALL be removed when the page is closed or gone. Change Answer SHALL remove none.
+Earlier edits SHALL be kept in local storage under `ao:earlier:<page id>` with the page's creation time, and loaded only when it matches. A saved Submit SHALL remove those that were on offer when it was pressed; one set aside while that answer was on its way, or only on offer in another tab, SHALL stay. A reply for a deleted page SHALL leave the edits of a page published under its id since. All SHALL be removed when the page is closed or gone. Change Answer SHALL remove none.
 
 #### Scenario: Submit (`submit_clears_the_earlier_edits_it_showed`)
 - **WHEN** you submit with an earlier edit on offer
@@ -30,16 +30,20 @@ Earlier edits SHALL be kept in local storage under `ao:earlier:<page id>` with t
 - **WHEN** you submit an edit with an earlier one on offer, the service saves it, and the agent rewrites the draft before the reply arrives
 - **THEN** once the reply is in, the edit you sent is listed and the earlier one is not
 
-#### Scenario: Reload while sending (`reload_mid_send_clears_earlier_edits`)
+#### Scenario: Reload while sending (`reload_mid_send_clears_earlier_edits`, `reload_after_the_rewrite_clears_earlier_edits`)
 - **WHEN** you submit with an earlier edit on offer, and reload after the service saved the answer but before its reply came
-- **THEN** no earlier edit is listed or stored, and the same when the agent rewrote the draft before the reload
+- **THEN** no earlier edit is listed or stored, and the same when the agent rewrote the draft before the reload, drawn or not
+
+#### Scenario: Submit in another tab (`submit_in_another_tab_keeps_this_tabs_earlier_edits`)
+- **WHEN** one tab lists an earlier edit, and you submit the page in another tab that doesn't list it
+- **THEN** the first tab still lists it, and does after a reload
 
 #### Scenario: Closed or deleted page (`closed_page_drops_earlier_edits`, `deleted_page_drops_earlier_edits`)
 - **WHEN** the agent closes or deletes the page, or you delete it, while an earlier edit is on offer
 - **THEN** the tabs are gone and local storage holds no earlier edit
 
 ### Requirement: Earlier Edits Tab
-A draft with earlier edits SHALL show two tabs, Draft and Earlier Edits with their number, and open on Draft; a draft with none SHALL show none. While there are earlier edits, only you and Restore SHALL change which tab is open. Earlier Edits SHALL list them newest version first, each by "Your edit to version N" and its first line, with its text and, on an editable draft, Restore once opened. On a read-only form Restore SHALL be disabled.
+A draft with earlier edits SHALL show two tabs, Draft and Earlier Edits with their number, and open on Draft; a draft with none SHALL show none. While there are earlier edits, only you and Restore SHALL change which tab is open. Earlier Edits SHALL list them newest version first, each by "Your edit to version N" and its first line, with its text and, on an editable draft, Restore once opened. On a read-only form Restore SHALL be disabled (`reload_mid_send_clears_earlier_edits`).
 
 #### Scenario: The tab (`earlier_edits_open_in_a_tab`, `earlier_edits_tab_from_the_keyboard`)
 - **WHEN** you open Earlier Edits, by pointer or with the arrow keys, open an edit, and a new version arrives
