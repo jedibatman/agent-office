@@ -587,7 +587,7 @@ test('chart_table_works_from_keyboard', async ({ page }) => {
 
 /**
  * How many pixels differ between two screenshots of one size. Chromium draws the start of a chart's line
- * a little differently from paint to paint, a few dozen pixels; a highlight fills the words it covers.
+ * a little differently from paint to paint, up to 18 pixels as measured; a highlight fills the words it covers (one word: 765).
  */
 function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
   return page.evaluate(

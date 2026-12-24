@@ -184,8 +184,6 @@ async function hover(page: Page, text: string): Promise<void> {
 
 /** Whether `quote`'s marker sits at the end of its last line box: within 4 px across, level with its top. */
 async function markerAtEnd(page: Page, quote: string, mark: Locator = marker(page, quote)): Promise<string> {
-  // A comment just posted may not be painted yet: say so, for the caller to ask again.
-  if (!(await highlighted(page)).includes(quote)) return `no painted range for ${quote}`
   const rects = await rangeRects(page, quote)
   const last = rects[rects.length - 1]
   const box = await mark.boundingBox()
@@ -460,6 +458,7 @@ test('markers_follow_the_text_on_resize', async ({ page }) => {
   await expect(page.locator('.report-host')).toContainText('const beta = 3')
   const quotes = ['wrapping phrase', 'const line5 = 5', 'third phrase', 'const beta = 3']
   for (const q of quotes) await comment(page, 'follow', q)
+  await expect.poll(async () => (await highlighted(page)).sort()).toEqual([...quotes].sort())
   const check = async (step: string) => {
     await frames(page)
     for (const q of quotes) await expect.poll(() => markerAtEnd(page, q), `${q} after ${step}`).toBe('at end')
@@ -1334,11 +1333,15 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
     const times: { rest?: number; gone?: number } = {}
     ;(window as unknown as { __aoCard: typeof times }).__aoCard = times
     let moved = 0
+    let at = ''
     let left: number | undefined
     let shown = false
     document.addEventListener(
       'pointermove',
       (e) => {
+        // The browser also sends a move when the layout shifts under a still pointer, which the app ignores.
+        if (at === `${e.screenX},${e.screenY}`) return
+        at = `${e.screenX},${e.screenY}`
         moved = performance.now()
         if (e.target instanceof Element && e.target.closest('.thread-card')) left = undefined
         else left ??= moved
