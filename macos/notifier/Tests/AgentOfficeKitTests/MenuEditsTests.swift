@@ -26,8 +26,7 @@ final class MenuEditsTests: XCTestCase {
         return states + [refused, failed]
     }()
 
-    /// Applies the edits as the app does; what stayed keeps its lower-case
-    /// mark, what went in is marked new.
+    /// Applies the edits as the app does, and says which items are new.
     func apply(_ edits: [MenuEdit], to old: [String], new: [String]) -> [(id: String, isNew: Bool)] {
         var items = old.map { (id: $0, isNew: false) }
         for edit in edits {

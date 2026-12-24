@@ -164,6 +164,13 @@ final class CheckNowView: NSView {
         paint()
     }
 
+    /// Taken out of the menu (the service stopped): nothing is highlighted
+    /// when it comes back.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { menuClosed() }
+    }
+
     // MARK: - Drawing
 
     override func layout() {

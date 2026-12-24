@@ -103,15 +103,15 @@ Today any change replaces every item, which would drop the highlight, an open su
 
 `menuEdits` compares the old ids with the new and gives the removals and insertions; items that stay are updated where they are, submenus the same way. Check Now keeps one item and one view for the life of the app.
 
-**Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves, another item is highlighted, Check Now is greyed or the menu closes. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
+**Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves, another item is highlighted, Check Now is greyed or taken out, or the menu closes. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
 
-**Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open.
+**Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open. A request to open the menu while it is open, or about to be, is dropped; held back, it would open the menu again after the owner closed it.
 
 **Size.** The view's least width fits its longest usual badge ("Checked Just Now"), so the menu doesn't change width as the badge changes.
 
 ### D8 VoiceOver Sees One Item
 
-Accessibility sees one element for Check Now: a menu item with the title and badge as its label, its enabled state, and a press action that checks. `CheckNowItem`, an `NSMenuItem` subclass, answers the label, the enabled state and `accessibilityPerformPress` itself, and the view and everything in it, text field cells included, stays out of the accessibility tree.
+Accessibility sees one element for Check Now: a menu item with the title and badge as its title, its enabled state, and a press action that checks. `CheckNowItem`, an `NSMenuItem` subclass, answers the title, the enabled state and `accessibilityPerformPress` itself, and the view and everything in it, text field cells included, stays out of the accessibility tree.
 
 A check started from the menu is spoken while the menu is open, since the lines that change aren't where VoiceOver is: "Checking for updates", then the outcome once ("0.2.0 is available", "Up to date", "Couldn't check: …", "Installing 0.2.0"). A check the service runs by itself says nothing. `MenuModel.checkAnnouncement` gives the text, the first that applies of: checking (while nothing is installing), installing, the last check's failure, the version available, up to date. A failure comes before a known version, so a failed check is never spoken as a success. It gives nothing while Restarting, Starting or Not Running. The controller posts it on the application, as Apple's header asks.
 
@@ -154,7 +154,7 @@ public enum MenuEdit: Equatable, Sendable { case remove(at: Int), insert(at: Int
 public func menuEdits(from old: [String], to new: [String]) -> [MenuEdit]
 ```
 
-**Group 2 (the app) consumes** all of the above, and produces `CheckNowItem` with its `CheckNowView` (`update(title:badge:enabled:hasStateColumn:)`, `setHighlighted(_:)`, `menuClosed()`, `onChoose`).
+**Group 2 (the app) consumes** all of the above, and produces `CheckNowItem` with its `CheckNowView` (`update(badge:enabled:hasStateColumn:)`, `menuHighlighted(_:other:)`, `menuClosed()`).
 
 ## Risks / Trade-offs
 

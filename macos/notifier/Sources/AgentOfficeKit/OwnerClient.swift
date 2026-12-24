@@ -93,7 +93,7 @@ public struct RequestLimit: Equatable, Sendable {
     /// Most requests, pairing included.
     public static let standard = whole(30)
     public static let pair = standard
-    /// Check Now and Install Now: the CLI's `--check` limit; install
+    /// Check Now and Install: the CLI's `--check` limit; install
     /// answers 202 only after its own check.
     public static let updateAction = whole(70)
     /// The turn-ons, which wait on the service's dialog (70 s outer limit).

@@ -59,6 +59,8 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The entries the menu shows.
     private var built: [MenuEntry] = []
     private var menuIsOpen = false
+    /// `openMenu` will open the menu on the next turn of the run loop.
+    private var openQueued = false
     private lazy var checkNow = CheckNowItem(title: "Check Now", badges: MenuModel.checkBadgeSamples) { [weak self] in
         self?.perform(.checkNow)
     }
@@ -154,10 +156,16 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Opens the menu on the next turn of the run loop, so a reopen's Apple
     /// Event or a distributed notification returns before the menu tracks.
     /// Not from a main queue block or a main-actor task: those wait for each
-    /// other, so nothing would be drawn until the menu closed.
+    /// other, so nothing would be drawn until the menu closed. Does nothing
+    /// while the menu is open or about to be; in the common modes, so a
+    /// request can't wait for an open menu to close and then open it again.
     private func openMenu() {
-        RunLoop.main.perform {
+        guard !menuIsOpen, !openQueued else { return }
+        openQueued = true
+        RunLoop.main.perform(inModes: [.common]) {
             MainActor.assumeIsolated {
+                self.openQueued = false
+                guard !self.menuIsOpen else { return }
                 _ = self.statusItem?.button?.performClick(nil)
             }
         }
@@ -322,8 +330,11 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if #available(macOS 14.4, *) { item.subtitle = entry.subtitle }
         // A second column: a page's age.
         if #available(macOS 14, *) { item.badge = entry.detail.map { NSMenuItemBadge(string: $0) } }
-        item.action = entry.action == nil ? nil : #selector(choose(_:))
-        item.target = entry.action == nil ? nil : self
+        // An item with a submenu keeps the action AppKit gave it for that.
+        if entry.submenu == nil {
+            item.action = entry.action == nil ? nil : #selector(choose(_:))
+            item.target = entry.action == nil ? nil : self
+        }
         item.keyEquivalent = entry.keyEquivalent ?? ""
         item.state = entry.isChecked ? .on : .off
         if let entries = entry.submenu {

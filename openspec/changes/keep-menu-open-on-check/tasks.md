@@ -23,6 +23,9 @@ Whole branch: review tier T2 (public types in `AgentOfficeKit` change; the menu'
   - Accessibility: one element with the title, label, enabled state and press action, each written down. An observer sees "Checking for updates" and the outcome once each, and nothing for a check the service runs itself or one that ends after the menu closed.
   - Light and dark beside a standard item, with Unattended Reopen on and off.
   - Opened by `local.agent-office.menu.show`: the result still draws. The installed menu hears this too and opens, so do it once.
+  - Asked to open again while open, then closed with Escape: it stays closed.
+  - The service gone and back with the menu open: Check Now comes back unlit.
+  - Updates opened by pointer and by keyboard after a mode change.
 
 ## 3. Docs (Review Tier T0)
 
