@@ -661,7 +661,7 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   await page.mouse.move(5, 5)
   await expect(report(page).locator('p').first()).toBeVisible()
   // Without the plotted line: Chromium draws it a little differently from paint to paint, and a
-  // highlight, which paints text, can't touch it.
+  // highlight can't touch it. A chart's paths are its marks, never text, and a highlight paints text.
   await page.evaluate(() => {
     const root = document.querySelector('.report-host')?.shadowRoot
     if (!root) throw new Error('no shadow root')

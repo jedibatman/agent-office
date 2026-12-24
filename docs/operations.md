@@ -6,16 +6,16 @@ Install from a GitHub release (no login needed): run the `agent-office service i
 
 `<home>` below is the service's folder: `$AGENT_OFFICE_HOME` when you set it (an absolute path), else `~/Library/Application Support/agent-office`.
 
-Releases are public. Find a version on the [releases page](https://github.com/jedibatman/agent-office/releases). The commands below use `0.1.0-pre.3` as the example version: put the version you picked in the URLs and file names, and use a fresh folder for each download.
+Releases are public. Find a version on the [releases page](https://github.com/jedibatman/agent-office/releases). The commands below use `0.1.0` as the example version: put the version you picked in the URLs and file names, and use a fresh folder for each download.
 
 ```bash
-v=0.1.0-pre.3; mkdir -p <folder> && (cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done)
+v=0.1.0; mkdir -p <folder> && (cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done)
 ```
 
-With `gh` installed and logged in, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same. Download with one of these, not a browser: a browser marks the download with `com.apple.quarantine`, and macOS may then refuse to open the app. `service install` warns when the app carries that mark and prints the `xattr -dr com.apple.quarantine` command that clears it.
+With `gh` installed and logged in, `gh release download v0.1.0 --repo jedibatman/agent-office --dir <folder>` does the same. Download with one of these, not a browser: a browser marks the download with `com.apple.quarantine`, and macOS may then refuse to open the app. `service install` warns when the app carries that mark and prints the `xattr -dr com.apple.quarantine` command that clears it.
 
 ```bash
-cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
+cd <folder> && shasum -a 256 -c agent-office-0.1.0-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-aarch64-apple-darwin.tar.gz
 ```
 
 ```bash
@@ -79,7 +79,7 @@ The service finds and installs new releases itself, with nothing extra installed
 | `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. If an install fails once the download has started, or the quiet-moment check just before the swap stops it, that version waits for the next timed check. One whose preflight fails, that couldn't be put in place, or that didn't start and was put back, is set aside: only `--to` installs it. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
 | `off` | No timed checks and no notifications. `agent-office update --check` and `agent-office update` still work. |
 
-The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows the newest release of either kind, so it never trails stable. Until you pick one, the channel follows the build you run: a prerelease build follows `prerelease`, a stable build `stable`. Before the first stable release, the stable channel offers nothing, and a check says so without an error.
+The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows the newest release of either kind, so it never trails stable. Until you pick one, the channel follows the build you run: a prerelease build follows `prerelease`, a stable build `stable`.
 
 ### The `update` Command
 
@@ -324,7 +324,7 @@ To make a stable release:
 2. Pick the commit, and check that it carries the notes. Fetch first, or you may tag an older `main`:
 
    ```bash
-   git fetch origin && git rev-parse origin/main && git show origin/main:docs/releases/0.1.0.md
+   git fetch origin && git rev-parse origin/main && git show origin/main:docs/releases/<version>.md
    ```
 
 3. Run the tests on GitHub, and fix what fails. A tag can't be moved, so find problems before it exists. The run's page names the commit it tested:
@@ -337,13 +337,13 @@ To make a stable release:
 
    ```bash
    git fetch origin && git diff --name-only <sha> origin/main
-   git tag v0.1.0 <sha>
-   git push origin v0.1.0
+   git tag v<version> <sha>
+   git push origin v<version>
    ```
 
-5. Hold merges until the release is out. A merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
+5. Hold merges until the release is out. For `v0.1.0`, a merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
 
-**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac (GitHub gives up after 15 minutes and marks it cancelled), re-run the failed jobs with `gh run rerun <run-id> --failed`. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
+**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac (GitHub gives up after 15 minutes and marks it cancelled), re-run the failed jobs with `gh run rerun <run-id> --failed`. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While a failed `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
 
 **Rehearsing a tag run.** `gh workflow run release.yml --ref v<version>-pre.<n>`, on a prerelease's tag, runs the tests and works out the version as a stable tag's run does. Then the guard refuses it as a prerelease, so the run ends red and publishes nothing. Use it after changing either workflow.
 
