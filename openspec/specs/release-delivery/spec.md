@@ -21,15 +21,19 @@ Every build SHALL carry one semver version. A build given `AGENT_OFFICE_VERSION`
 - **WHEN** the version stamp is not valid semver
 - **THEN** the build fails
 
+#### Scenario: Main moves past the tag (`workflow_tag_run_versions_the_tagged_commit`)
+- **WHEN** the owner pushes `v0.1.0` and another commit lands on `main` before the run starts
+- **THEN** the run works out `0.1.0` for the tagged commit, as it does when `main` still ends there
+
 ### Requirement: Release Workflow
-A push to `main` that changes more than docs (where files under `plugin/` and `THIRD-PARTY-NOTICES.md` are never docs) SHALL publish a GitHub prerelease `v<version>` (for the newest push of a burst: a run still waiting is replaced by a newer push), and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published. A run started by hand SHALL publish only from `main` or a `vX.Y.Z` tag.
+A push to `main` that changes more than docs (where files under `plugin/` and `THIRD-PARTY-NOTICES.md` are never docs) SHALL publish a GitHub prerelease `v<version>` (for the newest push of a burst: a run still waiting is replaced by a newer push), and a pushed `vX.Y.Z` tag SHALL publish a stable release once its tests pass, each built on Apple Silicon from that commit and smoke-tested before it is published. A run started by hand SHALL publish only from `main` or a `vX.Y.Z` tag.
 
 #### Scenario: Merge publishes a prerelease (`workflow_main_push_publishes_prerelease`)
 - **WHEN** a merge that changes code lands on `main`
 - **THEN** a release `v<version>` marked prerelease appears with the tarball and its checksum
 
 #### Scenario: Tag publishes stable (`workflow_tag_publishes_stable`)
-- **WHEN** the owner pushes `v0.1.0` on a commit of `main`
+- **WHEN** the owner pushes `v0.1.0` on a commit of `main` and its tests pass
 - **THEN** a release `v0.1.0` not marked prerelease appears
 
 #### Scenario: Docs only (`workflow_skips_docs_only_push`)
@@ -131,3 +135,32 @@ After the release job succeeds, having published or found its release already ou
 #### Scenario: Version order (`feed_versions_compare_as_semver`)
 - **WHEN** the script compares `0.2.0-pre.10` with `0.2.0-pre.9`, and `0.2.0` with `0.2.0-pre.9`
 - **THEN** the first of each pair is newer
+
+### Requirement: Stable Releases Are Tested First
+A tag run SHALL run the Rust, Swift, web, browser and script test suites on the tagged commit, and SHALL publish nothing unless all of them pass. The tests SHALL run in jobs that hold no secret and only read the repo. The owner SHALL be able to start the same tests by hand on any branch. A push to `main` SHALL publish its prerelease without them.
+
+#### Scenario: Tag runs wait for the tests (`workflow_tests_gate_only_a_tag`)
+- **WHEN** a tag is pushed and a test fails, or the tests are cancelled
+- **THEN** nothing is built or published, while a push to `main` skips the tests and still publishes its prerelease and feed
+
+#### Scenario: Every suite runs (`workflow_tests_run_every_suite`)
+- **WHEN** the test workflow runs
+- **THEN** it runs each test command that `docs/development.md` lists, except the notices check, which the release job runs
+
+#### Scenario: No secret near the tests (`workflow_tests_hold_no_secret`)
+- **WHEN** the test workflow runs
+- **THEN** it names no secret and no environment, and its token can only read the repo
+
+### Requirement: Stable Release Notes
+A stable release SHALL carry the text of `docs/releases/<version>.md` from the tagged commit as its notes. When that file is missing or blank, the release SHALL still be published, with GitHub's generated list of changes.
+
+#### Scenario: Written notes (`workflow_stable_release_uses_written_notes`)
+- **WHEN** a stable `0.2.0` is published and `docs/releases/0.2.0.md` exists
+- **THEN** the release's notes are that file, and when the file is missing or blank they are GitHub's generated list
+
+### Requirement: Stable Never Replaces Newer Code
+A tag run SHALL fail without publishing when a prerelease that sorts below its version comes from a commit the tagged commit doesn't contain, since the Macs that run that prerelease would be offered older code. A re-run of a stable release that is already out SHALL still rebuild the feed.
+
+#### Scenario: Tag behind its own prerelease (`guard_refuses_a_stable_tag_behind_its_prerelease`)
+- **WHEN** `v0.2.0` is pushed on a commit older than the one `v0.2.0-pre.9` was built from
+- **THEN** the run fails, names that prerelease, and publishes nothing; a `v0.1.1-pre.9` stops it the same way, and a `v0.2.1-pre.1` doesn't

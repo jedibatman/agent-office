@@ -651,3 +651,16 @@ How your edits to a draft are kept when an agent's new version rewrites it.
 | D7 | Newest Version First, With the Edit's First Words |
 | D8 | A Submit Marks the Edits on Offer |
 | D9 | The Same Text Is Kept Once per Draft |
+
+### [`fix-stable-release-flow`](../../openspec/changes/archive/2026-12-24-fix-stable-release-flow/design.md)
+
+How a pushed tag becomes a stable release that is tested, has written notes and never replaces newer code.
+
+| Number | Decision |
+|---|---|
+| D1 | Put the Tagged Commit on a Local `main` |
+| D2 | A Workflow of Its Own for the Tests |
+| D3 | Stable Releases Only |
+| D4 | Missing or Blank Notes Don't Stop a Release |
+| D5 | The Notes Live in `docs/releases/` |
+| D6 | Never Release Older Code Over Newer |
