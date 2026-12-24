@@ -635,3 +635,19 @@ How Check Now leaves the menu bar menu open and shows its result there.
 | D7 | The Menu Is Edited in Place |
 | D8 | VoiceOver Sees One Item |
 | D9 | Sizes on Older macOS |
+
+### [`fix-lost-draft-edits`](../../openspec/changes/archive/2026-12-24-fix-lost-draft-edits/design.md)
+
+How your edits to a draft are kept when an agent's new version rewrites it.
+
+| Number | Decision |
+|---|---|
+| D1 | A Tab on the Draft (Owner, 12/24/2026) |
+| D2 | Kept Until You Submit (Owner, 12/24/2026) |
+| D3 | Restore Swaps the Two Texts (Owner, 12/24/2026) |
+| D4 | Their Own Storage Record |
+| D5 | Edits Are Added and Taken Out, Never Written Whole |
+| D6 | The Verdict Is on the Draft Tab |
+| D7 | Newest Version First, With the Edit's First Words |
+| D8 | A Submit Marks the Edits on Offer |
+| D9 | The Same Text Is Kept Once per Draft |
