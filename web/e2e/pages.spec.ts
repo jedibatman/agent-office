@@ -5,6 +5,7 @@ import {
   failOpening,
   fixture,
   hook,
+  listen,
   opened,
   pair,
   patchState,
@@ -244,6 +245,8 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   const img = '<img src=x onerror=alert(1)>'
   const script = '<script>alert(1)</script>'
   const hostile = `${img} ${script}`
+  // Listening, so the header's agent mark is a dot and draws no SVG.
+  await listen(svc)
   await publish(svc, 'hostile', 'options', hostile, {
     summary: hostile,
     item: { name: hostile, url: 'https://example.com/' },
@@ -424,6 +427,7 @@ async function openScrolled(page: Page): Promise<void> {
 
 test('header_opens_the_session', async ({ page }) => {
   await hook(svc, SESSION, 'start', undefined, undefined, HOST_REF)
+  await listen(svc)
   await openScrolled(page)
   await expect(madeBy(page)).toHaveText(/^By alpha · Idle · changed .+ · Open in Claude$/)
   await expect(openControl(page).locator('svg')).toHaveAttribute('aria-hidden', 'true')
@@ -462,6 +466,7 @@ test('taken_over_page_keeps_focus_on_its_control', async ({ page }) => {
 
 test('header_has_no_control_without_a_link', async ({ page }) => {
   await hook(svc, SESSION, 'start')
+  await listen(svc)
   await publish(svc, 'p', 'checks', 'From a Terminal')
   await pair(page, svc, '/pages/p')
   await expect(madeBy(page)).toHaveText(/^By alpha · Idle · changed (just now|\d+ min ago)$/)

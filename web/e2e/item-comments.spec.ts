@@ -9,6 +9,7 @@ import {
   type Service,
   cli,
   commentControl,
+  listen,
   pair,
   patchState,
   publish,
@@ -28,6 +29,8 @@ let svc: Service
 
 test.beforeEach(async () => {
   svc = await startService()
+  // Listening, so the header's agent mark can't change between two readings of a page's places.
+  await listen(svc)
 })
 
 test.afterEach(async () => {

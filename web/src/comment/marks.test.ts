@@ -48,7 +48,7 @@ function pageOf(type: PageType, data: Record<string, unknown>, state: Record<str
     answers: [],
     replies: [],
     unattended: { requested: false, setting_on: false, run: null },
-    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, not_listening_since_ms: null, run_open: false, open_label: null },
   } as unknown as PageWithAnswers
 }
 

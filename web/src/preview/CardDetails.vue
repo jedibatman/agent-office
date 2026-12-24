@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue'
-import { INDICATOR_NAMES, INDICATOR_WORDS, indicatorState, useNow } from '../agent/indicator'
+import AgentMark from '../agent/AgentMark.vue'
+import { INDICATOR_NAMES, INDICATOR_WORDS, indicatorState, pageIndicator, useNow } from '../agent/indicator'
 import { usePagePreview } from '../data/usePagePreview'
 import Icon from '../icons/Icon.vue'
 import { PAGE_TYPE_ICONS } from '../icons/map'
@@ -33,10 +34,13 @@ const now = useNow(() => (owner.value ? [owner.value] : []))
 const shown = computed(() => preview.value ?? props.page)
 const deleted = computed(() => !!props.gone || !!entry.value?.gone)
 const state = computed(() => (shown.value.closed ? 'Closed' : props.waiting ? 'Waiting' : 'Open'))
+/** Held and Claimed: what the owner's session hasn't received yet. */
+const undeliveredCount = computed(() => shown.value.held + shown.value.claimed)
 const agent = computed(() => {
   const o = owner.value
   if (!o) return undefined
-  const s = indicatorState(o, now.value)
+  // Closed or not, the card says when nothing listens: only the lists leave it out.
+  const s = pageIndicator(indicatorState(o, now.value), { undelivered: undeliveredCount.value })
   if (s === 'running') return { state: s, line: INDICATOR_NAMES.running }
   const hook = o.last_hook_ms === null ? '' : ` · last hook ${ageText(o.last_hook_ms, now.value)}`
   return { state: s, line: `${INDICATOR_WORDS[s]}${hook}` }
@@ -44,7 +48,7 @@ const agent = computed(() => {
 /** The type's own name: "Options", "Report". */
 const typeName = computed(() => `${shown.value.page_type.charAt(0).toUpperCase()}${shown.value.page_type.slice(1)}`)
 const undelivered = computed(() => {
-  const n = shown.value.held + shown.value.claimed
+  const n = undeliveredCount.value
   return n === 0 ? '' : `${n} ${n === 1 ? 'answer' : 'answers'} not yet delivered`
 })
 </script>
@@ -72,7 +76,7 @@ const undelivered = computed(() => {
       <div v-if="agent">
         <dt>Agent</dt>
         <dd>
-          <span class="agent-dot" :class="agent.state"><span class="dot" aria-hidden="true"></span>{{ agent.line }}</span>
+          <span class="agent-dot" :class="agent.state"><AgentMark :state="agent.state" />{{ agent.line }}</span>
         </dd>
       </div>
       <div>

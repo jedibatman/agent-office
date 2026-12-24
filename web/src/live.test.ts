@@ -73,7 +73,7 @@ function listing(seq: number, boot = 'b1', titles: string[] = []): Listing {
       claimed: 0,
     })),
     waiting: [],
-    sessions: { s: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null } },
+    sessions: { s: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null, not_listening_since_ms: null } },
   }
 }
 
@@ -92,7 +92,7 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     unattended_requested_version: null,
     unattended_requested: false,
     unattended: { requested: false, setting_on: false, run: null },
-    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null, not_listening_since_ms: null },
     boot,
     seq,
     answers: [],
@@ -377,7 +377,7 @@ describe('live catch-up', () => {
     h.send({ boot: 'b1', seq: 3, event: { type: 'session_changed', session: 's', turn: 'busy' } })
     await flush()
     expect(h.count('/api/pages/p1')).toBe(1)
-    h.answer('/api/pages/p1', { ...page('p1', 1, 3), owner: { label: 'alpha', turn: 'busy', last_hook_ms: 9, run_open: false, open_label: null } })
+    h.answer('/api/pages/p1', { ...page('p1', 1, 3), owner: { label: 'alpha', turn: 'busy', last_hook_ms: 9, run_open: false, open_label: null, not_listening_since_ms: null } })
     await flush()
     expect(view.page.value?.owner.turn).toBe('busy')
     h.scope.stop()
@@ -455,6 +455,36 @@ describe('live catch-up', () => {
       h.answer('/api/pages', listing(2 + i))
       await flush()
     }
+    h.scope.stop()
+  })
+
+  it('listening_changed_rereads_views_of_that_session', async () => {
+    const h = harness()
+    const view = h.scope.run(() => {
+      h.live.useListing()
+      return h.live.usePage(ref('p1'))
+    })!
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    // A session that owns no listed page changes neither view.
+    h.send({ boot: 'b1', seq: 2, event: { type: 'listening_changed', session: 'other' } })
+    await flush()
+    expect(h.count('/api/pages')).toBe(0)
+    expect(h.count('/api/pages/p1')).toBe(0)
+    // The owner's last wait ended: each view reads once more.
+    h.send({ boot: 'b1', seq: 3, event: { type: 'listening_changed', session: 's' } })
+    await flush()
+    expect(h.count('/api/pages')).toBe(1)
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.answer('/api/pages', listing(3))
+    const read = page('p1', 1, 3)
+    h.answer('/api/pages/p1', { ...read, owner: { ...read.owner, not_listening_since_ms: 9 } })
+    await flush()
+    expect(view.page.value?.owner.not_listening_since_ms).toBe(9)
+    expect(h.count('/api/pages')).toBe(0)
+    expect(h.count('/api/pages/p1')).toBe(0)
     h.scope.stop()
   })
 

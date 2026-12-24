@@ -1578,6 +1578,36 @@ fn waiting_is_zero_after_service_restart() {
     assert!(waiting(&svc, SESSION));
 }
 
+#[test]
+fn first_and_last_wait_send_listening_changed() {
+    let svc = Service::start();
+    assert_eq!(signal(&svc, SESSION, "start").status, 204);
+    let listening = json!({"type": "listening_changed", "session": SESSION});
+    let mut feed = svc.events();
+    // A publish marks how far the feed was read: nothing came before it.
+    let nothing_more = |feed: &mut Events, page: &str| {
+        svc.publish(page, "session-b");
+        let event = feed.next().data["event"].clone();
+        assert_eq!(event["type"], "page_changed", "{event}");
+        assert_eq!(event["page"], page);
+    };
+
+    let first = svc.events_for(SESSION);
+    assert_eq!(feed.next().data["event"], listening);
+    let second = svc.events_for(SESSION);
+    nothing_more(&mut feed, "both-connected");
+
+    // The service notices a close at once, or at worst at the 15 s
+    // keep-alive; the feed's own read limit is longer.
+    drop(first);
+    std::thread::sleep(Duration::from_millis(300));
+    nothing_more(&mut feed, "one-left");
+    drop(second);
+    assert_eq!(feed.next().data["event"], listening);
+    wait_for_waiting(&svc, SESSION, false, Duration::from_secs(25));
+    nothing_more(&mut feed, "none-left");
+}
+
 // ---- Quiet sessions ----
 
 /// Publishes an open report for `session`, titled `title`.

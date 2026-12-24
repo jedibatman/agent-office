@@ -19,7 +19,7 @@ The `Store` owns the one connection ([store.rs](../../crates/ao-core/src/store.r
 
 It works like a single cashier: there is never a second writer to race, so each check-then-write in the store sees exactly the state it changes.
 
-Writes start with `write_tx`, which takes the write lock up front (`IMMEDIATE`). Events queued during the transaction go to the bus only if `commit` succeeds; dropping the transaction rolls back and sends nothing (`WriteTx` in [store.rs](../../crates/ao-core/src/store.rs)). Reads that pair data with a position (`snapshot`, `page`) take the position in the same store call, so no event can land between the two.
+Writes start with `write_tx`, which takes the write lock up front (`IMMEDIATE`). Events queued during the transaction go to the bus only if `commit` succeeds; dropping the transaction rolls back and sends nothing (`WriteTx` in [store.rs](../../crates/ao-core/src/store.rs)). Reads that pair data with a position (`snapshot`, `page`) take the position in the same store call, so no event that follows a commit can land between the two. `listening_changed` can, and does no harm: it changes nothing stored ([runtime.md](runtime.md#live-updates)).
 
 ## Tables
 

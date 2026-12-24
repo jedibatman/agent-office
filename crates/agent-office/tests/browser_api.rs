@@ -1798,7 +1798,9 @@ fn api_pages_includes_owner_sessions() {
     const BETA: &str = "/u/repos/beta-folder";
     const ALPHA_CONFIG: &str = "/u/alpha-config-dir";
     const BETA_CONFIG: &str = "/u/beta-config-dir";
+    let starting = now_ms();
     let svc = Service::start();
+    let started = now_ms();
     let port = port(&svc);
     publish_from(&svc, "a-page", "session-a", ALPHA, ALPHA_CONFIG);
     publish_from(&svc, "b-page", "session-b", BETA, BETA_CONFIG);
@@ -1817,17 +1819,27 @@ fn api_pages_includes_owner_sessions() {
     let a = &sessions["session-a"];
     assert_eq!(
         keys(a),
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     assert_eq!(a["label"], "alpha");
     assert_eq!(a["turn"], "busy");
     assert_eq!(a["run_open"], false);
     let hooked = a["last_hook_ms"].as_i64().unwrap();
     assert!((before..=after).contains(&hooked), "{hooked}");
+    // Neither has had a wait, so both read the service's start.
+    let since = a["not_listening_since_ms"].as_i64().unwrap();
+    assert!((starting..=started).contains(&since), "{since}");
     assert_eq!(
         sessions["session-b"],
         json!({"label": "beta-folder", "turn": "idle", "last_hook_ms": null, "run_open": false,
-               "open_label": null})
+               "open_label": null, "not_listening_since_ms": since})
     );
     let text = reply.text();
     for secret in [ALPHA, BETA, ALPHA_CONFIG, BETA_CONFIG, "/u/", "path_env"] {
@@ -1869,7 +1881,14 @@ fn api_page_includes_owner() {
     let owner = &body["owner"];
     assert_eq!(
         keys(owner),
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     assert_eq!(owner["label"], "alpha");
     assert_eq!(owner["turn"], "busy");
@@ -2345,6 +2364,121 @@ fn api_owner_status_has_label_and_no_reference() {
             assert!(!reply.text().contains(secret), "{what}: {}", reply.text());
         }
     }
+}
+
+/// `not_listening_since_ms` of [`SESSION`] in the page list.
+fn listed_since(port: u16, token: &str) -> Value {
+    let list = get(port, token, "/api/pages");
+    assert_eq!(list.status, 200, "{}", list.text());
+    let owner = &list.json()["sessions"][SESSION];
+    assert!(owner.get("not_listening_since_ms").is_some(), "{owner}");
+    owner["not_listening_since_ms"].clone()
+}
+
+/// The same field in the page list, the page and its preview, which must
+/// agree.
+fn since_in_each_read(port: u16, token: &str) -> Value {
+    let list = listed_since(port, token);
+    let page = get(port, token, "/api/pages/p").json()["owner"].clone();
+    let preview = previews(port, token, &json!({"ids": ["p"]})).json()["pages"][0]["owner"].clone();
+    for (what, owner) in [("page", page), ("preview", preview)] {
+        assert_eq!(owner["not_listening_since_ms"], list, "{what}: {owner}");
+        assert!(owner.get("not_listening_since_ms").is_some(), "{what}");
+    }
+    list
+}
+
+/// Reads frames until a `listening_changed` for [`SESSION`].
+fn wait_listening_changed(events: &mut Events) {
+    wait_event(events, |e| {
+        e["type"] == "listening_changed" && e["session"] == SESSION
+    });
+}
+
+#[test]
+fn api_owner_reads_carry_not_listening_since() {
+    let starting = now_ms();
+    let svc = Service::start();
+    let started = now_ms();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+
+    let since = since_in_each_read(port, &token).as_i64().unwrap();
+    assert!((starting..=started).contains(&since), "{since}");
+
+    let wait = svc.events_for(SESSION);
+    wait_listening_changed(&mut events);
+    assert_eq!(since_in_each_read(port, &token), Value::Null);
+
+    let dropping = now_ms();
+    drop(wait);
+    wait_listening_changed(&mut events);
+    let dropped = now_ms();
+    let since = since_in_each_read(port, &token).as_i64().unwrap();
+    assert!((dropping..=dropped).contains(&since), "{since}");
+}
+
+#[test]
+fn read_after_listening_event_shows_the_change() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+    // Each read finishes before the wait changes again.
+    for round in 0..50 {
+        let wait = svc.events_for(SESSION);
+        wait_listening_changed(&mut events);
+        assert_eq!(listed_since(port, &token), Value::Null, "round {round}");
+        drop(wait);
+        wait_listening_changed(&mut events);
+        assert!(listed_since(port, &token).is_i64(), "round {round}");
+    }
+}
+
+/// Waits are counted after each read's position: one that connects while
+/// the reads' store calls are held up counts.
+#[cfg(debug_assertions)]
+#[test]
+fn owner_reads_count_waits_after_the_read() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let hold = |ms: u64| {
+        let held = svc.post("/test-hooks/hold-store", &json!({"ms": ms}));
+        assert_eq!(held.status, 200, "{}", held.body);
+    };
+    // The first hold keeps the reads' cookie checks queued until the second
+    // is queued behind them, so only their own store calls wait for that.
+    hold(600);
+    thread::scope(|scope| {
+        let list =
+            scope.spawn(|| get(port, &token, "/api/pages").json()["sessions"][SESSION].clone());
+        let page = scope.spawn(|| get(port, &token, "/api/pages/p").json()["owner"].clone());
+        let preview = scope.spawn(|| {
+            previews(port, &token, &json!({"ids": ["p"]})).json()["pages"][0]["owner"].clone()
+        });
+        thread::sleep(Duration::from_millis(250));
+        hold(2000);
+        // Past the first hold, and well inside the second.
+        thread::sleep(Duration::from_millis(700));
+        let _wait = svc.events_for(SESSION);
+        let reads = [("list", list), ("page", page), ("preview", preview)];
+        for (what, read) in &reads {
+            assert!(!read.is_finished(), "the {what} read wasn't held up");
+        }
+        for (what, read) in reads {
+            let owner = read.join().unwrap();
+            assert_eq!(
+                owner.get("not_listening_since_ms"),
+                Some(&Value::Null),
+                "{what}: {owner}"
+            );
+        }
+    });
 }
 
 // ---- The unattended setting, Stop and page status ----
@@ -3221,7 +3355,14 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
     owner_keys.sort_unstable();
     assert_eq!(
         owner_keys,
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     for key in [
         "answers",

@@ -271,15 +271,16 @@ export function createLive(source: Source, request: Request) {
     listingUsers += 1
     listingTracker ??= track<Listing>({
       load: () => request<Listing>('GET', '/api/pages'),
-      // Rows show each page, its pin, and its owner's turn and open run;
-      // the setting changes none of them. A session that owns no listed
-      // page changes no row: its first page arrives as `page_changed`.
+      // Rows show each page, its pin, and its owner's turn, open run and
+      // whether it listens; the setting changes none of them. A session
+      // that owns no listed page changes no row: its first page arrives as
+      // `page_changed`.
       relevant: (e) =>
         e.type === 'page_changed' ||
         e.type === 'answer_changed' ||
         e.type === 'page_deleted' ||
         e.type === 'page_pinned' ||
-        ((e.type === 'session_changed' || e.type === 'run_changed') &&
+        ((e.type === 'session_changed' || e.type === 'run_changed' || e.type === 'listening_changed') &&
           (listing.value === undefined || Object.hasOwn(listing.value.sessions, e.session))),
       onValue: (value) => {
         listing.value = withoutDropped(value)
@@ -323,15 +324,16 @@ export function createLive(source: Source, request: Request) {
       // A delete reads the page again too: the 404 that follows shows it gone.
       // An agent reply shows only here, under its message, never in the list.
       // A run of the page's owner session opening or closing, or the
-      // setting changing, changes its unattended status; the owner's turn
-      // changes its indicator. A pin shows only in the list.
+      // setting changing, changes its unattended status; the owner's turn,
+      // and whether it listens, change its indicator. A pin shows only in
+      // the list.
       const mine = (e: Event) =>
         ((e.type === 'page_changed' ||
           e.type === 'answer_changed' ||
           e.type === 'page_deleted' ||
           e.type === 'reply_added') &&
           e.page === pageId) ||
-        ((e.type === 'run_changed' || e.type === 'session_changed') &&
+        ((e.type === 'run_changed' || e.type === 'session_changed' || e.type === 'listening_changed') &&
           page.value !== undefined &&
           e.session === page.value.session) ||
         e.type === 'setting_changed'

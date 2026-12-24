@@ -6,6 +6,10 @@
 //! then reads a snapshot (which carries the position it was read at), and
 //! applies only events with a higher `seq`. A new `boot`, or a [`Event::Resync`],
 //! means the client reads a fresh snapshot.
+//!
+//! [`Event::ListeningChanged`] alone follows no commit: connected waits are
+//! counted in the service's memory and never stored. It is sent after the
+//! count has changed, and takes its `seq` like any other.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -69,6 +73,10 @@ pub enum Event {
     /// The update setting or the update state changed. It carries nothing:
     /// a client reads the update state again.
     UpdateChanged,
+    /// The session's first wait connected, or its last one disconnected. It
+    /// doesn't say which: a client reads the owner status again. Nothing is
+    /// stored for it, so it follows no commit.
+    ListeningChanged { session: SessionId },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }
@@ -128,6 +136,13 @@ impl EventBus {
             seq,
             event: Event::Resync,
         }
+    }
+
+    /// Sends [`Event::ListeningChanged`] for `session`: the only event sent
+    /// from outside a store call. Call it after the count has changed, so
+    /// whoever reads on the event sees the change.
+    pub fn listening_changed(&self, session: SessionId) {
+        self.send_all(vec![Event::ListeningChanged { session }]);
     }
 
     /// Numbers and sends `events` in order. Each takes the next `seq`

@@ -877,8 +877,33 @@ test('page_header_stacks_in_narrow_windows', async ({ page }) => {
 
 const QUESTION = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }] }] }
 
-/** A closed page, one with neither state and a waiting one with a long title, newest last, all with the Open button and the widest agent tooltip. */
-async function listEachState(page: Page): Promise<void> {
+/** What the list says of every page's agent: its session's state, how many answers each page has undelivered, and the name an open page's mark then has. */
+interface AgentState {
+  owner: { run_open: boolean; not_listening_since_ms: number | null; last_hook_ms: number | null }
+  held: number
+  name: string
+  /** What the mark draws: the dot, the icon, or the icon and its warning. */
+  dots: number
+  icons: number
+}
+const RUNNING: AgentState = {
+  owner: { run_open: true, not_listening_since_ms: null, last_hook_ms: null },
+  held: 0,
+  name: 'Running unattended',
+  dots: 1,
+  icons: 0,
+}
+const LONG_UNHEARD = { run_open: false, not_listening_since_ms: 0, last_hook_ms: 0 }
+const NOT_LISTENING: AgentState = { owner: LONG_UNHEARD, held: 0, name: 'Agent idle, not listening', dots: 0, icons: 1 }
+/** The widest agent tooltip. */
+const UNDELIVERED: AgentState = { owner: LONG_UNHEARD, held: 1, name: 'Agent not listening, answer not delivered', dots: 0, icons: 2 }
+
+/**
+ * A closed page, one with neither state and a waiting one with a long title,
+ * newest last, all with the Open button and their agent as `agent` says.
+ * Returns a function that loads the page again with another agent state.
+ */
+async function listEachState(page: Page, agent: AgentState): Promise<(next: AgentState) => Promise<void>> {
   await deskReports()
   await publish(svc, 'shut', 'options', 'Closed Question', QUESTION, undefined, DESK)
   await patchState(svc, 'shut', { closed: true })
@@ -886,17 +911,28 @@ async function listEachState(page: Page): Promise<void> {
   await publish(svc, 'ask', 'decisions', LONG_TITLE, fixture('decisions').data, undefined, DESK)
   await page.route('**/api/pages', async (route) => {
     const response = await route.fetch()
-    const listing = (await response.json()) as { sessions: Record<string, object> }
-    const sessions = Object.fromEntries(Object.entries(listing.sessions).map(([id, owner]) => [id, { ...owner, run_open: true }]))
-    await route.fulfill({ response, json: { ...listing, sessions } })
+    const listing = (await response.json()) as { sessions: Record<string, object>; pages: object[] }
+    const sessions = Object.fromEntries(Object.entries(listing.sessions).map(([id, owner]) => [id, { ...owner, ...agent.owner }]))
+    const pages = listing.pages.map((p) => ({ ...p, held: agent.held }))
+    await route.fulfill({ response, json: { ...listing, sessions, pages } })
   })
+  return async (next) => {
+    agent = next
+    await page.reload()
+  }
+}
+
+/** The agent's mark in an open page's row or card draws what `agent` says, so the checks of its parts find them. */
+async function expectMarkDrawn(item: Locator, agent: AgentState): Promise<void> {
+  await expect(item.locator('.agent-dot .dot')).toHaveCount(agent.dots)
+  await expect(item.locator('.agent-dot .icon')).toHaveCount(agent.icons)
 }
 
 /** Rests on each of the row's or card's controls and icons in turn: its tooltip says `text` and lies inside the window. */
-async function expectTipsFit(page: Page, item: Locator, kind: 'row' | 'tile', type: string, where: string): Promise<void> {
+async function expectTipsFit(page: Page, item: Locator, kind: 'row' | 'tile', type: string, agent: string, where: string): Promise<void> {
   const tips: [string, string][] = [
     ['type', type],
-    ['agent', 'Running unattended'],
+    ['agent', agent],
     ['open', 'Open in Claude'],
     ['pin', 'Pin'],
     ['delete', 'Delete'],
@@ -911,13 +947,28 @@ async function expectTipsFit(page: Page, item: Locator, kind: 'row' | 'tile', ty
   }
 }
 
-/** The pairs among `selectors`' boxes in `item` that overlap. */
+/** How many lines the agent's tooltip takes in a row or card. */
+async function agentTipLines(page: Page, item: Locator, kind: 'row' | 'tile'): Promise<number> {
+  await item.locator(`.${kind}-agent`).hover()
+  const lines = await item.locator('.tip').evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return (el.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)
+  })
+  await page.mouse.move(5, 5)
+  await expect(page.locator('.tip')).toHaveCount(0)
+  return lines
+}
+
+/** The pairs among `selectors`' boxes in `item` that overlap, but for the agent's icon and the warning that lies over it. */
 const overlaps = (item: Locator, selectors: string[]) =>
   item.evaluate((el, wanted) => {
-    const boxes = wanted.flatMap((s) => [...el.querySelectorAll(s)].map((e) => ({ s, r: e.getBoundingClientRect() })))
+    const boxes = wanted.flatMap((s) =>
+      [...el.querySelectorAll(s)].map((e) => ({ s, mark: e.closest('.agent-dot'), r: e.getBoundingClientRect() })),
+    )
     return boxes.flatMap((a, i) =>
       boxes
         .slice(i + 1)
+        .filter((b) => a.mark === null || a.mark !== b.mark)
         .filter((b) => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom)
         .map((b) => `${a.s} and ${b.s}`),
     )
@@ -929,13 +980,15 @@ const noSidewaysScroll = async (page: Page, where: string) =>
 /** Whether an element's text shows whole, with nothing cut off. */
 const showsWhole = (loc: Locator) => loc.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
 
+/** An agent mark's dot, or its icon and the warning over it. */
+const MARK_PARTS = ['.dot', '.icon:first-child', '.icon + .icon']
 const ROW_FIELDS = [
-  ...['.row-type .icon', '.row-title', '.row-problem', '.row-age', '.row-state .tag', '.row-agent .dot', '.row-owner'],
+  ...['.row-type .icon', '.row-title', '.row-problem', '.row-age', '.row-state .tag', ...MARK_PARTS.map((part) => `.row-agent ${part}`), '.row-owner'],
   ...['open', 'pin', 'delete'].map((role) => `[data-role="${role}"]`),
 ]
 
 test('list_rows_stack_in_narrow_windows', async ({ page }) => {
-  await listEachState(page)
+  const showAgent = await listEachState(page, RUNNING)
   await pair(page, svc)
   const all = page.getByRole('region', { name: 'All Pages' })
   const rows = all.locator('.row')
@@ -1011,8 +1064,21 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
     expect(await radius(long), `first row's corners, ${where}`).toBe('5px 5px 0px 0px')
     expect(await radius(page.getByRole('region', { name: 'Waiting on You' }).locator('.row')), `only row's corners, ${where}`).toBe('5px')
 
-    await expectTipsFit(page, long, 'row', 'Decisions page', where)
+    await expectMarkDrawn(long, RUNNING)
+    await expectTipsFit(page, long, 'row', 'Decisions page', RUNNING.name, where)
     listed[width] = await shape(plain, ['.row-type .icon', '.row-title', '.row-owner', '.row-age'])
+  }
+
+  // With nothing listening, and with an answer stuck too, the icon and the warning overlap nothing and the longer names fit.
+  await page.setViewportSize({ width: 320, height: 900 })
+  for (const agent of [NOT_LISTENING, UNDELIVERED]) {
+    const where = `${agent.name}, at 320`
+    await showAgent(agent)
+    await expectMarkDrawn(long, agent)
+    await noSidewaysScroll(page, where)
+    for (const row of await rows.all()) expect(await overlaps(row, ROW_FIELDS), `overlaps, ${where}`).toEqual([])
+    expect(await shape(plain, ['.row-type .icon', '.row-title', '.row-owner', '.row-age']), `row's shape, ${where}`).toEqual(listed[320])
+    await expectTipsFit(page, long, 'row', 'Decisions page', agent.name, where)
   }
 
   // From 48 rem a row is one line, under its heading row.
@@ -1052,16 +1118,17 @@ test('list_rows_stack_in_narrow_windows', async ({ page }) => {
 })
 
 test('narrowest_window_card_footer_fits', async ({ page }) => {
-  await listEachState(page)
+  const showAgent = await listEachState(page, RUNNING)
   await pair(page, svc)
   await showAs(page, 'Cards')
   const tiles = page.getByRole('region', { name: 'All Pages' }).locator('.page-tile')
   await expect(tiles).toHaveCount(3)
-  const parts = ['.tile-type .icon', '.tile-state .tag', '.tile-agent .dot', '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
-  // Either side of the width where the footer tightens, too.
-  for (const width of [320, 367, 368]) {
-    const where = `at ${width}`
+  const parts = ['.tile-type .icon', '.tile-state .tag', ...MARK_PARTS.map((part) => `.tile-agent ${part}`), '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
+  /** The footer and its tooltips fit with the window `width` wide. */
+  const expectFits = async (width: number, agent: AgentState) => {
+    const where = `${agent.name}, at ${width}`
     await page.setViewportSize({ width, height: 900 })
+    await expectMarkDrawn(tiles.first(), agent)
     await noSidewaysScroll(page, where)
     const places: number[][] = []
     for (const tile of await tiles.all()) {
@@ -1081,6 +1148,24 @@ test('narrowest_window_card_footer_fits', async ({ page }) => {
     }
     expect(places[1], `closed or open, each field in its place, ${where}`).toEqual(places[0])
     expect(places[2], `closed or open, each field in its place, ${where}`).toEqual(places[0])
-    await expectTipsFit(page, tiles.first(), 'tile', 'Decisions page', where)
+    await expectTipsFit(page, tiles.first(), 'tile', 'Decisions page', agent.name, where)
   }
+  // Either side of the width where the footer tightens, too.
+  for (const width of [320, 367, 368]) await expectFits(width, RUNNING)
+  expect(await agentTipLines(page, tiles.first(), 'tile'), RUNNING.name).toBe(1)
+
+  // With nothing listening, and with an answer stuck too. Only the longest name wraps.
+  await showAgent(NOT_LISTENING)
+  await expectFits(320, NOT_LISTENING)
+  expect(await agentTipLines(page, tiles.first(), 'tile'), NOT_LISTENING.name).toBe(1)
+  await showAgent(UNDELIVERED)
+  await expectFits(320, UNDELIVERED)
+  expect(await agentTipLines(page, tiles.first(), 'tile'), UNDELIVERED.name).toBe(2)
+
+  // Two columns: the right-hand card's agent sits furthest to the right.
+  await page.setViewportSize({ width: 700, height: 900 })
+  const [left, right] = [(await tiles.nth(0).boundingBox())!, (await tiles.nth(1).boundingBox())!]
+  expect(right.y).toBe(left.y)
+  expect(right.x).toBeGreaterThan(left.x)
+  await expectTipsFit(page, tiles.nth(1), 'tile', 'Checks page', UNDELIVERED.name, 'on the right-hand card at 700')
 })

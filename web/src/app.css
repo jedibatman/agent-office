@@ -2480,7 +2480,7 @@ button.thread-card-dismiss {
   white-space: nowrap;
 }
 
-/* The word is wider than the dot's column: centred, it spills evenly into the gaps. */
+/* The word is wider than the mark's column: centred, it spills evenly into the gaps. */
 .row-head .col-agent {
   display: flex;
   justify-content: center;
@@ -2721,6 +2721,14 @@ button.thread-card-dismiss {
     left: 0;
     transform: none;
   }
+
+  /* A card's agent sits further in than a row's: the longest name wraps, or it would run off the screen. */
+  .tile-agent > .tip {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 160px;
+    white-space: normal;
+  }
 }
 
 /*
@@ -2731,7 +2739,7 @@ button.thread-card-dismiss {
  * tile's), the title, the undelivered line, the meta line and the footer.
  * The lower three lines sit at the tile's foot, so they line up across a
  * row. The footer's type and state cells are the table's widths, its agent
- * cell takes the free space with the dot at its start, and its buttons end at
+ * cell takes the free space with the mark at its start, and its buttons end at
  * the right edge, so each field sits in the same place on every tile, with or
  * without the open button. Only the preview and the text clip, so tooltips
  * below a control show whole.
@@ -3377,8 +3385,16 @@ button.thread-card-dismiss {
   overflow-wrap: anywhere;
 }
 
+/* As tall as its cell on one line, so the mark stays put when the words take two. */
 .card-facts .agent-dot {
+  align-items: flex-start;
+  margin-block: 1px;
   color: var(--ao-ink);
+}
+
+/* Centred on the first line: the longest words take two. */
+.card-facts .agent-dot > :is(.dot, .plug) {
+  margin-top: 5px;
 }
 
 /*
@@ -3470,7 +3486,10 @@ button.thread-card-dismiss {
   margin: var(--ao-spacing-xs) 0 0;
 }
 
-/* The agent indicator: a dot and its word. Working is filled with a soft ring, idle is hollow. */
+/*
+ * The agent indicator: a mark and its words. Working is a filled dot with a
+ * soft ring, idle a hollow one, and not listening the unplugged icon.
+ */
 
 .agent-dot {
   display: inline-flex;
@@ -3498,6 +3517,33 @@ button.thread-card-dismiss {
 .agent-dot.running .dot {
   border-color: var(--ao-primary);
   background: var(--ao-primary);
+}
+
+/*
+ * The 16 px icon, drawn about the centre of a box as tall as the dot, so the
+ * line and the row keep their height and the words their baseline. The
+ * warning lies over its bottom right corner, 4 px past both edges, and takes
+ * no room.
+ */
+.agent-dot .plug {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 8px;
+  color: var(--ao-ink);
+}
+
+.plug .icon {
+  position: absolute;
+  top: -4px;
+  left: 0;
+}
+
+.plug .icon + .icon {
+  top: 4px;
+  left: 8px;
+  fill: var(--ao-alert);
+  color: var(--ao-on-alert);
 }
 
 /* Toasts: fixed at the bottom right, clear of the header's buttons, and above a comment's bottom sheet. */

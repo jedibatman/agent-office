@@ -271,9 +271,13 @@ struct Listing {
 }
 
 /// The snapshot, Waiting on You and the owners, read in one store call so
-/// all match one position.
+/// all match one position, except each owner's `not_listening_since_ms`:
+/// waits aren't stored, so [`Waiters::fill`] adds it after the call.
+///
+/// [`Waiters::fill`]: super::waiters::Waiters::fill
 async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
-    app.store
+    let mut listing = app
+        .store
         .call(|s| {
             let snapshot = s.snapshot()?;
             let waiting = s.waiting_on_you()?.into_iter().map(|p| p.id).collect();
@@ -292,8 +296,11 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
             })
         })
         .await
-        .map(Json)
-        .map_err(|e| ApiError::new("api_pages", e))
+        .map_err(|e| ApiError::new("api_pages", e))?;
+    for (session, owner) in &mut listing.sessions {
+        app.waiters.fill(session, owner);
+    }
+    Ok(Json(listing))
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
@@ -332,9 +339,10 @@ struct RunBrief {
 }
 
 /// The page, its answers and replies, its owner, the setting and the
-/// owner's open run are read in one store call, so all match the page's position. A report
-/// is rendered afterwards, on this task rather than the store thread, and
-/// nothing rendered is stored.
+/// owner's open run are read in one store call, so all match the page's
+/// position, except the owner's `not_listening_since_ms`, which is added
+/// after the call as in [`list_pages`]. A report is rendered afterwards, on
+/// this task rather than the store thread, and nothing rendered is stored.
 async fn get_page(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -342,7 +350,7 @@ async fn get_page(
     const ROUTE: &str = "api_page";
     let id = path_page_id(ROUTE, path)?;
     let key = id.clone();
-    let (page, answers, replies, owner, unattended) = app
+    let (page, answers, replies, mut owner, unattended) = app
         .store
         .call(move |s| {
             let page = s.page(&key)?;
@@ -366,6 +374,7 @@ async fn get_page(
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    app.waiters.fill(&page.session, &mut owner);
     let report_html = report_html(page.page_type, &page.data);
     Ok(Json(PageWithAnswers {
         page,
@@ -518,7 +527,8 @@ struct PreviewWithReport {
     report_html: Option<String>,
 }
 
-/// Reads up to [`MAX_PREVIEW_IDS`] pages in one store call. 1 to 50
+/// Reads up to [`MAX_PREVIEW_IDS`] pages in one store call, then adds each
+/// owner's `not_listening_since_ms` as in [`list_pages`]. 1 to 50
 /// valid ids, else `invalid_data: ids`; a repeated id is answered once.
 /// Changes nothing and sends no event. Logs the route and the number of
 /// ids only.
@@ -546,9 +556,12 @@ async fn page_previews(
     let pages = previews
         .pages
         .into_iter()
-        .map(|page| PreviewWithReport {
-            report_html: report_html(page.page_type, &page.data),
-            page,
+        .map(|mut page| {
+            app.waiters.fill(&page.session, &mut page.owner);
+            PreviewWithReport {
+                report_html: report_html(page.page_type, &page.data),
+                page,
+            }
         })
         .collect();
     tracing::debug!(route = ROUTE, ids = asked, "page previews read");

@@ -78,7 +78,7 @@ function preview(id: string, session = 's1'): PagePreview {
     created_ms: 1,
     updated_ms: 1,
     closed: false,
-    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null, not_listening_since_ms: null },
     pinned_ms: null,
     held: 0,
     claimed: 0,
@@ -231,6 +231,22 @@ describe('pageStore', () => {
     await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
     expect(t.calls[5]?.ids).toEqual(['a', 'c'])
     expect(t.calls).toHaveLength(6)
+  })
+
+  it('store_rereads_watched_entries_on_listening_changed', async () => {
+    const t = harness()
+    t.store.watch('a')
+    t.store.watch('b')
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    await t.answer(0, 10, { session: { a: 's1', b: 's2' } })
+    // A session that owns neither: no read.
+    t.send(11, { type: 'listening_changed', session: 's9' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(t.calls).toHaveLength(1)
+    // The owner's waits: its page, not the other's.
+    t.send(12, { type: 'listening_changed', session: 's2' })
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls.map((c) => c.ids)).toEqual([['a', 'b'], ['b']])
   })
 
   it('store_drops_stale_unwatched_entries', async () => {

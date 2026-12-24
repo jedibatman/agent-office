@@ -395,6 +395,39 @@ fn seq_strictly_increases() {
 }
 
 #[test]
+fn listening_changed_takes_the_next_seq() {
+    let home = Home::new();
+    let mut rx = home.store.subscribe();
+    let (boot, _) = home.store.position();
+    // Sent by a clone of the bus, from outside any store call.
+    let bus = home.store.bus().clone();
+
+    home.publish("p", SESSION_A).unwrap();
+    bus.listening_changed(sid(SESSION_B));
+    assert_eq!(home.store.position(), (boot, 2));
+    home.publish("p", SESSION_A).unwrap();
+
+    let got: Vec<_> = drain(&mut rx)
+        .into_iter()
+        .map(|env| (env.boot, env.seq, env.event))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (boot, 1, page_changed("p", 1, 1, SESSION_A)),
+            (
+                boot,
+                2,
+                Event::ListeningChanged {
+                    session: sid(SESSION_B),
+                }
+            ),
+            (boot, 3, page_changed("p", 2, 1, SESSION_A)),
+        ]
+    );
+}
+
+#[test]
 fn snapshot_position_plus_events_has_no_gap() {
     let home = Home::new();
     let dir = home.dir;
@@ -553,6 +586,12 @@ fn envelope_wire_format_is_snake_case() {
         serde_json::to_value(Event::Resync).unwrap(),
         json!({"type": "resync"})
     );
+    let listening = Event::ListeningChanged {
+        session: sid(SESSION_A),
+    };
+    let wire = json!({"type": "listening_changed", "session": SESSION_A});
+    assert_eq!(serde_json::to_value(&listening).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<Event>(wire).unwrap(), listening);
 }
 
 #[test]
