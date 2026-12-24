@@ -1,6 +1,7 @@
 // The Last Install line in the menu's Updates section, in the words the
-// owner set for it (add-self-update D6): "Last install: none yet", or
-// "Last install, <relative time>: " then the outcome's text.
+// owner set for it (add-self-update D6), its lead-in in Title Case
+// (keep-menu-open-on-check D3): "Last Install: None Yet", or
+// "Last Install, <relative time>: " then the outcome's text.
 import Foundation
 
 /// How the last install ended, as `GET /api/updates` reports it
@@ -19,8 +20,8 @@ public struct LastInstall: Equatable, Sendable, Decodable {
     }
 }
 
-/// The line, in two parts: `first` ("Last install: none yet", or
-/// "Last install, 5m ago:") and `second`, the outcome's text, when there
+/// The line, in two parts: `first` ("Last Install: None Yet", or
+/// "Last Install, 5m Ago:") and `second`, the outcome's text, when there
 /// was an install.
 public struct LastInstallText: Equatable, Sendable {
     public let first: String
@@ -29,11 +30,11 @@ public struct LastInstallText: Equatable, Sendable {
     /// `running` is the running version (`{version}` in the wording).
     public init(_ install: LastInstall?, running: String, now: Date) {
         guard let install else {
-            first = "Last install: none yet"
+            first = "Last Install: None Yet"
             second = nil
             return
         }
-        first = "Last install, \(RelativeTime.ago(ms: install.ms, now: now)):"
+        first = "Last Install, \(RelativeTime.ago(ms: install.ms, now: now)):"
         second = Self.outcome(install, running: running)
     }
 

@@ -20,6 +20,20 @@ public enum ServiceState: Equatable, Sendable {
     case starting
     /// Anything else.
     case notRunning
+
+    /// Whether the service is there to answer, as far as the menu knows. In
+    /// the other states the header says what is going on.
+    var answers: Bool { self == .running || self == .reconnecting }
+}
+
+/// Why a check the menu asked for got no usable answer
+/// (keep-menu-open-on-check D5).
+public struct CheckFailure: Equatable, Sendable {
+    /// Plain words, after "Couldn't check: ".
+    public let reason: String
+    /// The last check known when the request began: a view with another one
+    /// is newer than this failure.
+    let lastCheckMs: Int64?
 }
 
 /// What `agent-office service status` printed: `{"state": ...}`.
@@ -244,7 +258,9 @@ private struct UnattendedReply: Decodable {
 /// Everything the menu is built from. A read that hasn't come in yet is nil,
 /// and its section is left out.
 public struct MenuState: Equatable, Sendable {
-    public var service: ServiceState
+    public var service: ServiceState {
+        didSet { if !service.answers { checkFailure = nil } }
+    }
     /// The bundle's `AgentOfficeVersion`, shown until the service's is read.
     public var bundleVersion: String?
     public var waiting: [WaitingPage]?
@@ -258,9 +274,17 @@ public struct MenuState: Equatable, Sendable {
     public var pendingAuto = false
     /// Unattended Reopen is waiting on the service's dialog.
     public var pendingUnattended = false
-    /// The code of the last refused Install Now, until the next Install Now
-    /// or Check Now, an accepted install, or a read with an install under
-    /// way or nothing available.
+    /// A check the menu asked for is out.
+    public private(set) var pendingCheck = false
+    /// Why the menu's last check got no answer, until the next check or
+    /// install, a newer check's result, the menu closing, or the service
+    /// going away.
+    public private(set) var checkFailure: CheckFailure?
+    /// The last check known when the one that is out began.
+    private var checkedBefore: Int64?
+    /// The code of the last refused install, until the next install or check,
+    /// an accepted install, or a read with an install under way or nothing
+    /// available.
     public var installRefusal: String?
 
     public init(service: ServiceState = .notRunning, bundleVersion: String?) {
@@ -287,48 +311,87 @@ public struct MenuState: Equatable, Sendable {
             take(view)
         } else if updates?.version != service.version {
             updates = nil
+            checkFailure = nil
         }
         return true
     }
 
     /// A fresh update view. An install under way, or nothing available,
-    /// ends the last refusal.
+    /// ends the last refusal; another check's result ends a failure.
     private mutating func take(_ view: UpdatesView) {
         updates = view
         serviceVersion = view.version
         if view.installing != nil || !view.available { installRefusal = nil }
+        if let failure = checkFailure, view.lastCheckMs != failure.lastCheckMs { checkFailure = nil }
     }
 
-    /// A write was sent: a turn-on now waits on the service's dialog; Install
-    /// Now and Check Now clear the last refusal.
+    /// Whether a write is sent when chosen: not a second check while one is
+    /// out, and no check during an install.
+    public func accepts(_ write: OwnerWrite) -> Bool {
+        write != .checkUpdates || (!pendingCheck && updates?.installing == nil)
+    }
+
+    /// The menu closed: the failure it showed has been seen.
+    public mutating func menuClosed() {
+        checkFailure = nil
+    }
+
+    /// A write was sent: a turn-on now waits on the service's dialog, and a
+    /// check on its answer; an install and a check clear the last refusal and
+    /// the last failed check.
     public mutating func began(_ write: OwnerWrite) {
         switch write {
         case .updateMode(.auto): pendingAuto = true
         case .unattended(on: true): pendingUnattended = true
-        case .installUpdate, .checkUpdates: installRefusal = nil
+        case .installUpdate, .checkUpdates:
+            installRefusal = nil
+            checkFailure = nil
+            if write == .checkUpdates {
+                pendingCheck = true
+                checkedBefore = updates?.lastCheckMs
+            }
         default: break
         }
+    }
+
+    /// A check the menu asked for got no usable answer. Not kept when the
+    /// service has gone, or when a newer check has ended meanwhile.
+    private mutating func checkFailed(_ error: ClientError) {
+        guard service.answers, updates?.lastCheckMs == checkedBefore else { return }
+        let reason: String
+        switch error {
+        case .noHome, .noService, .unreachable, .streamClosed: reason = "Agent Office didn't answer"
+        case .timedOut: reason = "it took too long"
+        case .unauthorized: reason = "reconnecting to Agent Office"
+        case .refused, .badReply: reason = "it stopped (\(error.logCode.rawValue))"
+        }
+        checkFailure = CheckFailure(reason: reason, lastCheckMs: checkedBefore)
     }
 
     /// A write's reply came back (or it failed). A turn-on stops waiting
     /// whatever the answer: a decline (the unattended route's
     /// `confirmed: false`, or the updates route's `mode` other than `auto`)
     /// leaves the state it reports, which is the earlier one. A refused
-    /// install keeps its code.
+    /// install keeps its code, and a check without an answer its reason.
     public mutating func finished(_ write: OwnerWrite, _ result: Result<OwnerReply, ClientError>) {
         switch write {
         case .updateMode(.auto): pendingAuto = false
         case .unattended(on: true): pendingUnattended = false
+        case .checkUpdates: pendingCheck = false
         default: break
         }
         switch (write, result) {
+        case (.checkUpdates, .failure(let error)):
+            checkFailed(error)
+        case (.checkUpdates, .success(let reply)):
+            if let view = decode(UpdatesView.self, reply.body) { take(view) } else { checkFailed(.badReply) }
         case (.installUpdate, .failure(let error)):
             installRefusal = error.logCode.rawValue
         case (.installUpdate, .success):
             installRefusal = nil
         case (.unattended, .success(let reply)):
             if let answer = decode(UnattendedReply.self, reply.body) { unattended = answer.on }
-        case (.updateMode, .success(let reply)), (.updateChannel, .success(let reply)), (.checkUpdates, .success(let reply)):
+        case (.updateMode, .success(let reply)), (.updateChannel, .success(let reply)):
             if let view = decode(UpdatesView.self, reply.body) { take(view) }
         default:
             break

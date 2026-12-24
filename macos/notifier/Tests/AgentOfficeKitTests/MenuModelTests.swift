@@ -123,6 +123,12 @@ extension Array where Element == MenuEntry {
         let end = rest.firstIndex(where: { $0.role == .separator }) ?? endIndex
         return Array(self[start..<end])
     }
+
+    /// The line under Check Now.
+    var outcome: MenuEntry? { first { $0.id == "outcome" } }
+    /// The line under "Install <version>".
+    var note: MenuEntry? { first { $0.id == "note" } }
+    var checkNow: MenuEntry? { first { $0.id == "check" } }
 }
 
 final class MenuModelTests: XCTestCase {
@@ -139,9 +145,9 @@ final class MenuModelTests: XCTestCase {
             "Open Waiting on You…",
             "Open All Pages…",
             "Updates",
-            "Up to date",
             "Check Now",
-            "Last install: none yet",
+            "Up To Date",
+            "Last Install: None Yet",
             "Updates",
             "Channel",
             "Unattended Reopen",
@@ -168,11 +174,20 @@ final class MenuModelTests: XCTestCase {
         // A section with nothing read yet is left out.
         XCTAssertEqual(MenuModel.build(unread, now: now).titles, ["Agent Office · Running", "Quit Agent Office"])
 
-        // With nothing waiting: "Nothing waiting" and Open All Pages… only.
+        // With nothing waiting: "Nothing Waiting" and Open All Pages… only.
         let idle = MenuModel.build(Fixture.state(pages: Fixture.pages([])), now: now)
-        XCTAssertEqual(Array(idle.titles[1...3]), ["Waiting on You (0)", "Nothing waiting", "Open All Pages…"])
-        XCTAssertEqual(idle.entry("Nothing waiting")?.role, .text)
+        XCTAssertEqual(Array(idle.titles[1...3]), ["Waiting on You (0)", "Nothing Waiting", "Open All Pages…"])
+        XCTAssertEqual(idle.entry("Nothing Waiting")?.role, .text)
         XCTAssertFalse(idle.titles.contains("Open Waiting on You…"))
+    }
+
+    func testRelativeTimeLabels() {
+        // Labels, so in Title Case (keep-menu-open-on-check D3).
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 59), now: now), "Now")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: -30), now: now), "Now")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 60), now: now), "1m")
+        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 240), now: now), "4m Ago")
+        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 10), now: now), "Just Now")
     }
 
     func testWaitingListsFiveNewestFirst() {
@@ -190,16 +205,12 @@ final class MenuModelTests: XCTestCase {
             "Open Waiting on You…", "Open All Pages…",
         ])
         let listed = entries.filter { if case .openPage = $0.action { return true } else { return false } }
-        XCTAssertEqual(listed.map(\.detail), ["now", "1m", "5m", "7m", "10m"])
+        XCTAssertEqual(listed.map(\.detail), ["Now", "1m", "5m", "7m", "10m"])
         XCTAssertEqual(listed.map(\.action), ["e", "b", "g", "a", "f"].map { MenuAction.openPage($0) })
 
         // Ages: minutes, hours, days, rounded down.
         XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 3 * 3600 + 30), now: now), "3h")
         XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 2 * 86_400 + 5), now: now), "2d")
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 59), now: now), "now")
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: -30), now: now), "now")
-        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 240), now: now), "4m ago")
-        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 10), now: now), "just now")
 
         // Pages with the same `updated_ms` are listed by id.
         let tied = Fixture.state(pages: Fixture.pages([("tie-b", "Tie B", 120), ("tie-a", "Tie A", 120), ("old", "Old", 900)]))
@@ -368,7 +379,7 @@ final class MenuModelTests: XCTestCase {
         reconnecting.service = .reconnecting
         let before = MenuModel.build(running, now: now)
         let after = MenuModel.build(reconnecting, now: now)
-        XCTAssertEqual(after.first?.title, "Agent Office 0.1.0 · Running · reconnecting…")
+        XCTAssertEqual(after.first?.title, "Agent Office 0.1.0 · Running · Reconnecting…")
         XCTAssertEqual(Array(after.dropFirst()), Array(before.dropFirst()))
 
         for (service, header) in [
@@ -404,8 +415,8 @@ final class MenuModelTests: XCTestCase {
             XCTAssertFalse(state.pendingAuto)
             XCTAssertFalse(state.pendingUnattended)
             let entries = MenuModel.build(state, now: now)
-            XCTAssertFalse(entries.contains { $0.title == "Confirm on your Mac…" }, "\(action)")
-            XCTAssertFalse(entries.flatMap { $0.submenu ?? [] }.contains { $0.title == "Confirm on your Mac…" })
+            XCTAssertFalse(entries.contains { $0.title == "Confirm on Your Mac…" }, "\(action)")
+            XCTAssertFalse(entries.flatMap { $0.submenu ?? [] }.contains { $0.title == "Confirm on Your Mac…" })
         }
         // The turn-ons and the update actions go to their routes.
         XCTAssertEqual(MenuAction.setMode(.auto).write, .updateMode(.auto))
@@ -433,7 +444,7 @@ final class MenuModelTests: XCTestCase {
         state.began(.unattended(on: true))
         XCTAssertTrue(state.pendingUnattended)
         var item = MenuModel.build(state, now: now).first { $0.action == .setUnattended(true) }
-        XCTAssertEqual(item?.title, "Confirm on your Mac…")
+        XCTAssertEqual(item?.title, "Confirm on Your Mac…")
         XCTAssertEqual(item?.isEnabled, false)
         XCTAssertEqual(item?.isChecked, false)
         state.finished(.unattended(on: true), .success(OwnerReply(status: 200, body: Data(#"{"on":false,"confirmed":false}"#.utf8))))
@@ -458,7 +469,7 @@ final class MenuModelTests: XCTestCase {
             MenuModel.build(s, now: now).updatesSection.first { $0.submenu != nil && $0.title == "Updates" }?
                 .submenu?.first { $0.action == .setMode(.auto) }
         }
-        XCTAssertEqual(autoItem(updates)?.title, "Confirm on your Mac…")
+        XCTAssertEqual(autoItem(updates)?.title, "Confirm on Your Mac…")
         XCTAssertEqual(autoItem(updates)?.isEnabled, false)
         XCTAssertEqual(autoItem(updates)?.isChecked, false)
         updates.finished(.updateMode(.auto), .success(OwnerReply(status: 200, body: Fixture.updates(mode: "notify"))))
@@ -506,42 +517,47 @@ final class MenuModelTests: XCTestCase {
     // MARK: - Updates section
 
     func testUpdateStatusLines() {
-        func status(_ updates: Data) -> MenuEntry? {
-            MenuModel.build(Fixture.state(updates: updates), now: now).updatesSection.dropFirst().first
+        func section(_ updates: Data) -> [MenuEntry] {
+            MenuModel.build(Fixture.state(updates: updates), now: now).updatesSection
         }
-        XCTAssertEqual(status(Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0"))?.title, "Installing 0.2.0…")
-        let available = status(Fixture.updates(lastError: ("fetch_failed", "timed out"), latest: "0.2.0", available: true))
-        XCTAssertEqual(available?.title, "0.2.0 is available")
-        XCTAssertEqual(available?.isCaution, true)
-        XCTAssertEqual(available?.role, .text)
-        let failed = status(Fixture.updates(lastError: ("fetch_failed", "connection refused\nby host")))
-        XCTAssertEqual(failed?.title, "Couldn't check: connection refused by host")
-        XCTAssertEqual(failed?.isCaution, false)
-        let long = status(Fixture.updates(lastError: ("fetch_failed", String(repeating: "d", count: 200))))?.title ?? ""
+        let installing = section(Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0"))
+        XCTAssertEqual(installing.map(\.title).prefix(3), ["Updates", "Check Now", "Installing 0.2.0…"])
+        XCTAssertEqual(installing.outcome?.role, .text)
+        XCTAssertNil(installing.note)
+
+        // An update turns the line into the item that installs it.
+        let available = section(Fixture.updates(latest: "0.2.0", available: true))
+        XCTAssertEqual(available.map(\.title).prefix(4), ["Updates", "Check Now", "Install 0.2.0", "Last Install: None Yet"])
+        XCTAssertEqual(available.outcome?.role, .item)
+        XCTAssertEqual(available.outcome?.action, .installNow)
+        XCTAssertEqual(available.outcome?.isEnabled, true)
+        XCTAssertNil(available.note)
+        // The version is one plain line; one that cleans to nothing isn't named.
+        XCTAssertEqual(section(Fixture.updates(latest: "0.2.0\n\u{202E}x", available: true)).outcome?.title, "Install 0.2.0 x")
+        XCTAssertEqual(section(Fixture.updates(latest: "\u{202E}", available: true)).outcome?.title, "Install Update")
+        XCTAssertEqual(section(Fixture.updates(latest: nil, available: true)).outcome?.title, "Install Update")
+
+        let failed = section(Fixture.updates(lastError: ("fetch_failed", "connection refused\nby host")))
+        XCTAssertEqual(failed.outcome?.title, "Couldn't check: connection refused by host")
+        XCTAssertEqual(failed.outcome?.role, .text)
+        XCTAssertNil(failed.outcome?.action)
+        XCTAssertNil(failed.note)
+        let long = section(Fixture.updates(lastError: ("fetch_failed", String(repeating: "d", count: 200)))).outcome?.title
         XCTAssertEqual(long, "Couldn't check: " + String(repeating: "d", count: 79) + "…")
-        XCTAssertEqual(status(Fixture.updates())?.title, "Up to date")
+
+        let idle = section(Fixture.updates())
+        XCTAssertEqual(idle.map(\.title).prefix(3), ["Updates", "Check Now", "Up To Date"])
+        XCTAssertEqual(idle.outcome?.role, .text)
+        XCTAssertEqual(idle.checkNow?.action, .checkNow)
         // Found but set aside (not available): up to date.
-        XCTAssertEqual(status(Fixture.updates(latest: "0.2.0", available: false))?.title, "Up to date")
-
-        // Check Now says when it last checked.
-        let entries = MenuModel.build(Fixture.state(), now: now)
-        XCTAssertEqual(entries.entry("Check Now")?.detail, "checked 4m ago")
-        XCTAssertEqual(entries.entry("Check Now")?.action, .checkNow)
-        let never = MenuModel.build(Fixture.state(updates: Fixture.updates(lastCheckAgo: nil)), now: now)
-        XCTAssertNil(never.entry("Check Now")?.detail)
-
-        // Install Now only when available.
-        XCTAssertFalse(entries.titles.contains("Install Now"))
-        let offered = MenuModel.build(Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true)), now: now)
-        XCTAssertEqual(offered.updatesSection.map(\.title).prefix(4), ["Updates", "0.2.0 is available", "Install Now", "Check Now"])
-        XCTAssertEqual(offered.entry("Install Now")?.action, .installNow)
+        XCTAssertEqual(section(Fixture.updates(latest: "0.2.0", available: false)).outcome?.title, "Up To Date")
 
         // The Last Install line: two lines, disabled.
         let installed = MenuModel.build(Fixture.state(updates: Fixture.updates(
             version: "0.2.0",
             lastInstall: ["from": "0.1.0", "to": "0.2.0", "outcome": "installed", "ms": Fixture.ms(ago: 7200)]
         )), now: now)
-        let last = installed.entry("Last install, 2h ago:")
+        let last = installed.entry("Last Install, 2h Ago:")
         XCTAssertEqual(last?.subtitle, "Updated from 0.1.0 to 0.2.0.")
         XCTAssertEqual(last?.role, .text)
         XCTAssertEqual(last?.isEnabled, false)
@@ -550,13 +566,13 @@ final class MenuModelTests: XCTestCase {
     func testInstallingDisablesUpdateActions() {
         let entries = MenuModel.build(Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0")), now: now)
         let section = entries.updatesSection
-        XCTAssertFalse(section.contains { $0.title == "Install Now" })
+        XCTAssertFalse(section.contains { $0.action == .installNow })
         XCTAssertEqual(section.first { $0.title == "Check Now" }?.isEnabled, false)
         XCTAssertEqual(section.first { $0.title == "Updates" && $0.submenu != nil }?.isEnabled, false)
         XCTAssertEqual(section.first { $0.title == "Channel" }?.isEnabled, false)
         // Not installing: all enabled.
         let idle = MenuModel.build(Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true)), now: now).updatesSection
-        XCTAssertEqual(idle.first { $0.title == "Install Now" }?.isEnabled, true)
+        XCTAssertEqual(idle.first { $0.action == .installNow }?.isEnabled, true)
         XCTAssertEqual(idle.first { $0.title == "Check Now" }?.isEnabled, true)
         XCTAssertEqual(idle.first { $0.title == "Updates" && $0.submenu != nil }?.isEnabled, true)
         XCTAssertEqual(idle.first { $0.title == "Channel" }?.isEnabled, true)
@@ -575,9 +591,9 @@ final class MenuModelTests: XCTestCase {
             state.began(.installUpdate)
             state.finished(.installUpdate, .failure(error))
             let section = MenuModel.build(state, now: now).updatesSection
-            XCTAssertEqual(section.dropFirst().first?.title, text)
-            // Install Now is still offered, to try again.
-            XCTAssertTrue(section.contains { $0.title == "Install Now" })
+            // Install is still offered, to try again, with the reason under it.
+            XCTAssertEqual(section.map(\.title).prefix(4), ["Updates", "Check Now", "Install 0.2.0", text])
+            XCTAssertEqual(section.note?.role, .text)
             // Trying again, or checking, clears it.
             state.began(.installUpdate)
             XCTAssertNil(state.installRefusal)
@@ -588,7 +604,7 @@ final class MenuModelTests: XCTestCase {
         var state = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
         state.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
         state.finished(.checkUpdates, .success(OwnerReply(status: 200, body: Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0"))))
-        XCTAssertEqual(MenuModel.build(state, now: now).updatesSection.dropFirst().first?.title, "Installing 0.2.0…")
+        XCTAssertEqual(MenuModel.build(state, now: now).outcome?.title, "Installing 0.2.0…")
         // A read with `installing` set clears it.
         var reread = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
         reread.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
@@ -601,16 +617,233 @@ final class MenuModelTests: XCTestCase {
         var gone = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
         gone.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
         gone.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Fixture.updates()))
-        XCTAssertEqual(MenuModel.build(gone, now: now).updatesSection.dropFirst().first?.title, "Up to date")
+        XCTAssertEqual(MenuModel.build(gone, now: now).outcome?.title, "Up To Date")
+        XCTAssertNil(MenuModel.build(gone, now: now).note)
         // A view with nothing available ends it.
         XCTAssertNil(gone.installRefusal)
         // The version in the refusal is one plain line.
         var odd = Fixture.state(updates: Fixture.updates(latest: "0.2.0\n\u{202E}x", available: true))
         odd.finished(.installUpdate, .failure(.refused(status: 500, code: "download_failed")))
-        XCTAssertEqual(MenuModel.build(odd, now: now).updatesSection.dropFirst().first?.title, "Install of 0.2.0 x stopped (download_failed).")
+        XCTAssertEqual(MenuModel.build(odd, now: now).note?.title, "Install of 0.2.0 x stopped (download_failed).")
         // An accepted install clears it.
         state.finished(.installUpdate, .success(OwnerReply(status: 202, body: Data(#"{"to":"0.2.0"}"#.utf8))))
         XCTAssertNil(state.installRefusal)
+    }
+
+    // MARK: - Check Now (keep-menu-open-on-check)
+
+    /// The updates route's reply to a check.
+    func reply(_ updates: Data) -> Result<OwnerReply, ClientError> {
+        .success(OwnerReply(status: 200, body: updates))
+    }
+
+    func testCheckNowShowsItsProgress() {
+        var state = Fixture.state()
+        XCTAssertEqual(MenuModel.build(state, now: now).outcome?.title, "Up To Date")
+        state.began(.checkUpdates)
+        XCTAssertTrue(state.pendingCheck)
+        var entries = MenuModel.build(state, now: now)
+        XCTAssertEqual(entries.checkNow?.detail, "Checking…")
+        // Greyed, it would lose the highlight.
+        XCTAssertEqual(entries.checkNow?.isEnabled, true)
+        XCTAssertEqual(entries.outcome?.title, "Up To Date")
+        state.finished(.checkUpdates, reply(Fixture.updates(lastCheckAgo: 1, latest: "0.2.0", available: true)))
+        XCTAssertFalse(state.pendingCheck)
+        entries = MenuModel.build(state, now: now)
+        XCTAssertEqual(entries.checkNow?.detail, "Checked Just Now")
+        XCTAssertEqual(entries.outcome?.title, "Install 0.2.0")
+        XCTAssertEqual(entries.outcome?.action, .installNow)
+    }
+
+    func testCheckNowBadge() {
+        func badge(_ state: MenuState) -> String? { MenuModel.build(state, now: now).checkNow?.detail }
+        var checking = Fixture.state(updates: Fixture.updates(lastError: ("fetch_failed", "timed out")))
+        XCTAssertEqual(badge(checking), "Check Failed")
+        checking.began(.checkUpdates)
+        XCTAssertEqual(badge(checking), "Checking…")
+        // An install under way beats the check.
+        var installing = Fixture.state(updates: Fixture.updates(installing: "0.2.0"))
+        installing.began(.checkUpdates)
+        XCTAssertEqual(badge(installing), "Checked 4m Ago")
+        XCTAssertEqual(badge(Fixture.state()), "Checked 4m Ago")
+        XCTAssertNil(badge(Fixture.state(updates: Fixture.updates(lastCheckAgo: nil))))
+    }
+
+    func testRepeatCheckIsIgnored() {
+        var state = Fixture.state()
+        XCTAssertTrue(state.accepts(.checkUpdates))
+        state.began(.checkUpdates)
+        XCTAssertFalse(state.accepts(.checkUpdates))
+        // Only the check waits.
+        XCTAssertTrue(state.accepts(.installUpdate))
+        XCTAssertTrue(state.accepts(.updateMode(.off)))
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertTrue(state.accepts(.checkUpdates))
+        state.began(.checkUpdates)
+        state.finished(.checkUpdates, reply(Fixture.updates()))
+        XCTAssertTrue(state.accepts(.checkUpdates))
+        XCTAssertFalse(Fixture.state(updates: Fixture.updates(installing: "0.2.0")).accepts(.checkUpdates))
+    }
+
+    func testFailedCheckRequestSaysWhy() {
+        let cases: [(Result<OwnerReply, ClientError>, String)] = [
+            (.failure(.unreachable), "Agent Office didn't answer"),
+            (.failure(.noService), "Agent Office didn't answer"),
+            (.failure(.noHome), "Agent Office didn't answer"),
+            (.failure(.streamClosed), "Agent Office didn't answer"),
+            (.failure(.timedOut), "it took too long"),
+            (.failure(.unauthorized), "reconnecting to Agent Office"),
+            (.failure(.refused(status: 500, code: nil)), "it stopped (refused)"),
+            (.failure(.refused(status: 500, code: "store_failed")), "it stopped (store_failed)"),
+            (.failure(.badReply), "it stopped (bad_reply)"),
+            (.success(OwnerReply(status: 200, body: Data("{}".utf8))), "it stopped (bad_reply)"),
+        ]
+        for (result, reason) in cases {
+            var state = Fixture.state()
+            state.began(.checkUpdates)
+            state.finished(.checkUpdates, result)
+            XCTAssertFalse(state.pendingCheck)
+            XCTAssertEqual(state.checkFailure?.reason, reason)
+            let entries = MenuModel.build(state, now: now)
+            XCTAssertEqual(entries.outcome?.title, "Couldn't check: \(reason)")
+            XCTAssertEqual(entries.checkNow?.detail, "Check Failed")
+            XCTAssertEqual(entries.checkNow?.isEnabled, true)
+        }
+        // It is newer than the error the service last recorded.
+        var state = Fixture.state(updates: Fixture.updates(lastError: ("fetch_failed", "old")))
+        state.began(.checkUpdates)
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertEqual(MenuModel.build(state, now: now).outcome?.title, "Couldn't check: it took too long")
+    }
+
+    func testCheckFailureClears() {
+        func failed() -> MenuState {
+            var state = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
+            state.began(.checkUpdates)
+            state.finished(.checkUpdates, .failure(.timedOut))
+            XCTAssertNotNil(state.checkFailure)
+            return state
+        }
+        func read(_ updates: Data) -> Snapshot {
+            Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: updates)
+        }
+        var state = failed()
+        state.began(.checkUpdates)
+        XCTAssertNil(state.checkFailure)
+        state = failed()
+        state.began(.installUpdate)
+        XCTAssertNil(state.checkFailure)
+        state = failed()
+        state.absorb(read(Fixture.updates(lastCheckAgo: 1)))
+        XCTAssertNil(state.checkFailure)
+        state = failed()
+        state.menuClosed()
+        XCTAssertNil(state.checkFailure)
+        // A check outlives the menu: still the only one, and its failure
+        // waits for the next opening.
+        state = Fixture.state()
+        state.began(.checkUpdates)
+        state.menuClosed()
+        XCTAssertFalse(state.accepts(.checkUpdates))
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertNotNil(state.checkFailure)
+        // The header says what is wrong.
+        for service in [ServiceState.notRunning, .starting, .restarting] {
+            state = failed()
+            state.service = service
+            XCTAssertNil(state.checkFailure, "\(service)")
+            // Nor is one that ends then kept.
+            state.began(.checkUpdates)
+            state.finished(.checkUpdates, .failure(.unreachable))
+            XCTAssertNil(state.checkFailure, "\(service)")
+            XCTAssertFalse(state.pendingCheck)
+        }
+        // A view kept from another version goes, and the failure with it.
+        state = failed()
+        state.absorb(read(Data(#"{"version":"0.9.0"}"#.utf8)))
+        XCTAssertNil(state.checkFailure)
+        // The same check read again changes nothing, nor does reconnecting.
+        state = failed()
+        state.absorb(read(Fixture.updates(latest: "0.2.0", available: true)))
+        state.service = .reconnecting
+        XCTAssertNotNil(state.checkFailure)
+        // A newer check ended while this one was out: its result stands.
+        state = Fixture.state()
+        state.began(.checkUpdates)
+        state.absorb(read(Fixture.updates(lastCheckAgo: 1)))
+        XCTAssertTrue(state.pendingCheck)
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertNil(state.checkFailure)
+        XCTAssertFalse(state.pendingCheck)
+    }
+
+    func testFailedCheckShowsUnderAKnownUpdate() {
+        var state = Fixture.state(updates: Fixture.updates(lastError: ("fetch_failed", "timed out"), latest: "0.2.0", available: true))
+        var section = MenuModel.build(state, now: now).updatesSection
+        XCTAssertEqual(section.map(\.title).prefix(4), ["Updates", "Check Now", "Install 0.2.0", "Couldn't check: timed out"])
+        XCTAssertEqual(section.checkNow?.detail, "Check Failed")
+        XCTAssertEqual(section.note?.role, .text)
+        // A refused install is the later news, and the only line.
+        state.began(.installUpdate)
+        state.finished(.installUpdate, .failure(.refused(status: 409, code: "update_running")))
+        section = MenuModel.build(state, now: now).updatesSection
+        XCTAssertEqual(section.note?.title, "Another install is running.")
+        XCTAssertEqual(section.filter { $0.id == "note" }.count, 1)
+    }
+
+    func testCheckAnnouncements() {
+        func said(_ updates: Data, service: ServiceState = .running) -> String? {
+            MenuModel.checkAnnouncement(Fixture.state(service: service, updates: updates))
+        }
+        var state = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
+        state.began(.checkUpdates)
+        XCTAssertEqual(MenuModel.checkAnnouncement(state), "Checking for updates")
+        // The request failed: never spoken as the update known before.
+        state.finished(.checkUpdates, .failure(.timedOut))
+        XCTAssertEqual(MenuModel.checkAnnouncement(state), "Couldn't check: it took too long")
+        XCTAssertEqual(said(Fixture.updates(latest: "0.2.0", available: true)), "0.2.0 is available")
+        XCTAssertEqual(said(Fixture.updates(latest: nil, available: true)), "An update is available")
+        XCTAssertEqual(said(Fixture.updates()), "Up to date")
+        XCTAssertEqual(said(Fixture.updates(lastError: ("fetch_failed", "timed out"))), "Couldn't check: timed out")
+        XCTAssertEqual(said(Fixture.updates(lastError: ("fetch_failed", "timed out"), latest: "0.2.0", available: true)), "Couldn't check: timed out")
+        XCTAssertEqual(said(Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0")), "Installing 0.2.0")
+        var installing = Fixture.state(updates: Fixture.updates(installing: "0.2.0"))
+        installing.began(.checkUpdates)
+        XCTAssertEqual(MenuModel.checkAnnouncement(installing), "Installing 0.2.0")
+        for service in [ServiceState.notRunning, .starting, .restarting] {
+            XCTAssertNil(said(Fixture.updates(), service: service), "\(service)")
+        }
+        XCTAssertEqual(said(Fixture.updates(), service: .reconnecting), "Up to date")
+    }
+
+    // MARK: - Identity
+
+    func testEntryIdsAreUniqueAndStable() {
+        for state in MenuEditsTests.states {
+            let entries = MenuModel.build(state, now: now)
+            let ids = entries.map(\.id)
+            XCTAssertEqual(Set(ids).count, ids.count, "\(ids)")
+            XCTAssertFalse(ids.contains(""))
+            for submenu in entries.compactMap(\.submenu) {
+                XCTAssertEqual(Set(submenu.map(\.id)).count, submenu.count)
+                XCTAssertFalse(submenu.contains { $0.id.isEmpty })
+            }
+        }
+        XCTAssertEqual(MenuModel.build(Fixture.state(updates: Fixture.updates(plistOutdated: true)), now: now).map(\.id), [
+            "header", "before:waiting", "waiting", "page:p-1", "waiting.open", "pages.open",
+            "before:updates", "updates", "check", "outcome", "last-install", "plist", "mode", "channel",
+            "before:unattended", "unattended", "before:quit", "quit",
+        ])
+        XCTAssertEqual(
+            MenuModel.build(Fixture.state(service: .notRunning), now: now).map(\.id),
+            ["header", "before:start", "start", "before:quit", "quit"])
+        // The same thing keeps its id while its words change.
+        var state = Fixture.state()
+        let before = MenuModel.build(state, now: now).map(\.id)
+        state.began(.unattended(on: true))
+        state.began(.updateMode(.auto))
+        state.began(.checkUpdates)
+        XCTAssertEqual(MenuModel.build(state, now: now).map(\.id), before)
     }
 
     func testPlistOutdatedLine() {

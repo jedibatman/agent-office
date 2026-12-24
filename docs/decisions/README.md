@@ -619,3 +619,19 @@ How a page and the lists show that nothing would tell a session about your answe
 | D7 | In Lists, a Closed Page Is Marked Only When an Answer Is Stuck (Owner, 12/23/2026) |
 | D8 | One Component Draws the Mark (Planning, 12/23/2026) |
 | D9 | A Yellow Warning Marks a Stuck Answer (Owner, 12/23/2026) |
+
+### [`keep-menu-open-on-check`](../../openspec/changes/archive/2026-12-23-keep-menu-open-on-check/design.md)
+
+How Check Now leaves the menu bar menu open and shows its result there.
+
+| Number | Decision |
+|---|---|
+| D1 | Agent Office Draws Check Now (Owner, 12/23/2026) |
+| D2 | One Line Under Check Now That Becomes Install (Owner, 12/23/2026) |
+| D3 | Title Case for Every Short Label (Owner, 12/23/2026) |
+| D4 | The Design Rule for Drawn Items (Owner, 12/23/2026) |
+| D5 | What a Check Remembers |
+| D6 | Check Now's Badge |
+| D7 | The Menu Is Edited in Place |
+| D8 | VoiceOver Sees One Item |
+| D9 | Sizes on Older macOS |

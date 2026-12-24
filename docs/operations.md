@@ -69,7 +69,7 @@ claude plugin marketplace remove agent-office --scope user
 
 ## Upgrade
 
-The service finds and installs new releases itself, with nothing extra installed: no `gh`, no GitHub account, no token. Builds from `0.1.0-pre.710` and older have no updater: upgrade those by hand once ([Upgrading by Hand](#upgrading-by-hand)), and the service updates itself from then on. The Agent Office menu in the menu bar shows what's available and the last install, and has Check Now, Install Now and the mode and channel ([guide](guide.md#the-menu-bar)); `agent-office update` does the same from a terminal.
+The service finds and installs new releases itself, with nothing extra installed: no `gh`, no GitHub account, no token. Builds from `0.1.0-pre.710` and older have no updater: upgrade those by hand once ([Upgrading by Hand](#upgrading-by-hand)), and the service updates itself from then on. The Agent Office menu in the menu bar shows what's available and the last install, and has Check Now, Install and the mode and channel ([guide](guide.md#the-menu-bar)); `agent-office update` does the same from a terminal.
 
 ### Modes and Channels
 
