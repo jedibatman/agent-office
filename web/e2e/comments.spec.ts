@@ -512,6 +512,8 @@ test('rings_follow_a_late_font', async ({ page }) => {
     return Math.max(...(['left', 'top', 'right', 'bottom'] as const).map((side) => Math.abs(ring[side] - text[side])))
   }
   expect(await off()).toBeLessThanOrEqual(1)
+  // Opening the card has asked for a placement: let it land before the text grows.
+  await frames(page)
   // A web font that loads late changes the text's size and nothing else: the host's height is held,
   // so no resize places the layer, and only `loadingdone` can.
   await page.locator('.report-host').evaluate((host) => {
@@ -2505,9 +2507,9 @@ async function atTheBottom(page: Page): Promise<void> {
 /**
  * Makes a selection over `text` as a touch would (D2): a tap on its first
  * word, then the selection grown by script in four steps 100 ms apart, as a
- * handle drag changes it with no pointer events; `each` runs after each step.
+ * handle drag changes it with no pointer events.
  */
-async function touchSelect(page: Page, text: string, each: (step: number) => Promise<void> = async () => {}): Promise<void> {
+async function touchSelect(page: Page, text: string): Promise<void> {
   await tapText(page, text.split(' ')[0] ?? text)
   for (let step = 1; step <= 4; step++) {
     await page.evaluate(
@@ -2522,7 +2524,6 @@ async function touchSelect(page: Page, text: string, each: (step: number) => Pro
       },
       [text, Math.ceil((text.length * step) / 4)] as const,
     )
-    await each(step)
     if (step < 4) await page.waitForTimeout(100)
   }
 }
@@ -2531,16 +2532,26 @@ test('touch_selection_finishes_when_quiet', async ({ browser }) => {
   const { page, problems, close } = await touchPage(browser, 375, 812)
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'a coarse pointer').toBe(true)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
-  await touchSelect(page, SENTENCE, async (step) => {
-    await frames(page)
-    expect(await commentControl(page).count(), `step ${step}`).toBe(0)
-  })
-  const last = Date.now()
+  // Timed in the page, so a slow machine's round trips don't count: how long the
+  // selection had been unchanged each time the control appeared.
+  await page.evaluate((selector) => {
+    const quiet: number[] = []
+    ;(window as unknown as { __aoQuiet: number[] }).__aoQuiet = quiet
+    let changed = performance.now()
+    let shown = false
+    document.addEventListener('selectionchange', () => (changed = performance.now()), true)
+    new MutationObserver(() => {
+      const now = document.querySelector(selector) !== null
+      if (now && !shown) quiet.push(performance.now() - changed)
+      shown = now
+    }).observe(document, { subtree: true, childList: true })
+  }, '.comment-control')
+  await touchSelect(page, SENTENCE)
   expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(SENTENCE)
-  await page.waitForTimeout(250)
-  expect(await commentControl(page).count(), 'before 400 ms of quiet').toBe(0)
   await expect(commentControl(page)).toBeVisible()
-  expect(Date.now() - last).toBeGreaterThanOrEqual(350)
+  const quiet = await page.evaluate(() => (window as unknown as { __aoQuiet: number[] }).__aoQuiet)
+  expect(quiet.length).toBeGreaterThan(0)
+  for (const ms of quiet) expect(ms, 'quiet before the control shows').toBeGreaterThanOrEqual(390)
   // Below the selection's last line, clear of the system's selection menu.
   const rects = await selectionRects(page)
   const lastBox = rects[rects.length - 1]

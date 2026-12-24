@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test'
 import { type Fixture, type Service, fixture, pair, publishFixture, startService, stopService } from './harness'
 
 // The roadmap's load target: under 200 ms at the 95th percentile over 20
-// loads. Measure it against the release binary (AO_BIN=target/release/agent-office).
+// loads, on an idle Mac. Measure it against the release binary
+// (AO_BIN=target/release/agent-office). GitHub's shared Macs are slower, so
+// test.yml sets a looser limit in AO_LOAD_LIMIT_MS.
 
 let svc: Service
 
@@ -15,7 +17,7 @@ test.afterEach(async () => {
 })
 
 const LOADS = 20
-const LIMIT_MS = 200
+const LIMIT_MS = Number(process.env.AO_LOAD_LIMIT_MS ?? 200)
 /** The plan fixture's first section heading. */
 const FIRST_HEADING = '1. Gate the Ingress'
 

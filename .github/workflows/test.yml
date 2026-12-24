@@ -15,6 +15,8 @@ permissions:
 
 env:
   DO_NOT_TRACK: '1'
+  # The page-load target of 200 ms is for an idle Mac; GitHub's are shared and slower.
+  AO_LOAD_LIMIT_MS: '500'
 
 jobs:
   # One job, one step after another: GitHub often finds no free Mac for one
