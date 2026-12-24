@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { CommentThread, Sits } from '../comment/threads'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
-import type { CommentThread } from '../report/comments'
 import type { AnswerView, PageType, ReplyView } from '../types'
 import AnswerEntry from './AnswerEntry.vue'
 import CommentIndex from './CommentIndex.vue'
@@ -18,7 +18,7 @@ import type { PageData } from './types'
 // the message box. Each agent reply carries `data-reply-id`, which the page's
 // reply pill watches.
 //
-// A report's comments and their threads are not rows here (add-comment-popover
+// Comments and their threads are not rows here (add-comment-popover
 // D8): when the page has comments, the section starts with the Comments index,
 // then the message rows under "Messages". Without them it is drawn as before.
 const props = defineProps<{
@@ -27,13 +27,13 @@ const props = defineProps<{
   version?: number
   type: PageType
   data: PageData | undefined
-  /** The report's comment threads, stored or on their way, for the Comments index. */
+  /** The page's comment threads, stored or on their way, for the Comments index. */
   comments?: CommentThread[]
-  /** The comments painted on the version shown, by their place in the report. */
-  located?: ReadonlyMap<string, number>
+  /** Where each comment sits on the version shown, those with a place first, in page order. */
+  places?: ReadonlyMap<string, Sits>
   /** Threads with a reply you haven't seen. */
   unseen?: ReadonlySet<string>
-  /** Whether the report has been drawn, so `located` is complete. */
+  /** Whether the page has been drawn, so `places` is complete. */
   ready?: boolean
 }>()
 
@@ -45,7 +45,7 @@ const emit = defineEmits<{
   dismiss: [clientId: string]
 }>()
 
-const none = new Map<string, number>()
+const none = new Map<string, Sits>()
 const noneUnseen: ReadonlySet<string> = new Set()
 const rows = computed(() => splitComments(groupThreads(props.answers, props.replies)).messages)
 const comments = computed(() => props.comments ?? [])
@@ -58,7 +58,7 @@ const comments = computed(() => props.comments ?? [])
       <CommentIndex
         :threads="comments"
         :shown="version ?? 0"
-        :located="located ?? none"
+        :places="places ?? none"
         :unseen="unseen ?? noneUnseen"
         :ready="ready ?? false"
         @show="(id: string, row: HTMLElement) => emit('show', id, row)"

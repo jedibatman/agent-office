@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, provide, reactive, watch } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { blockItem, itemKey } from '../comment/items'
 import { blocksData } from '../pages/defaults'
 import type { Block, BlockInput } from '../pages/shapes'
 import { PAGE, setNote } from '../pages/stage'
@@ -10,7 +11,7 @@ import BlockList from './BlockList.vue'
 import { fits } from './carry'
 import { MAX_FIELD_CHARS } from './constants'
 import { BLOCKS, type BlocksContext, numberText } from './context'
-import { ROOT, blockKey, isContentBlock } from './items'
+import { ROOT, blockKey } from './items'
 import { isBlank, visibleInputs } from './showIf'
 import { blockWork, checkValue, rowsAtFault, unanswered } from './validate'
 import { blockInputs } from './values'
@@ -81,20 +82,23 @@ const ctx: BlocksContext = {
 }
 provide(BLOCKS, ctx)
 
-/** The path of the input with id `id`, and the item keys of the groups around it. */
+/** The path of the block that is, or holds the option that is, the item keyed `item`; and the keys of the groups around it, its own if it is one. */
 function pathTo(
   blocks: readonly Block[],
-  id: string,
-  at = '',
+  item: string,
+  at: readonly number[] = [],
   parent = ROOT,
 ): { path: string; groups: string[] } | undefined {
   for (const [i, block] of blocks.entries()) {
-    const path = at === '' ? `${i}` : `${at}-${i}`
+    const steps = [...at, i]
+    const path = steps.join('-')
+    const isItem = itemKey(blockItem(block, steps)) === item
     if (block.type === 'group') {
       const key = blockKey(block, parent, i)
-      const inner = pathTo(block.blocks, id, path, key)
+      if (isItem) return { path, groups: [key] }
+      const inner = pathTo(block.blocks, item, steps, key)
       if (inner) return { path: inner.path, groups: [key, ...inner.groups] }
-    } else if (!isContentBlock(block) && block.id === id) {
+    } else if (isItem || ('options' in block && block.options.some((o) => itemKey({ kind: 'option', of: block.id, id: o.id }) === item))) {
       return { path, groups: [] }
     }
   }
@@ -119,13 +123,20 @@ function problemControl(el: HTMLElement, input: BlockInput): HTMLElement | null 
   return first(el)
 }
 
+/** Opens the folded groups around the comment item keyed `item`, and its own if it is one; resolves once they are drawn. */
+async function reveal(item: string): Promise<void> {
+  for (const group of pathTo(data.value.blocks, item)?.groups ?? []) opened.set(group, true)
+  await nextTick()
+}
+defineExpose({ reveal })
+
 /** Opens the groups around input `id`, scrolls it into view (smoothly unless motion is reduced) and focuses its control. */
-async function reveal(id: string): Promise<void> {
-  const at = pathTo(data.value.blocks, id)
+async function showProblem(id: string): Promise<void> {
+  const item = itemKey({ kind: 'input', id })
+  const at = pathTo(data.value.blocks, item)
   const input = blockInputs(data.value.blocks).find((i) => i.id === id)
   if (!at || !input) return
-  for (const group of at.groups) opened.set(group, true)
-  await nextTick()
+  await reveal(item)
   const el = document.getElementById(ctx.id(at.path))
   if (!el) return
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
@@ -136,7 +147,7 @@ async function reveal(id: string): Promise<void> {
 watch(
   () => props.problem?.seq,
   (seq) => {
-    if (seq !== undefined && props.problem && props.interactive) void reveal(props.problem.input)
+    if (seq !== undefined && props.problem && props.interactive) void showProblem(props.problem.input)
   },
 )
 

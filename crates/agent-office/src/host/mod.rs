@@ -66,8 +66,10 @@ pub trait AgentHost: Send + Sync + 'static {
     ) -> tokio::process::Command;
     /// Whether a process command line is a resume of `session`.
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool;
-    /// Delivery text for a run's input, and the answers it shows.
-    fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>);
+    /// Delivery text for a run's input, and the answers it shows. It says
+    /// more answers are held when one is left out, or when there may be
+    /// `more` than were claimed.
+    fn delivery_text(&self, claimed: &[Claimed], more: bool) -> (String, Vec<AnswerId>);
     /// How to label a session by its folder, for the store.
     fn label_rule(&self) -> LabelRule;
     /// The link that opens the session `host_ref` refers to, or `None`

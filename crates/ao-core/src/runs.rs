@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::answers::{
-    Claimed, Fenced, LEASE_MS, answer_id, answer_row, claim_in, eligible_sql, fenced_one,
-    set_aside_one, stopped_run_sql, unreadable,
+    Claimed, Fenced, LEASE_MS, answer_id, answer_row, claim_for_run, fenced_one, set_aside_one,
+    starts_sql, stopped_run_sql, unreadable,
 };
 use crate::error::Error;
 use crate::events::Event;
@@ -92,17 +92,22 @@ pub struct RunCandidate {
     pub records_dir: PathBuf,
     /// The `PATH` its hooks last reported, if any.
     pub path_env: Option<String>,
-    /// When its newest eligible Held answer was made.
+    /// When its newest Held answer that may start a run was made.
     pub newest_made_ms: i64,
     /// When its most recent run started, if it had one.
     pub last_start_ms: Option<i64>,
 }
 
-/// A run just opened, with the answers it claimed.
+/// A run just opened, with the answers it claimed: first those that aren't
+/// plain comments (or messages in a plain comment's thread), then plain ones
+/// that may start a run, then the ones riding along, each in delivery order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenedRun {
     pub run: RunId,
     pub claimed: Vec<Claimed>,
+    /// How many of `claimed`, from the start, are the run's lead: the first
+    /// of those groups present. Never 0.
+    pub lead: usize,
     /// The session's previous run was cut off (see [`RunOutcome::cuts_off`]).
     pub cut_off: bool,
 }
@@ -135,8 +140,9 @@ pub struct FailedRun {
     pub set_aside: usize,
 }
 
-/// Sessions with at least one eligible Held answer, a hook on record and no
-/// open run, while the setting is on; oldest waiting answer first.
+/// Sessions with at least one Held answer that may start a run, a hook on
+/// record and no open run, while the setting is on; the one whose oldest such
+/// answer came first goes first.
 const CANDIDATES_SQL: &str = concat!(
     "
 SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
@@ -150,7 +156,7 @@ SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
    AND a.status = 'held'
    AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL)
    AND ",
-    eligible_sql!(),
+    starts_sql!(),
     "
  GROUP BY s.id
  ORDER BY min(a.seq)"
@@ -159,9 +165,11 @@ SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
 impl Store {
     /// Sessions a run may start for, as far as the store can tell: the
     /// setting is on, the session has reported a hook and has no open run,
-    /// and it holds at least one answer passing
-    /// [`ELIGIBLE_SQL`](crate::answers::ELIGIBLE_SQL). Slots and the gap
-    /// are checked by [`open_run`](Self::open_run).
+    /// and it holds at least one answer that passes
+    /// [`ELIGIBLE_SQL`](crate::answers::ELIGIBLE_SQL) and isn't just riding
+    /// along: a plain comment, or a message in one's thread, on a page
+    /// Waiting on You. Slots and the gap are checked by
+    /// [`open_run`](Self::open_run).
     pub fn run_candidates(&self) -> Result<Vec<RunCandidate>, Error> {
         let mut stmt = self.conn.prepare(CANDIDATES_SQL)?;
         let rows = stmt.query_map([], |r| {
@@ -181,8 +189,9 @@ impl Store {
     /// transaction. Returns `None`, writing nothing, unless: the setting is
     /// on; the session has reported a hook; fewer than `max_open` runs are
     /// open; the session has none open; its last run started at least
-    /// `gap_ms` before `now_ms`; and the claim, filtered because the new run
-    /// is open, takes at least one answer (at most `max_answers`). Every
+    /// `gap_ms` before `now_ms`; and it holds at least one answer that may
+    /// start a run. It claims at most `max_answers`, all eligible, in the
+    /// order [`OpenedRun`] gives. Every
     /// claimed id is listed on the run before the commit, so a Stop at any
     /// later moment finds them. Sends `RunChanged{open: true}`, then the
     /// claimed answers' `AnswerChanged`.
@@ -220,7 +229,7 @@ impl Store {
             .and_then(|o| o.parse::<RunOutcome>().ok())
             .is_some_and(RunOutcome::cuts_off);
         let run = insert_run(&tx, session, now_ms)?;
-        let claimed = claim_in(&tx, session, limits.max_answers, now_ms)?;
+        let (claimed, lead) = claim_for_run(&tx, session, limits.max_answers, now_ms)?;
         if claimed.is_empty() {
             // Dropping the transaction rolls the run back and sends nothing.
             return Ok(None);
@@ -231,6 +240,7 @@ impl Store {
         Ok(Some(OpenedRun {
             run,
             claimed,
+            lead,
             cut_off,
         }))
     }

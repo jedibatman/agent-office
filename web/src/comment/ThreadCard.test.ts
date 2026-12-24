@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import ThreadCard from './ThreadCard.vue'
-import type { CommentEntry, CommentThread } from './comments'
+import type { CommentEntry, CommentThread } from './threads'
 
 // The thread card's contents (add-comment-popover D5, D21, D29). jsdom has
 // no top layer, so `showPopover` is a no-op here; placement is checked in
@@ -21,6 +22,8 @@ function thread(entries: CommentEntry[], over: Partial<CommentThread> = {}): Com
     state: { kind: 'taken' },
     awaiting: true,
     hasReply: entries.some((e) => e.kind === 'reply'),
+    ask: false,
+    byPerson: true,
     ...over,
   }
 }
@@ -86,10 +89,21 @@ describe('ThreadCard', () => {
     w.unmount()
   })
 
-  it('reply_shows_only_after_an_agent_reply', () => {
+  it('reply_shows_once_your_comment_is_stored', () => {
+    // Still in the outbox: the service has no comment to reply to yet.
+    const unstored = thread(
+      [{ kind: 'comment', id: 'out:k1', text: 'Why?', madeMs: Number.POSITIVE_INFINITY, state: { kind: 'not_delivered' } }],
+      { id: 'out:k1', state: { kind: 'not_delivered' } },
+    )
+    const u = card([unstored], true)
+    expect(u.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+    expect(u.find('.thread-card-state').text()).toBe('Not Delivered')
+    u.unmount()
+
+    // Stored, before any agent reply: Reply, beside the comment's state.
     const taken = thread([{ kind: 'comment', id: 'c1', text: 'Why?', madeMs: MADE, state: { kind: 'taken' } }])
     const w = card([taken], true)
-    expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+    expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(true)
     expect(w.find('.thread-card-foot .thread-card-state').text()).toBe('Taken')
     w.unmount()
 
@@ -103,6 +117,20 @@ describe('ThreadCard', () => {
     const v = card([replied], true)
     expect(v.findAll('button').some((b) => b.text() === 'Reply')).toBe(true)
     v.unmount()
+  })
+
+  it('no_reply_on_an_agents_comment', () => {
+    // An agent's comment starts no thread: the service refuses a reply-back to it (add-comments-everywhere D13).
+    const t = thread([{ kind: 'comment', id: 'c1', text: 'Noted.', madeMs: MADE, state: { kind: 'taken' } }], { byPerson: false })
+    for (const pinned of [false, true]) {
+      const w = card([t], pinned)
+      expect(w.findAll('button').some((b) => b.text() === 'Reply')).toBe(false)
+      expect(w.find('.thread-card-foot .thread-card-state').text()).toBe('Taken')
+      // It says an agent made it, as a reply does, and never "You".
+      expect(w.find('.thread-card-entry .tag.thread-agent').text()).toBe('Agent')
+      expect(w.find('.thread-card-who').exists()).toBe(false)
+      w.unmount()
+    }
   })
 
   it('pinned_card_is_a_labelled_dialog_and_a_preview_is_not', () => {
@@ -132,5 +160,40 @@ describe('ThreadCard', () => {
     expect(w.findAll('button[aria-label="Close thread"]')).toHaveLength(0)
     expect(w.find('.thread-card-quote').text()).toBe('On “cache key is”')
     w.unmount()
+  })
+
+  it('quote_is_a_button_only_when_cut', async () => {
+    const t = thread([{ kind: 'comment', id: 'c1', text: 'Why?', madeMs: MADE, state: { kind: 'taken' } }])
+    // jsdom lays nothing out: a line of 100 px, and the quote's own width.
+    let width = 80
+    const sizes = {
+      clientWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth'),
+      scrollWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth'),
+    }
+    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => 100 })
+    Object.defineProperty(Element.prototype, 'scrollWidth', { configurable: true, get: () => width })
+    try {
+      const fits = card([t], true)
+      await nextTick()
+      expect(fits.find('.thread-card-quote button').exists()).toBe(false)
+      fits.unmount()
+
+      width = 300
+      const w = card([t], true)
+      await nextTick()
+      const quote = w.find('.thread-card-quote button')
+      expect(quote.text()).toBe('On “cache key is”')
+      expect(quote.attributes('aria-expanded')).toBe('false')
+      await quote.trigger('click')
+      expect(quote.attributes('aria-expanded')).toBe('true')
+      // A new version's thread list, the same thread in it, leaves it whole.
+      await w.setProps({ threads: [{ ...t, version: 1, hasReply: true }] })
+      expect(quote.attributes('aria-expanded')).toBe('true')
+      await quote.trigger('click')
+      expect(quote.attributes('aria-expanded')).toBe('false')
+      w.unmount()
+    } finally {
+      for (const [name, was] of Object.entries(sizes)) if (was) Object.defineProperty(Element.prototype, name, was)
+    }
   })
 })

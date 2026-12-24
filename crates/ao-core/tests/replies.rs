@@ -175,7 +175,14 @@ fn options_data() -> Value {
 }
 
 fn report_data() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report.json");
+    fixture("report")
+}
+
+/// The data of the fixture page `name`.
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.json"));
     let f: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     f["data"].clone()
 }
@@ -277,6 +284,44 @@ fn reply_to_report_comment_is_allowed() {
     assert_eq!(entries[0]["kind"], "comment");
     assert_eq!(entries[0]["anchor"], anchor());
     assert_eq!(entries[1]["kind"], "reply");
+}
+
+#[test]
+fn reply_to_comment_on_every_page_type() {
+    let h = Home::new();
+    for &page_type in PageType::ALL {
+        let page = page_type.as_str();
+        let mut data = fixture(page);
+        data["summary"] = json!("Hello there.");
+        h.publish(page, page_type, data, SESSION_A);
+        let anchor = json!({"item": {"kind": "summary"}, "quote": "Hello there."});
+        let comment = |person: bool| {
+            h.submit(
+                page,
+                AnswerKind::Comment,
+                json!({"text": "Why here?"}),
+                Some(anchor.clone()),
+                person,
+            )
+            .unwrap()
+        };
+        let by_person = comment(true);
+        let replied = h.reply(page, by_person, "Because.").unwrap();
+        assert_eq!(replied.thread, by_person, "{page}");
+        assert_eq!(
+            listed(&h, page),
+            [(by_person, by_person, "Because.".to_string())]
+        );
+
+        // An agent's comment starts no thread.
+        let by_agent = comment(false);
+        assert_invalid(h.reply(page, by_agent, "Hi"), "to");
+        assert_invalid(
+            h.store
+                .read_thread(&pid(page), &sid(SESSION_A), &by_agent.to_string()),
+            "answer",
+        );
+    }
 }
 
 #[test]

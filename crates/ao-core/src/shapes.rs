@@ -20,6 +20,7 @@ use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, SeqAccess, Visi
 use serde_json::{Map, Value};
 
 use crate::assets::AssetId;
+use crate::comment_items::{CodeAt, CommentItem, check_item};
 use crate::error::Error;
 use crate::model::{AnswerKind, PageType};
 
@@ -60,6 +61,7 @@ macro_rules! objects_only {
         }
     )*};
 }
+pub(crate) use objects_only;
 
 /// A unit enum read only from one of its strings. (Serde's derived enums
 /// would also take a one-key object such as `{"pass": null}`.)
@@ -81,6 +83,7 @@ macro_rules! string_choice {
         }
     };
 }
+pub(crate) use string_choice;
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -697,7 +700,9 @@ struct ShowIfFields {
 
 /// A key that is there, `null` included: `null` must parse as `T`, so it
 /// is never read as a missing key.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
 
@@ -948,6 +953,26 @@ pub enum Block {
 }
 
 impl Block {
+    /// The block's `type`, as it is written in the page's data.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Block::Text(_) => "text",
+            Block::Callout(_) => "callout",
+            Block::Table(_) => "table",
+            Block::Code(_) => "code",
+            Block::Diff(_) => "diff",
+            Block::Image(_) => "image",
+            Block::Group(_) => "group",
+            Block::Choice(_) => "choice",
+            Block::Multi(_) => "multi",
+            Block::Field(_) => "field",
+            Block::Number(_) => "number",
+            Block::Date(_) => "date",
+            Block::Toggle(_) => "toggle",
+            Block::Rows(_) => "rows",
+        }
+    }
+
     /// The block's id: always there on an input, optional on content.
     pub fn id(&self) -> Option<&str> {
         match self {
@@ -1652,7 +1677,7 @@ fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
 
 /// Text a block shows as its label, title, body, option name or row
 /// choice: something other than white space.
-fn is_display_text(text: &str) -> bool {
+pub(crate) fn is_display_text(text: &str) -> bool {
     !text.trim().is_empty()
 }
 
@@ -1848,7 +1873,7 @@ fn is_chart_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn chars_within(text: &str, min: usize, max: usize) -> bool {
+pub(crate) fn chars_within(text: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&text.chars().count())
 }
 
@@ -2128,11 +2153,15 @@ pub struct RowPick {
     pub note: Option<String>,
 }
 
-/// The payload of a comment.
+/// The payload of a comment. With `ask`, the person wants an answer, and
+/// nothing changed because of it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
-pub struct TextAnswer {
+pub struct CommentAnswer {
     pub text: String,
+    /// `true` when present; any other value is refused.
+    #[serde(default, deserialize_with = "only_true")]
+    pub ask: Option<bool>,
 }
 
 /// The payload of a message. A reply-back names its thread: the id of the
@@ -2147,14 +2176,28 @@ pub struct MessageAnswer {
     pub thread: Option<String>,
 }
 
-/// Where a comment sits: character offsets into the report's text content,
-/// plus the quoted text.
+/// Where a comment sits. On an item: words in one of its parts (`part`,
+/// `start` and `end`), or the whole item (none of the three). On a report
+/// without an `item`: words in its body. An explicit `null` is refused for
+/// every field.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct Anchor {
-    pub start: u64,
-    pub end: u64,
+    #[serde(default, deserialize_with = "present")]
+    pub item: Option<CommentItem>,
+    #[serde(default, deserialize_with = "present")]
+    pub part: Option<String>,
+    /// Offsets in UTF-16 code units into the part's text (or the report's)
+    /// as the UI draws it. Hints: only `start <= end` is checked.
+    #[serde(default, deserialize_with = "present")]
+    pub start: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
+    pub end: Option<u64>,
+    /// The selected text, or a whole item's name.
     pub quote: String,
+    /// The selection's place in a `source` or `patch`.
+    #[serde(default, deserialize_with = "present")]
+    pub code: Option<CodeAt>,
 }
 
 objects_only!(
@@ -2166,7 +2209,7 @@ objects_only!(
     DraftAnswer,
     BlocksAnswer,
     RowPick,
-    TextAnswer,
+    CommentAnswer,
     MessageAnswer,
     Anchor,
 );
@@ -2203,7 +2246,8 @@ pub fn encode_answer(
 /// checked against `version_data`, the version it answers: its ids exist
 /// there, a decision's choice is offered, Other text and an options note are
 /// allowed, and every required question (and ask, unless `allowPartial`) is
-/// answered. A blocks answer is checked as [`check_block_answer`] says.
+/// answered. A blocks answer is checked as [`check_block_answer`] says, and
+/// a comment's anchor as [`check_anchor`] says, against the version it names.
 pub fn check_answer(
     page_type: PageType,
     version_data: &Value,
@@ -2220,8 +2264,7 @@ pub fn check_answer(
                 | PageType::Draft
                 | PageType::Blocks
         ),
-        AnswerKind::Message => true,
-        AnswerKind::Comment => page_type == PageType::Report,
+        AnswerKind::Message | AnswerKind::Comment => true,
     };
     if !allowed {
         return Err(invalid("kind".into()));
@@ -2235,17 +2278,9 @@ pub fn check_answer(
             typed::<MessageAnswer>(data, "data", &[])?;
         }
         AnswerKind::Comment => {
-            typed::<TextAnswer>(data, "data", &[])?;
+            typed::<CommentAnswer>(data, "data", &[])?;
             let anchor = anchor.ok_or_else(|| invalid("anchor".into()))?;
-            let anchor: Anchor = typed(anchor, "anchor", &[]).map_err(|e| match e {
-                Error::InvalidData { path } if path != "anchor" => {
-                    invalid(format!("anchor.{path}"))
-                }
-                other => other,
-            })?;
-            if anchor.start > anchor.end {
-                return Err(invalid("anchor.end".into()));
-            }
+            check_anchor(page_type, version_data, anchor)?;
         }
         AnswerKind::Answer => match parse_data(page_type, version_data)? {
             PageData::Options(page) => {
@@ -2283,6 +2318,55 @@ pub fn check_answer(
                 return Err(invalid("kind".into()));
             }
         },
+    }
+    Ok(())
+}
+
+/// A comment's anchor. Without an `item` it is on a report's body, and has
+/// both offsets. With one, `part`, `start` and `end` are all there or all
+/// absent, the quote isn't blank, the item and part are in the version (see
+/// [`check_item`]), and `code` is only on a block's `source` or `patch`.
+/// Offsets run forwards. An error inside `item` or `code` names that field.
+fn check_anchor(page_type: PageType, version_data: &Value, anchor: &Value) -> Result<(), Error> {
+    let at = |field: &str| invalid(format!("anchor.{field}"));
+    let anchor: Anchor = typed(anchor, "", &[]).map_err(|e| match e {
+        Error::InvalidData { path } if path.is_empty() => invalid("anchor".into()),
+        Error::InvalidData { path } => match path.split(['.', '[']).next() {
+            Some(field @ ("item" | "code")) => at(field),
+            _ => at(&path),
+        },
+        other => other,
+    })?;
+    let part = anchor.part.as_deref();
+
+    if anchor.item.is_none() {
+        if page_type != PageType::Report {
+            return Err(at("item"));
+        }
+        if part.is_some() {
+            return Err(at("part"));
+        }
+    } else if part.is_none() && (anchor.start.is_some() || anchor.end.is_some()) {
+        return Err(at("part"));
+    }
+    if anchor.item.is_none() || part.is_some() {
+        let start = anchor.start.ok_or_else(|| at("start"))?;
+        let end = anchor.end.ok_or_else(|| at("end"))?;
+        if start > end {
+            return Err(at("end"));
+        }
+    }
+    if let Some(item) = &anchor.item {
+        if !is_display_text(&anchor.quote) {
+            return Err(at("quote"));
+        }
+        check_item(page_type, &parse_data(page_type, version_data)?, item, part)?;
+    }
+    // Only a code block has a `source`, and only a diff block a `patch`.
+    if let Some(code) = &anchor.code
+        && !(matches!(part, Some("source" | "patch")) && code.is_valid())
+    {
+        return Err(at("code"));
     }
     Ok(())
 }
@@ -2606,6 +2690,15 @@ fn present_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Er
     String::deserialize(d).map(Some)
 }
 
+/// An optional flag that, when present, must be `true`. Use with
+/// `#[serde(default)]`.
+fn only_true<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    match bool::deserialize(d)? {
+        true => Ok(Some(true)),
+        false => Err(de::Error::custom("only true")),
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -2632,7 +2725,7 @@ fn key_path(map: &str, key: &str) -> String {
     format!("{map}[{}]", Value::from(key))
 }
 
-fn invalid(path: String) -> Error {
+pub(crate) fn invalid(path: String) -> Error {
     Error::InvalidData { path }
 }
 

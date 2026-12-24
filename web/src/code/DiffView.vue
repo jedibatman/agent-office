@@ -329,6 +329,7 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
       :key="i"
       class="diff-file"
       :class="{ 'diff-split': split[i], 'diff-collapsed': !expanded[i] }"
+      :data-ao-file="view.file.newPath ?? view.file.oldPath"
       role="group"
       :aria-labelledby="`${uid}-${i}`"
     >

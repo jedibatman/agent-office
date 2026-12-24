@@ -7,7 +7,29 @@
 // anchor walker counts is measured on its own, and its boxes are clipped to
 // the box that scrolls it (a code view scrolled sideways).
 
-import { textNodes } from './anchor'
+import { type PartText, textNodes } from './anchor'
+import type { CommentThread } from './threads'
+
+/** A comment drawn on its words: their range, and the text they are in. */
+export interface Painted {
+  thread: CommentThread
+  range: Range
+  text: PartText
+}
+
+/** An item whose comments have no highlight, being on the whole of it or Outdated: one marker stands for them (add-comments-everywhere D18). */
+export interface ItemMark {
+  /** The item's key, its name, and its element. */
+  key: string
+  name: string
+  element: Element
+  /** In the Comments index's order. */
+  threads: readonly CommentThread[]
+  /** Every one of them is Outdated. */
+  outdated: boolean
+  /** How many painted comments come before the item on the page. */
+  after: number
+}
 
 export interface Box {
   left: number
@@ -80,11 +102,11 @@ function liveRange(doc: Document, range: AbstractRange): Range {
 /** The scrolling ancestor found for each element so far: one cache can serve many comments. */
 export type Scrollers = Map<Element, Element | null>
 
-/** The nearest element between `node` and the shadow root that clips its overflow, if any. */
-function scrollerOf(node: Node, cache: Scrollers): Element | null {
+/** The nearest element between `node` and `root` that clips its overflow, if any. */
+function scrollerOf(node: Node, root: Node, cache: Scrollers): Element | null {
   const seen: Element[] = []
   let found: Element | null = null
-  for (let el = node.parentElement; el; el = el.parentElement) {
+  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
     const known = cache.get(el)
     if (known !== undefined) {
       found = known
@@ -119,16 +141,17 @@ function firstAt(nodes: readonly Text[], live: Range): number {
 }
 
 /**
- * Per text node `textNodes` yields, the node's part of the range (a
+ * Per text node of `nodes`, the node's part of the range (a
  * StaticRange made live first), zero-width rects dropped, merged per line,
  * relative to `origin`, each clipped to the node's nearest scrolling ancestor
- * inside `root` (D17). `nodes` is `textNodes(root)`, and `scrollers` a
- * scroller cache: a caller measuring many comments passes both, read once.
+ * inside `root` (D17). `nodes` is the text the range is in, all of
+ * `textNodes(root)` unless given, and `scrollers` a scroller cache for that
+ * root: a caller measuring many comments passes both, read once.
  * Only the nodes from the range's start to its end are measured or have
  * their ancestors' styles read.
  */
 export function lineBoxes(
-  root: ShadowRoot,
+  root: ShadowRoot | HTMLElement,
   range: AbstractRange,
   origin: DOMRect,
   nodes: readonly Text[] = textNodes(root),
@@ -148,7 +171,7 @@ export function lineBoxes(
     if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)
     if (live.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(live.endContainer, live.endOffset)
     if (part.collapsed) continue
-    const scroller = scrollerOf(node, scrollers)
+    const scroller = scrollerOf(node, root, scrollers)
     const clip = scroller ? asBox(scroller.getBoundingClientRect()) : undefined
     for (const r of Array.from(part.getClientRects())) {
       if (r.width <= 0 || r.height <= 0) continue
@@ -176,12 +199,12 @@ export function hitTest(x: number, y: number, ranges: readonly { id: string; box
  * Marker places, set side by side when within 12 px (D7): in the order
  * given (document order), a marker that would sit near one already placed
  * moves right by a marker's width (at least 12 px) until it is clear. None
- * starts past `maxX`, and one whose clear slot to the right would pass it
- * moves left from its place instead, so markers kept inside a layer never
- * stack at its edge.
+ * starts past `maxX`, and one whose clear slot to the right would pass it, or
+ * its own `limit` (its item's icons), moves left from its place instead, so
+ * markers kept inside a layer never stack at its edge.
  */
 export function spreadMarkers(
-  ends: readonly { id: string; x: number; y: number }[],
+  ends: readonly { id: string; x: number; y: number; limit?: number }[],
   width: number,
   maxX = Number.POSITIVE_INFINITY,
 ): Map<string, { x: number; y: number }> {
@@ -191,9 +214,10 @@ export function spreadMarkers(
   const clash = (x: number, y: number) => placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - y) < near)
   for (const end of ends) {
     const start = Math.min(end.x, maxX)
+    const most = Math.min(maxX, Math.max(start, end.limit ?? maxX))
     let x = start
-    for (let hit = clash(x, end.y); hit && x <= maxX; hit = clash(x, end.y)) x = hit.x + near
-    if (x > maxX) {
+    for (let hit = clash(x, end.y); hit && x <= most; hit = clash(x, end.y)) x = hit.x + near
+    if (x > most) {
       // Each step lands left of the marker it clears, so this ends.
       x = start
       for (let hit = clash(x, end.y); hit; hit = clash(x, end.y)) x = hit.x - near
@@ -203,4 +227,39 @@ export function spreadMarkers(
     out.set(end.id, at)
   }
   return out
+}
+
+/** Where an item's marker may stand: left of its icons, from `right`. */
+export type Spot =
+  /** On the item's top edge: `top` is the marker's own. It gives way to the left, as far as `left`. */
+  | { right: number; top: number; left: number }
+  /** In the room kept beside the icons, whose box this is, in an item with no head: it gives way up or down there. */
+  | { right: number; beside: { top: number; bottom: number } }
+
+/** How far two markers may lie over each other and both still be easy to hit. */
+const MARKER_LAP = 2
+
+/**
+ * An item marker's place: at its spot, clear of the markers already placed
+ * (`taken`), which never move for it. With no clear place beside the icons it
+ * keeps to the middle: the room is wider than a marker at a line's end, so
+ * part of it still shows.
+ */
+export function placeItemMarker(spot: Spot, width: number, height: number, taken: readonly Box[]): { x: number; y: number } {
+  const hits = (x: number, y: number) =>
+    taken.find(
+      (t) =>
+        Math.min(x + width, t.left + t.width) - Math.max(x, t.left) > MARKER_LAP &&
+        Math.min(y + height, t.top + t.height) - Math.max(y, t.top) > MARKER_LAP,
+    )
+  const x = spot.right - width
+  if ('beside' in spot) {
+    const { top, bottom } = spot.beside
+    const middle = (top + bottom - height) / 2
+    return { x, y: [middle, bottom - height, top].find((y) => !hits(x, y)) ?? middle }
+  }
+  let at = x
+  // Each step lands left of the marker it clears, so this ends.
+  for (let hit = hits(at, spot.top); hit; hit = hits(at, spot.top)) at = hit.left - width
+  return { x: at < spot.left ? x : at, y: spot.top }
 }

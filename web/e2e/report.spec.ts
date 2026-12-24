@@ -286,9 +286,9 @@ test('comment_on_selected_report_text', async ({ page }) => {
 
   expect(await problems()).toEqual([])
 
-  // A comment on an older version is listed as such and not highlighted.
+  // A new version that keeps the sentence keeps the comment on it, listed with the version it was made on.
   await publish(svc, 'review', 'report', 'Review Report', { format: 'markdown', body: `## Findings\n\n${sentence}\n` })
-  await expect(row).toContainText('On version 1')
-  await expect.poll(() => page.evaluate(() => CSS.highlights.get('ao-comment')?.size ?? 0)).toBe(0)
+  await expect(row).toContainText('Made on version 1')
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('ao-comment')?.size ?? 0)).toBe(1)
   expect(await problems()).toEqual([])
 })

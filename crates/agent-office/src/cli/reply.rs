@@ -1,5 +1,5 @@
-//! `agent-office reply`: answer a person's message, or a comment on a
-//! report, in its thread.
+//! `agent-office reply`: answer a person's message or comment, in its
+//! thread.
 //!
 //! A reply is not an answer: nothing is held for anyone. Only the page id,
 //! the session and the text's encoding are checked here; the service holds

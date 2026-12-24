@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../icons/Icon.vue'
+import Tip from '../icons/Tip.vue'
 import { QUOTE_LIMIT } from './anchor'
+import { VERBS, type Verb } from './verbs'
 
 // The Comment control (add-comment-popover D2, D4, D19): a small floating
 // group at the end of a finished selection's last line box, on Elevation 3,
@@ -12,10 +14,10 @@ import { QUOTE_LIMIT } from './anchor'
 // the selected text. In a narrow window it always sits below the line, clear
 // of the system's own selection menu (D15).
 //
-// It is a group, "Comment on the selection", that grows to the right from
-// its left edge: one button now, and room for a second verb (D4). Over the
-// quote limit it holds the note instead. Its buttons' `pointerdown` and
-// `mousedown` are prevented, so pressing one keeps the selection.
+// It is a group, "Comment on the selection", of two icons, Comment and Ask,
+// the same as an item's, each with a tooltip (add-comments-everywhere D3).
+// Over the quote limit it holds the note instead. Its buttons' `pointerdown`
+// and `mousedown` are prevented, so pressing one keeps the selection.
 
 const props = defineProps<{
   /** The end of the selection's last line box, in page coordinates: its right edge, top and height. */
@@ -23,14 +25,13 @@ const props = defineProps<{
   tooLong: boolean
   narrow: boolean
 }>()
-const emit = defineEmits<{ comment: [] }>()
+const emit = defineEmits<{ start: [verb: Verb] }>()
 
 /** Space between the selection's end and the control, and between the control and the window's edge. */
 const GAP = 4
 const MARGIN = 8
 
 const el = ref<HTMLElement>()
-const verb = ref<HTMLButtonElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
 /** Which side of the selection's end it sits on. */
@@ -57,9 +58,9 @@ onMounted(() => {
 watch(() => [props.at, props.tooLong, props.narrow], position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
 
-/** Focuses the Comment button, if there is one, without scrolling. */
-function focus(): void {
-  verb.value?.focus({ preventScroll: true })
+/** Focuses a verb's button, if there is one, without scrolling. */
+function focus(verb: Verb = 'comment'): void {
+  el.value?.querySelector<HTMLElement>(`[data-verb="${verb}"]`)?.focus({ preventScroll: true })
 }
 
 defineExpose({ focus })
@@ -77,9 +78,20 @@ defineExpose({ focus })
     :style="place"
   >
     <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
-    <button v-else ref="verb" type="button" class="comment-verb" @pointerdown.prevent @mousedown.prevent @click="emit('comment')">
-      <Icon name="comment" />
-      Comment
-    </button>
+    <template v-else>
+      <Tip v-for="({ word }, verb) in VERBS" :key="verb" :text="word">
+        <button
+          type="button"
+          class="icon-button comment-verb"
+          :data-verb="verb"
+          :aria-label="word"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="emit('start', verb)"
+        >
+          <Icon :name="verb" />
+        </button>
+      </Tip>
+    </template>
   </div>
 </template>

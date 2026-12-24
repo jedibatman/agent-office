@@ -50,6 +50,12 @@ const radio = (page: Page, name: string) => page.getByRole('radio', { name, exac
 /** A radio inside the fieldset named `group` (a question, an ask's decision, a draft's verdict). */
 const inGroup = (page: Page, group: string, name: string) =>
   page.getByRole('group', { name: group, exact: true }).getByRole('radio', { name, exact: true })
+/** Opens the box of the draft named `name`, which shows its text until you press Edit Text. */
+const editText = (page: Page, name: string) =>
+  main(page)
+    .locator('section.draft', { has: page.getByRole('heading', { name, exact: true }) })
+    .getByRole('button', { name: 'Edit Text' })
+    .click()
 const saved = (page: Page) => main(page).getByRole('status').filter({ hasText: 'Your answer was saved.' })
 const staged = (page: Page, id: string) => page.evaluate((key) => localStorage.getItem(key), `ao:staged:${id}`)
 
@@ -135,6 +141,7 @@ test('answers_each_question_type_end_to_end', async ({ page }) => {
   await page.goto(`${svc.origin}/pages/e2e-draft`)
   await radio(page, 'Ready').check()
   await radio(page, 'Create It for Me').check()
+  await editText(page, 'Lower Trace Sampling on Lab-02')
   await page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' }).fill('Short PR text')
   await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Change').check()
@@ -299,6 +306,7 @@ test('staged_choices_carry_over_and_changes_are_highlighted', async ({ page }) =
   await publish(svc, 'carry-draft', 'draft', 'Carry Draft', draft)
   await page.goto(`${svc.origin}/pages/carry-draft`)
   const editor = page.getByRole('textbox', { name: 'Text of The PR' })
+  await editText(page, 'The PR')
   await editor.fill('My own words.')
   await radio(page, 'Approve').check()
   await publish(svc, 'carry-draft', 'draft', 'Carry Draft', { drafts: [{ ...draft.drafts[0], text: 'Agent text two.' }] })
@@ -535,6 +543,7 @@ test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
   await radio(page, 'Draft').check()
   await radio(page, 'I\'ll Send It Myself').check()
   const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
+  await editText(page, 'Lower Trace Sampling on Lab-02')
   await editor.fill('Kept across a reload')
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
 
@@ -659,6 +668,7 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
   await radio(page, 'Ready').check()
   await radio(page, 'Create It for Me').check()
+  await editText(page, 'Lower Trace Sampling on Lab-02')
   await editor.fill('Short PR text')
   await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
@@ -667,6 +677,8 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await page.reload()
   await expect(radio(page, 'Ready')).toBeChecked()
   await expect(radio(page, 'Create It for Me')).toBeChecked()
+  // Sent, it opens as text again; the box still opens, read-only.
+  await editText(page, 'Lower Trace Sampling on Lab-02')
   await expect(editor).toHaveValue('Short PR text')
   await expect(inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toBeChecked()
   await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()

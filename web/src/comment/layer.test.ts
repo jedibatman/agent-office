@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Box, clipBox, hitTest, lineBoxes, mergeLines, spreadMarkers } from './layer'
+import { type Box, clipBox, hitTest, lineBoxes, mergeLines, placeItemMarker, spreadMarkers } from './layer'
 
 // jsdom lays nothing out, so `Range.getClientRects` is stubbed: each text
 // node sits on one line at a place the test gives, 8 px per character and
@@ -282,5 +282,38 @@ describe('comment layer', () => {
     const xs = [...spread.values()].map((p) => p.x).sort((m, n) => m - n)
     for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(16)
     for (const x of xs) expect(x).toBeLessThanOrEqual(300)
+  })
+
+  it('spread_markers_keep_off_the_icons', () => {
+    // The second's own limit, where its item's icons start, turns it back; one already past its limit stays at its place.
+    const spread = spreadMarkers(
+      [
+        { id: 'a', x: 100, y: 10, limit: 104 },
+        { id: 'b', x: 102, y: 10, limit: 104 },
+        { id: 'past', x: 300, y: 10, limit: 290 },
+      ],
+      16,
+      500,
+    )
+    expect(spread.get('a')).toEqual({ x: 100, y: 10 })
+    expect(spread.get('b')).toEqual({ x: 84, y: 10 })
+    expect(spread.get('past')).toEqual({ x: 300, y: 10 })
+  })
+
+  it('item_marker_gives_way_to_those_before_it', () => {
+    const at = (left: number, top: number, width = 16): Box => ({ left, top, width, height: 16 })
+    // On the edge: at its spot, or left of each marker there.
+    const edge = { right: 200, top: 10, left: 0 }
+    expect(placeItemMarker(edge, 16, 16, [])).toEqual({ x: 184, y: 10 })
+    expect(placeItemMarker(edge, 16, 16, [at(180, 12), at(166, 8)])).toEqual({ x: 150, y: 10 })
+    expect(placeItemMarker(edge, 16, 16, [at(184, 40)])).toEqual({ x: 184, y: 10 })
+    // With no room left of them, it keeps its spot.
+    expect(placeItemMarker({ ...edge, left: 180 }, 16, 16, [at(184, 10)])).toEqual({ x: 184, y: 10 })
+    // Beside the icons: the middle, else the foot, else the head, and the middle when all are taken.
+    const beside = { right: 200, beside: { top: 0, bottom: 28 } }
+    expect(placeItemMarker(beside, 30, 16, [])).toEqual({ x: 170, y: 6 })
+    expect(placeItemMarker(beside, 30, 16, [at(164, -4)])).toEqual({ x: 170, y: 12 })
+    expect(placeItemMarker(beside, 30, 16, [at(164, 16)])).toEqual({ x: 170, y: 0 })
+    expect(placeItemMarker(beside, 30, 16, [at(164, 6)])).toEqual({ x: 170, y: 6 })
   })
 })

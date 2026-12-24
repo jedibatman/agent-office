@@ -39,6 +39,18 @@ describe('firstControl', () => {
     expect(firstControl(el)).toBe(el.querySelector('textarea'))
   })
 
+  it('item_icons_never_take_change_answer_focus', () => {
+    // An item's icons come before the form's other buttons, and are never what you answer with.
+    const el = form('button')
+    const tools = document.createElement('span')
+    tools.className = 'comment-tools'
+    tools.append(form('button').children[0]!)
+    el.prepend(tools)
+    expect(firstControl(el)).toBe(el.children[1])
+    el.children[1]!.remove()
+    expect(firstControl(el)).toBeUndefined()
+  })
+
   it('first_control_of_an_empty_form_is_none', () => {
     expect(firstControl(form('!button'))).toBeUndefined()
   })

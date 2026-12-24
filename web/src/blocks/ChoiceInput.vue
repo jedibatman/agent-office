@@ -56,6 +56,7 @@ function typeOther(e: Event): void {
         ref="cards"
         :key="o.id"
         :option="o"
+        :of="input.id"
         kind="radio"
         :name="ctx.id(path, 'pick')"
         :checked="picked === o.id"
