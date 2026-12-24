@@ -731,7 +731,10 @@ test('edited_tag_shows_while_the_text_is_yours', async ({ page }) => {
   await rewrite('tag', 'Two.')
   await expect(tab(card, 'Earlier Edits (1)')).toBeVisible()
   await expect(tags).toHaveText(['PR Description', 'Changed'])
+  // It is about the draft, so it stays while the list is open.
+  await box.fill('Again')
   await listed(card)
+  await expect(tags).toHaveText(['PR Description', 'Edited', 'Changed'])
   await card.getByRole('button', { name: /^Restore/ }).click()
   await expect(tags).toHaveText(['PR Description', 'Edited', 'Changed'])
   await approve(card).check()
