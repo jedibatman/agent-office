@@ -1,0 +1,47 @@
+## Context
+
+`release.yml` publishes a prerelease for a merge to `main` and a stable release for a pushed `vX.Y.Z` tag. Only the first path has ever run. The owner asked on 12/24/2026 whether everything is in place for `0.1.0`, and then for the three gaps below to be fixed.
+
+### What the Simulation Showed
+
+Run on 12/24/2026 with GitVersion 7.0.2 (the workflow pins `7.0.x`), in scratch clones laid out as `actions/checkout` leaves them (a detached commit, `origin/*` branches, all tags), with GitHub's own variables set, then the real `guard.sh`. The tagged commit also carried a prerelease tag, as every built commit on `main` does.
+
+| Run | Version Today | Guard | Version With D1 |
+|---|---|---|---|
+| Tag `v0.1.0`, `main` at the tagged commit | `0.1.0` | Publishes | `0.1.0` |
+| Tag `v0.1.0`, `main` two commits on | `0.1.1--no-branch-.1` | Refuses | `0.1.0` |
+| Tag moved onto a commit not on `main` | Not tried | Not tried | `0.1.1-pre.1`, refused |
+| `main` at the tagged commit | `0.1.0` | Leaves it to the tag's run | Unchanged |
+| `main` two commits after the tag | `0.1.1-pre.2` | Publishes a prerelease | Unchanged |
+
+## Global Constraints
+
+- Only actions already in the repo's allow-list, at the commits `release.yml` pins.
+- `test.yml` has `permissions: contents: read`, names no environment and reads no secret.
+- A push to `main` publishes as it does today, `feed` job included.
+- No test is skipped, retried or left out to make a run pass.
+
+## Decisions
+
+- **D1: put the tagged commit on a local `main`.** On a tag run, `git checkout -B main` runs before GitVersion. GitVersion then reads the commit by the rules for `main`, and its answer is still checked against the tag. Passed over: taking the version from the tag's name, which would leave nothing to check the tag against.
+- **D2: a workflow of its own for the tests.** `test.yml` is called by a tag run and can be started by hand. Started on `main` before tagging, it finds a problem while no tag exists yet. Passed over: steps inside the `release` job, which would run test code beside the signing secrets.
+- **D3: stable releases only.** Tests gate a tag, not a merge. A prerelease goes to the owner's own Mac, and gating every merge would slow it from minutes to most of an hour. Known Gaps keeps a line on it.
+- **D4: missing notes don't stop a release.** The tag can't be moved, so refusing would waste its number over text that can be edited on GitHub afterwards. `publish.sh` falls back to the generated list and says so in its log.
+- **D5: the notes live in `docs/releases/`.** A merge that only adds notes then publishes no prerelease, and the tagged commit carries the notes it was released with.
+
+## Workflow Shape
+
+- `release.yml` gains a job `test` with `if: github.ref_type == 'tag'` and `uses: ./.github/workflows/test.yml`.
+- `release` needs `test`, and runs when it succeeded, or when it was skipped on a branch run: `!cancelled() && (needs.test.result == 'success' || (github.ref_type == 'branch' && needs.test.result == 'skipped'))`.
+- `feed` needs `release`. Its condition must name a status function too: GitHub's implied `success()` also looks at jobs further back, so a skipped `test` would skip `feed` on every merge. It becomes `!cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true'`.
+- `test.yml` has three jobs on `macos-15`: `service` (format, clippy, `cargo test`, the Swift tests, the release and docs script tests, the link check), `web` (types, unit tests, the design lint) and `browser` (Playwright, in three parts at once).
+
+## Risks
+
+- **The suites have never run on GitHub's Macs.** They are slower than the owner's, and some tests are timed. The first run is started by hand on `main` after the merge, before any tag. What fails there is fixed before `v0.1.0`.
+- **A failed test leaves a tag with no release.** Re-run the failed jobs when the cause is the runner. When it is the code, use the next patch number, or delete the tag as an admin.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | What Changed |
+|---|---|---|---|
