@@ -30,7 +30,7 @@
 - **D6: the verdict is on the Draft tab.** The picture the owner chose from still showed the verdict under the list. A new version leaves the open tab alone, so there you could approve a rewritten text you hadn't seen, which Changed Draft Text Is Never Approved Unseen rules out. The counter, Reset and the note go with it.
 - **D7: the list is newest version first, and each line has the edit's first words.** Two edits can be to one version, after a swap or a pre-fill, and only the words tell them apart.
 - **D8: a Submit marks the edits on offer with its client id, and they go once that answer is saved.** The mark is on each edit, here and in the stored record. A page read that lists the answer, or its reply, takes out the edits marked with it. So it needs no knowledge of which tab sent, whether that tab reloaded, or which version it has drawn since, and an edit another tab set aside carries no mark and stays. The form is read-only while an answer is on its way, so the one edit that can be set aside meanwhile is the one you sent; it stays listed, as the pre-fill would list it anyway. Passed over: working out from the staged work and the outbox what a saved answer had on offer. The branch review found two orders of events that got it wrong.
-- **D9: the same text is kept once per draft.** A pre-fill offers the edit in your last answer again on every version, so without this it would pile up. An emptied box holds no text and is not kept.
+- **D9: the same text is kept once per draft, on the newest version it was on.** A pre-fill offers the edit in your last answer again on every version, so without this it would pile up. An emptied box holds no text and is not kept.
 
 ## Interfaces
 
@@ -58,6 +58,7 @@ A view of an older page never writes over the record of a newer one under the sa
 
 - **Storage full or off:** earlier edits then last until a reload, as staged work does.
 - **Two tabs:** an edit set aside in one shows in the other after a reload, and one that a Submit took out in one stays listed in the other until then.
+- **A page's creation time going backwards,** after the database is put back from a copy, say, under a page deleted and published again: new earlier edits for that id last until a reload, since the stored record looks newer.
 - **A page closed while you type** still drops your unsent work and earlier edits, as today.
 
 ## Review Record
@@ -66,6 +67,7 @@ A view of an older page never writes over the record of a newer one under the sa
 |---|---|---|---|
 | Plan | Fresh reviewer over the plan commit | 4: a reload mid-send with a newer version kept the edits; the drop of edits whose draft a version lacks wasn't named; a rewritten text could be approved behind the list; focus wasn't specified | All four taken into the spec and design (D6, D8), with tests. Of the minor ones: first words on each line (D7), delete tests, two-tab risk, fixed drafts, attribution of D1, a roadmap row |
 | Branch 1 | Fresh reviewer (T1) over `f78a5ffd` | 3: a Submit in one tab took out another tab's edits; a reload after the new version was drawn kept edits a Submit had used; a late reply for a deleted page wiped the record of the new page under its id | All fixed by the marks (D8, rewritten) and by never writing over a newer page's record, each with a test that failed first. Of the minor ones: "last on" and Restore's wording in the docs, tab keys left alone with a modifier, a test that Restore is off on a read-only form |
+| Branch 2 | The same reviewer over `f78a5ffd..8345ce0b` | None: "No further material findings" | Both minor ones taken: a text set aside again takes its newer version (D9), and the creation-time risk is named |
 
 ## Validation Record
 

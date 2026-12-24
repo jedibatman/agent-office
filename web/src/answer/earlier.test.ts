@@ -23,6 +23,8 @@ describe('earlier edits', () => {
   it('same_text_is_kept_once', () => {
     const held = { 'd:pr': [edit(2, 'Mine')] }
     expect(withEdits(held, { 'd:pr': [edit(1, 'Mine')] })).toEqual(held)
+    // On a later version again: that is the one it was last on.
+    expect(withEdits(held, { 'd:pr': [edit(3, 'Mine')] })).toEqual({ 'd:pr': [edit(3, 'Mine')] })
     // Other white space is another text.
     expect(withEdits(held, { 'd:pr': [edit(1, 'Mine ')] })['d:pr']).toHaveLength(2)
   })

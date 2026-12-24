@@ -14,12 +14,16 @@ export interface EarlierEdit {
 /** Draft key to that draft's earlier edits, newest version first. */
 export type EarlierEdits = Record<string, EarlierEdit[]>
 
-/** `held` with `added`: a text a draft already has is kept once, and an emptied box is no edit. */
+/** `held` with `added`: a text a draft already has is kept once, on the newer version, and an emptied box is no edit. */
 export function withEdits(held: EarlierEdits, added: EarlierEdits): EarlierEdits {
   const out = new Map(Object.entries(held))
   for (const [key, edits] of Object.entries(added)) {
-    const list = [...(out.get(key) ?? [])]
-    for (const edit of edits) if (edit.text !== '' && !list.some((e) => e.text === edit.text)) list.unshift(edit)
+    let list = [...(out.get(key) ?? [])]
+    for (const edit of edits) {
+      const same = list.find((e) => e.text === edit.text)
+      if (edit.text === '' || (same && same.version >= edit.version)) continue
+      list = [edit, ...list.filter((e) => e !== same)]
+    }
     // The sort is stable: of two edits to one version, the one added last comes first.
     if (list.length > 0) out.set(key, list.sort((a, b) => b.version - a.version))
   }
