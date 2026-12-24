@@ -60,3 +60,10 @@ Run on 12/24/2026 with GitVersion 7.0.2 (the workflow pins `7.0.x`), in scratch 
 - Every command in `test.yml` passed from a fresh checkout of `e53c074d`, with the browser tests in three parts. They passed again after `main` was merged in (`c5534136`), in the two parts the workflow now uses: 994 Rust, 519 UI unit and 514 browser tests, plus the Swift tests, format, clippy, type check and design lint. Later commits change only the guard, its tests and docs.
 - `sh scripts/release/test.sh`, `sh scripts/docs/check-links.sh` and `openspec validate fix-stable-release-flow --strict` pass on the last commit, and both workflow files parse as YAML.
 - The real guard, on a copy of the repo, refused `v0.1.0` on the commit of `0.1.0-pre.1201`, since `0.1.0-pre.1218` came later, and accepted it on the newest commit.
+
+### On GitHub After the Merge
+
+- The merge (`cb3ce477`) published `0.1.0-pre.1240` and its update feed, with `test` skipped.
+- The first rehearsal, on that prerelease's tag, stopped in the tests on 12/24/2026. The format check failed because GitHub's `stable` Rust was 1.100.1 and the owner's 1.90.0. Both browser jobs were cancelled after 15 minutes without a Mac. Nothing was built or published, as a failed test should do.
+- The follow-up's own runs of `test.yml` waited through three cancelled tries for a Mac, then found tests that had only ever passed on the owner's Mac. One Swift test didn't compile with GitHub's older Swift, and five browser tests, two in the first run and three in the second, raced a slower machine. Page loads took 215 ms at the 95th percentile against a limit of 200 ms meant for an idle Mac. The tests are fixed, on GitHub the limit is 500 ms, and a failed browser test is tried twice more there. The third run (`d3f5cc99`) passed every suite with no retries. Two more tests that failed on the owner's Mac when slowed down were fixed after it.
+- The follow-up pins the Rust version and runs every suite in one job, which changes D2's workflow shape above. A run of the suites from a tag, D1 on GitHub and the guard's refusal still wait on a second rehearsal.

@@ -1,3 +1,4 @@
 [toolchain]
-channel = "stable"
+# An exact version, so rustfmt and clippy agree here and on GitHub.
+channel = "1.99.0"
 components = ["clippy", "rustfmt"]

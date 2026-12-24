@@ -66,7 +66,9 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
+/** Where `el` is once its own animation, such as a card's opening, is over. */
 async function box(el: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  await el.evaluate((e) => Promise.allSettled(e.getAnimations().map((a) => a.finished)).then(() => undefined))
   const b = await el.boundingBox()
   if (!b) throw new Error(`no box for ${String(el)}`)
   return b

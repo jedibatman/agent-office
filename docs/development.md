@@ -23,7 +23,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 
 ## Prerequisites
 
-- Rust, stable, with `clippy` and `rustfmt` ([`rust-toolchain.toml`](../rust-toolchain.toml) picks it).
+- Rust, with `clippy` and `rustfmt`. [`rust-toolchain.toml`](../rust-toolchain.toml) names one exact version, so the format and lint checks agree on every machine and on GitHub. rustup installs it on first use. To move to a newer one, change the version there and fix what the checks then report.
 - Node 24 and pnpm (the version is pinned in [`web/package.json`](../web/package.json)).
 - Xcode or its command line tools, with Swift 6, for `swift` and `codesign`.
 - macOS. The service, the notifier and the install are macOS only.
@@ -60,10 +60,12 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | Command | What It Checks |
 |---|---|
 | `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
+| `cargo fmt --check` | The Rust format |
+| `cargo clippy --all-targets -- -D warnings` | Lints in the Rust code, tests included |
 | `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
 | `pnpm --dir web test` | The UI's unit tests (Vitest). Build the UI first: some read `web/dist`. Includes the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |
-| `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
+| `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. The page-load test holds an idle Mac to 200 ms; on GitHub's slower Macs, `test.yml` sets `AO_LOAD_LIMIT_MS` to 500, and a failed test is tried twice more: one that then passes is listed as flaky, and is worth fixing. To find such tests here, run the suite slowed down with `AO_LOAD_LIMIT_MS=1000 taskpolicy -b pnpm --dir web e2e`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
 | `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, and that `test.yml` runs every suite here, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
 | `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac the check differs |

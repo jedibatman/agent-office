@@ -254,6 +254,10 @@ test('comment_highlights_show_their_states', async ({ page }) => {
   await expect(marker(page, 'replied phrase').locator('svg')).toBeVisible()
   expect((await highlighted(page)).sort()).toEqual(['held phrase', 'late phrase', 'pending phrase', 'replied phrase', 'taken phrase'])
 
+  // The focused marker opens its card over the text below: close it, so the drag starts on the text.
+  await marker(page, 'replied phrase').blur()
+  await expect(page.locator('.thread-card')).toHaveCount(0)
+
   // A comment the service has stored but the page hasn't read back stays painted (D23).
   let release!: () => void
   const gate = new Promise<void>((resolve) => (release = resolve))
@@ -454,6 +458,7 @@ test('markers_follow_the_text_on_resize', async ({ page }) => {
   await expect(page.locator('.report-host')).toContainText('const beta = 3')
   const quotes = ['wrapping phrase', 'const line5 = 5', 'third phrase', 'const beta = 3']
   for (const q of quotes) await comment(page, 'follow', q)
+  await expect.poll(async () => (await highlighted(page)).sort()).toEqual([...quotes].sort())
   const check = async (step: string) => {
     await frames(page)
     for (const q of quotes) await expect.poll(() => markerAtEnd(page, q), `${q} after ${step}`).toBe('at end')
@@ -512,6 +517,8 @@ test('rings_follow_a_late_font', async ({ page }) => {
     return Math.max(...(['left', 'top', 'right', 'bottom'] as const).map((side) => Math.abs(ring[side] - text[side])))
   }
   expect(await off()).toBeLessThanOrEqual(1)
+  // The layer places itself once more just after it mounts: let that land before the text grows.
+  await frames(page)
   // A web font that loads late changes the text's size and nothing else: the host's height is held,
   // so no resize places the layer, and only `loadingdone` can.
   await page.locator('.report-host').evaluate((host) => {
@@ -1320,11 +1327,41 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
   // Out of view and unread, the reply is in the marker's name (D29).
   await expect(marker(page, 'hovered phrase')).toHaveAccessibleName('Comment: hovered phrase, Replied, new reply')
 
+  // Timed in the page, so a slow machine's round trips don't count: from the pointer's last
+  // move to the card's showing, and from its first move off the card to the card's going.
+  await page.evaluate(() => {
+    const times: { rest?: number; gone?: number } = {}
+    ;(window as unknown as { __aoCard: typeof times }).__aoCard = times
+    let moved = 0
+    let at = ''
+    let left: number | undefined
+    let shown = false
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        // The browser also sends a move when the layout shifts under a still pointer, which the app ignores.
+        if (at === `${e.screenX},${e.screenY}`) return
+        at = `${e.screenX},${e.screenY}`
+        moved = performance.now()
+        if (e.target instanceof Element && e.target.closest('.thread-card')) left = undefined
+        else left ??= moved
+      },
+      true,
+    )
+    new MutationObserver(() => {
+      const now = document.querySelector('.thread-card[data-card="preview"]') !== null
+      if (now && !shown) times.rest ??= performance.now() - moved
+      if (!now && shown && left !== undefined) times.gone = performance.now() - left
+      shown = now
+    }).observe(document, { subtree: true, childList: true })
+  })
+  const cardTimes = () => page.evaluate(() => (window as unknown as { __aoCard: { rest?: number; gone?: number } }).__aoCard)
+
   await hover(page, 'hovered phrase')
   const card = previewCard(page)
-  // Not at once: after a rest.
-  expect(await card.count()).toBe(0)
   await expect(card).toBeVisible()
+  // Not at once: after a rest.
+  expect((await cardTimes()).rest).toBeGreaterThanOrEqual(290)
   expect(await card.getAttribute('role')).toBeNull()
   await expect(card.locator('.thread-card-quote')).toHaveText('On “hovered phrase”')
   await expect(card.locator('.thread-card-entry').first()).toContainText('About hovered phrase')
@@ -1345,12 +1382,10 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
   await expect(card).toBeVisible()
   // Gone 250 ms after the pointer leaves both.
   await page.mouse.move(2, 2, { steps: 2 })
-  const left = Date.now()
-  await page.waitForTimeout(100)
-  expect(await card.count()).toBe(1)
   await expect(card).toHaveCount(0)
-  expect(Date.now() - left).toBeGreaterThanOrEqual(240)
-  expect(Date.now() - left).toBeLessThan(1500)
+  const { gone } = await cardTimes()
+  expect(gone).toBeGreaterThanOrEqual(240)
+  expect(gone).toBeLessThan(1500)
   expect(await problems()).toEqual([])
 })
 
@@ -2505,9 +2540,9 @@ async function atTheBottom(page: Page): Promise<void> {
 /**
  * Makes a selection over `text` as a touch would (D2): a tap on its first
  * word, then the selection grown by script in four steps 100 ms apart, as a
- * handle drag changes it with no pointer events; `each` runs after each step.
+ * handle drag changes it with no pointer events.
  */
-async function touchSelect(page: Page, text: string, each: (step: number) => Promise<void> = async () => {}): Promise<void> {
+async function touchSelect(page: Page, text: string): Promise<void> {
   await tapText(page, text.split(' ')[0] ?? text)
   for (let step = 1; step <= 4; step++) {
     await page.evaluate(
@@ -2522,7 +2557,6 @@ async function touchSelect(page: Page, text: string, each: (step: number) => Pro
       },
       [text, Math.ceil((text.length * step) / 4)] as const,
     )
-    await each(step)
     if (step < 4) await page.waitForTimeout(100)
   }
 }
@@ -2531,16 +2565,26 @@ test('touch_selection_finishes_when_quiet', async ({ browser }) => {
   const { page, problems, close } = await touchPage(browser, 375, 812)
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'a coarse pointer').toBe(true)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
-  await touchSelect(page, SENTENCE, async (step) => {
-    await frames(page)
-    expect(await commentControl(page).count(), `step ${step}`).toBe(0)
-  })
-  const last = Date.now()
+  // Timed in the page, so a slow machine's round trips don't count: how long the
+  // selection had been unchanged each time the control appeared.
+  await page.evaluate((selector) => {
+    const quiet: number[] = []
+    ;(window as unknown as { __aoQuiet: number[] }).__aoQuiet = quiet
+    let changed = performance.now()
+    let shown = false
+    document.addEventListener('selectionchange', () => (changed = performance.now()), true)
+    new MutationObserver(() => {
+      const now = document.querySelector(selector) !== null
+      if (now && !shown) quiet.push(performance.now() - changed)
+      shown = now
+    }).observe(document, { subtree: true, childList: true })
+  }, '.comment-control')
+  await touchSelect(page, SENTENCE)
   expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(SENTENCE)
-  await page.waitForTimeout(250)
-  expect(await commentControl(page).count(), 'before 400 ms of quiet').toBe(0)
   await expect(commentControl(page)).toBeVisible()
-  expect(Date.now() - last).toBeGreaterThanOrEqual(350)
+  const quiet = await page.evaluate(() => (window as unknown as { __aoQuiet: number[] }).__aoQuiet)
+  expect(quiet.length).toBeGreaterThan(0)
+  for (const ms of quiet) expect(ms, 'quiet before the control shows').toBeGreaterThanOrEqual(390)
   // Below the selection's last line, clear of the system's selection menu.
   const rects = await selectionRects(page)
   const lastBox = rects[rects.length - 1]

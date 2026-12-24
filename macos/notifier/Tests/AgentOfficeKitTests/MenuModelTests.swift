@@ -191,9 +191,12 @@ final class MenuModelTests: XCTestCase {
     }
 
     func testWaitingListsFiveNewestFirst() {
+        // Typed here: GitHub's older Swift reads this arithmetic inside the tuples as Int.
+        let twoDays: TimeInterval = 2 * 86_400 + 5
+        let threeHours: TimeInterval = 3 * 3600 + 30
         let pages = Fixture.pages([
-            ("a", "Seven minutes", 420), ("b", "One minute", 60), ("c", "Two days", 2 * 86_400 + 5),
-            ("d", "Three hours", 3 * 3600 + 30), ("e", "Thirty seconds", 30), ("f", "Ten minutes", 600),
+            ("a", "Seven minutes", 420), ("b", "One minute", 60), ("c", "Two days", twoDays),
+            ("d", "Three hours", threeHours), ("e", "Thirty seconds", 30), ("f", "Ten minutes", 600),
             ("g", "Five minutes", 300), ("h", "Not waiting", 1),
         ], waiting: ["a", "b", "c", "d", "e", "f", "g"])
         let state = Fixture.state(pages: pages)
@@ -209,8 +212,8 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(listed.map(\.action), ["e", "b", "g", "a", "f"].map { MenuAction.openPage($0) })
 
         // Ages: minutes, hours, days, rounded down.
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 3 * 3600 + 30), now: now), "3h")
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 2 * 86_400 + 5), now: now), "2d")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: threeHours), now: now), "3h")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: twoDays), now: now), "2d")
 
         // Pages with the same `updated_ms` are listed by id.
         let tied = Fixture.state(pages: Fixture.pages([("tie-b", "Tie B", 120), ("tie-a", "Tie A", 120), ("old", "Old", 900)]))

@@ -343,7 +343,7 @@ To make a stable release:
 
 5. Hold merges until the release is out. A merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
 
-**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac, re-run the failed jobs. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
+**When a tag's run fails,** nothing is published. If a runner was at fault, such as a job that never got a Mac (GitHub gives up after 15 minutes and marks it cancelled), re-run the failed jobs with `gh run rerun <run-id> --failed`. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
 
 **Rehearsing a tag run.** `gh workflow run release.yml --ref v<version>-pre.<n>`, on a prerelease's tag, runs the tests and works out the version as a stable tag's run does. Then the guard refuses it as a prerelease, so the run ends red and publishes nothing. Use it after changing either workflow.
 
