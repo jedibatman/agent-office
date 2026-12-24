@@ -63,9 +63,9 @@ final class CheckNowItem: NSMenuItem {
 private enum RowMetrics {
     static let height = size(rows: 2).height - size(rows: 1).height
     static let stateColumn = size(rows: 1, checked: true).width - size(rows: 1).width
-    static let titleInset: CGFloat = 14
+    static let titleInset: CGFloat = 16
     static let badgeInset: CGFloat = 16
-    static let badgePadding: CGFloat = 6
+    static let badgePadding: CGFloat = 8
     static let badgeHeight: CGFloat = 16
     static let gap: CGFloat = 20
     static let highlightInset: CGFloat = 5
@@ -108,7 +108,7 @@ final class CheckNowView: NSView {
         titleLabel = NSTextField(labelWithString: title)
         super.init(frame: .zero)
         titleLabel.font = .menuFont(ofSize: 0)
-        badgeLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        badgeLabel.font = .systemFont(ofSize: NSFont.labelFontSize, weight: .medium)
 
         highlight.material = .selection
         highlight.state = .active
@@ -201,9 +201,10 @@ final class CheckNowView: NSView {
         pill.isHidden = lit || badge == nil
         let text: NSColor = lit ? .selectedMenuItemTextColor : enabled ? .labelColor : .disabledControlTextColor
         titleLabel.textColor = text
-        badgeLabel.textColor = text
+        // macOS doesn't grey a badge with its item.
+        badgeLabel.textColor = lit ? text : .labelColor
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            pill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(enabled ? 0.11 : 0.05).cgColor
+            pill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.11).cgColor
         }
         // The keyboard comes here only while the row is lit. Taking it always
         // would open the menu with Check Now already picked (D7).

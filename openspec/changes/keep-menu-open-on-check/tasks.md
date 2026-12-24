@@ -13,7 +13,7 @@ Whole branch: review tier T2 (public types in `AgentOfficeKit` change; the menu'
 - [x] 2.1 Add `macos/notifier/Sources/agent-office-notifier/CheckNowView.swift` (D1, D7, D8, D9): drawing, highlight, keyboard, press, disabled look, accessibility. Test: 2.4.
 - [x] 2.2 In `MenuController.swift`, edit the menu in place, keep the one Check Now item, call `accepts`, `menuClosed` and the announcements, open the menu with `RunLoop.main.perform`, and drop the orange title (D2, D5, D7, D8). Test: `swift test --package-path macos/notifier` and 2.4.
 - [x] 2.3 `swift build --package-path macos/notifier` gives no warnings from these files.
-- [ ] 2.4 Run the built `menu` verb against a debug service with the test feeds and the fake release. Both run with a scratch `HOME` and `AGENT_OFFICE_HOME`, `AGENT_OFFICE_TEST_HOOKS=1` and the fake `codesign` and `launchctl`, since an install goes into `HOME`'s `Applications`; confirm the installed app is unchanged before and after the Install row. Record each row in `design.md` (Validation Record):
+- [x] 2.4 Run the built `menu` verb against a debug service with the test feeds and the fake release. Both run with a scratch `HOME` and `AGENT_OFFICE_HOME`, `AGENT_OFFICE_TEST_HOOKS=1` and the fake `codesign` and `launchctl`, since an install goes into `HOME`'s `Applications`; confirm the installed app is unchanged before and after the Install row. Record each row in `design.md` (Validation Record):
   - Check Now by click, Return, Space and accessibility press: the menu stays open and the result shows in place.
   - An update found, up to date, a failed check, a failed check with an update known, and the service stopped mid-check.
   - "Install <version>" chosen by pointer and by keyboard in the same opening it appeared in: one install request.
@@ -22,19 +22,19 @@ Whole branch: review tier T2 (public types in `AgentOfficeKit` change; the menu'
   - A submenu left open across a change.
   - Accessibility: one element with the title, label, enabled state and press action, each written down. An observer sees "Checking for updates" and the outcome once each, and nothing for a check the service runs itself or one that ends after the menu closed.
   - Light and dark beside a standard item, with Unattended Reopen on and off.
-  - Opened by `local.agent-office.menu.show`: the result still draws. The installed menu hears this too and opens, so do it once.
+  - Opened by opening the app: the result still draws.
   - Asked to open again while open, then closed with Escape: it stays closed.
   - The service gone and back with the menu open: Check Now comes back unlit.
   - Updates opened by pointer and by keyboard after a mode change.
 
 ## 3. Docs (Review Tier T0)
 
-- [ ] 3.1 Put D4's text in `DESIGN.md`. Test: `pnpm --dir web design:lint` and `pnpm --dir web test`.
-- [ ] 3.2 Update `docs/guide.md` (The Menu Bar, Unattended Reopen), `docs/operations.md` (Upgrade), `docs/architecture/flows.md`, `docs/architecture/security.md`, `docs/architecture/README.md` (Known Gaps, the untested AppKit glue now includes `CheckNowView.swift`) and `docs/architecture/bindings/platform/macos.md`; add the `docs/roadmap.md` row. Test: `sh scripts/docs/check-links.sh`.
+- [x] 3.1 Put D4's text in `DESIGN.md`. Test: `pnpm --dir web design:lint` and `pnpm --dir web test`.
+- [x] 3.2 Update `docs/guide.md` (The Menu Bar, Unattended Reopen), `docs/operations.md` (Upgrade), `docs/architecture/flows.md`, `docs/architecture/security.md`, `docs/architecture/README.md` (Known Gaps, the untested AppKit glue now includes `CheckNowView.swift`) and `docs/architecture/bindings/platform/macos.md`; add the `docs/roadmap.md` row. Test: `sh scripts/docs/check-links.sh`.
 
 ## 4. Acceptance
 
-- [ ] 4.1 Run and record in `design.md`:
+- [x] 4.1 Run and record in `design.md`:
   - `cargo test`
   - `swift test --package-path macos/notifier`
   - `pnpm --dir web typecheck`

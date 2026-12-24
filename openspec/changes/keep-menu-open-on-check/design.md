@@ -117,7 +117,7 @@ A check started from the menu is spoken while the menu is open, since the lines 
 
 ### D9 Sizes on Older macOS
 
-The row height and the width of the check mark column are measured from standard menus that are never shown, so they follow the running macOS. The title starts at 14 points, plus that column while any item in the menu is checked (only Unattended Reopen can be). The highlight's inset is 5 points; its corner radius is 8 on macOS 26 and later and 4 before. Only macOS 27 can be checked by hand here, so on an older one the title may be off, by up to the check mark column. The behaviour doesn't depend on it.
+The row height and the width of the check mark column are measured from standard menus that are never shown, so they follow the running macOS. The title starts at 16 points, plus that column while any item in the menu is checked (only Unattended Reopen can be). The badge is macOS's label size (10 points), medium, with 8 points each side. The highlight's inset is 5 points; its corner radius is 8 on macOS 26 and later and 4 before. Only macOS 27 can be checked by hand here, so on an older one the title may be off, by up to the check mark column. The behaviour doesn't depend on it.
 
 ## Interfaces
 
@@ -163,6 +163,7 @@ public func menuEdits(from old: [String], to new: [String]) -> [MenuEdit]
 - **An update stands out less** without the orange line (owner's choice, D2). The update notification still comes.
 - **"Install <version>" installs whatever is newest when the request arrives,** as Install Now does today.
 - **A long failure line can widen the open menu.** It is cut to 80 characters, as today.
+- **Pressing the lamp, dragging to Check Now and letting go closes the menu.** macOS ends that gesture whatever the item is (tried on macOS 27.2.1 with items that have a view, with and without an action). The check still runs, and the result shows at the next opening.
 
 ## Follow-Ups (Named, Not Changed Here)
 
@@ -179,4 +180,33 @@ Other items close the menu when you might want to see what they did: **Install <
 
 ## Validation Record
 
-Filled in by task 4.1.
+**Full gate, 12/23/2026.**
+
+| Check | Result |
+|---|---|
+| `cargo test` | 956 passed |
+| `swift test --package-path macos/notifier` | 72 passed, no warnings from the build |
+| `pnpm --dir web typecheck`, `test`, `build`, `design:lint` | Passed: 465 unit tests, 0 lint errors |
+| `pnpm --dir web e2e` | 393 of 394 passed. `comment_across_chart_leaves_chart_unhighlighted` compares two screenshots byte for byte and failed; repeated ten times, it failed once. The branch changes nothing under `web/` or `crates/`, so the fault isn't this change's |
+| Release and docs scripts, `check-links.sh`, `openspec validate --strict` | Passed |
+
+**The built menu, macOS 27.2.1 (2.4).** A debug service, a test feed and the fake release, with a scratch `HOME`. The installed app's binary had the same time and size before and after. Clicks and keys were posted as real events.
+
+| Row | Seen |
+|---|---|
+| Click, Return, Space, accessibility press | The menu stayed open each time, with "Checking…" and then the result in place |
+| Found, up to date, failed, failed with an update known | "Install 0.1.1-pre.2"; "Up To Date"; "Couldn't check: …" under Check Failed; the same as a second line under Install |
+| Service killed mid-check | The menu went to Not Running while open. Restarted with the menu still open, Check Now came back unlit |
+| Install by pointer, and by keyboard, in the same opening | One download each; then "Installing 0.1.1-pre.2…", with Check Now and both submenus greyed |
+| A second Return or press mid-check | One check request |
+| Highlight | Held after a click; gone when the pointer left; nothing lit after click, Escape, reopen |
+| Channel's submenu open across a check | Stayed open while the outcome line went from Install to Up To Date |
+| Updates after a mode change | Opened by pointer and by keyboard, with the new mode checked |
+| Accessibility | One `AXMenuItem`, no children. Title "Check Now, Checked Just Now", no label of its own, enabled, one `AXPress` action |
+| Announcements | "Checking for updates" and the outcome, once each. Nothing for the service's own checks, or for a check that ended after the menu closed |
+| Look, beside a standard item with the same title and badge | At first the title sat 2 points left and the badge's text was a point too large; fixed. Then the same to within half a point, in light and dark, lit, greyed, and with a check mark column. macOS doesn't grey a badge, so Check Now's isn't greyed either |
+| Menu opened by opening the app | It opened, and a check's result drew in place |
+| `service start` finishing while the menu is open, then Escape | It stayed closed |
+| Press the lamp, drag to Check Now, let go | The check ran and the menu closed (Risks) |
+
+Not tried: `local.agent-office.menu.show` itself, which the installed menu would have answered too (it calls the same `openMenu()` as the two rows above); VoiceOver; macOS before 27.
