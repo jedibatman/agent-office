@@ -177,6 +177,7 @@ Other items close the menu when you might want to see what they did: **Install <
 | Plan 2 | The same reviewer over the fixes | 1: the new Install row could have replaced the real installed app | Taken in with its 5 minor findings (D4, D9; tasks 1.2 to 1.4 and 2.4). Closed with "No further material findings" |
 | Branch (T2) | Four fresh reviewers in parallel over the whole branch | 1, raised by three of them: a request to open the menu that came while it was open waited, then opened it again after the owner closed it | Fixed with their minor findings: the highlight left on when Check Now is taken out, a submenu's own action wiped by a second update, a missing test for a check that outlives the menu, one constant for the title, and wording |
 | Confirmation | A fifth reviewer over the fixes | None; 3 minor | Taken in: no menu under an alert, and wording. "No further material findings" |
+| Final | A sixth reviewer over the last fixes, the archive and the merge | None; 3 minor | Two taken in (this record, the roadmap row). Three Rust comments that still say "Install Now" are left for a change that touches the service. "No further material findings" |
 
 ## Validation Record
 
@@ -189,6 +190,8 @@ Other items close the menu when you might want to see what they did: **Install <
 | `pnpm --dir web typecheck`, `test`, `build`, `design:lint` | Passed: 465 unit tests, 0 lint errors |
 | `pnpm --dir web e2e` | 393 of 394 passed. `comment_across_chart_leaves_chart_unhighlighted` compares two screenshots byte for byte and failed; repeated ten times, it failed once. The branch changes nothing under `web/` or `crates/`, so the fault isn't this change's |
 | Release and docs scripts, `check-links.sh`, `openspec validate --strict` | Passed |
+
+**Again after merging `main` (`add-comments-everywhere`), 12/23/2026.** Everything passed: 984 Rust, 72 Swift, 500 UI unit and 493 browser tests, with the same typecheck, build, lint, release, docs and spec checks. The screenshot test above passed this time.
 
 **The built menu, macOS 27.2.1 (2.4).** A debug service, a test feed and the fake release, with a scratch `HOME`. The installed app's binary had the same time and size before and after. Clicks and keys were posted as real events.
 
