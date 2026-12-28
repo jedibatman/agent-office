@@ -20,7 +20,7 @@
 
 ## 5. Docs (Review Tier T1)
 
-- [ ] 5.1 `DESIGN.md`, `docs/guide.md`, `docs/architecture/concepts.md`, `docs/architecture/flows.md`, `docs/architecture/README.md` (Waiting on You), and this change's row in `docs/roadmap.md`. Test: `design_md_covers_rewriting` in `web/src/design/tokens.test.ts`.
+- [x] 5.1 `DESIGN.md`, `docs/guide.md`, `docs/architecture/concepts.md`, `docs/architecture/flows.md`, `docs/architecture/README.md` (Waiting on You), and this change's row in `docs/roadmap.md`. Test: `design_md_covers_rewriting` in `web/src/design/tokens.test.ts`.
 
 ## 6. Acceptance
 
