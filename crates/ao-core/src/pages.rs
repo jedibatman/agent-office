@@ -20,8 +20,9 @@ use crate::store::{Store, WriteTx, now_ms, stored_json};
 /// How many versions of a page are kept; older ones are pruned on publish.
 pub const VERSIONS_KEPT: u32 = 10;
 
-/// State keys a new version of a question-type page clears, reopening it.
-const ROUND_KEYS: [&str; 3] = ["status", "result", "closed"];
+/// State keys a new version of a question page or report clears, reopening
+/// it and ending a rewrite (rewriting-state-and-sent-threads D9).
+const ROUND_KEYS: [&str; 4] = ["status", "result", "closed", "rewriting"];
 
 #[derive(Debug, Clone)]
 pub struct PublishInput {
@@ -399,8 +400,8 @@ impl Store {
     /// The pages `ids` name, in the order asked with each id once at its
     /// first position, plus the ids with no page, read in one transaction
     /// that writes nothing and sends no event. Each preview is the page
-    /// view plus its summary's closed, pin and answer counts and its
-    /// owner's status.
+    /// view plus its summary's closed, rewriting, pin and answer counts and
+    /// its owner's status.
     pub fn previews(&self, ids: &[PageId]) -> Result<Previews, Error> {
         let mut seen = BTreeSet::new();
         let wanted: Vec<&PageId> = ids.iter().filter(|id| seen.insert(*id)).collect();
@@ -444,6 +445,7 @@ impl Store {
                     created_ms: view.created_ms,
                     updated_ms: view.updated_ms,
                     closed: summary.closed,
+                    rewriting: summary.rewriting,
                     pinned_ms: summary.pinned_ms,
                     held: summary.held,
                     claimed: summary.claimed,
@@ -469,7 +471,8 @@ impl Store {
     ) -> Result<Vec<PageSummary>, Error> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT p.id, p.type, p.title, p.session_id, p.current_version, s.revision,
-                    json_type(s.state_json, '$.closed') = 'true', p.created_ms,
+                    json_type(s.state_json, '$.closed') = 'true',
+                    json_type(s.state_json, '$.rewriting') = 'true', p.created_ms,
                     p.updated_ms, p.pinned_ms,
                     (SELECT count(*) FROM answers a
                       WHERE a.page_id = p.id AND a.status = 'held'),
@@ -488,11 +491,12 @@ impl Store {
                 version: r.get(4)?,
                 revision: r.get(5)?,
                 closed: r.get(6)?,
-                created_ms: r.get(7)?,
-                updated_ms: r.get(8)?,
-                pinned_ms: r.get(9)?,
-                held: r.get(10)?,
-                claimed: r.get(11)?,
+                rewriting: r.get(7)?,
+                created_ms: r.get(8)?,
+                updated_ms: r.get(9)?,
+                pinned_ms: r.get(10)?,
+                held: r.get(11)?,
+                claimed: r.get(12)?,
             })
         })?;
         rows.map(|row| {
@@ -505,6 +509,7 @@ impl Store {
                 version: row.version,
                 revision: row.revision as u64,
                 closed: row.closed.unwrap_or(false),
+                rewriting: row.rewriting.unwrap_or(false),
                 created_ms: row.created_ms,
                 updated_ms: row.updated_ms,
                 pinned_ms: row.pinned_ms,
@@ -614,6 +619,7 @@ struct SummaryRow {
     version: u32,
     revision: i64,
     closed: Option<bool>,
+    rewriting: Option<bool>,
     created_ms: i64,
     updated_ms: i64,
     pinned_ms: Option<i64>,
@@ -674,8 +680,8 @@ fn opens_rounds(page_type: PageType) -> bool {
     !matches!(page_type, PageType::Checks | PageType::Work)
 }
 
-/// Clears the last round's `status`, `result` and `closed`, bumping the
-/// revision only if one of them was set.
+/// Clears the last round's [`ROUND_KEYS`], bumping the revision only if one
+/// of them was set.
 fn reopen(tx: &rusqlite::Transaction<'_>, id: &PageId) -> Result<(), Error> {
     let (state_json, revision): (String, i64) = tx.query_row(
         "SELECT state_json, revision FROM page_state WHERE page_id = ?1",

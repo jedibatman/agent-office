@@ -3217,7 +3217,7 @@ fn previews(port: u16, token: &str, body: &Value) -> Raw {
 }
 
 /// The fields every preview carries; a report adds `report_html`.
-const PREVIEW_FIELDS: [&str; 15] = [
+const PREVIEW_FIELDS: [&str; 16] = [
     "claimed",
     "closed",
     "created_ms",
@@ -3228,6 +3228,7 @@ const PREVIEW_FIELDS: [&str; 15] = [
     "page_type",
     "pinned_ms",
     "revision",
+    "rewriting",
     "session",
     "state",
     "title",
@@ -3283,7 +3284,7 @@ fn api_page_previews_reads_many_in_one_reply() {
             assert_eq!(preview[key], view[key], "{page}: {key}");
         }
         let listed = summary(&listing, page);
-        for key in ["closed", "pinned_ms", "held", "claimed"] {
+        for key in ["closed", "rewriting", "pinned_ms", "held", "claimed"] {
             assert_eq!(preview[key], listed[key], "{page}: {key}");
         }
     }

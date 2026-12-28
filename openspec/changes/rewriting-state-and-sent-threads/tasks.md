@@ -5,7 +5,7 @@
 
 ## 2. The State in the Service (Review Tier T2)
 
-- [ ] 2.1 `crates/ao-core/src/shapes.rs`, `pages.rs`, `model.rs`: the field, cleared on publish, in summaries and previews (D9). Tests in `crates/ao-core/tests/`: `rewriting_is_state_on_question_pages_and_reports_only`, `republish_clears_rewriting`, `page_summary_and_preview_say_rewriting`.
+- [x] 2.1 `crates/ao-core/src/shapes.rs`, `pages.rs`, `model.rs`: the field, cleared on publish, in summaries and previews (D9). Tests in `crates/ao-core/tests/`: `rewriting_is_state_on_question_pages_and_reports_only`, `republish_clears_rewriting`, `page_summary_and_preview_say_rewriting`.
 - [ ] 2.2 `crates/ao-core/src/answers.rs`, `error.rs`, `crates/agent-office/src/service/agent_api.rs`: off Waiting on You, and the refusal (D10, D13). Tests: `page_being_rewritten_is_not_waiting`, `submit_while_rewriting_is_refused_in_order`, `comments_and_messages_pass_while_rewriting`, `plain_comment_starts_a_run_while_the_page_is_rewritten`; in `crates/agent-office/tests/`: `api_submit_while_rewriting_is_409_page_rewriting`, `notifies_when_the_rewritten_page_is_published`; `error_codes_are_stable` and `error_codes_map_to_http_status` gain the code.
 
 ## 3. The State in the Browser (Review Tier T2)
