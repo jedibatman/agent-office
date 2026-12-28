@@ -795,21 +795,27 @@ test('comment_control_sits_at_the_selection_end', async ({ page }) => {
     expect(box.top, `${name}: top within the line`).toBeLessThanOrEqual(lastBox.bottom)
     for (const r of rects) expect(intersects(box, r), `${name}: covers ${JSON.stringify(r)}`).toBe(false)
     await expect(commentControl(page)).toHaveAttribute('data-side', 'right')
-    // Two icons, Comment and Ask, side by side, with no word printed.
-    const verbs = commentControl(page).getByRole('button')
-    await expect(verbs).toHaveCount(2)
-    for (const [i, verb] of ['Comment', 'Ask'].entries()) {
-      await expect(verbs.nth(i)).toHaveAccessibleName(verb)
-      await expect(verbs.nth(i)).toHaveText('')
-      await expect(verbs.nth(i).locator('svg')).toHaveCount(1)
-    }
+    // One icon, with no word printed.
+    const button = commentControl(page).getByRole('button')
+    await expect(button).toHaveCount(1)
+    await expect(button).toHaveAccessibleName('Comment')
+    await expect(button).toHaveText('')
+    await expect(button.locator('svg')).toHaveCount(1)
   }
 
   // At a line's right end in a narrower window there's no room on the right: it flips to the left
   // of the end, below the line, still covering no selected text and inside the window.
-  await page.setViewportSize({ width: 900, height: 720 })
+  // One icon is narrow, so the line has to end close to the window's edge: the first such width from 900 px.
+  let width = 896
+  let edge = 0
+  for (let room = Infinity; room > 52; ) {
+    width += 4
+    expect(width, 'a line that ends near the edge').toBeLessThan(1000)
+    await page.setViewportSize({ width, height: 720 })
+    edge = await firstLineEnd(page)
+    room = width - (await textRect(page, ` word${edge}`)).right
+  }
   await page.getByRole('heading', { level: 1 }).click()
-  const edge = await firstLineEnd(page)
   const v = await textRect(page, ` word${edge - 1} `)
   const w = await textRect(page, ` word${edge}`)
   await drag(page, { x: v.left + v.width / 2, y: v.top + v.height / 2 }, { x: w.right - 2, y: w.top + w.height / 2 })
@@ -819,7 +825,7 @@ test('comment_control_sits_at_the_selection_end', async ({ page }) => {
   const lastBox = rects[rects.length - 1]
   if (!lastBox) throw new Error('no selection')
   const box = await rectOf(commentControl(page))
-  expect(box.right).toBeLessThanOrEqual(900)
+  expect(box.right).toBeLessThanOrEqual(width)
   expect(lastBox.right - box.right).toBeGreaterThanOrEqual(0)
   expect(lastBox.right - box.right).toBeLessThanOrEqual(8)
   expect(box.top).toBeGreaterThanOrEqual(lastBox.bottom - 0.5)
@@ -986,8 +992,8 @@ test('compose_box_opens_in_place_and_enter_sends', async ({ page }) => {
   expect(box.left).toBeLessThanOrEqual(lastBox.right)
   expect(box.right).toBeGreaterThanOrEqual(lastBox.right)
   expect(box.right).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth))
-  // The verb, the quote on one line (whole in its title and the box's description), the hint.
-  await expect(form.locator('.comment-box-verb')).toHaveText('Comment')
+  // "Comment", the quote on one line (whole in its title and the box's description), the hint.
+  await expect(form.locator('.comment-box-title')).toHaveText('Comment')
   const line = form.locator('.comment-box-quote')
   await expect(line).toHaveText(quote)
   await expect(line).toHaveAttribute('title', quote)
@@ -1734,13 +1740,18 @@ test('pinned_reply_survives_clicks_on_its_highlight', async ({ page }) => {
   await page.mouse.dblclick(r.left + r.width / 2, r.top + r.height / 2)
   await expect(card).toBeVisible()
   await expect(box).toHaveValue('Half a reply')
-  // A single click closes the card; pinned again, the reply is still there, and focus left alone.
+  // A click outside closes the card, and so does one on its highlight; pinned again after each,
+  // the reply is still there, and focus left alone.
   await page.getByRole('heading', { level: 1 }).click()
-  await clickText(page, 'kept words')
   await expect(card).toHaveCount(0)
-  await clickText(page, 'kept words')
-  await expect(box).toHaveValue('Half a reply')
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  for (const again of [true, false]) {
+    await clickText(page, 'kept words')
+    await expect(box).toHaveValue('Half a reply')
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    if (!again) break
+    await clickText(page, 'kept words')
+    await expect(card).toHaveCount(0)
+  }
   expect(await problems()).toEqual([])
 })
 
@@ -2088,7 +2099,8 @@ test('escape_leaves_other_dialogs_alone', async ({ page }) => {
   const card = pinnedCard(page)
   await expect(card).toBeVisible()
 
-  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).click()
+  // From the keyboard: a click there, outside the card, would close it.
+  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).press('Enter')
   const confirm = page.getByRole('alertdialog', { name: 'Delete this page?' })
   await expect(confirm).toBeVisible()
   await page.keyboard.press('Escape')
@@ -2891,4 +2903,221 @@ test('index_says_outdated_only_once_the_page_is_drawn', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __aoOutdated: boolean }).__aoOutdated)).toBe(false)
   await expect(indexRow(page, 'found phrase').locator('.comment-index-note')).toHaveCount(0)
   expect(await problems()).toEqual([])
+})
+
+// A thread's top line, its width, and a click outside it (simplify-comment-threads).
+
+const PARAGRAPHS = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of the answer, with a [link ${i + 1}](https://example.com/${i + 1}) in it.`).join('\n\n')
+/** Long enough that its whole quote is higher than a card lets it be. */
+const LONG_QUOTE = `Opening ${WORDS.slice(0, 470)} closing.`
+
+/** The scrolling box a thread is in: its docked card, or the bottom sheet. */
+const threadBox = (page: Page) => page.locator('.comment-sheet, .thread-card[popover]')
+
+/**
+ * What a thread's top line leaves open: any spot of the band from the box's top down to the line's
+ * bottom, right across, where something other than the line or the sheet's close button is on top.
+ */
+const throughTheLine = (page: Page): Promise<string[]> =>
+  threadBox(page).evaluate((box) => {
+    const b = box.getBoundingClientRect()
+    const head = box.querySelector('.thread-card-head')!.getBoundingClientRect()
+    const out: string[] = []
+    if (head.top < b.top - 1 || head.top > b.top + 9) out.push(`line at ${head.top}, box at ${b.top}`)
+    for (let y = b.top + 2; y < head.bottom - 1; y += 3)
+      for (let x = b.left + 12; x < b.left + box.clientWidth - 6; x += 7) {
+        const el = document.elementFromPoint(x, y)
+        if (!el?.closest('.thread-card-head, .comment-sheet-close')) out.push(`${el?.className || el?.tagName} at ${x - b.left}, ${y - b.top}`)
+      }
+    return out
+  })
+
+/** Publishes a report whose long paragraph has a comment with a long answer, and opens it. */
+async function longThread(page: Page, id: string): Promise<void> {
+  await publish(svc, id, 'report', 'Long', { format: 'markdown', body: `A first line.\n\n${LONG_QUOTE}\n\n${FILLER}` })
+  await pair(page, svc, `/pages/${id}`)
+  await expect(page.locator('.report-host')).toContainText('closing.')
+  const c = await comment(page, id, LONG_QUOTE)
+  await takeAll()
+  await reply(svc, id, c.id, PARAGRAPHS)
+  await expect(marker(page, 'Opening')).toHaveCount(0)
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveAccessibleName(/Replied/)
+  await frames(page)
+}
+
+test('long_thread_keeps_its_top_line_in_view', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await longThread(page, 'tall')
+  for (const [width, height] of [[1280, 900], [375, 812]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => scrollTo(0, 0))
+    await frames(page)
+    await clickText(page, 'Opening')
+    const box = threadBox(page)
+    await rectOf(box)
+    const close = box.getByRole('button', { name: /^Close/ })
+    const quote = box.locator('.thread-card-quote').getByRole('button')
+    const atTheEnd = async (what: string) => {
+      await box.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      expect(await box.evaluate((el) => el.scrollTop), what).toBeGreaterThan(200)
+      await expect(close, what).toBeInViewport({ ratio: 1 })
+      await expect(quote, what).toBeInViewport({ ratio: 0.9 })
+      expect(await throughTheLine(page), what).toEqual([])
+    }
+    await atTheEnd(`cut at ${width}`)
+    await quote.click()
+    await expect(quote).toHaveAttribute('aria-expanded', 'true')
+    await atTheEnd(`whole at ${width}`)
+    // At most eight lines of the quote under "On", and the rest scrolls inside.
+    const whole = await box.locator('.whole > .thread-card-words').evaluate((el) => [el.clientHeight, el.scrollHeight] as const)
+    expect(whole[0]).toBeLessThanOrEqual(192)
+    expect(whole[1]).toBeGreaterThan(whole[0])
+    await close.click()
+    await expect(box).toHaveCount(0)
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('focus_in_a_long_thread_stays_clear_of_its_top_line', async ({ page }) => {
+  await longThread(page, 'links')
+  for (const [width, height] of [[1280, 900], [375, 812]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => scrollTo(0, 0))
+    await frames(page)
+    await clickText(page, 'Opening')
+    const box = threadBox(page)
+    await rectOf(box)
+    for (const whole of [false, true]) {
+      if (whole) await box.locator('.thread-card-quote').getByRole('button').click()
+      await box.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      await box.getByRole('button', { name: 'Reply', exact: true }).focus()
+      let links = 0
+      for (; links < 40; links++) {
+        await page.keyboard.press('Shift+Tab')
+        const at = await box.evaluate((el) => {
+          const link = document.activeElement
+          if (!link?.closest('.thread-card-entries')) return undefined
+          const [l, h, b] = [link, el.querySelector('.thread-card-head')!, el].map((x) => x.getBoundingClientRect())
+          return { name: link.textContent, below: l!.top - h!.bottom, above: b!.bottom - l!.bottom }
+        })
+        if (!at) break
+        expect(at.below, `${at.name} at ${width}, whole ${whole}`).toBeGreaterThanOrEqual(-0.5)
+        expect(at.above, `${at.name} at ${width}, whole ${whole}`).toBeGreaterThanOrEqual(-0.5)
+      }
+      expect(links).toBe(30)
+    }
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
+  }
+})
+
+test('hover_card_keeps_each_threads_line', async ({ page }) => {
+  await publish(svc, 'two', 'report', 'Two', { format: 'markdown', body: 'The shared sentence is quoted twice. More words follow it.\n\nAnother paragraph.' })
+  await pair(page, svc, '/pages/two')
+  await expect(page.locator('.report-host')).toContainText('shared sentence')
+  const quotes = ['shared sentence is quoted', 'shared sentence is quoted twice. More words']
+  for (const quote of quotes) {
+    const c = await comment(page, 'two', quote)
+    await takeAll()
+    await reply(svc, 'two', c.id, PARAGRAPHS)
+    await expect(marker(page, quote)).toHaveAccessibleName(/Replied/)
+  }
+  await frames(page)
+  await hover(page, 'shared sentence')
+  const card = previewCard(page)
+  await expect(card.locator('.thread-card-thread')).toHaveCount(2)
+  const box = await rectOf(card)
+  await page.mouse.move((box.left + box.right) / 2, (box.top + box.bottom) / 2, { steps: 10 })
+  const names: string[] = []
+  for (const i of [0, 1]) {
+    const section = card.locator('.thread-card-thread').nth(i)
+    await section.evaluate((el) => {
+      const scroller = el.closest('.thread-card')!
+      scroller.scrollTop += el.getBoundingClientRect().top + el.clientHeight / 2 - scroller.getBoundingClientRect().top
+    })
+    const head = await rectOf(section.locator('.thread-card-head'))
+    expect(Math.abs(head.top - box.top), `thread ${i}`).toBeLessThanOrEqual(1.5)
+    await expect(section.locator('.thread-card-quote')).toBeInViewport({ ratio: 0.9 })
+    names.push(quotes.find((q) => q === quotes[i]) ?? '')
+  }
+  // The pin at the top now is the second thread's.
+  const second = card.locator('.thread-card-thread').nth(1)
+  const words = (await second.locator('.thread-card-quote').textContent()) ?? ''
+  await second.getByRole('button', { name: 'Pin thread', exact: true }).click()
+  await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${words.replace(/^On “|”$/g, '')}`)
+})
+
+test('thread_card_widens_with_the_window', async ({ page }) => {
+  await publish(svc, 'widths', 'report', 'Widths', { format: 'markdown', body: `The measured phrase is here.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/widths')
+  await expect(page.locator('.report-host')).toContainText('measured phrase')
+  await comment(page, 'widths', 'measured phrase')
+  await expect(marker(page, 'measured phrase')).toHaveCount(1)
+  for (const [width, wide] of [[1000, 416], [1440, 704], [1920, 832]] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.mouse.move(2, 400)
+    await frames(page)
+    await hover(page, 'measured phrase')
+    await expect(previewCard(page)).toBeVisible()
+    expect((await rectOf(previewCard(page))).width, `hover card at ${width}`).toBeCloseTo(wide, 0)
+    await clickText(page, 'measured phrase')
+    await expect(pinnedCard(page)).toBeVisible()
+    const box = await rectOf(pinnedCard(page))
+    expect(box.width, `pinned card at ${width}`).toBeCloseTo(wide, 0)
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(width)
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+  }
+})
+
+test('click_outside_closes_the_sheet', async ({ browser }) => {
+  const { page, problems, close } = await touchPage(browser, 375, 812)
+  await publish(svc, 'above', 'report', 'Above', { format: 'markdown', body: `The tapped phrase has a thread.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/above')
+  await expect(page.locator('.report-host')).toContainText('tapped phrase')
+  await comment(page, 'above', 'tapped phrase')
+  await expect(marker(page, 'tapped phrase')).toHaveCount(1)
+  await frames(page)
+  await tapText(page, 'tapped phrase')
+  await expect(sheet(page)).toHaveCount(1)
+  const box = await rectOf(sheet(page))
+  // In the sheet, nothing closes it.
+  await page.touchscreen.tap(20, box.top + 60)
+  await frames(page)
+  await expect(sheet(page)).toHaveCount(1)
+  // On the page above it.
+  await tapText(page, 'Filler paragraph 1 ')
+  await expect(sheet(page)).toHaveCount(0)
+  await expect(marker(page, 'tapped phrase')).not.toBeFocused()
+  expect(await problems()).toEqual([])
+  await close()
+})
+
+test('blank_box_gives_way_to_a_highlight', async ({ browser }) => {
+  await publish(svc, 'blank', 'report', 'Blank', { format: 'markdown', body: `The tapped phrase has a thread.\n\nFirst note here.\n\n${FILLER}` })
+  for (const touch of [false, true]) {
+    const { page, problems, close } = touch
+      ? await touchPage(browser, 375, 812)
+      : await (async () => {
+          const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+          const page = await context.newPage()
+          return { page, problems: await watchForScript(page), close: () => context.close() }
+        })()
+    await pair(page, svc, '/pages/blank')
+    await expect(page.locator('.report-host')).toContainText('tapped phrase')
+    if (!touch) await comment(page, 'blank', 'tapped phrase')
+    await expect(marker(page, 'tapped phrase')).toHaveCount(1)
+    await frames(page)
+    if (touch) await touchSelect(page, 'First note')
+    else await selectInReport(page, 'First note')
+    const button = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+    await (touch ? button.tap() : button.click())
+    await expect(composeBox(page)).toBeVisible()
+    await (touch ? tapText : clickText)(page, 'tapped phrase')
+    await expect(composeBox(page)).toHaveCount(0)
+    await expect(pinnedCard(page)).toHaveAccessibleName('Thread: tapped phrase')
+    expect(await problems()).toEqual([])
+    await close()
+  }
 })

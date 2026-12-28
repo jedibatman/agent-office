@@ -21,7 +21,6 @@ import { type Box, type ItemMark, type Painted, type Scrollers, lineBoxes } from
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
 import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
-import { VERBS, type Verb } from './verbs'
 
 // Comments on what you select in a page's roots (add-comments-everywhere
 // D15): the page's article, whose components mark the text that takes
@@ -61,7 +60,7 @@ import { VERBS, type Verb } from './verbs'
 // edge. Nothing the agent does opens, closes or moves a card. A pinned card
 // offers Reply once a comment of yours is stored (add-comments-everywhere D13).
 //
-// A comment also starts from an item's own icons, Comment and Ask, on the
+// A comment also starts from an item's own icon, on the
 // item as a whole (add-comments-everywhere D3). There can be hundreds, so
 // this view hears them all on the article: their presses, their arrow keys
 // (`roving.ts`), and their one tooltip. The box opens under the icon and gives
@@ -76,7 +75,7 @@ import { VERBS, type Verb } from './verbs'
 // The page lists every comment in the Comments index under the page (D8):
 // this view hands it the threads, their order on the page and the threads
 // a card shows now (`comments`), says when a card has stayed open long
-// enough to count as read (`seen`, D22) and when you ask something (`asked`),
+// enough to count as read (`seen`, D22) and when you reply to an Ask (`asked`),
 // and opens a thread for the index's or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
@@ -89,7 +88,7 @@ const props = defineProps<{
 /**
  * `seen` names a thread whose card has stayed open a moment (D22); `comments`
  * hands the page what the Comments index lists and the pill counts as open,
- * whenever that changes; `asked`: you sent an Ask, or a reply in an Ask's
+ * whenever that changes; `asked`: you sent a reply in an Ask's
  * thread; `box`: whether a compose box holds the bottom sheet, so that no
  * thread can open (add-comments-everywhere D22).
  */
@@ -148,8 +147,7 @@ interface Target {
  * once a new window width moves it (focus then goes back to whatever had it).
  */
 interface Draft extends Target {
-  verb: Verb
-  /** What the box is named: "Comment on" or "Ask about", and what the words are in. */
+  /** What the box is named: "Comment on" and what the words are in. */
   name: string
   /** The item's icon that opened it, and gets focus back. */
   opener?: HTMLElement
@@ -630,10 +628,10 @@ function dropEmptyReply(): void {
   if (client !== undefined && replies.value.get(client)?.trim() === '') setReply(client, undefined)
 }
 
-/** Closes the pinned card, and its reply box if empty; focus that was in it, or in its sheet, goes back to its marker (D5). */
-function unpin(): void {
+/** Closes the pinned card, and its reply box if empty; focus that was in it, or in its sheet, goes back to its marker (D5) unless `focusBack` is false. */
+function unpin(focusBack = true): void {
   const thread = pinnedThread.value
-  if (thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
+  if (focusBack && thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
   dropEmptyReply()
   pinnedClient.value = undefined
   pinnedPlace.value = undefined
@@ -732,6 +730,12 @@ const iconOf = (target: EventTarget | null) =>
 
 /** What a click does something else on: a highlight under it leaves it alone. */
 const CONTROLS = 'a, button, input, textarea, select'
+/** The highlights a click in the page's text is on: none where a link or a control lies over them. */
+function highlightsUnder(e: MouseEvent): string[] {
+  const onControl = e.composedPath().some((t) => t instanceof Element && t.matches(CONTROLS))
+  return onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
+}
+const moved = (e: MouseEvent, from: { x: number; y: number }) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP
 
 /**
  * A single click on a highlight pins its card, or closes it if pinned (D5):
@@ -752,8 +756,7 @@ function onClick(e: MouseEvent): void {
     if (icon) startOnItem(icon)
     return
   }
-  const onControl = e.composedPath().some((t) => t instanceof Element && t.matches(CONTROLS))
-  const under = onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
+  const under = highlightsUnder(e)
   if (under.length > 0 && !(e.target instanceof Node && reportRoot.value?.host.contains(e.target))) {
     e.preventDefault()
     e.stopPropagation()
@@ -765,8 +768,8 @@ function onClick(e: MouseEvent): void {
   }
   undoClick = undefined
   const from = downAt
-  if (e.detail !== 1 || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP) return
-  if (onControl || readSelection()) return
+  if (e.detail !== 1 || !from || moved(e, from)) return
+  if (under.length === 0 || readSelection()) return
   const length = (id: string) => Array.from(threads.value.find((t) => t.id === id)?.anchor.quote ?? '').length
   const shortest = under.reduce<string | undefined>(
     (best, id) => (best === undefined || length(id) < length(best) ? id : best),
@@ -776,6 +779,41 @@ function onClick(e: MouseEvent): void {
   undoClick = { client: pinnedClient.value, place: pinnedPlace.value, reply: pinnedReplyText.value }
   if (pinned.value === shortest) unpin()
   else pinThread(shortest, { focus: false })
+}
+
+/** What lies over the page and isn't part of it: a click there leaves what is open. */
+const OVER_PAGE = 'dialog, [popover], [role="dialog"], [role="alertdialog"], .reply-pill'
+const isOutside = (target: EventTarget | null) => target instanceof Element && !inSurface(target) && !target.closest(OVER_PAGE)
+/** Where the last press began, anywhere in the window, if that was outside. */
+let pressedOutside: { x: number; y: number } | undefined
+
+function onPress(e: PointerEvent): void {
+  pressedOutside = isOutside(e.target) ? { x: e.clientX, y: e.clientY } : undefined
+}
+
+/** Whether a click is `onClick`'s, on a highlight: it pins the thread there, or closes the one it belongs to. */
+const onHighlight = (e: MouseEvent) =>
+  e.target instanceof Node &&
+  !!articleRoot.value?.host.contains(e.target) &&
+  !toolsOf(e.target) &&
+  highlightsUnder(e).length > 0 &&
+  !readSelection()
+
+/**
+ * A click outside closes the pinned card, and a compose box that is still
+ * blank (simplify-comment-threads D6, D7). Not a drag, so words can be
+ * selected beside an open thread, nor a click with Shift, which selects too,
+ * nor one the keyboard makes (its `detail` is 0). Heard before anything else
+ * hears the click, so it closes what was open before and never what the click
+ * itself opens. The click goes on to do what it does on the page, and focus
+ * stays where it put it.
+ */
+function onClickOutside(e: MouseEvent): void {
+  const from = pressedOutside
+  pressedOutside = undefined
+  if (!from || e.detail === 0 || e.shiftKey || moved(e, from) || !isOutside(e.target)) return
+  if (draft.value?.text.trim() === '') dropDraft()
+  if (pinnedThread.value && !onHighlight(e)) unpin(false)
 }
 
 /**
@@ -1087,29 +1125,29 @@ function deepActive(): Element | null {
 }
 
 /**
- * Opens the compose box to comment on, or ask about, `target`: in the
+ * Opens the compose box to comment on `target`: in the
  * control's place, or under `opener`, an item's icon. A box already open
  * gives way to it, keeping its text when there is any, so selecting again to
  * widen or narrow the quote keeps what you typed (D3).
  */
-function start(verb: Verb, target: Target, opener?: HTMLElement): void {
+function start(target: Target, opener?: HTMLElement): void {
   returnFocus = deepActive()
   fromControl = !opener && returnFocus?.closest('[data-comment-surface="control"]') != null
   const text = draft.value?.text.trim() ? draft.value.text : ''
   const { item } = target.anchor
   const on = item ? chipQuote(items.value.find((i) => i.key === itemKey(item))?.name ?? '') : 'the Report'
-  draft.value = { ...target, verb, name: `${VERBS[verb].on} ${on}`, opener, text, key: ++drafts, autofocus: true }
+  draft.value = { ...target, name: `Comment on ${on}`, opener, text, key: ++drafts, autofocus: true }
   closeControl()
   // Under 40 rem the box opens in the sheet, in place of a thread pinned there (whose reply, if
   // any, is kept for when it is pinned again).
   if (narrow.value && pinnedThread.value) unpin()
 }
 
-/** Comment or Ask was pressed in the control: on its selection. */
-function startOnSelection(verb: Verb): void {
+/** Comment was pressed in the control: on its selection. */
+function startOnSelection(): void {
   const c = control.value
   if (!c || c.tooLong) return
-  start(verb, { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } })
+  start({ anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } })
 }
 
 /** An item's icon was pressed: on the item as a whole, quoting its name. */
@@ -1119,7 +1157,7 @@ function startOnItem(icon: HTMLButtonElement): void {
   const at = under(icon)
   if (!found || !at) return
   const target = { anchor: { item: found.item, quote: found.name }, version: props.page.version, at }
-  start(icon.dataset.verb === 'ask' ? 'ask' : 'comment', target, icon)
+  start(target, icon)
 }
 
 /** Just under an icon, in page coordinates; undefined where it isn't drawn (its group is folded). */
@@ -1131,7 +1169,6 @@ function under(icon: HTMLElement): { x: number; y: number } | undefined {
 /** An item's icon, and what it was on when it was pressed or took focus: a new version can draw another item in the same elements. */
 interface OnIcon {
   icon: HTMLElement
-  verb: Verb
   item: Item
   name: string
 }
@@ -1144,10 +1181,10 @@ const keyAt = (icon: HTMLElement) => icon.closest('[data-ao-item]')?.getAttribut
  * item's, or the item's same icon where a new version moved it or drew it anew. With the item gone or
  * not drawn, its question's; with that gone too, the page's heading.
  */
-function iconNow({ icon, verb, item, name }: OnIcon): HTMLElement | undefined {
+function iconNow({ icon, item, name }: OnIcon): HTMLElement | undefined {
   const now = itemNow(item, name, items.value)
   const icons = (key: string) =>
-    articleRoot.value?.node.querySelector<HTMLElement>(`[data-ao-item="${CSS.escape(key)}"] ${TOOLS} [data-verb="${verb}"]`)
+    articleRoot.value?.node.querySelector<HTMLElement>(`[data-ao-item="${CSS.escape(key)}"] ${TOOLS} button`)
   const heads: Item[] = item.kind === 'option' ? [{ kind: 'question', id: item.of }, { kind: 'input', id: item.of }] : []
   const places = [
     now && keyAt(icon) === now.key ? icon : undefined,
@@ -1163,7 +1200,7 @@ let resting: OnIcon | undefined
 /** Notes the item of the icon with focus, as it is now. */
 function rest(icon: HTMLElement): void {
   const info = items.value.find((i) => i.key === keyAt(icon))
-  resting = info && { icon, verb: icon.dataset.verb === 'ask' ? 'ask' : 'comment', item: info.item, name: info.name }
+  resting = info && { icon, item: info.item, name: info.name }
 }
 
 /**
@@ -1231,6 +1268,13 @@ function onIconFocus(e: FocusEvent): void {
   if (head) roved.add(head)
 }
 
+/** Takes the compose box away, leaving focus alone. */
+function dropDraft(): void {
+  draft.value = undefined
+  returnFocus = null
+  fromControl = false
+}
+
 /**
  * Closes the compose box and gives focus back: to the item's icon that opened
  * it, always; else to where it was before Comment was pressed; or, when that
@@ -1241,12 +1285,10 @@ function onIconFocus(e: FocusEvent): void {
 function closeDraft(sent = false): void {
   const d = draft.value
   const inBox = deepActive()?.closest('[data-comment-surface="box"]') != null
-  draft.value = undefined
   const back = returnFocus
   const toText = fromControl
-  returnFocus = null
-  fromControl = false
-  const icon = d?.opener && d.anchor.item && iconNow({ icon: d.opener, verb: d.verb, item: d.anchor.item, name: d.anchor.quote })
+  dropDraft()
+  const icon = d?.opener && d.anchor.item && iconNow({ icon: d.opener, item: d.anchor.item, name: d.anchor.quote })
   if (icon) icon.focus({ preventScroll: true })
   else if (d && toText) {
     if (inBox && !readSelection()) void nextTick(() => backToText(d, sent))
@@ -1270,7 +1312,7 @@ function backToText(d: Draft, sent: boolean): void {
     const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
     if (now && at) {
       offer(now, at)
-      void nextTick(() => controlView.value?.focus(d.verb))
+      void nextTick(() => controlView.value?.focus())
       return
     }
   }
@@ -1298,13 +1340,12 @@ function sendComment(text: string): void {
       kind: 'comment',
       version: d.version,
       client_id: clientId,
-      data: d.verb === 'ask' ? { text, ask: true } : { text },
+      data: { text },
       anchor: d.anchor,
     },
   })
   closeDraft(true)
-  status.value?.say(VERBS[d.verb].sent)
-  if (d.verb === 'ask') emit('asked')
+  status.value?.say('Comment sent')
 }
 
 /** Reply in the pinned card: a person-made message naming the comment's thread, for the version shown (D21). */
@@ -1465,6 +1506,8 @@ onMounted(() => {
   document.addEventListener('selectionchange', onSelection)
   document.addEventListener('keydown', onKeydown)
   // Captured, so a control that stops the event still lets the waiting repaint go.
+  document.addEventListener('pointerdown', onPress, true)
+  document.addEventListener('click', onClickOutside, true)
   document.addEventListener('pointerup', onRelease, true)
   document.addEventListener('pointercancel', onRelease, true)
   // Absent under a DOM that lays nothing out: the window counts as wide there.
@@ -1483,6 +1526,8 @@ onBeforeUnmount(() => {
   disposed = true
   document.removeEventListener('selectionchange', onSelection)
   document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('pointerdown', onPress, true)
+  document.removeEventListener('click', onClickOutside, true)
   document.removeEventListener('pointerup', onRelease, true)
   document.removeEventListener('pointercancel', onRelease, true)
   changes?.disconnect()
@@ -1569,9 +1614,7 @@ defineExpose({ showThread, drawn, start })
       role="form"
       :aria-label="draft.name"
       :quote="draft.anchor.quote"
-      :label="VERBS[draft.verb].word"
-      :verb="VERBS[draft.verb].word"
-      :note="VERBS[draft.verb].note"
+      label="Comment"
       :at="draft.at"
       :sheet="false"
       :autofocus="draft.autofocus"
@@ -1627,7 +1670,7 @@ defineExpose({ showThread, drawn, start })
       :column="pinnedPlace.column"
       :sheet="false"
       v-model:reply="pinnedReplyText"
-      @close="unpin"
+      @close="unpin()"
       @step="stepThread"
       @reply="sendReply"
       @dismiss="dismiss"
@@ -1651,9 +1694,7 @@ defineExpose({ showThread, drawn, start })
         role="form"
         :aria-label="draft.name"
         :quote="draft.anchor.quote"
-        :label="VERBS[draft.verb].word"
-        :verb="VERBS[draft.verb].word"
-        :note="VERBS[draft.verb].note"
+        label="Comment"
         :sheet="true"
         :autofocus="draft.autofocus"
         @send="sendComment"
@@ -1671,7 +1712,7 @@ defineExpose({ showThread, drawn, start })
         :column="pinnedPlace.column"
         :sheet="true"
         v-model:reply="pinnedReplyText"
-        @close="unpin"
+        @close="unpin()"
         @step="stepThread"
         @reply="sendReply"
         @dismiss="dismiss"

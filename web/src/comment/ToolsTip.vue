@@ -4,7 +4,6 @@ import { TIP_DELAY_MS } from '../icons/Tip.vue'
 import { keyboardFocus } from '../text/focus'
 import { realMove } from '../ui/pointer'
 import { TOOLS } from './roving'
-import { VERBS, type Verb } from './verbs'
 
 // The one tooltip all the item icons share (add-comments-everywhere D3), so a
 // page of hundreds of icons has no tooltip each. It behaves as `Tip` does:
@@ -141,7 +140,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <span v-if="at" ref="el" class="tip comment-tip" popover="manual" aria-hidden="true" :style="place" @pointerleave="onLeave">{{
-    VERBS[at.dataset.verb as Verb].word
-  }}</span>
+  <span v-if="at" ref="el" class="tip comment-tip" popover="manual" aria-hidden="true" :style="place" @pointerleave="onLeave">Comment</span>
 </template>

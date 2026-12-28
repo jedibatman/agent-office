@@ -539,14 +539,29 @@ async function questionPage(page: Page, id: string, width = 1000, height = 500):
   await expect(page.getByRole('radio', { name: 'Alpha', exact: true })).toBeVisible()
 }
 
-/** Presses an option's Ask (or Comment) icon and sends `text`, as you would. */
-async function ask(page: Page, option: string, text: string, verb: 'Ask about' | 'Comment on' = 'Ask about'): Promise<void> {
-  await page.getByRole('article').getByRole('button', { name: `${verb} ${option}`, exact: true }).click()
-  const box = page.getByRole('form', { name: `${verb} ${option}`, exact: true })
+/** Asks about an option, as a tab opened before the browser stopped offering Ask still does. */
+async function ask(page: Page, option: string, text: string): Promise<void> {
+  const id = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+  await post(page, id, { kind: 'comment', data: { text, ask: true }, anchor: { item: { kind: 'option', of: 'db', id: option.toLowerCase() }, quote: option } })
+  await expect(rowOf(page, text)).toHaveCount(1)
+}
+
+/** Presses an option's Comment icon and sends `text`, as you would. */
+async function remark(page: Page, option: string, text: string): Promise<void> {
+  await page.getByRole('article').getByRole('button', { name: `Comment on ${option}`, exact: true }).click()
+  const box = page.getByRole('form', { name: `Comment on ${option}`, exact: true })
   await box.getByRole('textbox').fill(text)
   await page.keyboard.press('Enter')
   await expect(box).toHaveCount(0)
   await expect(rowOf(page, text)).toHaveCount(1)
+}
+
+/** Replies in the thread whose card is open, once `text` is in the row's thread. */
+async function replyInCard(page: Page, text: string): Promise<void> {
+  await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type(text)
+  await page.keyboard.press('Enter')
+  await expect(card(page)).toContainText(text)
 }
 
 /** Takes until the agent has `count` answers; returns the ids by their text. */
@@ -598,7 +613,7 @@ test('ask_pill_waits_then_shows_the_answer', async ({ page }) => {
   const problems = await watchForScript(page)
   await questionPage(page, 'wait')
   // A plain comment starts no wait.
-  await ask(page, 'Beta', 'Just a thought', 'Comment on')
+  await remark(page, 'Beta', 'Just a thought')
   await takeAsks(1)
   await expect(rowOf(page, 'Just a thought')).toContainText('Taken')
   await expect(pill(page)).toHaveCount(0)
@@ -672,7 +687,7 @@ test('ask_pill_hides_until_something_new', async ({ page }) => {
   const seen = await watchWords(page)
   await publish(svc, 'hide', 'options', 'Ask Page', { ...QUESTION, summary: 'A second version.' })
   await expect(page.getByText('A second version.')).toBeVisible()
-  await ask(page, 'Gamma', 'Only a remark', 'Comment on')
+  await remark(page, 'Gamma', 'Only a remark')
   await page.getByRole('link', { name: 'All Pages' }).click()
   await expect(page.getByRole('article')).toHaveCount(0)
   await page.goBack()
@@ -697,7 +712,7 @@ test('ask_pill_hides_until_something_new', async ({ page }) => {
   await expect(card(page)).toContainText('The first answer.')
   await expect(pillText(page)).toHaveText(WAITING)
 
-  // Hidden once more, words in a plain comment's thread bring nothing back; asking about something else does.
+  // Hidden once more, words in a plain comment's thread bring nothing back; words in the Ask's do.
   await hideButton(page).click()
   await expect(pill(page)).toHaveCount(0)
   await rowOf(page, 'Only a remark').getByRole('button', { name: /^Show/ }).click()
@@ -709,8 +724,9 @@ test('ask_pill_hides_until_something_new', async ({ page }) => {
   await expect(pill(page)).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(card(page)).toHaveCount(0)
-  await ask(page, 'Delta', 'Third?')
-  await expect(pillText(page)).toHaveText('Waiting for 2 answers')
+  await rowOf(page, 'Second?').getByRole('button', { name: /^Show/ }).click()
+  await replyInCard(page, 'Anything yet?')
+  await expect(pillText(page)).toHaveText(WAITING)
 })
 
 test('ask_pill_gives_focus_to_the_thread_when_it_goes', async ({ page }) => {
@@ -806,28 +822,26 @@ test('ask_pill_follows_every_ask', async ({ page, context }) => {
   await expect(pill(page)).toHaveCount(0)
 })
 
-test('ask_pill_waits_through_an_outage_and_stops_when_refused', async ({ page }) => {
+test('ask_pill_waits_through_an_outage', async ({ page }) => {
   await questionPage(page, 'away')
+  await ask(page, 'Alpha', 'First?')
+  const first = await takeAsks(1)
+  await reply(svc, 'away', first['First?'] ?? '', 'One.')
+  await showButton(page).click()
+  await expect(pill(page)).toHaveCount(0)
   await halt(svc)
-  await ask(page, 'Alpha', 'Anyone?')
-  await expect(rowOf(page, 'Anyone?')).toContainText('Not Delivered')
+  await replyInCard(page, 'Anyone?')
+  await expect(rowOf(page, 'First?')).toContainText('Not Delivered')
   await expect(pillText(page)).toHaveText(WAITING)
   await restart(svc)
   const taken = await takeAsks(1)
-  await expect(rowOf(page, 'Anyone?')).toContainText('Taken')
+  await expect(rowOf(page, 'First?')).toContainText('Taken')
   await expect(pillText(page)).toHaveText(WAITING)
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
   await reply(svc, 'away', taken['Anyone?'] ?? '', 'Yes.')
   await expect(pillText(page)).toHaveText('The agent answered')
   await showButton(page).click()
-  await expect(pill(page)).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(card(page)).toHaveCount(0)
-
-  await page.route('**/api/pages/away/answers', (route) =>
-    route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' }),
-  )
-  await ask(page, 'Beta', 'Refused?')
-  await expect(rowOf(page, 'Refused?')).toContainText('Not Sent (version_gone)')
   await expect(pill(page)).toHaveCount(0)
 })
 
@@ -883,7 +897,7 @@ test('ask_pill_covers_no_control_when_narrow', async ({ page }) => {
     if (!p || !s) throw new Error('not drawn')
     expect(p.y + p.height, what).toBeLessThanOrEqual(s.y)
   }
-  await page.getByRole('article').getByRole('button', { name: 'Ask about Gamma', exact: true }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Comment on Gamma', exact: true }).click()
   await expect(sheet).toBeVisible()
   await above('compose box')
   // Nothing can open behind the box, so there is no Show, and the answers still wait for you.
@@ -932,7 +946,8 @@ test('ask_answer_is_read_only_in_sight', async ({ page }) => {
   // Its card is open, behind a dialog: read once the dialog has gone.
   await rowOf(page, 'First?').getByRole('button', { name: /^Show/ }).click()
   await expect(card(page)).toBeInViewport({ ratio: 1 })
-  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).click()
+  // From the keyboard: a click there, outside the card, would close it.
+  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).press('Enter')
   await expect(page.getByRole('alertdialog', { name: 'Delete this page?' })).toBeVisible()
   await reply(svc, 'sight', id, 'A short answer.')
   await expect(card(page)).toContainText('A short answer.')
@@ -981,12 +996,12 @@ test('ask_answer_is_read_only_in_sight', async ({ page }) => {
 
 test('narrowing_with_a_compose_box_keeps_focus_in_the_pill', async ({ page }) => {
   await questionPage(page, 'shrink')
-  const box = page.getByRole('textbox', { name: 'Ask', exact: true })
+  const box = page.getByRole('textbox', { name: 'Comment', exact: true })
   await ask(page, 'Alpha', 'First?')
   const taken = await takeAsks(1)
   await reply(svc, 'shrink', taken['First?'] ?? '', 'One.')
   await expect(pillText(page)).toHaveText('The agent answered')
-  await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Comment on Beta', exact: true }).click()
   await page.keyboard.type('Half a')
   await showButton(page).focus()
   // The box moves into the bottom sheet, so Show goes; the pill still has Hide.
@@ -1000,7 +1015,7 @@ test('narrowing_with_a_compose_box_keeps_focus_in_the_pill', async ({ page }) =>
   const message = await post(page, 'shrink-too', { kind: 'message', data: { text: 'A message' } })
   await reply(svc, 'shrink-too', message, 'Answered.')
   await expect(pillText(page)).toHaveText('The agent replied')
-  await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Comment on Beta', exact: true }).click()
   await page.keyboard.type('Half a')
   await showButton(page).focus()
   await page.setViewportSize({ width: 375, height: 667 })
@@ -1011,9 +1026,9 @@ test('narrowing_with_a_compose_box_keeps_focus_in_the_pill', async ({ page }) =>
 
 test('no_show_behind_a_compose_box', async ({ page }) => {
   await questionPage(page, 'behind', 375, 667)
-  const box = page.getByRole('textbox', { name: 'Ask', exact: true })
+  const box = page.getByRole('textbox', { name: 'Comment', exact: true })
   const openBox = async () => {
-    await page.getByRole('article').getByRole('button', { name: 'Ask about Beta', exact: true }).click()
+    await page.getByRole('article').getByRole('button', { name: 'Comment on Beta', exact: true }).click()
     await page.keyboard.type('Half a')
   }
   /** With the box open: the pill says `text` and offers no Show, and nothing moves or is read; closed, Show is back. */
@@ -1038,7 +1053,7 @@ test('no_show_behind_a_compose_box', async ({ page }) => {
   await expect(pill(page)).toHaveCount(0)
 
   // A plain comment's.
-  await ask(page, 'Alpha', 'A remark', 'Comment on')
+  await remark(page, 'Alpha', 'A remark')
   const taken = await takeAsks(2)
   await openBox()
   await reply(svc, 'behind', taken['A remark'] ?? '', 'Noted.')
@@ -1104,16 +1119,24 @@ test('what_you_move_to_by_key_stops_above_the_pill', async ({ page }) => {
 
 test('ask_and_its_answer_in_one_read_keep_focus_on_hide', async ({ page }) => {
   await questionPage(page, 'one')
+  await ask(page, 'Alpha', 'First?')
+  const first = await takeAsks(1)
+  await reply(svc, 'one', first['First?'] ?? '', 'One.')
+  await showButton(page).click()
+  await expect(pill(page)).toHaveCount(0)
   let release = () => {}
   const held = new Promise<void>((done) => (release = done))
   await page.route(/\/api\/pages\/one$/, async (route) => {
     if (route.request().method() === 'GET') await held
     await route.continue()
   })
-  await ask(page, 'Alpha', 'First?')
+  // Asked again in its thread, and answered with the card closed, before this tab reads either.
+  await replyInCard(page, 'And now?')
   const taken = await takeAsks(1)
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
   await hideButton(page).focus()
-  await reply(svc, 'one', taken['First?'] ?? '', 'At once.')
+  await reply(svc, 'one', taken['And now?'] ?? '', 'At once.')
   await expect(pillText(page)).toHaveText(WAITING)
   release()
   await expect(pillText(page)).toHaveText('The agent answered')
@@ -1124,7 +1147,7 @@ test('unread_answers_are_kept_for_when_you_come_back', async ({ page }) => {
   await questionPage(page, 'back')
   await ask(page, 'Alpha', 'First?')
   await ask(page, 'Beta', 'Second?')
-  await ask(page, 'Gamma', 'A remark', 'Comment on')
+  await remark(page, 'Gamma', 'A remark')
   const taken = await takeAsks(3)
   await page.evaluate(() => scrollTo(0, 0))
   await reply(svc, 'back', taken['First?'] ?? '', 'One.')

@@ -1,5 +1,5 @@
 // The keyboard's way through the item icons (add-comments-everywhere D21).
-// Each item's two icons are a toolbar. A question's (or a choice or multi
+// Each item's icon is a toolbar. A question's (or a choice or multi
 // input's) and its options' share one Tab stop: the arrows move inside it.
 // Read from the DOM, so an icon needs no listener or state of its own.
 
@@ -24,31 +24,24 @@ export function toolsAround(button: Element): Element[] {
   return head && gathers(head) ? [...head.querySelectorAll(TOOLS)] : [tools]
 }
 
-const buttonsOf = (tools: Element | undefined) => [...(tools?.querySelectorAll('button') ?? [])]
+const buttonsOf = (tools: Element) => [...tools.querySelectorAll('button')]
 
 /**
- * Where `key` moves focus from `button`: Left and Right between Comment and
- * Ask, Up and Down between a question and its options, Home and End to the
- * ends. `button` itself at an edge; undefined for a key that moves nothing.
+ * Where `key` moves focus from `button`: Up and Down between a question and
+ * its options, Home and End to the ends. `button` itself at an edge; undefined for a key that moves nothing.
  */
 export function rove(button: HTMLButtonElement, key: string): HTMLButtonElement | undefined {
-  const rows = toolsAround(button).map(buttonsOf)
-  const row = rows.findIndex((r) => r.includes(button))
-  const verb = rows[row]?.indexOf(button) ?? -1
-  const to = (r: number, v: number) => rows[r]?.[v] ?? button
+  const icons = toolsAround(button).flatMap(buttonsOf)
+  const at = icons.indexOf(button)
   switch (key) {
-    case 'ArrowLeft':
-      return to(row, verb - 1)
-    case 'ArrowRight':
-      return to(row, verb + 1)
     case 'ArrowUp':
-      return to(row - 1, verb)
+      return icons[at - 1] ?? button
     case 'ArrowDown':
-      return to(row + 1, verb)
+      return icons[at + 1] ?? button
     case 'Home':
-      return rows[0]?.[0]
+      return icons[0]
     case 'End':
-      return rows[rows.length - 1]?.at(-1)
+      return icons.at(-1)
     default:
       return undefined
   }

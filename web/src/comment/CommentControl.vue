@@ -3,7 +3,6 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { QUOTE_LIMIT } from './anchor'
-import { VERBS, type Verb } from './verbs'
 
 // The Comment control (add-comment-popover D2, D4, D19): a small floating
 // group at the end of a finished selection's last line box, on Elevation 3,
@@ -14,10 +13,10 @@ import { VERBS, type Verb } from './verbs'
 // the selected text. In a narrow window it always sits below the line, clear
 // of the system's own selection menu (D15).
 //
-// It is a group, "Comment on the selection", of two icons, Comment and Ask,
-// the same as an item's, each with a tooltip (add-comments-everywhere D3).
-// Over the quote limit it holds the note instead. Its buttons' `pointerdown`
-// and `mousedown` are prevented, so pressing one keeps the selection.
+// It is a group, "Comment on the selection", of one icon, Comment, the same
+// as an item's, with a tooltip (simplify-comment-threads D1). Over the quote
+// limit it holds the note instead. Its button's `pointerdown` and `mousedown`
+// are prevented, so pressing it keeps the selection.
 
 const props = defineProps<{
   /** The end of the selection's last line box, in page coordinates: its right edge, top and height. */
@@ -25,7 +24,7 @@ const props = defineProps<{
   tooLong: boolean
   narrow: boolean
 }>()
-const emit = defineEmits<{ start: [verb: Verb] }>()
+const emit = defineEmits<{ start: [] }>()
 
 /** Space between the selection's end and the control, and between the control and the window's edge. */
 const GAP = 4
@@ -58,9 +57,9 @@ onMounted(() => {
 watch(() => [props.at, props.tooLong, props.narrow], position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
 
-/** Focuses a verb's button, if there is one, without scrolling. */
-function focus(verb: Verb = 'comment'): void {
-  el.value?.querySelector<HTMLElement>(`[data-verb="${verb}"]`)?.focus({ preventScroll: true })
+/** Focuses the button, if there is one, without scrolling. */
+function focus(): void {
+  el.value?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
 }
 
 defineExpose({ focus })
@@ -78,20 +77,10 @@ defineExpose({ focus })
     :style="place"
   >
     <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
-    <template v-else>
-      <Tip v-for="({ word }, verb) in VERBS" :key="verb" :text="word">
-        <button
-          type="button"
-          class="icon-button comment-verb"
-          :data-verb="verb"
-          :aria-label="word"
-          @pointerdown.prevent
-          @mousedown.prevent
-          @click="emit('start', verb)"
-        >
-          <Icon :name="verb" />
-        </button>
-      </Tip>
-    </template>
+    <Tip v-else text="Comment">
+      <button type="button" class="icon-button comment-start" aria-label="Comment" @pointerdown.prevent @mousedown.prevent @click="emit('start')">
+        <Icon name="comment" />
+      </button>
+    </Tip>
   </div>
 </template>
