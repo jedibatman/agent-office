@@ -1,3 +1,12 @@
+## ADDED Requirements
+
+### Requirement: The Run's Note Covers a Rewrite
+The fixed note SHALL say that a page of the session's own whose state still has `rewriting: true` is locked for the owner, and to finish the rewrite and publish it, or set `rewriting` to `null` and say why, before ending the turn.
+
+#### Scenario: Note (`run_note_says_to_finish_a_rewrite`)
+- **WHEN** a test reads the note
+- **THEN** it contains `rewriting`, `publish` and `null`, and says before ending the turn
+
 ## MODIFIED Requirements
 
 ### Requirement: Comments That Ride Along

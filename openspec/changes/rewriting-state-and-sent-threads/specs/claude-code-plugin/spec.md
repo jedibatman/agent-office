@@ -1,7 +1,14 @@
 ## ADDED Requirements
 
+### Requirement: Skill Leaves No Page Locked
+The skill SHALL say: a Submit taken while rewriting is input to the new version and not a yes, so carry out nothing from it and say so in the new version's summary; never end a turn with a page still being rewritten; one found so from an earlier turn is finished or dropped before the turn ends, in a reopened run too; and after a reconnect message alone it is dropped, with a `status` saying the rewrite stopped and that a message will start it again.
+
+#### Scenario: Stated where each is read (`skill_leaves_no_page_locked`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** the rounds section holds `not a yes` and `Never end a turn`, When You Are Reopened holds `finish the rewrite`, and the reconnect paragraph holds `"rewriting": null`
+
 ### Requirement: Skill Says When to Rewrite a Page
-The skill SHALL say: rewrite a page only when a Submit on it would no longer be any use; then reply in the thread, set `rewriting: true` with a one-line `status` saying why, rewrite in the same turn, take until none are held, and publish the same id, which clears it; for any other feedback, reply and keep the change for the next round; a Submit that asks for a redraft counts; never say so in `status` alone; and set `rewriting` to `null`, with the reason in the thread, if the rewrite is dropped.
+The skill SHALL say: rewrite a page only when a Submit on it would no longer be any use; then reply in the thread, set `rewriting: true` with a one-line `status` saying why, rewrite in the same turn, take until none are held, and publish the same id, which clears it; for other feedback, reply and keep the change for the next round; a Submit that asks for a redraft counts; never say so in `status` alone; and set `rewriting` to `null`, with the reason in the thread, if the rewrite is dropped.
 
 #### Scenario: When and how (`skill_says_when_to_rewrite_a_page`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
@@ -15,3 +22,24 @@ The skill SHALL say: any page can be commented on, and the anchor's `item` and `
 #### Scenario: Comment rules (`skill_covers_comments_and_asks`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
 - **THEN** it contains `"ask"`, `change nothing`, `"item"`, `"part"`, `not stale` and `rather than publishing`, each item kind of the anchor table, and each rule in its own section
+
+### Requirement: Skill Covers Comments Around a Submit
+The skill SHALL say: take until none are held, and read the comments before acting on the Submit; where one contradicts it, hold back that part, say so in its thread, do the rest and ask about that part in the next round, while a question or an Ask holds nothing back; messages and comments never close a question page, though one can call for a rewrite; and keep a page where you replied in a thread since the owner last wrote to you, whatever else says to delete it, since that deletes the reply.
+
+#### Scenario: Around a Submit (`skill_covers_comments_around_a_submit`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `A question or an Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `where you replied in a thread since the owner last wrote to you`, `deleting it deletes your reply` and `Once they write again, delete it if it's done`
+
+### Requirement: Skill Covers Getting a Reconnect Message
+The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait, unless one started since a reconnect message is known to be still running; then carry on with the work of a turn it arrived in the middle of, or end the turn, and don't resume work stopped or cut off earlier, but unlock a page left rewriting; it approves nothing and asks for no other work or reply.
+
+#### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
+- **WHEN** the skill's Keep a Wait Running section is read
+- **THEN** it holds `agent-office reconnect`, `answers delivered during the turn`, `Don't resume work that was stopped or cut off earlier` and `approves nothing`
+
+### Requirement: Skill Covers Unattended Reopen
+The skill SHALL say: pass `--request-unattended` only for a page where nothing leads to an outside write, and on every publish that should stay covered; in a run that agent-office reopened, do only what the answers ask and finish or drop a rewrite left partway, show the result on the page, leave outside writes for the owner, don't start `agent-office wait`, and end the turn.
+
+#### Scenario: Skill states the unattended rules (`skill_covers_unattended_reopen`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains each of `--request-unattended`, `every publish`, `outside write`, `reopened` and `end the turn`

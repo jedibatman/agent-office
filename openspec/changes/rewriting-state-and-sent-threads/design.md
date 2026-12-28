@@ -13,20 +13,23 @@ D1 to D5 are the owner's, 12/28/2026. D6 onward are planning's.
 - **D3 (owner): a page being rewritten is greyed, with a banner over it** that gives the agent's reason. Passed over: folding the old version away.
 - **D4 (owner): in the lists it is a tag, Rewriting,** among All Pages. Passed over: a section of its own.
 - **D5 (owner): it stays locked until its agent acts.** Passed over: an Unlock button. The page's agent mark already says when nothing is listening; a message, a reconnect or Delete is the way out.
-- **D6: the thread opens once the comment is painted, for the comment it was sent as.** It is pinned by client id, so it survives the change from sent to stored. A first comment on a page has no layer to measure yet, so the pin waits until it is drawn. Where the thread has neither highlight nor marker to hang from (a new version took its words), it opens where the box was, not at its index row, which may be off screen.
-- **D7: focus after Send.** Docked, the thread takes no focus, so focus goes where it goes today: the item's icon, the text, or where it was. In the sheet it moves into the sheet, as pinning there always does, and closing the sheet gives it to the comment's marker. A refused comment keeps its thread open, with Not Sent and Dismiss.
+- **D6: the thread opens once the comment is painted, for the comment it was sent as.** It is pinned by client id, so it survives the change from sent to stored. A first comment on a page has no layer to measure yet, so the pin waits until it is drawn. Where the thread has neither highlight nor marker to hang from (a new version took its words), it opens where the box was, not at its index row, which may be off screen, and keeps that place when the window is resized. A docked card that would run past the window's bottom opens higher so that it fits, above its words if it would cover them.
+- **D7: focus after Send.** Docked, the thread takes no focus, so focus goes where it goes today: the item's icon, the text, or where it was. In the sheet it moves into the sheet, as pinning there always does, and closing the sheet gives it to the comment's marker. A refused comment keeps its thread open, with Not Sent and Dismiss. Dismiss takes the thread away, so focus goes to the message box, without scrolling.
 - **D8: read means in sight, for every comment.** A reply in an open card counts as read only while `inSight` holds, looked at every half second. The index row in view still counts for a comment that is not an Ask. Show scrolls to the reply in its card for every comment. The `seen` event and its timer go: the half-second look does their work.
 - **D9: `rewriting` is a boolean in live state,** beside `closed`, on question pages and reports, and the next version clears it. A separate state word would break every reader of `closed` for no gain. Where both are set, Closed is what shows. Checks and work pages have no rounds and refuse it.
 - **D10: the service refuses an `Answer` on a page being rewritten,** with `page_rewriting`, 409, after the client-id and version checks. So a retry of a Submit already stored still gets its id, one for an older version still gets `stale_version`, and an old tab or a waiting outbox can't get past the UI. Comments and messages pass.
-- **D11: the lock is not `closed`.** Closing a page throws away unsent picks and draft edits. Rewriting only disables the form, so unsent work stays stored and carries over to the next version by the existing rules, and comes back if the agent drops the rewrite. Change Answer stays in the page, marked unavailable, so it never drops focus.
+- **D11: the lock is not `closed`.** Closing a page throws away unsent picks and draft edits. Rewriting only disables the form, so unsent work stays stored and carries over to the next version by the existing rules, and comes back if the agent drops the rewrite. Change Answer stays in the page, marked unavailable, so it never drops focus. What a refused Submit says stays true whether the rewrite then lands or is dropped, and goes when a new version is shown.
 - **D12: the status line moves into the banner** while the page is being rewritten, as the agent's reason, so one thing says it.
 - **D13: a plain comment on a page being rewritten may start an unattended run,** where both keys allow one. The rule that it rides along exists because a Submit will come and carry it; here none can. It is also the way back for a session that closed partway. This is what "Comments That Ride Along" already says of a page that isn't waiting.
 - **D14: when an agent rewrites.** The test in the skill: would a Submit on this page still be any use? If not, it replies in the thread, sets `rewriting` with a one-line reason, does the rewrite in that turn, takes what is held, and publishes the same id. If it would, nothing changes: reply, and keep the change for the next round. A Submit that asks for a redraft counts too. An agent that drops the rewrite sets it to `null` and says why.
+- **D15: a Submit taken while rewriting is not a yes.** One made just before the lock can still be on the current version. It is input to the next version: the agent carries out nothing from it, and says so in the new version's summary.
+- **D16: no page is left locked by a turn that ended.** With no Unlock button (D5), an agent that finds a page of its own still being rewritten from an earlier turn finishes the rewrite or drops it before ending the turn. In a reopened run that is part of what the comment asks, and the run's note says so too, for a conversation with an older copy of the skill. After a reconnect message alone it drops it, saying in `status` that the rewrite stopped and a message will start it again: work cut off earlier is not to be resumed on another session's word.
 
 ## Global Constraints
 
 - State field `rewriting`, boolean, `null` reads as absent. Error code `page_rewriting`, HTTP 409, CLI exit 3.
-- Words: tag `Rewriting`; banner "The agent is rewriting this page. You can't submit this version. The new one shows here when it's ready, and you can still comment or send a message." On a report the second sentence is left out.
+- Words: tag `Rewriting`; banner "The agent is rewriting this page. You can't submit this version. The new one shows here when it's ready, and you can still comment or send a message." On a report the second sentence is left out. The banner is a polite status, so a screen reader hears the lock.
+- Refused Submit: "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept."
 - Change Answer's reason while rewriting: "Not available while the agent rewrites this page". Submit's reason is the banner's text, which it is described by.
 - The tag is outlined in `primary`, no fill. Styles use only `--ao-*` tokens.
 - `PageSummary` and `PagePreview` gain `rewriting: bool`. No migration, route, event or CLI command.
@@ -37,14 +40,14 @@ D1 to D5 are the owner's, 12/28/2026. D6 onward are planning's.
 - **Group 1 produces** `sentThread`-style pinning inside `CommentSurface.vue` only; it drops the `seen` event. `sightOf` in `replyNotes.ts` keeps its arguments.
 - **Group 2 produces** `rewriting` in `QuestionState`, `ReportState`, `PageSummary` and `PagePreview`, and `Error::PageRewriting`.
 - **Group 3 consumes** Group 2's fields and code, as `rewriting` in `web/src/types.ts` and `questionState()`.
-- **Group 4 consumes** Group 2's field name.
+- **Group 4 consumes** Group 2's field name. It alone touches `runner.rs`.
 
 ## Risks / Trade-offs
 
-- **An agent that stops partway leaves a locked page off Waiting on You.** Accepted (D5). It still counts as a quiet session's open page, so its mark and "reconnect my sessions" cover it.
-- **A Submit stored just before the lock** goes stale once the next version is out. The skill says to take what is held before publishing.
+- **An agent that stops partway leaves a locked page off Waiting on You.** Accepted (D5). It still counts as a quiet session's open page, so its mark shows it. A message, a comment or "reconnect my sessions" gives the agent a turn, and D16 ends the lock in it.
+- **A Submit stored just before the lock** goes stale once the next version is out, unread if the agent forgot to take it first. The skill says to take what is held before publishing (D15).
 - **An agent may rewrite too readily.** The skill's test is narrow, and the owner sees it at once.
-- **Going back to an older build** with a page being rewritten: that build refuses every state patch on it until it is published on or deleted. Self-update has no downgrade, and only a failed start goes back.
+- **Going back to an older build** with a page being rewritten: that build refuses every state patch on it, and its publish doesn't clear the field, so only the newer build or deleting the page helps. Self-update has no downgrade, and only a failed start goes back.
 - **An open thread covers a little of the page** after Send, in windows too narrow to dock beside the text. D2's click closes it.
 - **A field being typed in when the page locks loses its caret,** as when a page closes. What was typed is kept.
 
@@ -57,3 +60,4 @@ Text and picks that must survive the lock; focus after Send in every width; repl
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
 | Design | Independent read of both requests, before the choices went to the owner | Five risks: reusing `closed` would wipe unsent work; comments starting runs; replies read while out of sight; a UI-only lock; a frozen page | D11, D8, D10 and D5 take four. D13 differs on the runs, with its reason |
+| Plan, 1 | Fresh reviewer over the plan and the code | Four: a scenario that D8 contradicts; a page left locked when a reopened run or a reconnect follows the older rules; a Submit taken while rewriting read as a yes; the refused Submit's message outliving the rewrite | All taken (D8's scenario, D16, D15, D11), and the eight minor ones |

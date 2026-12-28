@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A Sent Comment Shows Its Thread
-Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was. Docked, it SHALL take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss.
+Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was and keep that place on resize. Docked, it SHALL open inside the window if it fits, and take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss.
 
 #### Scenario: The reply arrives in it (`sending_a_comment_shows_its_thread`)
 - **WHEN** you select a sentence, send a comment on it with the mouse, and the agent takes it and replies
@@ -13,11 +13,15 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 
 #### Scenario: Its words gone (`sent_thread_opens_where_the_box_was_when_its_words_go`)
 - **WHEN** the agent publishes a version without the quote while you type, and you then send
-- **THEN** the thread opens within the window where the box was, and nothing scrolls
+- **THEN** the thread opens within the window where the box was, nothing scrolls, and it is still in the window after a resize
 
 #### Scenario: Refused (`refused_comment_keeps_its_thread_open`)
-- **WHEN** a comment you send is refused
-- **THEN** its card stays open and says Not Sent, and Dismiss removes it
+- **WHEN** a comment you send is refused, in windows 1280 and 375 px wide, and you press Dismiss
+- **THEN** its card stays open and says Not Sent until then, and afterwards it is gone, focus is on the message box and nothing scrolled
+
+#### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
+- **WHEN** you comment on words at the bottom edge of a 1280 px wide window
+- **THEN** the whole card is inside the window and covers none of the words
 
 #### Scenario: In the sheet (`narrow_send_shows_the_thread_in_the_sheet`)
 - **WHEN** you send a comment in windows 800 and 375 px wide
@@ -28,11 +32,11 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **THEN** the second thread is open in place of the first
 
 ### Requirement: A Page Being Rewritten Is Locked
-While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.
+While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.
 
 #### Scenario: Locked (`page_being_rewritten_locks_and_says_why`)
 - **WHEN** the agent patches `rewriting: true` and a `status` onto an open plan page, and later publishes the next version
-- **THEN** the tag, the banner with the reason and the disabled form show without a reload, a comment and a message still send, and the new version shows with the form open and no banner
+- **THEN** the tag, the banner with the reason (in a `status` role) and the disabled form show without a reload, a comment and a message still send, and the new version shows with the form open and no banner
 
 #### Scenario: After a Submit (`rewrite_after_a_submit_holds_change_answer`)
 - **WHEN** you submit Request Changes, focus Change Answer, and the agent sets `rewriting: true`
@@ -51,7 +55,7 @@ While a page's state has `rewriting: true` and not `closed`, the page SHALL show
 - **THEN** there are no serious or critical violations
 
 ### Requirement: Unsent Work Survives a Rewrite
-Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say that the agent is rewriting the page and the work is kept.
+Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version is shown, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
 
 #### Scenario: Carried over (`unsent_work_survives_a_rewrite`)
 - **WHEN** you pick an option and edit a draft, the agent sets `rewriting: true`, you reload, and it publishes a version keeping those items
@@ -63,7 +67,7 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 
 #### Scenario: Caught in flight (`submit_caught_by_a_rewrite_keeps_your_picks`)
 - **WHEN** you press Submit and the page starts being rewritten before the service gets it
-- **THEN** nothing is stored, the page says so in words, and your picks carry over to the next version
+- **THEN** nothing is stored, the page says so in words, and on the next version your picks are there and those words are gone
 
 ## MODIFIED Requirements
 
@@ -100,8 +104,8 @@ Closing the compose box SHALL return focus to where it was before Comment was pr
 For a reply in a comment thread (an Ask's: see "Ask Pill"), "in view" in "Reply Pill" SHALL mean the comment's index row is in view, by its last sighting even if already watched, or the reply is in sight in its open card. Show SHALL scroll the highlight into view and pin its card with focus inside, scrolled to the reply, or, with no highlight, open the card at its index row; focus left on Show when the pill goes SHALL move to that row. It SHALL stop waiting once its index row comes into view.
 
 #### Scenario: A comment reply out of view (`comment_reply_out_of_view_raises_the_pill`)
-- **WHEN** the report is scrolled so neither the Comments index nor any thread card is on screen, and the agent replies to a comment; then, on another comment, the agent replies while that comment's card is pinned open; then you scroll the first comment's index row into view; then the agent replies to a third comment while the index is in view
-- **THEN** the first reply raises the pill, the second doesn't, the pill goes when the first row comes into view with focus where it was, and the third raises no pill
+- **WHEN** the report is scrolled so neither the Comments index nor any thread card is on screen, and the agent replies to a comment; then, on another comment, the agent replies while that comment's card is pinned but off screen; then you scroll both index rows into view; then the agent replies to a third comment while the index is in view
+- **THEN** the first reply raises the pill, the second makes it name 2 threads, the pill goes when the rows come into view with focus where it was, and the third raises no pill
 
 #### Scenario: Show on a comment thread (`show_pins_the_comment_thread_at_its_highlight`)
 - **WHEN** the pill shows for a reply to a report comment out of view and you press Show
