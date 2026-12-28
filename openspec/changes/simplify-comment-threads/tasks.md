@@ -11,8 +11,8 @@
 
 ## 3. What the Agent Is Told (Review Tier T1)
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: how to read a comment without `ask` (D1), in Answer Rules, in Comments and Asks (which calls every one of them feedback) and in Status and Result (a question needs only its reply). Test in `crates/agent-office/tests/plugin_files.rs`: `skill_tells_a_question_from_feedback`, `skill_covers_comments_and_asks`, `skill_covers_comments_around_a_submit`.
-- [ ] 3.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says the same. Test in `crates/agent-office/tests/runner.rs`: `run_note_covers_a_question_without_ask`.
+- [x] 3.1 `plugin/skills/agent-office/SKILL.md`: how to read a comment without `ask` (D1), in Answer Rules, in Comments and Asks (which calls every one of them feedback) and in Status and Result (a question needs only its reply). Test in `crates/agent-office/tests/plugin_files.rs`: `skill_tells_a_question_from_feedback`, `skill_covers_comments_and_asks`, `skill_covers_comments_around_a_submit`.
+- [x] 3.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says the same. Test in `crates/agent-office/tests/runner.rs`: `run_note_covers_a_question_without_ask`.
 
 ## 4. Docs (Review Tier T1)
 

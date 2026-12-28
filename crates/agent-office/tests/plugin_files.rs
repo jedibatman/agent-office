@@ -699,7 +699,7 @@ fn skill_covers_comments_and_asks() {
             "or comment, on any page",
             "rather than publishing",
             "it will be there if there is one",
-            "an Ask needs only its reply",
+            "a question, like an Ask, needs only its reply",
         ],
     );
     assert_section_says(
@@ -709,7 +709,7 @@ fn skill_covers_comments_and_asks() {
             "If the current version is open and can still be answered, say so on the page and wait",
             "a Submit with `by_person: true`, never a message or comment",
             "**An Ask: answer it in its thread and change nothing because of it,**",
-            "**A comment without `ask`: act on it within the work the page is about,**",
+            "**A comment without `ask`: tell from its words what it wants.**",
             "say in its thread what you did, or why you didn't",
         ],
     );
@@ -735,6 +735,31 @@ fn skill_covers_comments_and_asks() {
 }
 
 #[test]
+fn skill_tells_a_question_from_feedback() {
+    assert_section_says(
+        "Answer Rules",
+        &[
+            "**A question:** answer it in its thread and change nothing because of it",
+            "**Feedback:** act on it within the work the page is about and nothing beyond it",
+            "could be either",
+            "say what you would change, and ask before changing it",
+        ],
+    );
+    assert_section_says(
+        "How Answers Reach You",
+        &["its words tell you whether it is a question or feedback"],
+    );
+    // What was true while the page had an Ask button of its own is gone.
+    let skill = skill();
+    for old in [
+        "without it, it is feedback",
+        "A comment without `ask`: act on it",
+    ] {
+        assert!(!skill.contains(old), "the skill no longer says `{old}`");
+    }
+}
+
+#[test]
 fn skill_covers_comments_around_a_submit() {
     assert_section_says(
         "Answer Rules",
@@ -744,7 +769,7 @@ fn skill_covers_comments_around_a_submit() {
             "Where one contradicts the Submit, hold back that part",
             "do the rest",
             "ask about that part in the next round",
-            "An Ask holds nothing back",
+            "A question or an Ask holds nothing back",
             "never close a question page",
             "if the owner still needs to answer, publish the next round",
             "Ordinary edits to your own working copy, removing lines included, aren't consequential",
