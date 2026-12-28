@@ -6,7 +6,7 @@ A question page's live state is `status`, `result`, `closed` and `updated` (`Que
 
 ## Decisions
 
-D1 to D5 are the owner's, 12/28/2026. D6 onward are planning's.
+D1 to D5 are the owner's, 12/28/2026. D6 onward are planning's. The owner approved the plan the same day, and picked two of them from mock-ups: the thread opens in the sheet in a narrow window (D7; passed over: closing it there, as today), and the agent rewrites without asking first (D14; passed over: asking in the thread).
 
 - **D1 (owner): a sent comment's thread stays in view.**
 - **D2 (owner): a click elsewhere closes it, as for any thread.** Passed over: holding it open until the reply. The reply pill still tells of the reply.
