@@ -55,3 +55,4 @@ The outside click against every existing click rule (toggle, double-click, overl
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
 | Plan, 1 | Fresh reviewer over the plan | Five: the delete-dialog Escape scenario, focus rules that disagreed, when the click is heard, the skill calling every plain comment feedback, and the top line's untested clauses and `inSight` | All taken, and the nine minor ones |
+| Plan, 2 | Same reviewer, confirmation | One: the in-sight clause said the wrong thing and had no test | Reworded and tested as asked, with the one minor one. "No further material findings beyond the one above" |

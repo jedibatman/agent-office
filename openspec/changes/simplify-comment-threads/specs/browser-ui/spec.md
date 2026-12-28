@@ -8,7 +8,7 @@ A comment stored with `ask: true` SHALL carry an Ask tag in its card and its row
 - **THEN** its card and its row show the Ask tag, and the pill waits for its answer
 
 ### Requirement: A Thread's Top Line Stays in View
-While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card, and an answer counted as in sight, SHALL be clear of the line.
+While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card SHALL be clear of the line. Whether an answer is in sight SHALL be judged by the part of the card below it.
 
 #### Scenario: A long thread (`long_thread_keeps_its_top_line_in_view`)
 - **WHEN** a thread longer than its card is scrolled to its end, docked and then in the sheet at 375 px, and its long quote is then shown whole
@@ -18,12 +18,16 @@ While a thread scrolls inside its card or the bottom sheet, its top line SHALL s
 - **WHEN** a long thread with links in its replies is scrolled to its end, with its quote cut and then whole, and you press Shift+Tab until focus leaves the entries
 - **THEN** every link that takes focus shows whole below the line
 
+#### Scenario: A long answer (`long_answer_under_a_whole_quote_counts_as_read`)
+- **WHEN** in a 600 px high window an Ask with a long quote, shown whole, has an answer longer than its card, and you scroll into the answer
+- **THEN** the pill goes
+
 #### Scenario: Two threads (`hover_card_keeps_each_threads_line`)
 - **WHEN** a hover card lists two long threads, and you scroll to the middle of each
 - **THEN** that thread's quote and pin button are at the card's top, and the pin pins that thread
 
 ### Requirement: A Click Outside Closes a Thread
-A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog or popover SHALL NOT count, and a click that pins or closes a thread by its highlight SHALL only do that.
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog or popover SHALL NOT count, and a click that pins or closes a thread by its highlight SHALL NOT also close the card this way.
 
 #### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
 - **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin
@@ -47,6 +51,10 @@ While its text is blank, an open compose box SHALL close on any click that count
 #### Scenario: The box you write in (`click_outside_keeps_a_box_with_text`)
 - **WHEN** you open a compose box and click the page's margin, then open it again, type, and click there
 - **THEN** the first box closes, with focus not on the icon, and the second stays with its text
+
+#### Scenario: A blank box and a highlight (`blank_box_gives_way_to_a_highlight`)
+- **WHEN** a blank compose box is open and you click a highlight in a 1,280 px wide window, and tap one in a 375 px wide touch window
+- **THEN** each time the box closes and the highlight's thread is pinned
 
 ### Requirement: Thread Card Width
 A hover card and a docked pinned card SHALL be 26 rem wide, 44 rem in a window of 90 rem or wider and 52 rem from 120 rem, and never wider than the window.
@@ -209,6 +217,25 @@ A card's reply box with text in it SHALL keep that text when its card closes (a 
 #### Scenario: Through the compose box in the sheet (`comment_on_a_newer_selection_keeps_the_draft_text`)
 - **WHEN** in a 375 px wide window you type a reply in a thread's sheet, select text, press Comment, press Cancel, and pin the thread again
 - **THEN** its reply box holds the reply
+
+### Requirement: Narrow Windows Use a Bottom Sheet
+Under 56 rem wide, pinning SHALL open the thread in a bottom sheet across the window, on Elevation 3, at most 70% of its height, scrolling inside, with focus in it, a close button, closing on Escape. Under 40 rem, hovering SHALL open no card, a tap on a highlight SHALL open the sheet unless a compose box with text in it does, Comment SHALL open the compose box in the sheet, and the Comment control SHALL sit below the selection's last line. The page SHALL NOT stop the system's selection menu.
+
+#### Scenario: Tap opens the sheet (`narrow_tap_opens_the_thread_sheet`)
+- **WHEN** in a 375 px wide window you tap a replied comment's highlight, then close the sheet, select a sentence and press Comment
+- **THEN** the thread showed in a sheet at the bottom edge with Reply, the sheet closed, and the compose box opened in the sheet
+
+#### Scenario: The compose box keeps the sheet (`narrow_tap_leaves_the_compose_box_in_the_sheet`)
+- **WHEN** in a 375 px wide window the compose box is open in the sheet, and you tap a highlight, then press Cancel
+- **THEN** no thread was pinned, the box kept its text, and the sheet closed with the box
+
+#### Scenario: Pinning in a medium window (`medium_window_pins_into_the_sheet`)
+- **WHEN** in an 800 px (50 rem) wide window you rest the pointer on a highlight, then click it
+- **THEN** a hover card showed beside the highlight, and the click opened the thread in the bottom sheet, not docked
+
+#### Scenario: System menu left alone (`narrow_selection_leaves_the_system_menu_alone`)
+- **WHEN** in a 375 px wide touch window a selection is made as in `touch_selection_finishes_when_quiet`
+- **THEN** no `contextmenu` or `selectstart` default is prevented by the page, and the Comment control sits below the selection's last line
 
 ## REMOVED Requirements
 
