@@ -596,6 +596,29 @@ fn plain_comment_starts_a_run_on_a_report_or_closed_page() {
 }
 
 #[test]
+fn plain_comment_starts_a_run_while_the_page_is_rewritten() {
+    let h = Home::new();
+    h.waiting(SESSION_A, "p");
+    let rewriting = |value: Value| {
+        h.store
+            .patch_state(&pid("p"), json!({"rewriting": value}), None)
+            .unwrap();
+    };
+    let comment = h.comment("p", ON + 1);
+    h.assert_no_run(SESSION_A);
+
+    rewriting(json!(true));
+    assert_eq!(h.candidates(), [SESSION_A]);
+    // The rewrite dropped, a Submit can come again, so the comment rides.
+    rewriting(Value::Null);
+    h.assert_no_run(SESSION_A);
+
+    rewriting(json!(true));
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!((ids(&opened), opened.lead), (vec![comment], 1));
+}
+
+#[test]
 fn open_run_claims_starters_before_riders() {
     let h = Home::new();
     h.waiting(SESSION_A, "p");
