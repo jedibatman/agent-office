@@ -769,6 +769,10 @@ fn submit_while_rewriting_is_refused_in_order() {
     h.rewriting("p", Value::Null);
     submit(2, "new", options_answer(), true).unwrap();
     assert_eq!(h.answer_count(), 2);
+    // Dropped with `false`, too.
+    h.rewriting("p", json!(false));
+    submit(2, "newer", options_answer(), true).unwrap();
+    assert_eq!(h.answer_count(), 3);
 }
 
 #[test]
