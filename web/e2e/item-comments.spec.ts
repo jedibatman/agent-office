@@ -1105,7 +1105,7 @@ test('sliver_of_an_answer_in_a_hover_card_stays_unread', async ({ page }) => {
 })
 
 test('blank_box_tap_on_a_highlight_never_picks', async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 430, height: 932 } })
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 430, height: 1250 } })
   const page = await context.newPage()
   await publish(svc, 'tapped', 'options', 'Tapped', CACHE)
   await pair(page, svc, '/pages/tapped')
@@ -1117,14 +1117,16 @@ test('blank_box_tap_on_a_highlight_never_picks', async ({ browser }) => {
   await expect(box).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await frames(page)
-  const before = await page.evaluate(() => window.scrollY)
+  const end = await page.evaluate(() => window.scrollY)
   const at = await boxOf(option(page, 'In Memory').locator('.md p'), 'after each')
+  // The words were in view there, so finding them scrolled nothing.
+  expect(await page.evaluate(() => window.scrollY)).toBe(end)
   await page.touchscreen.tap((at.left + at.right) / 2, (at.top + at.bottom) / 2)
   await expect(box).toHaveCount(0)
   await expect(pinnedCard(page)).toHaveAccessibleName('Thread: after each')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
   // The page did move as the box closed.
-  expect(before).toBeGreaterThan(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ao-sheet-inset')) || 0)))
+  expect(end).toBeGreaterThan(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ao-sheet-inset')) || 0)))
   await context.close()
 })
 

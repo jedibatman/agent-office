@@ -3,7 +3,7 @@
 // input's) and its options' share one Tab stop: the arrows move inside it.
 // Read from the DOM, so an icon needs no listener or state of its own.
 
-/** An item's icons (`CommentTools.vue`). */
+/** An item's icon (`CommentTools.vue`). */
 export const TOOLS = '.comment-tools'
 
 /** The element whose icons, and its options', share a Tab stop with these. */

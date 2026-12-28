@@ -121,7 +121,7 @@ function ownName(name: string | undefined): string | undefined {
 }
 
 /**
- * An item's name for its icons, the same as `ItemInfo.name`: `info`, which
+ * An item's name for its icon, the same as `ItemInfo.name`: `info`, which
  * reads all its texts, is asked only when it has no name of its own.
  */
 export const nameOf = (name: string | undefined, info: () => ItemInfo | undefined): string => ownName(name) ?? info()?.name ?? ''
@@ -235,7 +235,7 @@ export function contentInfo(block: Block, path: number[]): ItemInfo | undefined 
   }
 }
 
-/** A block's name for its icons; undefined when it is no item. */
+/** A block's name for its icon; undefined when it is no item. */
 export function blockName(block: Block, path: number[]): string | undefined {
   if (block.type !== 'group' && !isContentBlock(block)) return nameOf(block.label, () => inputInfo(block))
   if (block.type === 'image') return contentInfo(block, path)?.name

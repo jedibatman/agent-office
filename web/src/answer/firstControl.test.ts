@@ -40,7 +40,7 @@ describe('firstControl', () => {
   })
 
   it('item_icons_never_take_change_answer_focus', () => {
-    // An item's icons come before the form's other buttons, and are never what you answer with.
+    // An item's icon comes before the form's other buttons, and is never what you answer with.
     const el = form('button')
     const tools = document.createElement('span')
     tools.className = 'comment-tools'

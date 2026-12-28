@@ -1727,7 +1727,7 @@ for (const counted of [false, true])
           'pointerdown',
           (e) => {
             const again = e.timeStamp - last.at < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 4
-          last = { at: e.timeStamp, x: e.clientX, y: e.clientY, count: again ? last.count + 1 : 1 }
+            last = { at: e.timeStamp, x: e.clientX, y: e.clientY, count: again ? last.count + 1 : 1 }
             Object.defineProperty(e, 'detail', { value: last.count })
           },
           true,

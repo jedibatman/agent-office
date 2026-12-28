@@ -33,7 +33,7 @@ const pathOf = (index: number) => (props.path === '' ? `${index}` : `${props.pat
 const steps = (index: number) => pathOf(index).split('-').map(Number)
 /** Marks a block's element as its item (add-comments-everywhere D11). */
 const itemMark = (block: Block, index: number) => comments.item(blockItem(block, steps(index)))
-/** What a block's icons are for, one or none, for the template to loop over: none for a block that is no item. */
+/** What a block's icon is for, one or none, for the template to loop over: none for a block that is no item. */
 function toolsOf(block: Block, index: number): { item: Item; name: string }[] {
   const name = comments.on ? blockName(block, steps(index)) : undefined
   return name === undefined ? [] : [{ item: blockItem(block, steps(index)), name }]

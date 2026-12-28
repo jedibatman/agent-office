@@ -23,7 +23,7 @@ import { type CommentThread, threadWord } from './threads'
 // (D29).
 //
 // An item whose comments have no highlight has one marker for them all
-// (`ItemMarker.vue`; add-comments-everywhere D18), left of its icons: on its
+// (`ItemMarker.vue`; add-comments-everywhere D18), left of its icon: on its
 // top edge, or, in an item with no head, in the room kept beside them. app.css
 // says which, next to where it puts the icons. It gives way to the highlights'
 // markers, comes before those of the item's words in the tab order, and isn't
@@ -110,7 +110,7 @@ function sameLines(a: ReadonlyMap<string, Lines>, b: ReadonlyMap<string, Lines>)
   return true
 }
 
-/** The icons of the item an element is in, or is. */
+/** The icon of the item an element is in, or is. */
 const toolsBox = (el: Element | null | undefined) => el?.closest('[data-ao-item]')?.querySelector(TOOLS)?.getBoundingClientRect()
 
 /** Where the markers of the drawn items may stand, from their icons and app.css's `--comment-marker-top`. */
