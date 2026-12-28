@@ -1026,7 +1026,7 @@ fn run_note_says_to_finish_a_rewrite() {
     for words in [
         "still has `rewriting` set to true",
         "finish the rewrite and publish it",
-        "set `rewriting` to null and say why",
+        "if no Submit has come on that version, set `rewriting` to null and say why",
         "before ending your turn",
         "a Submit on such a page is input to the rewrite, not a yes",
     ] {

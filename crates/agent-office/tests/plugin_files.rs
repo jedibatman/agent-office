@@ -765,15 +765,12 @@ fn skill_says_when_to_rewrite_a_page() {
         "Rounds, Links and Replies",
         &[
             "would no longer be any use",
-            "For a report, which takes no Submit",
             "rewriting the page, and around what",
-            "A Submit gets no reply: the `status` in step 2",
             r#"{"rewriting": true, "status": "#,
             "Any other feedback",
             "waits for the next round",
             "unless it needs a rewrite (next)",
             "publish the same id",
-            "don't wait for it with the page locked",
             "say why in the thread",
             "a Submit that asks for a redraft",
             "in the same turn",
@@ -793,6 +790,27 @@ fn skill_says_when_to_rewrite_a_page() {
 }
 
 #[test]
+fn skill_covers_the_edges_of_a_rewrite() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "For a report, which takes no Submit",
+            "A Submit gets no reply: the `status` in step 2",
+            "with that as its question; don't wait for it with the page locked",
+            "Don't drop it once you have taken a Submit on that version",
+            "a bare reconnect message is the one exception",
+        ],
+    );
+    assert_section_says(
+        "Keep a Wait Running",
+        &[
+            "or is a Submit on that page",
+            "If one does, finish the rewrite",
+        ],
+    );
+}
+
+#[test]
 fn skill_leaves_no_page_locked() {
     assert_section_says(
         "Rounds, Links and Replies",
@@ -800,7 +818,6 @@ fn skill_leaves_no_page_locked() {
             "is input to the new version, not a yes",
             "carry out nothing from it",
             "in the new version's `summary`",
-            "Don't drop it once you have taken a Submit on that version",
             "Never end a turn",
             "If you find one from an earlier turn",
         ],
@@ -816,8 +833,6 @@ fn skill_leaves_no_page_locked() {
             r#""rewriting": null"#,
             "from an earlier turn",
             "a message will start it again",
-            "or is a Submit on that page",
-            "If one does, finish the rewrite",
         ],
     );
 }
