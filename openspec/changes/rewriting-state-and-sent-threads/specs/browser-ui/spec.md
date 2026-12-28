@@ -9,7 +9,7 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 
 #### Scenario: A whole item (`first_whole_item_comment_shows_its_thread`)
 - **WHEN** you send a page's first comment from an option's icon, with the keyboard
-- **THEN** its thread is pinned beside the option, and focus is on the icon
+- **THEN** its thread is pinned beside the option, over neither its marker nor its icon, and focus is on the icon
 
 #### Scenario: Its words gone (`sent_thread_opens_where_the_box_was_when_its_words_go`)
 - **WHEN** the agent publishes a version without the quote while you type, and you then send
@@ -28,11 +28,15 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **THEN** the second thread is open in place of the first
 
 ### Requirement: A Sent Thread Fits the Window
-A docked card opened by Send with less than 60% of the window's height between its top, as "Pinned Thread Card" places it, and the window's bottom SHALL instead be held by its bottom edge: raised to be wholly inside the window, its reply growing it upward. Where it would cover its highlight, it SHALL go above or below it, on the side with more room, and be no taller than that room. With no highlight, the same SHALL apply from where the box was.
+A docked card opened by Send SHALL be wholly inside the window. With its usual top above the window it SHALL be held by its top at the window's; with under 60% of the window's height below that top, by its bottom edge at the window's, its reply growing it upward. It SHALL cover none of its words that show, nor its marker or its item's Comment icon: it SHALL go above or below them, where there is more room, and be no taller than that room, unless both have under 96 px.
 
 #### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
 - **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines; and again on words halfway down it
 - **THEN** before and after the reply the whole card, the reply included, is inside the window and covers none of the words, and nothing scrolled
+
+#### Scenario: Words scrolled away (`sent_thread_opens_inside_the_window_when_its_words_scrolled_away`)
+- **WHEN** you select words, press Comment and type, scroll the words off the top of the window, and send; and again with them scrolled off the bottom
+- **THEN** each time the whole card is inside the window, before and after a reply of several lines, and sending scrolled nothing
 
 ### Requirement: A Page Being Rewritten Is Locked
 While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.

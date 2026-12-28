@@ -27,7 +27,8 @@ import type { Box } from './layer'
 // column's right edge, level with the highlight's first line, or below the
 // highlight if it would cover it (or level with `dockTo`, a thread with no
 // highlight). One that Send opened (`sentFrom`) stays whole inside the window
-// as its reply comes: too low down, it is held by its bottom edge, and with
+// as its reply comes: too low down, it is held by its bottom edge, and above
+// the window, by its top at the window's; and with
 // no highlight it opens where the compose box was
 // (rewriting-state-and-sent-threads D6). It is placed when it opens and when its boxes are measured
 // again (a resize), never because of anything the agent does: a reply grows
@@ -62,6 +63,8 @@ const props = defineProps<{
   dockTo?: HTMLElement
   /** Send opened it: where its compose box hung from, in page coordinates. */
   sentFrom?: { x: number; y: number }
+  /** The item's icon it was sent from, which has focus again: such a card leaves it uncovered. */
+  icon?: Box
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
@@ -162,28 +165,34 @@ function position(): void {
   if (props.pinned) {
     const from = boxes.length === 0 ? props.sentFrom : undefined
     const left = clampLeft(from ? from.x : props.column.right - INSET - width)
-    /** Whether a card there from `start` to `end` lies over the highlight. */
-    const covers = (start: number, end: number) =>
-      boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
+    /** What the card covers none of: its words or marker, and the icon focus went back to. */
+    const clear = props.icon ? [...boxes, props.icon] : boxes
+    const covers = (some: readonly Box[], start: number, end: number) =>
+      some.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
-    if (from) at = Math.max(from.y + GAP, sy + MARGIN)
-    if (bottom !== undefined && covers(at, at + height)) at = bottom + GAP
+    if (from) at = from.y + GAP
+    if (covers(clear, at, at + height)) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
     const tallest = vh * TALLEST
-    if (!props.sentFrom || sy + vh - at >= tallest) {
+    const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
+    if (!props.sentFrom || (at >= head && sy + vh - at >= tallest)) {
       place.value = { left: `${left}px`, top: `${at}px` }
       return
     }
-    // Too low for its reply (rewriting-state-and-sent-threads D6): against the window's foot, or,
-    // where it could come to cover its words, on the side of them with more room, no taller than that.
-    const foot = sy + vh - MARGIN
-    const above = (top ?? 0) - GAP - (sy + MARGIN)
-    const below = foot - ((bottom ?? 0) + GAP)
-    if (top === undefined || bottom === undefined || !covers(foot - tallest, foot) || Math.max(above, below) < LEAST) {
-      place.value = { left: `${left}px`, ...heldAt(foot) }
+    // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6): against the
+    // window's edge there, or, where it could come to cover what shows of its words, on the side of
+    // them with more room, no taller than that.
+    const edge = at < head ? { top: `${head}px` } : heldAt(foot)
+    const start = at < head ? head : foot - tallest
+    const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
+    const first = Math.min(...shown.map((b) => b.top)) - GAP
+    const last = Math.max(...shown.map((b) => b.top + b.height)) + GAP
+    const room = Math.max(first - head, foot - last)
+    if (!covers(shown, start, start + tallest) || room < LEAST) {
+      place.value = { left: `${left}px`, ...edge }
       return
     }
-    const side = above >= below ? heldAt(top - GAP) : { top: `${bottom + GAP}px` }
-    place.value = { left: `${left}px`, ...side, maxHeight: `${Math.min(tallest, Math.max(above, below))}px` }
+    const side = first - head >= foot - last ? heldAt(first) : { top: `${last}px` }
+    place.value = { left: `${left}px`, ...side, maxHeight: `${Math.min(tallest, room)}px` }
     return
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
@@ -202,7 +211,7 @@ onMounted(() => {
   if (!props.sheet) el.value?.showPopover()
   position()
 })
-watch(() => [props.anchorBoxes, props.column, props.dockTo], position, { flush: 'post' })
+watch(() => [props.anchorBoxes, props.column, props.dockTo, props.icon], position, { flush: 'post' })
 
 /** Gives focus to Reply, after the reply box has gone. */
 function focusReply(): void {

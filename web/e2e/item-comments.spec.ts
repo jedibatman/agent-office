@@ -772,12 +772,6 @@ test('comment_on_a_whole_item', async ({ page }) => {
     { kind: 'comment', data: { text: 'Why not both?' }, anchor: { item: DISK, quote: 'On Disk' } },
   ])
 
-  // Its thread, docked over the icon, closed: focus stays on the icon.
-  await expect(pinnedCard(page)).toContainText('Why not both?')
-  await page.keyboard.press('Escape')
-  await expect(pinnedCard(page)).toHaveCount(0)
-  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
-
   // Cancel and Escape give focus back to the icon too.
   for (const close of ['Cancel', 'Escape']) {
     await icon(page, 'Comment on On Disk').click()
@@ -1244,14 +1238,29 @@ test('first_whole_item_comment_shows_its_thread', async ({ page }) => {
   await expect(card).toHaveAccessibleName('Thread: On Disk')
   await expect(card).toContainText('Why this one?')
   await expect(icon(page, 'Comment on On Disk')).toBeFocused()
-  // Hung from the option's new marker, not from where the box was.
-  await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
-  const [at, mark, of] = [await card.boundingBox(), await itemMarker(page, 'On Disk').boundingBox(), await option(page, 'On Disk').boundingBox()]
-  if (!at || !mark || !of) throw new Error('not drawn')
-  expect(at.y).toBeGreaterThanOrEqual(mark.y - 1)
-  expect(at.y).toBeLessThanOrEqual(mark.y + mark.height + 5)
+  // Beside the option, over neither its new marker nor the icon with focus.
+  const beside = async (what: string) => {
+    await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const [at, of] = [await card.boundingBox(), await option(page, 'On Disk').boundingBox()]
+    if (!at || !of) throw new Error('not drawn')
+    for (const clear of [itemMarker(page, 'On Disk'), icon(page, 'Comment on On Disk')]) {
+      const box = await clear.boundingBox()
+      if (!box) throw new Error('not drawn')
+      const over = box.x < at.x + at.width && at.x < box.x + box.width && box.y < at.y + at.height && at.y < box.y + box.height
+      expect(over, `${what}: ${JSON.stringify({ at, box })}`).toBe(false)
+    }
+    return { at, of }
+  }
+  const { at, of } = await beside('sent')
+  expect(at.y).toBeGreaterThanOrEqual(of.y - 1)
   expect(at.y).toBeLessThan(of.y + of.height)
   expect(await page.evaluate(() => scrollY)).toBe(scroll)
+  // In a window too short for a card at its usual place, and back.
+  for (const height of [400, 900]) {
+    await page.setViewportSize({ width: 1280, height })
+    await frames(page)
+    await beside(`${height} high`)
+  }
   await expect(page.locator('.option input:checked')).toHaveCount(0)
 })
 

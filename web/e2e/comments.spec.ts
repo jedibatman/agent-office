@@ -3408,6 +3408,49 @@ test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => 
   expect(await problems()).toEqual([])
 })
 
+test('sent_thread_opens_inside_the_window_when_its_words_scrolled_away', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const before = 'These words run on so that what comes after them is well along the line, where a card docks:'
+  await openReport(page, [FILLER, 'The left phrase starts its line.', FILLER, `${before} the low phrase.`, FILLER].join('\n\n'))
+  const answer = Array.from({ length: 6 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
+  // Left of where a card docks, and under it; off the top, just off it, and off the bottom.
+  for (const quote of ['left phrase', 'low phrase']) {
+    for (const top of [-300, -30, 1000]) {
+      const what = `${quote} at ${top}`
+      await page.evaluate((y) => window.scrollBy(0, y), (await textRect(page, quote)).top - 300)
+      const form = await writeOn(page, quote, `Sent from ${top}.`)
+      await page.evaluate((y) => window.scrollBy(0, y), (await textRect(page, quote)).top - top)
+      await frames(page)
+      const scroll = await scrolled(page)
+      await page.keyboard.press('Enter')
+      await expect(form).toHaveCount(0)
+      const card = pinnedCard(page)
+      await expect(card).toContainText(`Sent from ${top}.`)
+      const check = async () => {
+        const at = await rectOf(card)
+        expect(at.top, what).toBeGreaterThanOrEqual(0)
+        expect(at.bottom, what).toBeLessThanOrEqual(720)
+        expect(await scrolled(page), what).toBe(scroll)
+        return at
+      }
+      const short = await check()
+      const [sent] = await take()
+      if (!sent) throw new Error('nothing taken')
+      await reply(svc, 'pick', sent.id, answer)
+      await expect(card.locator('[data-reply-id]')).toContainText('Line 6')
+      // It grows away from the edge it is held at.
+      const grown = await check()
+      const edge = top < 0 ? 'top' : 'bottom'
+      expect(grown.height, what).toBeGreaterThan(short.height)
+      expect(Math.abs(grown[edge] - short[edge]), what).toBeLessThanOrEqual(1)
+      await page.keyboard.press('Escape')
+      await expect(card).toHaveCount(0)
+    }
+  }
+  expect(await problems()).toEqual([])
+})
+
 test('refused_comment_keeps_its_thread_open', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.\n\n${FILLER}`)

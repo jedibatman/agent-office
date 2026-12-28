@@ -389,8 +389,16 @@ interface CardPlace {
   column: DOMRect
   /** For a thread with no highlight: the element it docks level with. */
   dockTo?: HTMLElement
-  /** For the thread Send opened: where its compose box hung from, and it hangs with no highlight (rewriting-state-and-sent-threads D6). */
-  sentFrom?: { x: number; y: number }
+  /** For the thread Send opened (rewriting-state-and-sent-threads D6). */
+  sent?: SentFrom
+  /** The box of `sent`'s icon. */
+  icon?: Box
+}
+
+/** Where a comment was sent from: where its compose box hung, and so its thread with no highlight, and the item's icon that opened the box and has focus again. */
+interface SentFrom {
+  at: { x: number; y: number }
+  icon?: OnIcon
 }
 
 /** The hover card: its threads by client id, what opened it, and where it hangs. */
@@ -571,9 +579,9 @@ function focusMarkerOf(id: string): void {
  * hover card that had focus) focus moves into it; `reply` opens its reply box.
  * Under 56 rem it opens in the bottom sheet, which focus always moves into.
  * `step` shows it in the card that is open, leaving focus on its Previous or Next.
- * `sentFrom` is where the box was that Send closed: docked, that card takes no focus.
+ * `sent` says it is the comment just sent: docked, its card takes no focus.
  */
-function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: boolean; sentFrom?: CardPlace['sentFrom'] }): void {
+function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: boolean; sent?: SentFrom }): void {
   // Under 40 rem the compose box holds the sheet: nothing is pinned behind it until it closes.
   if (narrow.value && draft.value) return
   const thread = threads.value.find((t) => t.id === id)
@@ -583,25 +591,25 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: bo
   if (pinnedClient.value !== thread.clientId) dropEmptyReply()
   pinnedClient.value = thread.clientId
   // Stepping leaves a card that Send placed where it is: the threads it steps through share a marker.
-  if (!how.step || !pinnedPlace.value?.sentFrom) pinnedPlace.value = { ...place, sentFrom: how.sentFrom }
+  if (!how.step || !pinnedPlace.value?.sent) pinnedPlace.value = { ...place, sent: how.sent, icon: iconBox(how.sent) }
   // Nothing left in the hover card, or only what the pinned one steps to.
   if (previewIds.value.every((p) => siblings.value.includes(p))) closePreview()
   if (how.step) return
   cardFor.value = thread.clientId
-  if (!medium.value && (how.sentFrom || !(how.focus || how.reply || fromPreview))) return
+  if (!medium.value && (how.sent || !(how.focus || how.reply || fromPreview))) return
   void nextTick(() => {
     pinnedCard.value?.focus()
     if (how.reply) pinnedCard.value?.openReply()
   })
 }
 
-/** The comment just sent, by client id, and where its box was, until its thread opens. */
-let opening: { client: string; from: { x: number; y: number } } | undefined
+/** The comment just sent, by client id, until its thread opens. */
+let opening: { client: string; from: SentFrom } | undefined
 
 /** Opens the thread of the comment just sent (rewriting-state-and-sent-threads D6). */
 function openSent(): void {
   const thread = opening && byClient(opening.client)
-  if (opening && thread) pinThread(thread.id, { focus: false, sentFrom: opening.from })
+  if (opening && thread) pinThread(thread.id, { focus: false, sent: opening.from })
   opening = undefined
 }
 
@@ -1120,10 +1128,10 @@ function onResize(): void {
   const was = pinnedPlace.value
   const pinnedAt = t && was && placeOf([t.id])
   if (was && pinnedAt) {
-    const { sentFrom } = was
+    const { sent } = was
     // The one Send opened never goes to its index row, which may be off screen.
-    const moved = pinnedAt.boxes.length > 0 || (pinnedAt.dockTo && !sentFrom)
-    pinnedPlace.value = moved ? { ...pinnedAt, sentFrom } : { ...was, column: pinnedAt.column }
+    const moved = pinnedAt.boxes.length > 0 || (pinnedAt.dockTo && !sent)
+    pinnedPlace.value = { ...(moved ? pinnedAt : { ...was, column: pinnedAt.column }), sent, icon: iconBox(sent) }
   }
 }
 
@@ -1208,6 +1216,12 @@ function iconNow({ icon, item, name }: OnIcon): HTMLElement | undefined {
     articleRoot.value?.node.querySelector<HTMLElement>('.page-head h1'),
   ]
   return places.find((el) => el?.isConnected && el.getClientRects().length > 0) ?? undefined
+}
+
+/** The box, in page coordinates, of the icon a comment was sent from, or of the one that has its focus now. */
+function iconBox(sent: SentFrom | undefined): Box | undefined {
+  const r = sent?.icon && iconOf(iconNow(sent.icon) ?? null)?.getBoundingClientRect()
+  return r && { left: r.left + window.scrollX, top: r.top + window.scrollY, width: r.width, height: r.height }
 }
 
 /** The icon with focus, if one has it. */
@@ -1369,7 +1383,8 @@ function sendComment(text: string): void {
   closeDraft(true)
   // A double-click on Send is no longer one on the highlight clicked before it.
   undoClick = undefined
-  opening = { client: clientId, from: d.at }
+  const icon = d.opener && d.anchor.item && { icon: d.opener, item: d.anchor.item, name: d.anchor.quote }
+  opening = { client: clientId, from: { at: d.at, icon } }
   if (medium.value) openSent()
   status.value?.say('Comment sent')
 }
@@ -1594,7 +1609,7 @@ watch(
   (inSheet) => emit('box', inSheet),
 )
 /** What the sheet is drawn anew for: another thread, but not the one Send opened, which takes the compose box's place. */
-const sheetKey = computed(() => (sheetHolds.value === 'thread' && !pinnedPlace.value?.sentFrom ? `thread:${cardFor.value}` : 'box'))
+const sheetKey = computed(() => (sheetHolds.value === 'thread' && !pinnedPlace.value?.sent ? `thread:${cardFor.value}` : 'box'))
 /** What takes the place of something else in the same sheet starts at its top. */
 watch(
   [sheetHolds, cardFor],
@@ -1703,7 +1718,8 @@ defineExpose({ showThread, drawn, start })
       :pinned="true"
       :anchor-boxes="pinnedPlace.boxes"
       :dock-to="pinnedPlace.dockTo"
-      :sent-from="pinnedPlace.sentFrom"
+      :sent-from="pinnedPlace.sent?.at"
+      :icon="pinnedPlace.icon"
       :column="pinnedPlace.column"
       :sheet="false"
       v-model:reply="pinnedReplyText"
