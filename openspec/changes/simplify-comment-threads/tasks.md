@@ -5,18 +5,18 @@
 
 ## 2. The Thread Card (Review Tier T2)
 
-- [ ] 2.1 `app.css`: the sticky top line, in the card and the sheet, and the whole quote's height (D5). Tests in `web/e2e/comments.spec.ts`: `long_thread_keeps_its_top_line_in_view`.
+- [ ] 2.1 `app.css`: the sticky top line, in the card and the sheet, and the whole quote's height and the scroll padding; `sight.ts`: count from under the line (D5). Tests in `web/e2e/comments.spec.ts`: `long_thread_keeps_its_top_line_in_view`, `focus_in_a_long_thread_stays_clear_of_its_top_line`, `hover_card_keeps_each_threads_line`.
 - [ ] 2.2 `app.css`: the two width steps (D2, D8). Test: `thread_card_widens_with_the_window`.
-- [ ] 2.3 `CommentSurface.vue`: the outside click (D6, D7). Tests: `click_outside_closes_a_pinned_thread`, `click_outside_keeps_what_is_not_a_click`, `click_outside_keeps_a_box_with_text`, `click_outside_closes_the_sheet`.
+- [ ] 2.3 `CommentSurface.vue`: the outside click (D6, D7). Tests: `click_outside_closes_a_pinned_thread`, `click_outside_keeps_what_is_not_a_click`, `click_outside_keeps_a_box_with_text`, `click_outside_closes_the_sheet`, `click_outside_leaves_what_it_opens`. `escape_leaves_other_dialogs_alone` and the in-sight test in `web/e2e/replies.spec.ts` open the delete dialog from the keyboard.
 
 ## 3. What the Agent Is Told (Review Tier T1)
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: how to read a comment without `ask` (D1). Test in `crates/agent-office/tests/plugin_files.rs`: `skill_tells_a_question_from_feedback`, `skill_covers_comments_and_asks`, `skill_covers_comments_around_a_submit`.
+- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: how to read a comment without `ask` (D1), in Answer Rules, in Comments and Asks (which calls every one of them feedback) and in Status and Result (a question needs only its reply). Test in `crates/agent-office/tests/plugin_files.rs`: `skill_tells_a_question_from_feedback`, `skill_covers_comments_and_asks`, `skill_covers_comments_around_a_submit`.
 - [ ] 3.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says the same. Test in `crates/agent-office/tests/runner.rs`: `run_note_covers_a_question_without_ask`.
 
 ## 4. Docs (Review Tier T1)
 
-- [ ] 4.1 `DESIGN.md`, `docs/guide.md`, `docs/architecture/concepts.md`, `docs/architecture/flows.md`; `docs/roadmap.md` gains a row for taking out what is left of Ask (D4).
+- [ ] 4.1 `DESIGN.md`, `docs/guide.md`, `docs/architecture/concepts.md`, `docs/architecture/flows.md`; `docs/roadmap.md` gains a row for taking out what is left of Ask (D4). `design_md_covers_comments` in `web/src/design/tokens.test.ts` follows.
 
 ## 5. Acceptance
 

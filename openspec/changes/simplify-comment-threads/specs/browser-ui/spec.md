@@ -8,14 +8,22 @@ A comment stored with `ask: true` SHALL carry an Ask tag in its card and its row
 - **THEN** its card and its row show the Ask tag, and the pill waits for its answer
 
 ### Requirement: A Thread's Top Line Stays in View
-While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card SHALL NOT end up under the line.
+While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card, and an answer counted as in sight, SHALL be clear of the line.
 
 #### Scenario: A long thread (`long_thread_keeps_its_top_line_in_view`)
 - **WHEN** a thread longer than its card is scrolled to its end, docked and then in the sheet at 375 px, and its long quote is then shown whole
-- **THEN** each time the quote and the close button are in view, nothing shows through them, and pressing the button closes the thread
+- **THEN** each time the quote and the close button are in view, no entry shows beside, above or through them, and pressing the button closes the thread
+
+#### Scenario: Focus under it (`focus_in_a_long_thread_stays_clear_of_its_top_line`)
+- **WHEN** a long thread with links in its replies is scrolled to its end, with its quote cut and then whole, and you press Shift+Tab until focus leaves the entries
+- **THEN** every link that takes focus shows whole below the line
+
+#### Scenario: Two threads (`hover_card_keeps_each_threads_line`)
+- **WHEN** a hover card lists two long threads, and you scroll to the middle of each
+- **THEN** that thread's quote and pin button are at the card's top, and the pin pins that thread
 
 ### Requirement: A Click Outside Closes a Thread
-A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A click on a highlight, on the reply pill or in a dialog, a drag, a press that began in a card, and a press from the keyboard SHALL NOT close it so. An open compose box SHALL close on such a click only while its text is blank.
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog or popover SHALL NOT count, and a click that pins or closes a thread by its highlight SHALL only do that.
 
 #### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
 - **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin
@@ -25,13 +33,20 @@ A primary click or tap that begins and ends outside the comment surfaces, moving
 - **WHEN** a thread is pinned and you drag over words beside it, drag from inside the card to the page, press a button on the page with Enter, and open and close the finder with a click in it
 - **THEN** the card is still open after each
 
-#### Scenario: The box you write in (`click_outside_keeps_a_box_with_text`)
-- **WHEN** you open a compose box and click the page's margin, then open it again, type, and click there
-- **THEN** the first box closes, with focus not on the icon, and the second stays with its text
+#### Scenario: What the click opens (`click_outside_leaves_what_it_opens`)
+- **WHEN** a thread is pinned and you press an item's icon, then with a thread pinned press another's Show in the list, then the same one's Show, then click another's highlight
+- **THEN** the first closes the thread and leaves its new box open, and each of the others leaves the thread it names pinned
 
 #### Scenario: The sheet (`click_outside_closes_the_sheet`)
 - **WHEN** in a 375 px wide touch window a thread is open in the sheet and you tap the page above it
 - **THEN** the sheet closes
+
+### Requirement: A Click Outside Closes a Blank Box
+While its text is blank, an open compose box SHALL close on any click that counts in "A Click Outside Closes a Thread", on a highlight too, moving no focus. With text in it, it SHALL stay.
+
+#### Scenario: The box you write in (`click_outside_keeps_a_box_with_text`)
+- **WHEN** you open a compose box and click the page's margin, then open it again, type, and click there
+- **THEN** the first box closes, with focus not on the icon, and the second stays with its text
 
 ### Requirement: Thread Card Width
 A hover card and a docked pinned card SHALL be 26 rem wide, 44 rem in a window of 90 rem or wider and 52 rem from 120 rem, and never wider than the window.
@@ -43,7 +58,7 @@ A hover card and a docked pinned card SHALL be 26 rem wide, 44 rem in a window o
 ## MODIFIED Requirements
 
 ### Requirement: Comment Control at the Selection's End
-A Comment control SHALL appear only once a selection of agent text is finished (pointer up, a key up with Shift up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL hold one icon button, Comment, with a tooltip. Pressing it SHALL keep the selection.
+A Comment control SHALL appear only once a selection of agent text is finished (pointer up, a key up with Shift up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, whichever way it was made, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL hold one icon button, Comment, with a tooltip. Pressing it SHALL keep the selection.
 
 #### Scenario: Nothing mid-drag (`comment_control_waits_for_the_selection_to_finish`)
 - **WHEN** you press the mouse at a sentence's start in a report, drag to its end in steps, checking at each step, and then release
@@ -88,7 +103,7 @@ Every item SHALL carry one icon button inside its top right corner, named "Comme
 - **THEN** each place offers Comment and no Ask, the status says "Comment sent", and `take` prints both with no `ask`
 
 ### Requirement: Item Icons From the Keyboard
-A question's or option input's icon and its options' icons SHALL share one Tab stop: Up and Down move between the question and its options, Home and End to the ends. Any other item's icon SHALL be one Tab stop. Closing a box opened from an icon SHALL return focus to it. Focus on an icon SHALL follow its item, without scrolling, when the page changes. While the comment control shows and focus is in no control or box, Tab SHALL go to the control.
+A question's or option input's icon and its options' icons SHALL share one Tab stop: Up and Down move between the question and its options, Home and End to the ends. Any other item's icon SHALL be one Tab stop. Closing a box opened from an icon SHALL return focus to it, except by a click outside. Focus on an icon SHALL follow its item, without scrolling, when the page changes. While the comment control shows and focus is in no control or box, Tab SHALL go to the control.
 
 #### Scenario: One stop per question (`item_icons_take_one_tab_stop_per_question`)
 - **WHEN** a page has two questions of three options, and you Tab through it, using the arrows in the first question's icons
@@ -146,6 +161,54 @@ The end-to-end suite SHALL check an options page and a block page with an item's
 #### Scenario: Axe (`a11y_item_comments_light_and_dark`)
 - **WHEN** each of those states is checked in light and in dark
 - **THEN** axe reports no serious or critical violations
+
+### Requirement: Escape Closes One Surface at a Time
+Each Escape not already handled (`defaultPrevented`) SHALL close one comment surface: the one focus is in, else, unless focus is in another text box, dialog or popover, the first open of the hover card, the compose box, a card's reply box, the pinned card, then the Comment control. Focus SHALL then return as Focus When a Comment Surface Closes says.
+
+#### Scenario: One per press (`escape_closes_one_surface_at_a_time`)
+- **WHEN** a card is pinned with its reply box open, a new selection shows the Comment control, and focus is on the page body, and you press Escape three times
+- **THEN** the first press closes the reply box, the second the pinned card, the third the Comment control, and nothing is sent
+
+#### Scenario: Other dialogs keep their Escape (`escape_leaves_other_dialogs_alone`)
+- **WHEN** a card is pinned and you open the page's delete dialog from the keyboard and press Escape
+- **THEN** the delete dialog closes and the pinned card stays
+
+### Requirement: Focus When a Comment Surface Closes
+Closing the compose box SHALL return focus to where it was before Comment was pressed, or to the text, as Keyboard Comment Returns to the Text says, and always to its item's icon when that opened it. Closing a reply box SHALL return it to its card's Reply, and closing a pinned card to its marker when focus was in the card. A click outside that closes either SHALL leave focus where the click puts it.
+
+#### Scenario: Focus back from the compose box (`compose_box_cancel_and_escape_send_nothing`)
+- **WHEN** Escape closes a compose box opened while focus was on Message, and then one opened from Comment's own button
+- **THEN** focus is back on Message the first time, and on Comment, with the selection back, the second
+
+### Requirement: Commenting Never Picks
+Pressing an item's icon, or within 6 px of it, and clicking highlighted words SHALL never change a pick, words in an option's label included. Every other click on an option card SHALL pick it as before. A comment SHALL never stage, clear or submit anything, unlock a form or change Waiting on You, and icons and selections SHALL work on a read-only form and a closed page.
+
+#### Scenario: Icons and the card (`item_icons_never_pick_the_option`)
+- **WHEN** you press an option's Comment icon, then click 4 px beside it, then click the card's summary
+- **THEN** the first opens the box and picks nothing, the second picks nothing, and the third picks the option
+
+#### Scenario: Highlighted words (`clicking_a_highlight_in_an_option_never_picks`)
+- **WHEN** an option's name and a word of its summary are commented on, and you click each, then the word beside it
+- **THEN** each highlight's card is pinned with nothing picked, a double-click on the name picks nothing, and the last click picks the option
+
+#### Scenario: A drag in a label (`selecting_words_in_a_label_never_picks`)
+- **WHEN** you drag across an option's name and let go
+- **THEN** the control shows and nothing is picked
+
+#### Scenario: Locked and closed (`comments_work_on_locked_and_closed_pages`)
+- **WHEN** you submit an options page and comment while it is read-only, and the agent then closes it and you comment again
+- **THEN** both comments are sent, and the form's picks, tags and lock are unchanged
+
+### Requirement: A Half-Written Reply Is Kept
+A card's reply box with text in it SHALL keep that text when its card closes (a click outside it or on its highlight, a double-click there, or the compose box taking the sheet) and show it again, without taking focus, when the thread is next pinned.
+
+#### Scenario: Through clicks on the highlight (`pinned_reply_survives_clicks_on_its_highlight`)
+- **WHEN** you type in a pinned card's reply box, double-click a word in its highlight, then click the highlight to close the card and again to pin it
+- **THEN** the card stays pinned through the double-click with the reply, and pinned again it holds the reply with focus where it was
+
+#### Scenario: Through the compose box in the sheet (`comment_on_a_newer_selection_keeps_the_draft_text`)
+- **WHEN** in a 375 px wide window you type a reply in a thread's sheet, select text, press Comment, press Cancel, and pin the thread again
+- **THEN** its reply box holds the reply
 
 ## REMOVED Requirements
 

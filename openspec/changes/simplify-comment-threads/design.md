@@ -12,14 +12,17 @@ D1 to D3 are the owner's, 12/28/2026. D4 onward are planning's.
 - **D2 (owner): threads are Wide.** 44 rem from a 90 rem (1,440 px) window, 52 rem from 120 rem (1,920 px): the two steps the page column widens at. Passed over: 36 and 40 rem.
 - **D3 (owner): a thread's close button stays in view, and a click outside closes the thread.** Dragging a thread was asked about and deferred to its own roadmap item.
 - **D4: only the browser stops offering Ask.** Asks already made keep their tag, their pill, their place in unattended reopen and what the agent is told. The service still takes `ask`, so a tab or outbox from before the update loses nothing. Taking out what is then unused (the pill's Ask forms, the flag, the run rule) is its own roadmap item: it reaches into the page view's focus rules, the store and the runner, and nothing the owner asked for needs it.
-- **D5: the whole top line is sticky, in the card and in the sheet,** on `surface`, over the thread that scrolls under it. In a hover card listing several threads each section's line sticks within its section, so its pin stays too. A quote shown whole is at most 8 lines (160 px) high and scrolls inside, so it can't fill the card. `scroll-padding-top` keeps what is focused or scrolled to clear of the line.
-- **D6: what a click outside is.** A primary click or tap, pressed and released outside the comment surfaces, that moved 4 px or less (`CLICK_SLOP`).
-  - A drag isn't one, so words can be selected beside an open thread, and an empty box moves to a new selection as today. Nor is a press that began inside a card, nor a "click" the keyboard makes.
-  - A click in a dialog or on the reply pill doesn't count: neither is the page.
-  - A click on a highlight or a marker keeps its own meaning for the pinned card: it pins that thread, or closes the one it belongs to.
-  - The click still does what it does on the page: follows a link, presses a button, picks an option.
-  - Focus stays where the click put it. It doesn't go back to the marker or the icon.
-- **D7: a compose box closes on a click outside only while it is blank.** A thread's half-written reply is kept already ("A Half-Written Reply Is Kept"), so its card always closes. A new comment has nowhere to be kept, so its box stays.
+- **D5: the whole top line is sticky, in the card and in the sheet,** on `surface`, over the thread that scrolls under it. In a hover card listing several threads each section's line sticks within its section, so its pin stays too. Nothing shows above it or, in the sheet, beside the close button, which keeps its own place. A quote shown whole is at most 8 lines (160 px) high and scrolls inside, so it can't fill the card.
+  - `scroll-padding-top`, on the card and the sheet, clears the line, with a larger value while a quote is shown whole (`:has(.whole)`).
+  - `inSight` counts from under the line, not from the card's top: the line would otherwise hide part of a long answer to an earlier Ask, and it would never count as read.
+- **D6: what a click outside is.** A primary click or tap, pressed and released outside the comment surfaces, that moved 4 px or less (`CLICK_SLOP`), without Shift.
+  - It is heard on `document`, `pointerdown` and `click` both in the capture phase, before anything the click does. So it judges what was open before the click: an item's icon closes the open thread and then opens its box; Show closes it and then pins its own.
+  - `pointerdown` records where the press began, and whether that was in a surface. A press that began in one, a drag, and a "click" the keyboard or a script makes (`detail` 0) don't count.
+  - A press on the reply pill, or in a dialog or popover, doesn't count: neither is the page. A toast is neither, so a click on one counts.
+  - The pinned card ignores a click that `onClick` will act on as one on a highlight (not on a link or control over it): that pins the thread there, or closes the one it belongs to. Markers are inside the surface.
+  - Words can be selected beside an open thread by dragging or with Shift. The first click of a double-click counts, and closes it.
+  - The click still does what it does on the page: follows a link, presses a button, picks an option. Focus stays where it put it, never the marker or the icon: both surfaces close by a path that skips `returnFocus`, `iconNow` and `focusMarkerOf`.
+- **D7: a compose box closes on a click outside only while it is blank.** A thread's half-written reply is kept already ("A Half-Written Reply Is Kept"), so its card always closes. A new comment has nowhere to be kept, so its box stays. A blank box closes on a click on a highlight too, which then pins its thread, under 40 rem as well.
 - **D8: the hover card is as wide as the pinned one,** so pinning it doesn't change its width. The compose box stays 26 rem: it holds a few lines of your own.
 - **D9: one icon needs less room.** An item keeps 50 px clear for it, and 62 px where it always shows at 40 px (from 78 and 102). Left and Right no longer do anything on it; Up, Down, Home and End move as before.
 
@@ -51,3 +54,4 @@ The outside click against every existing click rule (toggle, double-click, overl
 
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
+| Plan, 1 | Fresh reviewer over the plan | Five: the delete-dialog Escape scenario, focus rules that disagreed, when the click is heard, the skill calling every plain comment feedback, and the top line's untested clauses and `inSight` | All taken, and the nine minor ones |

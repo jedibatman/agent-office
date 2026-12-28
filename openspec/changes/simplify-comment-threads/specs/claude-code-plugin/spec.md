@@ -5,7 +5,7 @@ The skill SHALL say, of a comment without `ask`, to tell from its words what it 
 
 #### Scenario: Read by its words (`skill_tells_a_question_from_feedback`)
 - **WHEN** a test reads the Answer Rules in `plugin/skills/agent-office/SKILL.md`
-- **THEN** they contain `A question:`, `Feedback:` and `could be either`
+- **THEN** they contain `A question:`, `Feedback:` and `could be either`, and the skill nowhere says that a comment without `ask` is always feedback
 
 ## MODIFIED Requirements
 
