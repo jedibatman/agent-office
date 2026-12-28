@@ -873,19 +873,21 @@ async function stopPageRun(): Promise<void> {
 // focus except Show. The notes start again for a new page id or `created_ms`.
 //
 // A reply to a comment has no row of its own outside its card (a
-// card's copy is never watched): it is in view while its card is open, or by
+// card's copy is never watched): it is in view while it is in sight in its
+// open card (`inSight`, rewriting-state-and-sent-threads D8), or by
 // its thread's row in the Comments index (`data-comment-thread`), which the
 // observer watches too (add-comment-popover D22). That row is usually watched
 // long before the reply comes, so no report follows it: new replies are
 // settled at once against what was last seen, as well as on every report.
+// While an unread one waits in an open card, that is looked at again every
+// half second, whatever moves or uncovers it.
 //
 // An Ask of yours has the pill from when you send it until you have read the
 // answer (add-comments-everywhere D22): `pillOf` puts replies you haven't
 // seen before Asks that wait. Only Show, or its open card with the answer in
-// sight (`inSight`), counts as reading it; while one waits in an open card,
-// that is looked at again every half second, whatever moves or uncovers it.
-// What you haven't read of your Asks is kept for the tab (`pageNotes`), and
-// Hide puts the pill away until you reply in an Ask's thread or a reply comes.
+// sight, counts as reading it: its row in view doesn't. What you haven't read
+// of your Asks is kept for the tab (`pageNotes`), and Hide puts the pill away
+// until you reply in an Ask's thread or a reply comes.
 const notes = shallowRef<Notes>()
 /** The page the notes are for: `id:created_ms`. */
 let notesFor: string | undefined
@@ -919,8 +921,8 @@ onScopeDispose(() => sight?.disconnect())
 const replyThreads = computed(() => new Map((page.value?.replies ?? []).map((r) => [r.id, r.thread])))
 
 /** Whether a reply is in view by what has been seen so far (`sightOf`), undefined if nothing tells yet. */
-function sighted(reply: string): boolean | undefined {
-  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, comments.value?.open ?? noOpenCards, asks.value, readable)
+function sighted(reply: string, open: ReadonlySet<string> = comments.value?.open ?? noOpenCards): boolean | undefined {
+  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, open, asks.value, readable)
 }
 
 /** The row of reply `id` in the card that shows it. */
@@ -932,13 +934,13 @@ function readable(id: string): boolean {
   return row != null && inSight(row)
 }
 
-/** Your Asks' threads with an answer to read in a card that is open, each with its newest unread one. */
+/** The threads with a reply to read in a card that is open, each with its newest unread one. */
 const unreadInCards = computed(() => {
   const open = comments.value?.open ?? noOpenCards
-  return new Map((notes.value?.waiting ?? []).filter((w) => open.has(w.thread) && asks.value.has(w.thread)).map((w) => [w.thread, w.reply]))
+  return new Map((notes.value?.waiting ?? []).filter((w) => open.has(w.thread)).map((w) => [w.thread, w.reply]))
 })
 
-/** How often an open card with an unread answer is looked at: long enough that one flashed open counts for nothing. */
+/** How often an open card with an unread reply is looked at: long enough that one flashed open counts for nothing. */
 const LOOK_EVERY_MS = 500
 let looking: ReturnType<typeof setInterval> | undefined
 watch(
@@ -957,7 +959,11 @@ function lookInCards(): void {
   if (n !== notes.value) takeNotes(n)
 }
 
-/** Records what the observer saw of each row (the rule is `inViewEntry`), then settles the notes. */
+/**
+ * Records what the observer saw of each row (the rule is `inViewEntry`), then
+ * settles the notes. A reply that waits is seen here by its row alone: an open
+ * card is `lookInCards`' to look at, so that one flashed open counts for nothing.
+ */
 function onSight(entries: IntersectionObserverEntry[]): void {
   for (const e of entries) {
     const { replyId, commentThread } = (e.target as HTMLElement).dataset
@@ -967,7 +973,7 @@ function onSight(entries: IntersectionObserverEntry[]): void {
   let n = notes.value
   if (!n) return
   n = settle(n, sighted)
-  for (const w of n.waiting) if (!asks.value.has(w.thread) && sighted(w.reply)) n = markSeen(n, w.thread)
+  for (const w of n.waiting) if (!asks.value.has(w.thread) && sighted(w.reply, noOpenCards)) n = markSeen(n, w.thread)
   takeNotes(n)
 }
 
@@ -1096,12 +1102,6 @@ function onComments(shown: CommentsShown): void {
   void nextTick(watchRows)
 }
 
-/** A comment's card stayed open: its replies are seen (D22), but an Ask's answer only in sight (`lookInCards`). */
-function onSeen(thread: string): void {
-  const n = notes.value
-  if (n && !asks.value.has(thread)) takeNotes(markSeen(n, thread))
-}
-
 /** Hide was pressed: the pill goes until a reply comes, or until you reply in an Ask's thread (`onAsked`). */
 function hidePill(): void {
   const [key, n] = [pageKey.value, notes.value]
@@ -1127,19 +1127,14 @@ const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? 
  * even in a thread taller than the window, and focus its thread. Without
  * the row, the thread is centred instead. A comment's thread opens behind
  * its highlight instead, with focus in its card (add-comment-popover D22),
- * scrolled to an Ask's answer (add-comments-everywhere D22).
+ * scrolled to the reply (rewriting-state-and-sent-threads D8).
  */
 function showReply(): void {
   const n = notes.value
   const thread = n && nextThread(n)
   if (!n || thread === undefined) return
   if (comments.value?.threads.some((t) => t.id === thread) && commentSurface.value) {
-    // Focus goes into the card, so the pill's own focus rule (`changePill`) has nothing to do.
-    if (asks.value.has(thread)) void showAnswer(thread, n.waiting.find((w) => w.thread === thread)?.reply)
-    else {
-      void showComment(thread)
-      notes.value = markSeen(n, thread)
-    }
+    void showInCard(thread, n.waiting.find((w) => w.thread === thread)?.reply)
     return
   }
   const reply = n.waiting.find((w) => w.thread === thread)?.reply
@@ -1153,8 +1148,8 @@ function showReply(): void {
   takeNotes(markSeen(n, thread))
 }
 
-/** Show for an Ask: its card opens, scrolled to the answer if that isn't in sight, which is then read. */
-async function showAnswer(thread: string, reply: string | undefined): Promise<void> {
+/** Show for a comment: its card opens, scrolled to the reply if that isn't in sight, which is then read. */
+async function showInCard(thread: string, reply: string | undefined): Promise<void> {
   if (!(await showComment(thread))) return
   // Drawn, and focused, before it scrolls.
   await nextTick()
@@ -1164,7 +1159,7 @@ async function showAnswer(thread: string, reply: string | undefined): Promise<vo
 }
 
 /**
- * Show for a comment: the folded groups its item is in open first; then the
+ * Opens a comment's thread: the folded groups its item is in open first; then the
  * thread opens at its highlight or its item's marker, or beside its row. Says
  * whether its card opened.
  */
@@ -1279,7 +1274,6 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :roots="readRoots"
       :unseen="unseenThreads"
       @comments="onComments"
-      @seen="onSeen"
       @asked="onAsked"
       @box="onBox"
       @dismissed="messageBox?.focus()"

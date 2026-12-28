@@ -2455,17 +2455,19 @@ test('comment_reply_out_of_view_raises_the_pill', async ({ page }) => {
   // A reply to the first, out of view: the pill.
   await reply(svc, 'cpill', first.id, 'First answer.')
   await expect(pill(page)).toContainText('The agent replied')
-  // A reply in the pinned card, out of view too: the card shows it (a second copy of a reply
-  // row), and it is seen there, so the pill still names one thread.
+  // A reply in the pinned card, off screen too: the card shows it (a second copy of a reply row),
+  // but nobody can read it there, so the pill names both threads (rewriting-state-and-sent-threads D8).
   await reply(svc, 'cpill', second.id, 'Second answer.')
   await expect(card.locator('[data-reply-id]')).toContainText('Second answer.')
+  await expect(pill(page)).toContainText('The agent replied in 2 threads')
   await page.waitForTimeout(700)
-  await expect(pill(page)).toHaveText(/The agent replied\s*Show/)
+  await expect(pill(page)).toContainText('The agent replied in 2 threads')
   expect(await cardRowsObserved(), 'reply rows inside a thread card watched for the pill').toBe(0)
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
 
-  // Scrolling the first comment's index row into view clears it; focus stays.
+  // Scrolling both comments' index rows into view clears it; focus stays.
   await indexRow(page, 'first phrase').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(indexRow(page, 'second phrase')).toBeInViewport()
   await expect(pill(page)).toHaveCount(0)
   expect(await focused()).toBe(before)
 
@@ -2518,6 +2520,66 @@ test('show_pins_the_comment_thread_at_its_highlight', async ({ page }) => {
   // Focus stays in the card once the pill has gone.
   await page.waitForTimeout(200)
   expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
+test('reply_in_a_card_scrolled_away_raises_the_pill', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `The sent phrase is here.\n\n${FILLER}`)
+  await commentFromSelection(page, 'sent phrase', 'Is it?')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  const [sent] = await take()
+  if (!sent) throw new Error('nothing taken')
+  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
+  // Open still, but neither it nor its index row is on screen.
+  await page.evaluate(() => window.scrollTo(0, 900))
+  await frames(page)
+  await expect(card).not.toBeInViewport()
+  await expect(page.locator('.comment-index')).not.toBeInViewport()
+  await reply(svc, 'pick', sent.id, 'It is.')
+  await expect(card.locator('[data-reply-id]')).toContainText('It is.')
+  await expect(pill(page)).toContainText('The agent replied')
+  await page.waitForTimeout(700)
+  await expect(pill(page)).toContainText('The agent replied')
+  // Back in sight, it is read where it is.
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(card.locator('[data-reply-id]')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.comment-index')).not.toBeInViewport()
+  await expect(pill(page)).toHaveCount(0)
+  // One that comes while the card is in sight raises nothing.
+  const shown = await watchPill(page)
+  await reply(svc, 'pick', sent.id, 'It still is.')
+  await expect(card.locator('[data-reply-id]')).toHaveCount(2)
+  await page.waitForTimeout(700)
+  expect(await shown()).toBe(false)
+  expect(await problems()).toEqual([])
+})
+
+test('show_scrolls_to_the_reply_in_a_long_thread', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `The long phrase is here.\n\n${FILLER}`)
+  const c = await comment(page, 'pick', 'long phrase')
+  await takeAll()
+  // An answer longer than a card, there from the first read, then one after it.
+  await reply(svc, 'pick', c.id, FILLER)
+  await expect(marker(page, 'long phrase')).toHaveAccessibleName(/Replied/)
+  await page.reload()
+  await expect(marker(page, 'long phrase')).toHaveAccessibleName('Comment: long phrase, Replied')
+  await page.evaluate(() => window.scrollTo(0, 900))
+  await frames(page)
+  await reply(svc, 'pick', c.id, 'The last words.')
+  await expect(pill(page)).toContainText('The agent replied')
+  await pillShow(page).click()
+  const card = pinnedCard(page)
+  const last = card.locator('[data-reply-id]').last()
+  await expect(last).toContainText('The last words.')
+  await expect(last).toBeInViewport({ ratio: 1 })
+  const [box, row] = [await rectOf(card), await rectOf(last)]
+  expect(row.top).toBeGreaterThanOrEqual(box.top)
+  expect(row.bottom).toBeLessThanOrEqual(box.bottom)
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await expect(pill(page)).toHaveCount(0)
   expect(await problems()).toEqual([])
 })
 

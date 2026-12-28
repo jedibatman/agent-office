@@ -76,8 +76,7 @@ import { type CommentThread, type CommentsShown, type Sits, commentThreads, inde
 //
 // The page lists every comment in the Comments index under the page (D8):
 // this view hands it the threads, their order on the page and the threads
-// a card shows now (`comments`), says when a card has stayed open long
-// enough to count as read (`seen`, D22) and when you reply to an Ask (`asked`),
+// a card shows now (`comments`), says when you reply to an Ask (`asked`),
 // and opens a thread for the index's or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
@@ -88,14 +87,13 @@ const props = defineProps<{
 }>()
 
 /**
- * `seen` names a thread whose card has stayed open a moment (D22); `comments`
- * hands the page what the Comments index lists and the pill counts as open,
+ * `comments` hands the page what the Comments index lists and the pill counts as open,
  * whenever that changes; `asked`: you sent a reply in an Ask's
  * thread; `box`: whether a compose box holds the bottom sheet, so that no
  * thread can open (add-comments-everywhere D22); `dismissed`: a refused
  * comment was let go in its own card, which went with it, and focus too.
  */
-const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown]; asked: []; box: [inSheet: boolean]; dismissed: [] }>()
+const emit = defineEmits<{ comments: [shown: CommentsShown]; asked: []; box: [inSheet: boolean]; dismissed: [] }>()
 
 /** The registered highlight for comments. highlight.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -381,8 +379,6 @@ const HOVER_REST_MS = 300
 const HOVER_GRACE_MS = 250
 /** How far a click's pointer may move between down and up and still pin (D5). */
 const CLICK_SLOP = 4
-/** How long a card must stay open before its thread counts as seen: past a double-click, so a flash counts for nothing. */
-const SEEN_AFTER_MS = 500
 /** The cards' element ids, which the markers name (D29). */
 const PREVIEW_ID = 'comment-card-preview'
 const PINNED_ID = 'comment-card-pinned'
@@ -489,26 +485,6 @@ function showPreview(ids: readonly string[], via: 'pointer' | 'focus'): void {
   if (!place) return
   onCard = false
   preview.value = { clients, via, place }
-  for (const id of shown) noteSeen(id)
-}
-
-/** Threads whose card opened, waiting out `SEEN_AFTER_MS` before `seen`. */
-const seeing = new Map<string, ReturnType<typeof setTimeout>>()
-
-/**
- * A card for `id` opened. It counts as seen only if a card still shows the
- * thread a moment later, so a pin a double-click took back, or a hover card a
- * mouse press on a marker flashed up on its way to pinning, says nothing.
- */
-function noteSeen(id: string): void {
-  if (seeing.has(id)) return
-  seeing.set(
-    id,
-    setTimeout(() => {
-      seeing.delete(id)
-      if (pinned.value === id || previewIds.value.includes(id)) emit('seen', id)
-    }, SEEN_AFTER_MS),
-  )
 }
 
 function closePreview(): void {
@@ -608,7 +584,6 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: bo
   pinnedClient.value = thread.clientId
   // Stepping leaves a card that Send placed where it is: the threads it steps through share a marker.
   if (!how.step || !pinnedPlace.value?.sentFrom) pinnedPlace.value = { ...place, sentFrom: how.sentFrom }
-  noteSeen(id)
   // Nothing left in the hover card, or only what the pinned one steps to.
   if (previewIds.value.every((p) => siblings.value.includes(p))) closePreview()
   if (how.step) return
@@ -1590,7 +1565,6 @@ onBeforeUnmount(() => {
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()
   clearGrace()
-  for (const timer of seeing.values()) clearTimeout(timer)
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
     CSS.highlights.delete(PINNED)
@@ -1639,7 +1613,7 @@ function closeSheet(): void {
   else if (sheetHolds.value === 'thread') unpin()
 }
 
-/** The threads a card shows now: a reply there is in view (D22). */
+/** The threads a card shows now: the page looks at what can be read there (D22). */
 const openThreads = computed<ReadonlySet<string>>(() => {
   const open = new Set(previewIds.value)
   if (pinned.value !== undefined && pinnedShown.value) open.add(pinned.value)

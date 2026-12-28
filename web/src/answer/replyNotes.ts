@@ -79,10 +79,11 @@ export function settle(notes: Notes, inView: (reply: string) => boolean | undefi
  * Whether a reply is in view, for `settle` (add-comment-popover D22): its own
  * row's last sighting (`replyRows`, a message thread's reply); else, for a
  * reply that shows only in a comment's card, true while its thread's card is
- * open (`open`), or its thread's index row's last sighting (`threadRows`);
- * undefined while none of these is known. An Ask's answer (`asks` holds its
- * thread) is seen in its open card alone, and only while it can be read there
- * (`readable`): its row in view is no sight of it (add-comments-everywhere D22).
+ * open (`open`) and it can be read there (`readable`,
+ * rewriting-state-and-sent-threads D8), or its thread's index row's last
+ * sighting (`threadRows`); undefined while none of these is known. An Ask's
+ * answer (`asks` holds its thread) is seen in its open card alone: its row in
+ * view is no sight of it (add-comments-everywhere D22).
  */
 export function sightOf(
   reply: string,
@@ -97,8 +98,8 @@ export function sightOf(
   if (own !== undefined) return own
   const thread = threadOf(reply)
   if (thread === undefined) return undefined
-  if (asks.has(thread)) return open.has(thread) && readable(reply)
-  return open.has(thread) ? true : threadRows.get(thread)
+  const read = open.has(thread) && readable(reply)
+  return read || asks.has(thread) ? read : threadRows.get(thread)
 }
 
 /** Drops every waiting reply in `thread`. */
