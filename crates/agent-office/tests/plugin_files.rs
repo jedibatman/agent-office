@@ -643,7 +643,6 @@ fn skill_covers_comments_and_asks() {
         r#""part""#,
         "not stale",
         "rather than publishing",
-        "unless it needs a rewrite",
     ]);
 
     // The table has a row for each kind of item, with every part the service
@@ -766,8 +765,16 @@ fn skill_says_when_to_rewrite_a_page() {
         "Rounds, Links and Replies",
         &[
             "would no longer be any use",
+            "For a report, which takes no Submit",
+            "rewriting the page, and around what",
+            "A Submit gets no reply: the `status` in step 2",
             r#"{"rewriting": true, "status": "#,
             "Any other feedback",
+            "waits for the next round",
+            "unless it needs a rewrite (next)",
+            "publish the same id",
+            "don't wait for it with the page locked",
+            "say why in the thread",
             "a Submit that asks for a redraft",
             "in the same turn",
             "until none are held",
@@ -779,6 +786,7 @@ fn skill_says_when_to_rewrite_a_page() {
         "Update Live State",
         &[
             "`rewriting` (`true` while you make the next version",
+            "`closed`, `rewriting`, `charts`",
             "clears `status`, `result`, `closed` and `rewriting`",
         ],
     );
@@ -788,8 +796,16 @@ fn skill_says_when_to_rewrite_a_page() {
 fn skill_leaves_no_page_locked() {
     assert_section_says(
         "Rounds, Links and Replies",
-        &["is input to the new version, not a yes", "Never end a turn"],
+        &[
+            "is input to the new version, not a yes",
+            "carry out nothing from it",
+            "in the new version's `summary`",
+            "Don't drop it once you have taken a Submit on that version",
+            "Never end a turn",
+            "If you find one from an earlier turn",
+        ],
     );
+    assert_section_says("Answer Rules", &["calls for a rewrite, lock the page"]);
     assert_section_says(
         "Unattended Reopen",
         &["finish the rewrite or drop it", "before the turn ends"],
@@ -800,6 +816,8 @@ fn skill_leaves_no_page_locked() {
             r#""rewriting": null"#,
             "from an earlier turn",
             "a message will start it again",
+            "or is a Submit on that page",
+            "If one does, finish the rewrite",
         ],
     );
 }
@@ -847,7 +865,7 @@ fn skill_states_item_id_contract() {
 fn skill_states_approval_rules() {
     assert_skill_says(&[
         "clear yes",
-        "A Submit you take mid-rewrite is not one",
+        "A Submit you take mid-rewrite is not a yes to anything",
         "once per version",
         "a second Submit",
         "not Submits",
