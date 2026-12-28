@@ -997,6 +997,16 @@ fn run_note_says_an_ask_changes_nothing() {
 }
 
 #[test]
+fn run_note_covers_a_question_without_ask() {
+    for words in [
+        "Do the same for a comment without `ask` that asks a question",
+        "answer it and ask before changing anything",
+    ] {
+        assert!(NOTE.contains(words), "{words:?} is not in the note: {NOTE}");
+    }
+}
+
+#[test]
 fn run_note_says_only_a_submit_is_a_yes() {
     for words in [
         "Only a Submit (kind `answer`) is a yes to anything consequential, such as deleting files \

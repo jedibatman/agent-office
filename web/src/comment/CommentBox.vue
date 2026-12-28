@@ -4,8 +4,8 @@ import { messageKey } from '../answer/messageKeys'
 
 // The compose box (add-comment-popover D3, D4, D19): written in place, under
 // the selection's end, in the top layer (`popover="manual"`) and placed in
-// page coordinates, kept inside the window. It holds its verb on a heading
-// line (room for a second verb, D4), the quote on one line, cut with "…" (the
+// page coordinates, kept inside the window. It holds its name on a heading
+// line, the quote on one line, cut with "…" (the
 // whole quote in its `title` and in the box's description), a text box, the
 // counter, Cancel and Send, and the hint, which describes the text box. Keys
 // follow the message box (`messageKey`): Enter sends, Enter with a modifier
@@ -19,12 +19,8 @@ import { messageKey } from '../answer/messageKeys'
 
 const props = defineProps<{
   quote: string
-  /** The text box's name: "Comment", "Ask", or "Reply" in a card. */
+  /** The text box's name: "Comment", or "Reply" in a card. */
   label: string
-  /** The heading line's verb. */
-  verb: string
-  /** What sending does, said under the heading, when it needs saying (Ask). */
-  note?: string
   /** Where it hangs from, in page coordinates: the selection's end, at the bottom of its line. */
   at?: { x: number; y: number }
   sheet: boolean
@@ -45,7 +41,6 @@ const MARGIN = 8
 
 const quoteId = useId()
 const hintId = useId()
-const noteId = useId()
 const el = ref<HTMLElement>()
 const box = ref<HTMLTextAreaElement>()
 /** What is written so far; kept by the view through `v-model`, or here when nothing binds it. */
@@ -135,14 +130,13 @@ defineExpose({ textarea })
     :style="sheet ? undefined : place"
     @keydown="onKeydown"
   >
-    <p class="comment-box-verb">{{ verb }}</p>
-    <p v-if="note" :id="noteId" class="comment-box-note">{{ note }}</p>
+    <p class="comment-box-title">{{ label }}</p>
     <blockquote v-if="quote" :id="quoteId" class="comment-box-quote" :title="quote">{{ quote }}</blockquote>
     <textarea
       ref="box"
       v-model="text"
       :aria-label="label"
-      :aria-describedby="note ? `${noteId} ${hintId}` : hintId"
+      :aria-describedby="hintId"
       rows="3"
       @keydown="onTextKeydown"
     ></textarea>

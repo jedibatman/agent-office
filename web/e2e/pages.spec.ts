@@ -235,7 +235,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
 /**
  * Elements agent text must never become. On these pages the only SVG the app
  * draws itself is the icons of the page header's Message and Delete, and each
- * item's Comment and Ask; the test counts both on every page.
+ * item's Comment; the test counts both on every page.
  */
 const FOREIGN =
   'img, script, iframe, object, embed, svg:not(.page-head .head-row > button > svg.icon, .comment-tools > button > svg.icon)'
@@ -305,8 +305,8 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   expect(await occurrences(page, hostile)).toBe(11)
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
   await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
-  // Two icons each: the summary, the question and its option.
-  await expect(page.locator('.comment-tools svg')).toHaveCount(6)
+  // One icon each: the summary, the question and its option.
+  await expect(page.locator('.comment-tools svg')).toHaveCount(3)
 
   await page.goto(`${svc.origin}/pages/hostile-checks`)
   await expect(page.getByRole('heading', { level: 1, name: 'Hostile Checks' })).toBeVisible()
@@ -315,21 +315,21 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
   await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
   // The summary and the step.
-  await expect(page.locator('.comment-tools svg')).toHaveCount(4)
+  await expect(page.locator('.comment-tools svg')).toHaveCount(2)
 
   // Every other drawn field, at least once each (fieldset legends repeat some). Last, the comment
-  // icons, exactly: two for each item that takes comments.
+  // icons, exactly: one for each item that takes comments.
   const atLeast: [string, string, number, number][] = [
     // One change.
-    ['hostile-decisions', 'Hostile Decisions', 7, 2],
+    ['hostile-decisions', 'Hostile Decisions', 7, 1],
     // A section, a question and its option.
-    ['hostile-plan', 'Hostile Plan', 5, 6],
+    ['hostile-plan', 'Hostile Plan', 5, 3],
     // Three drafts.
-    ['hostile-draft', 'Hostile Draft', 10, 6],
+    ['hostile-draft', 'Hostile Draft', 10, 3],
     // Rows of the Work Status board take none.
     ['hostile-work', 'Hostile Work', 6, 0],
     // The result.
-    ['hostile-result', 'Hostile Result', 6, 2],
+    ['hostile-result', 'Hostile Result', 6, 1],
   ]
   for (const [id, title, fields, icons] of atLeast) {
     await page.goto(`${svc.origin}/pages/${id}`)

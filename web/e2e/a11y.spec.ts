@@ -1136,23 +1136,37 @@ test('a11y_item_comments_light_and_dark', async ({ browser }) => {
     const article = page.getByRole('article')
     const icon = (name: string) => article.getByRole('button', { name, exact: true })
     const pill = page.locator('.reply-pill')
-    const box = page.getByRole('form', { name: 'Ask about On Disk', exact: true })
+    const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
     const itemMarker = (name: string) => page.locator(`.item-marker[aria-label^=${JSON.stringify(`Comment: ${name},`)}]`)
 
-    // An option's icons, with focus on one.
+    // An option's icon, with focus on it.
     await icon('Comment on On Disk').focus()
-    await expect(icon('Ask about On Disk')).toBeVisible()
-    await check(page, at("an option's icons focused"))
+    await expect(icon('Comment on On Disk')).toBeVisible()
+    await check(page, at("an option's icon focused"))
 
-    // The compose box, open for an Ask.
-    await icon('Ask about On Disk').click()
-    await expect(box.getByRole('textbox', { name: 'Ask' })).toBeFocused()
-    await check(page, at('the compose box for an Ask'))
-
-    // Sent: the item's marker with its clock, the Ask's row, and the waiting pill.
-    await page.keyboard.type('How big does it get?')
-    await page.keyboard.press('Enter')
+    // The compose box, open on it.
+    await icon('Comment on On Disk').click()
+    await expect(box.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+    await check(page, at('the compose box on an item'))
+    await page.keyboard.press('Escape')
     await expect(box).toHaveCount(0)
+
+    // An Ask from before the browser stopped offering it: the item's marker with its clock, its row, and the waiting pill.
+    const sent = await page.evaluate(async (pageId) => {
+      const res = await fetch(`/api/pages/${pageId}/answers`, {
+        method: 'POST',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: 1,
+          kind: 'comment',
+          client_id: crypto.randomUUID(),
+          data: { text: 'How big does it get?', ask: true },
+          anchor: { item: { kind: 'option', of: 'cache', id: 'disk' }, quote: 'On Disk' },
+        }),
+      })
+      return res.status
+    }, id)
+    expect(sent).toBe(200)
     await expect(itemMarker('On Disk')).toHaveAttribute('data-mark', 'awaiting')
     await expect(pill).toContainText("Waiting for the agent's answer")
     await expect(page.locator('.comment-index .tag.ask')).toHaveCount(1)
@@ -1203,8 +1217,8 @@ test('a11y_item_comments_light_and_dark', async ({ browser }) => {
     await page.goto(`${svc.origin}/pages/${blocks}`)
     for (const name of ['Both runs used the same seed.', 'Final Numbers', 'How to Rerun', 'Which Run?', 'Run A']) {
       await icon(`Comment on ${name}`).focus()
-      await expect(icon(`Ask about ${name}`)).toBeVisible()
-      await check(page, at(`the icons of ${name} focused`))
+      await expect(icon(`Comment on ${name}`)).toBeVisible()
+      await check(page, at(`the icon of ${name} focused`))
     }
     await context.close()
 
@@ -1221,8 +1235,8 @@ test('a11y_item_comments_light_and_dark', async ({ browser }) => {
     await check(touch, at('a thread in the bottom sheet'))
     await sheet.getByRole('button', { name: 'Close', exact: true }).tap()
     await expect(sheet).toHaveCount(0)
-    await touch.getByRole('button', { name: 'Ask about In Memory', exact: true }).tap()
-    await expect(sheet.getByRole('textbox', { name: 'Ask' })).toBeFocused()
+    await touch.getByRole('button', { name: 'Comment on In Memory', exact: true }).tap()
+    await expect(sheet.getByRole('textbox', { name: 'Comment' })).toBeFocused()
     await check(touch, at('the compose box in the bottom sheet'))
     await phone.close()
   }

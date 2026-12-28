@@ -285,7 +285,7 @@ describe('comment layer', () => {
   })
 
   it('spread_markers_keep_off_the_icons', () => {
-    // The second's own limit, where its item's icons start, turns it back; one already past its limit stays at its place.
+    // The second's own limit, where its item's icon starts, turns it back; one already past its limit stays at its place.
     const spread = spreadMarkers(
       [
         { id: 'a', x: 100, y: 10, limit: 104 },

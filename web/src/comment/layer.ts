@@ -200,7 +200,7 @@ export function hitTest(x: number, y: number, ranges: readonly { id: string; box
  * given (document order), a marker that would sit near one already placed
  * moves right by a marker's width (at least 12 px) until it is clear. None
  * starts past `maxX`, and one whose clear slot to the right would pass it, or
- * its own `limit` (its item's icons), moves left from its place instead, so
+ * its own `limit` (its item's icon), moves left from its place instead, so
  * markers kept inside a layer never stack at its edge.
  */
 export function spreadMarkers(
@@ -229,11 +229,11 @@ export function spreadMarkers(
   return out
 }
 
-/** Where an item's marker may stand: left of its icons, from `right`. */
+/** Where an item's marker may stand: left of its icon, from `right`. */
 export type Spot =
   /** On the item's top edge: `top` is the marker's own. It gives way to the left, as far as `left`. */
   | { right: number; top: number; left: number }
-  /** In the room kept beside the icons, whose box this is, in an item with no head: it gives way up or down there. */
+  /** In the room kept beside the icon, whose box this is, in an item with no head: it gives way up or down there. */
   | { right: number; beside: { top: number; bottom: number } }
 
 /** How far two markers may lie over each other and both still be easy to hit. */

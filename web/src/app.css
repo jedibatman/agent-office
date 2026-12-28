@@ -1662,27 +1662,27 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /*
- * An item's two icons (add-comments-everywhere D3), inside its top right
- * corner. They show for the innermost item under the pointer: each item says
- * for itself whether its own do, so an option's never brings its question's.
- * Hidden they are only transparent, so showing them moves nothing and Tab
- * reaches them. Nothing but an image block's picture ever lies under them or
- * their margin, shown or not: a head keeps room for them, and an item without
- * one has them in its text's corner, which its first line or two run round.
- * `top` and `right` centre the buttons on the item's first line, at its
- * text's edge.
+ * An item's icon (add-comments-everywhere D3, one since
+ * simplify-comment-threads D1), inside its top right corner. It shows for the
+ * innermost item under the pointer: each item says for itself whether its own
+ * does, so an option's never brings its question's. Hidden it is only
+ * transparent, so showing it moves nothing and Tab reaches it. Nothing but an
+ * image block's picture ever lies under it or its margin, shown or not: a head
+ * keeps room for it, and an item without one has it in its text's corner,
+ * which its first line or two run round. `top` and `right` centre the button
+ * on the item's first line, at its text's edge.
  *
  * `--comment-marker-top` is where the item's own marker starts, from the
- * item's top edge, left of the icons (`CommentLayer.vue` reads it): across
+ * item's top edge, left of the icon (`CommentLayer.vue` reads it): across
  * the edge of a box, and higher where words follow close under it. With
- * `beside` it stands in the room kept left of the icons, where the lines above
+ * `beside` it stands in the room kept left of the icon, where the lines above
  * and below are too close for it to stand on the edge.
  */
 [data-ao-item] {
   --comment-tools-shown: 0;
   --comment-tools-icon: none;
-  /* The icons, and a highlight's marker before them. */
-  --comment-tools-room: 78px;
+  /* The icon, and a highlight's marker before it. */
+  --comment-tools-room: 50px;
   --comment-marker-top: -8px;
   position: relative;
 }
@@ -1889,7 +1889,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   [data-ao-item] {
     --comment-tools-shown: 1;
     --comment-tools-icon: block;
-    --comment-tools-room: 102px;
+    --comment-tools-room: 62px;
   }
 
   .comment-tools button {
@@ -1996,12 +1996,10 @@ button.comment-index-dismiss:hover:not(:disabled) {
   box-shadow: var(--ao-elevation-3);
 }
 
-/* A row of two icons, Comment and Ask. */
+/* One icon, Comment. */
 .comment-control {
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: var(--ao-spacing-xs);
   padding: var(--ao-spacing-xs);
   overflow: visible;
   border-radius: var(--ao-rounded-md);
@@ -2014,7 +2012,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
   font-size: 13px;
 }
 
-.comment-verb {
+.comment-start {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2041,17 +2039,10 @@ button.comment-index-dismiss:hover:not(:disabled) {
   animation: ao-dialog-in var(--ao-motion-medium);
 }
 
-.comment-box-verb {
+.comment-box-title {
   margin: 0 0 var(--ao-spacing-xs);
   font-size: 13px;
   font-weight: 600;
-}
-
-/* What an Ask does. */
-.comment-box-note {
-  margin: 0 0 var(--ao-spacing-xs);
-  color: var(--ao-muted);
-  font-size: 13px;
 }
 
 /* The quote on one line, cut with "…"; the whole quote is its title and the box's description. */
@@ -2092,19 +2083,23 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
 /*
  * A thread card (add-comment-popover D5, D19, D21): a popover in the top
- * layer, placed in page coordinates through the CSSOM, on Elevation 3, the
- * page card's width. Past 60% of the window's height it scrolls inside.
+ * layer, placed in page coordinates through the CSSOM, on Elevation 3. It
+ * widens where the page's column does (simplify-comment-threads D2). Past 60%
+ * of the window's height it scrolls inside, under its top line, which
+ * `scroll-padding-top` keeps clear of what is focused or scrolled to (D5).
  */
 .thread-card {
+  --thread-card-width: 26rem;
   position: absolute;
   inset: auto;
   box-sizing: border-box;
-  width: 26rem;
+  width: var(--thread-card-width);
   max-width: calc(100vw - 1rem);
   max-height: 60vh;
   margin: 0;
-  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  padding: 0 var(--ao-spacing-lg) var(--ao-spacing-md);
   overflow-y: auto;
+  scroll-padding-top: 48px;
   border: 1px solid var(--ao-line);
   border-radius: var(--ao-rounded-lg);
   background: var(--ao-surface);
@@ -2112,6 +2107,23 @@ button.comment-index-dismiss:hover:not(:disabled) {
   box-shadow: var(--ao-elevation-3);
   font-size: 14px;
   line-height: 20px;
+}
+
+@media (width >= 90rem) {
+  .thread-card {
+    --thread-card-width: 44rem;
+  }
+}
+
+@media (width >= 120rem) {
+  .thread-card {
+    --thread-card-width: 52rem;
+  }
+}
+
+.thread-card:has(.whole),
+.comment-sheet:has(.whole) {
+  scroll-padding-top: calc(16px + min(192px, 30vh));
 }
 
 .thread-card:popover-open {
@@ -2125,16 +2137,25 @@ button.comment-index-dismiss:hover:not(:disabled) {
 /* Overlapping highlights: one section per thread. */
 .thread-card-thread + .thread-card-thread {
   margin-top: var(--ao-spacing-md);
-  padding-top: var(--ao-spacing-md);
   border-top: 1px solid var(--ao-line);
 }
 
-/* The quote, which of an item's threads it is, and the pin, on one line as tall as its buttons, with or without them. */
+/*
+ * The quote, which of an item's threads it is, and the pin, on one line as
+ * tall as its buttons, with or without them. It stays at the card's top, edge
+ * to edge, while its thread scrolls under it.
+ */
 .thread-card-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: start;
   min-height: 32px;
+  margin-inline: calc(-1 * var(--ao-spacing-lg));
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg) var(--ao-spacing-xs);
+  background: var(--ao-surface);
 }
 
 .thread-card-head > * {
@@ -2178,6 +2199,9 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 .whole > .thread-card-words {
+  /* Its first line, and 8 of the quote's, or less in a short window: a long one scrolls, so it never fills the card. */
+  max-height: min(192px, 30vh);
+  overflow-y: auto;
   line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2194,7 +2218,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 .thread-card-entries {
-  margin: var(--ao-spacing-xs) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2306,6 +2330,7 @@ button.thread-card-dismiss {
   padding: var(--ao-spacing-sm) var(--ao-spacing-lg) var(--ao-spacing-xl);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: 44px;
   border: 0;
   border-top: 1px solid var(--ao-line);
   border-radius: var(--ao-rounded-lg) var(--ao-rounded-lg) 0 0;
@@ -2340,7 +2365,7 @@ button.thread-card-dismiss {
 .comment-sheet .comment-sheet-close {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   float: right;
   margin-left: var(--ao-spacing-sm);
 }
@@ -2357,6 +2382,26 @@ button.thread-card-dismiss {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+/*
+ * The thread's top line in the sheet, beside the close button; its ground runs
+ * under that to the sheet's edges. What sticks is kept inside the sheet's
+ * padding, so it takes that back to reach the top. It starts above the button,
+ * so it leaves the button's room itself: WebKit doesn't narrow it for the float.
+ */
+.in-sheet .thread-card-head {
+  top: calc(-1 * var(--ao-spacing-sm));
+  margin: calc(-1 * var(--ao-spacing-sm)) calc(32px + var(--ao-spacing-sm)) 0 0;
+  padding: var(--ao-spacing-sm) 0 var(--ao-spacing-xs);
+}
+
+.in-sheet .thread-card-head::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-32px - var(--ao-spacing-sm) - var(--ao-spacing-lg)) 0 calc(-1 * var(--ao-spacing-lg));
+  background: var(--ao-surface);
+  content: '';
 }
 
 .comment-sheet > .comment-box.in-sheet {

@@ -317,7 +317,6 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
             v-model="replyText"
             quote=""
             label="Reply"
-            verb="Reply"
             :sheet="true"
             :autofocus="replyFocus"
             @send="sendReply"

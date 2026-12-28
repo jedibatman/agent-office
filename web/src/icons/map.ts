@@ -22,7 +22,6 @@ import {
   List,
   ListChecks,
   ListOrdered,
-  MessageCircleQuestionMark,
   MessageSquare,
   MessageSquarePlus,
   Moon,
@@ -90,9 +89,8 @@ export const ICONS = {
   calloutRisk: OctagonAlert,
   invalid: CircleAlert,
   expand: ChevronRight,
-  // Comments (add-comment-popover D7, add-comments-everywhere D3): Comment and Ask, a focused idle marker, the awaiting clock.
+  // Comments (add-comment-popover D7, add-comments-everywhere D3): Comment, a focused idle marker, the awaiting clock.
   comment: MessageSquarePlus,
-  ask: MessageCircleQuestionMark,
   'comment-idle': MessageSquare,
   'awaiting-reply': Clock3,
   // A mock-up's place in a preview (add-option-mockups D20).
