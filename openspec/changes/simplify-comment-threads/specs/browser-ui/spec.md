@@ -1,0 +1,154 @@
+## ADDED Requirements
+
+### Requirement: Asks Already Made
+A comment stored with `ask: true` SHALL carry an Ask tag in its card and its row in the list, whichever build made it. The page SHALL offer no way to make a new one.
+
+#### Scenario: From before (`earlier_asks_keep_their_tag_and_pill`)
+- **WHEN** a page holds an Ask that a tab from before this change sent
+- **THEN** its card and its row show the Ask tag, and the pill waits for its answer
+
+### Requirement: A Thread's Top Line Stays in View
+While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card SHALL NOT end up under the line.
+
+#### Scenario: A long thread (`long_thread_keeps_its_top_line_in_view`)
+- **WHEN** a thread longer than its card is scrolled to its end, docked and then in the sheet at 375 px, and its long quote is then shown whole
+- **THEN** each time the quote and the close button are in view, nothing shows through them, and pressing the button closes the thread
+
+### Requirement: A Click Outside Closes a Thread
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A click on a highlight, on the reply pill or in a dialog, a drag, a press that began in a card, and a press from the keyboard SHALL NOT close it so. An open compose box SHALL close on such a click only while its text is blank.
+
+#### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
+- **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin
+- **THEN** each time the card closes, the option is picked by the first click, focus isn't on the marker, and pinned again the card holds the reply
+
+#### Scenario: Not a click (`click_outside_keeps_what_is_not_a_click`)
+- **WHEN** a thread is pinned and you drag over words beside it, drag from inside the card to the page, press a button on the page with Enter, and open and close the finder with a click in it
+- **THEN** the card is still open after each
+
+#### Scenario: The box you write in (`click_outside_keeps_a_box_with_text`)
+- **WHEN** you open a compose box and click the page's margin, then open it again, type, and click there
+- **THEN** the first box closes, with focus not on the icon, and the second stays with its text
+
+#### Scenario: The sheet (`click_outside_closes_the_sheet`)
+- **WHEN** in a 375 px wide touch window a thread is open in the sheet and you tap the page above it
+- **THEN** the sheet closes
+
+### Requirement: Thread Card Width
+A hover card and a docked pinned card SHALL be 26 rem wide, 44 rem in a window of 90 rem or wider and 52 rem from 120 rem, and never wider than the window.
+
+#### Scenario: Wider in a wide window (`thread_card_widens_with_the_window`)
+- **WHEN** a thread's hover card shows and is then pinned in windows 1,000, 1,440 and 1,920 px wide
+- **THEN** both cards are 416, 704 and 832 px wide
+
+## MODIFIED Requirements
+
+### Requirement: Comment Control at the Selection's End
+A Comment control SHALL appear only once a selection of agent text is finished (pointer up, a key up with Shift up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL hold one icon button, Comment, with a tooltip. Pressing it SHALL keep the selection.
+
+#### Scenario: Nothing mid-drag (`comment_control_waits_for_the_selection_to_finish`)
+- **WHEN** you press the mouse at a sentence's start in a report, drag to its end in steps, checking at each step, and then release
+- **THEN** no Comment control is in the page at any step while the button is held, and after the release one shows
+
+#### Scenario: Placed at the end (`comment_control_sits_at_the_selection_end`)
+- **WHEN** you select a phrase that wraps onto a second line, once dragging forwards and once backwards
+- **THEN** both times the control's left edge is within 8 px right of the end of the selection's last line box, its top within that line box's height, and it covers no selected text
+
+#### Scenario: Keyboard selections (`comment_control_follows_a_keyboard_selection`)
+- **WHEN** a selection in the report is extended with Shift and the arrow keys, in caret browsing
+- **THEN** the control shows once Shift is released, at the selection's end
+
+### Requirement: Compose Box in Place
+Pressing Comment SHALL open a compact compose box in place of the control, anchored under the selection's end on Elevation 3 and kept inside the window, with focus in its text box. It SHALL hold the quote on one line, cut with "…" to fit, a text box named "Comment", a counter of the 4,000-character limit, Cancel and Send, and the hint "Enter to send, Shift with Enter for a new line", which describes the text box.
+
+#### Scenario: Write and send in place (`compose_box_opens_in_place_and_enter_sends`)
+- **WHEN** you select a sentence, press Comment, type "One", press Shift+Enter, type "two" and press Enter
+- **THEN** the box sat under the selection's end showing the quote and the hint, focus was in its text box, one comment was sent whose text is "One" and "two" on two lines, and the box is gone
+
+### Requirement: Item Icons
+Every item SHALL carry one icon button inside its top right corner, named "Comment on" with the item's name, with a tooltip. It SHALL show while the pointer is over the item, and no item inside it, or focus is on it, and always where the main pointer can't hover. Showing it SHALL move nothing. No words, link or highlight SHALL ever lie under it. Pressing it SHALL open the compose box under it with the item's name as the quote, and send an anchor with no part.
+
+#### Scenario: Hover shows the innermost (`item_icons_show_for_the_innermost_item`)
+- **WHEN** the pointer rests on a question's title, then on one of its options, then leaves
+- **THEN** the question's icon shows, then only that option's, then none, and no element of the form moves
+
+#### Scenario: Whole item (`comment_on_a_whole_item`)
+- **WHEN** you press Comment on an option, type and press Enter
+- **THEN** `take` prints a comment whose anchor names the option, quotes its name and has no part or offsets, and focus is back on the icon
+
+#### Scenario: Touch (`item_icons_always_show_on_touch`)
+- **WHEN** an options page is open in a window whose main pointer can't hover
+- **THEN** every item's icon shows, at least 40 px square
+
+#### Scenario: Nothing under them (`nothing_lies_under_the_item_icons`)
+- **WHEN** at 1280, 600, 375 and 320 px, with a mouse and on touch, you click a link, and then a highlighted word, that ends the first line of a summary and of a text block, and a highlighted table header
+- **THEN** each link opens, each highlight pins its thread, and no compose box opens
+
+#### Scenario: One button (`one_comment_button_from_both_places`)
+- **WHEN** you comment from a selection and from an item's icon
+- **THEN** each place offers Comment and no Ask, the status says "Comment sent", and `take` prints both with no `ask`
+
+### Requirement: Item Icons From the Keyboard
+A question's or option input's icon and its options' icons SHALL share one Tab stop: Up and Down move between the question and its options, Home and End to the ends. Any other item's icon SHALL be one Tab stop. Closing a box opened from an icon SHALL return focus to it. Focus on an icon SHALL follow its item, without scrolling, when the page changes. While the comment control shows and focus is in no control or box, Tab SHALL go to the control.
+
+#### Scenario: One stop per question (`item_icons_take_one_tab_stop_per_question`)
+- **WHEN** a page has two questions of three options, and you Tab through it, using the arrows in the first question's icons
+- **THEN** each question's icons take one Tab stop, the arrows reach all four of the first question's buttons, and no radio changes
+
+#### Scenario: Comment without a mouse (`whole_item_comment_works_from_keyboard`)
+- **WHEN** you Tab to a question's icons, press Down to an option, press Enter, type and press Enter
+- **THEN** the comment is sent on that option and focus is on its Comment icon
+
+#### Scenario: A box whose item moved (`closing_a_box_finds_its_item_where_it_moved`)
+- **WHEN** you open a box from a plan section's icon, a version puts a new section before it, and you press Escape; and the same with a block that has no id
+- **THEN** focus is on the same icon of the item you opened it from, not of the one in its old place
+
+#### Scenario: An item that moves (`focus_on_an_icon_stays_with_its_item`)
+- **WHEN** focus is on an icon of a checks step, an option or a plan section, and a state patch or a version moves the item, then a version drops the option, and then its question
+- **THEN** focus stays on the item's same icon with no scroll, then goes to the question's, and then to the page's heading
+
+#### Scenario: From a selection in a form (`tab_from_a_form_selection_reaches_comment`)
+- **WHEN** you select words in the first option of a page and press Tab
+- **THEN** focus is on Comment, not on the next radio
+
+### Requirement: Ask Pill
+While your Ask on the page awaits the agent, the pill SHALL say "Waiting for the agent's answer", or "Waiting for N answers". Then it SHALL say "The agent answered", or "The agent answered in N threads", with Show (none while a compose box holds the sheet), until the answer is in sight in its card or Show is pressed; its list row doesn't count. Unseen replies SHALL come before waiting. Hide SHALL put it away in this tab until you ask again or a reply comes. No toast or notification SHALL come.
+
+#### Scenario: From Ask to answer (`ask_pill_waits_then_shows_the_answer`)
+- **WHEN** your Ask about an option is on the page, you keep typing in a note, and the agent replies
+- **THEN** the pill waits, then says the agent answered without moving focus, caret or scroll, and Show pins the thread and clears it
+
+#### Scenario: Which words (`ask_pill_states`)
+- **WHEN** the pill is worked out for one awaiting Ask, two, an awaiting plain comment, one answered Ask with another awaiting, an answered Ask with a replied message, and a set-aside Ask
+- **THEN** it says waiting, waiting for 2, nothing, answered, "The agent replied in 2 threads", and nothing
+
+#### Scenario: Hide (`ask_pill_hides_until_something_new`)
+- **WHEN** you press Hide while waiting, reload, press Hide again, and the agent replies
+- **THEN** the pill goes, is back after the reload, goes again, and comes back with the answer
+
+### Requirement: Closing a Pinned Card
+A pinned card SHALL stay until its close button, its highlight or its marker's Enter is pressed again, Escape closes it, you click outside it ("A Click Outside Closes a Thread"), or another thread is pinned. Closing it from the keyboard SHALL return focus to the marker, or to the comment's index row when a new version has left its quote unfound and the marker is gone. It SHALL NOT close or move when the agent replies or publishes.
+
+#### Scenario: Pin from the keyboard (`marker_enter_pins_and_returns_focus`)
+- **WHEN** you Tab to a highlight's marker, press Enter, then press Escape
+- **THEN** the card is pinned with focus inside it, then closed with focus back on the marker
+
+#### Scenario: A pinned card stays put (`pinned_card_stays_through_a_reply`)
+- **WHEN** a thread card is pinned and the agent replies in it
+- **THEN** the reply shows in the card, the card's top is where it was, and focus and scroll are unchanged
+
+#### Scenario: Its quote gone (`closing_a_card_whose_quote_went_returns_to_its_row`)
+- **WHEN** a card is pinned from its marker, the agent publishes a version without its quote, and you press Escape in the card
+- **THEN** the card stayed open through the new version, and on Escape it closes with focus on the comment's index row
+
+### Requirement: Comments on Item Pages Are Accessible
+The end-to-end suite SHALL check an options page and a block page with an item's icon focused, the compose box open for an item, an item marker, an Outdated one, a pinned card and the waiting and answered pill, and at 375 px the bottom sheet and the icons on touch, with axe in light and in dark, and fail on any serious or critical finding.
+
+#### Scenario: Axe (`a11y_item_comments_light_and_dark`)
+- **WHEN** each of those states is checked in light and in dark
+- **THEN** axe reports no serious or critical violations
+
+## REMOVED Requirements
+
+### Requirement: Ask From the Page
+**Reason**: The owner wants one button (12/28/2026). The agent tells a question from feedback by its words.
+**Migration**: Asks already made keep their tag and pill ("Asks Already Made", "Ask Pill").
