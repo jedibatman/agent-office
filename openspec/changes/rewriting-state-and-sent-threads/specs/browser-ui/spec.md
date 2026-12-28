@@ -28,10 +28,10 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **THEN** the second thread is open in place of the first
 
 ### Requirement: A Sent Thread Fits the Window
-A docked card opened by Send with less than 60% of the window's height between its top, as "Pinned Thread Card" places it, and the window's bottom SHALL instead be held by its bottom edge: raised to be wholly inside the window, or above its highlight if it would cover it. Its reply SHALL grow it upward.
+A docked card opened by Send with less than 60% of the window's height between its top, as "Pinned Thread Card" places it, and the window's bottom SHALL instead be held by its bottom edge: raised to be wholly inside the window, its reply growing it upward. Where it would cover its highlight, it SHALL go above or below it, on the side with more room, and be no taller than that room. With no highlight, the same SHALL apply from where the box was.
 
 #### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
-- **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines
+- **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines; and again on words halfway down it
 - **THEN** before and after the reply the whole card, the reply included, is inside the window and covers none of the words, and nothing scrolled
 
 ### Requirement: A Page Being Rewritten Is Locked
@@ -72,9 +72,9 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 - **WHEN** you press Submit and the page starts being rewritten before the service gets it
 - **THEN** nothing is stored, the page says so in words, and on the next version your picks are there and those words are gone
 
-#### Scenario: Refused late (`refusal_after_the_new_version_says_nothing`)
+#### Scenario: Refused late (`refusal_after_the_new_version_asks_for_a_review`)
 - **WHEN** the new version is shown before the refusal of a Submit for the old one arrives
-- **THEN** no words about the refusal show on it, and your picks are there
+- **THEN** the page says it changed before your answer was saved and to review it, and your picks are there
 
 ## MODIFIED Requirements
 
