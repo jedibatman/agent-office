@@ -58,3 +58,14 @@ The outside click against every existing click rule (toggle, double-click, overl
 | Plan, 2 | Same reviewer, confirmation | One: the in-sight clause said the wrong thing and had no test | Reworded and tested as asked, with the one minor one. "No further material findings beyond the one above" |
 | Branch, 1 (T2) | Four fresh reviewers over the whole branch | Four: a sliver of a later thread's answer counted as read in a hover card (2 of 4); a tap on a highlight from a blank box in the sheet could pick its option, since the page scrolled as the sheet went (1 of 4); in WebKit, Next lay under the sheet's close button (1 of 4); a double-click (WebKit) or triple-click (Chromium) on a highlight closed the open thread (3 of 4) | All fixed, each with a test that failed before, except WebKit's layout, which the Chromium-only suite can't see: measured in WebKit by hand. Minor ones taken: a whole quote's height in a short window, wording left from two buttons, a test's unused names, a toast click. The refused half of `ask_pill_waits_through_an_outage` stays with the unit test `ask_pill_waits_from_sent_to_answered` |
 | Branch, 2 | Fresh reviewer, confirmation and spec check | One, in a test: `blank_box_tap_on_a_highlight_never_picks` passed without its fix, since finding the words scrolled the page away from its end | The window is taller, so the words show at the page's end, and the test checks that nothing scrolled: run three times each, it fails on the build before the fixes and passes after. The two minor ones taken |
+| Branch, 3 | Same reviewer, confirmation | None | "No further material findings" |
+
+## Validation Record
+
+On 12/28/2026, on the branch after the review's fixes; what came later changed only a test, run on its own, and comments and docs.
+
+- `pnpm --dir web typecheck`: clean. `pnpm --dir web test`: 519 passed.
+- `pnpm --dir web build`, `cargo build`, then `pnpm --dir web e2e`: 531 passed.
+- `cargo test`: 996 passed. `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`: clean.
+- `pnpm --dir web design:lint`: 0 errors, and 16 warnings and 1 note, as on `main`. `sh scripts/docs/check-links.sh` and strict validation: clean.
+- In Safari's engine (WebKit 26), by hand: the new tests pass, but for two that rest on Chromium's own ways (Tab reaching links; no overlay scrollbar at the card's edge), and Next is clear of the sheet's close button at 375 and 700 px.

@@ -20,5 +20,5 @@
 
 ## 5. Acceptance
 
-- [ ] 5.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate simplify-comment-threads --strict`.
+- [x] 5.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate simplify-comment-threads --strict`.
 - [x] 5.2 Look at a long thread in light and dark at 1,920, 1,440, 1,000 and 375 px, scrolled, with Previous and Next, and with its quote shown whole.

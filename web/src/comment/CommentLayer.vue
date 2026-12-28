@@ -24,8 +24,8 @@ import { type CommentThread, threadWord } from './threads'
 //
 // An item whose comments have no highlight has one marker for them all
 // (`ItemMarker.vue`; add-comments-everywhere D18), left of its icon: on its
-// top edge, or, in an item with no head, in the room kept beside them. app.css
-// says which, next to where it puts the icons. It gives way to the highlights'
+// top edge, or, in an item with no head, in the room kept beside it. app.css
+// says which, next to where it puts the icon. It gives way to the highlights'
 // markers, comes before those of the item's words in the tab order, and isn't
 // drawn while the item isn't.
 //
