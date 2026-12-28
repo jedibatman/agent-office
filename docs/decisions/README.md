@@ -674,3 +674,19 @@ How a pushed tag becomes a stable release that is tested, has written notes and 
 | D4 | Missing or Blank Notes Don't Stop a Release |
 | D5 | The Notes Live in `docs/releases/` |
 | D6 | Never Release Older Code Over Newer |
+
+### [`simplify-comment-threads`](../../openspec/changes/archive/2026-12-28-simplify-comment-threads/design.md)
+
+One way to comment, and threads that are easier to close and to read.
+
+| Number | Decision |
+|---|---|
+| D1 | One Comment Button; the Agent Reads a Question From Its Words (Owner, 12/28/2026) |
+| D2 | Threads 26, 44 or 52 rem Wide, by the Window's Width (Owner, 12/28/2026) |
+| D3 | A Close Button That Stays in View, and Closing by a Click Outside; Dragging Later (Owner, 12/28/2026) |
+| D4 | Only the Browser Stops Offering Ask |
+| D5 | The Whole Top Line Is Sticky, in the Card and in the Sheet |
+| D6 | What a Click Outside Is |
+| D7 | A Compose Box Closes on a Click Outside Only While It Is Blank |
+| D8 | The Hover Card Is as Wide as the Pinned One |
+| D9 | One Icon Needs Less Room |
