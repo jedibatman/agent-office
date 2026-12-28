@@ -2123,7 +2123,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 
 .thread-card:has(.whole),
 .comment-sheet:has(.whole) {
-  scroll-padding-top: 208px;
+  scroll-padding-top: calc(16px + min(192px, 30vh));
 }
 
 .thread-card:popover-open {
@@ -2199,8 +2199,8 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 .whole > .thread-card-words {
-  /* Its first line, and 8 of the quote's: a long one scrolls, so it never fills the card. */
-  max-height: 192px;
+  /* Its first line, and 8 of the quote's, or less in a short window: a long one scrolls, so it never fills the card. */
+  max-height: min(192px, 30vh);
   overflow-y: auto;
   line-height: 20px;
   white-space: pre-wrap;
@@ -2387,11 +2387,12 @@ button.thread-card-dismiss {
 /*
  * The thread's top line in the sheet, beside the close button; its ground runs
  * under that to the sheet's edges. What sticks is kept inside the sheet's
- * padding, so it takes that back to reach the top.
+ * padding, so it takes that back to reach the top. It starts above the button,
+ * so it leaves the button's room itself: WebKit doesn't narrow it for the float.
  */
 .in-sheet .thread-card-head {
   top: calc(-1 * var(--ao-spacing-sm));
-  margin: calc(-1 * var(--ao-spacing-sm)) 0 0;
+  margin: calc(-1 * var(--ao-spacing-sm)) calc(32px + var(--ao-spacing-sm)) 0 0;
   padding: var(--ao-spacing-sm) 0 var(--ao-spacing-xs);
 }
 

@@ -885,7 +885,7 @@ async function stopPageRun(): Promise<void> {
 // sight (`inSight`), counts as reading it; while one waits in an open card,
 // that is looked at again every half second, whatever moves or uncovers it.
 // What you haven't read of your Asks is kept for the tab (`pageNotes`), and
-// Hide puts the pill away until you ask again or a reply comes.
+// Hide puts the pill away until you reply in an Ask's thread or a reply comes.
 const notes = shallowRef<Notes>()
 /** The page the notes are for: `id:created_ms`. */
 let notesFor: string | undefined
@@ -1102,7 +1102,7 @@ function onSeen(thread: string): void {
   if (n && !asks.value.has(thread)) takeNotes(markSeen(n, thread))
 }
 
-/** Hide was pressed: the pill goes until a reply comes, or until you ask again (`onAsked`). */
+/** Hide was pressed: the pill goes until a reply comes, or until you reply in an Ask's thread (`onAsked`). */
 function hidePill(): void {
   const [key, n] = [pageKey.value, notes.value]
   if (key !== undefined && n) changePill(() => pillHidden.set(key, n.known.size))
@@ -1113,7 +1113,7 @@ function onBox(inSheet: boolean): void {
   changePill(() => (boxed.value = inSheet))
 }
 
-/** You sent an Ask, or a reply in an Ask's thread: its pill shows, hidden before or not. */
+/** You sent a reply in an Ask's thread: its pill shows, hidden before or not. */
 function onAsked(): void {
   if (pageKey.value !== undefined) pillHidden.delete(pageKey.value)
 }

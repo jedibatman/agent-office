@@ -8,7 +8,7 @@ A comment stored with `ask: true` SHALL carry an Ask tag in its card and its row
 - **THEN** its card and its row show the Ask tag, and the pill waits for its answer
 
 ### Requirement: A Thread's Top Line Stays in View
-While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A quote shown whole SHALL be at most 160 px high there and scroll inside. A control focused in the card SHALL be clear of the line. Whether an answer is in sight SHALL be judged by the part of the card below it.
+While a thread scrolls inside its card or the bottom sheet, its top line SHALL stay at the top, over the entries: "On" and the quote, Previous and Next, and the pin or close button. In a hover card with several threads, each line SHALL stay while its own thread shows. A whole quote SHALL scroll inside past 160 px, sooner in a short window. A control focused in the card SHALL be clear of the line, and an answer SHALL count as in sight only by what shows below it.
 
 #### Scenario: A long thread (`long_thread_keeps_its_top_line_in_view`)
 - **WHEN** a thread longer than its card is scrolled to its end, docked and then in the sheet at 375 px, and its long quote is then shown whole
@@ -22,15 +22,23 @@ While a thread scrolls inside its card or the bottom sheet, its top line SHALL s
 - **WHEN** in a 600 px high window an Ask with a long quote, shown whole, has an answer longer than its card, and you scroll into the answer
 - **THEN** the pill goes
 
+#### Scenario: A sliver of one (`sliver_of_an_answer_in_a_hover_card_stays_unread`)
+- **WHEN** a hover card opens on two answered Asks, and only the first lines of the second's long answer show at its foot
+- **THEN** the pill stays until you scroll into that answer
+
+#### Scenario: A short window (`whole_quote_leaves_room_in_a_short_window`)
+- **WHEN** a long quote is shown whole in windows 1,280 by 340 px and 320 by 256 px
+- **THEN** at least a third of the card or sheet is left below it
+
 #### Scenario: Two threads (`hover_card_keeps_each_threads_line`)
 - **WHEN** a hover card lists two long threads, and you scroll to the middle of each
 - **THEN** that thread's quote and pin button are at the card's top, and the pin pins that thread
 
 ### Requirement: A Click Outside Closes a Thread
-A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog or popover SHALL NOT count, and a click that pins or closes a thread by its highlight SHALL NOT also close the card this way.
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog or popover SHALL NOT count, and a click on a highlight SHALL do only what highlights do.
 
 #### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
-- **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin
+- **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin, then pin it again and click a toast
 - **THEN** each time the card closes, the option is picked by the first click, focus isn't on the marker, and pinned again the card holds the reply
 
 #### Scenario: Not a click (`click_outside_keeps_what_is_not_a_click`)
@@ -55,6 +63,10 @@ While its text is blank, an open compose box SHALL close on any click that count
 #### Scenario: A blank box and a highlight (`blank_box_gives_way_to_a_highlight`)
 - **WHEN** a blank compose box is open and you click a highlight in a 1,280 px wide window, and tap one in a 375 px wide touch window
 - **THEN** each time the box closes and the highlight's thread is pinned
+
+#### Scenario: The page moves as it closes (`blank_box_tap_on_a_highlight_never_picks`)
+- **WHEN** in a 430 px wide touch window a blank box is open, the page is scrolled to its end, and you tap highlighted words in an option
+- **THEN** the page scrolls back as the sheet goes, the words' thread is pinned and nothing is picked
 
 ### Requirement: Thread Card Width
 A hover card and a docked pinned card SHALL be 26 rem wide, 44 rem in a window of 90 rem or wider and 52 rem from 120 rem, and never wider than the window.
@@ -211,8 +223,8 @@ Pressing an item's icon, or within 6 px of it, and clicking highlighted words SH
 A card's reply box with text in it SHALL keep that text when its card closes (a click outside it or on its highlight, a double-click there, or the compose box taking the sheet) and show it again, without taking focus, when the thread is next pinned.
 
 #### Scenario: Through clicks on the highlight (`pinned_reply_survives_clicks_on_its_highlight`)
-- **WHEN** you type in a pinned card's reply box, double-click a word in its highlight, then click the highlight to close the card and again to pin it
-- **THEN** the card stays pinned through the double-click with the reply, and pinned again it holds the reply with focus where it was
+- **WHEN** you type in a pinned card's reply box, double-click and then triple-click a word in its highlight, then click the highlight to close the card and again to pin it, in a browser that counts clicks at the press and in one that doesn't
+- **THEN** the card stays pinned through the double- and triple-click with the reply, and pinned again it holds the reply with focus where it was
 
 #### Scenario: Through the compose box in the sheet (`comment_on_a_newer_selection_keeps_the_draft_text`)
 - **WHEN** in a 375 px wide window you type a reply in a thread's sheet, select text, press Comment, press Cancel, and pin the thread again
@@ -236,6 +248,46 @@ Under 56 rem wide, pinning SHALL open the thread in a bottom sheet across the wi
 #### Scenario: System menu left alone (`narrow_selection_leaves_the_system_menu_alone`)
 - **WHEN** in a 375 px wide touch window a selection is made as in `touch_selection_finishes_when_quiet`
 - **THEN** no `contextmenu` or `selectstart` default is prevented by the page, and the Comment control sits below the selection's last line
+
+### Requirement: Comment Controls From the Keyboard
+A comment SHALL be started from a selection, which keyboard users make with the browser's caret browsing, or from an item's icon; Tab from a selection SHALL reach Comment before any marker. Every marker SHALL be a button named "Comment: " with its quote and state. The Comment control, compose box, cards, index and sheet SHALL be usable from the keyboard with a visible focus mark; the compose box, cards and sheet SHALL be labelled; and states SHALL be told by words and icons, not colour alone.
+
+#### Scenario: Comment first (`keyboard_comment_reaches_comment_past_markers`)
+- **WHEN** a report has three comments, and you select text after them and press Tab
+- **THEN** focus is on Comment
+
+#### Scenario: Keyboard (`comment_threads_work_from_keyboard`)
+- **WHEN** you Tab from the report to its first marker, see its hover card, press Enter, Tab to Reply and press Enter, press Escape twice, then Tab on to the index and press Show on its second row
+- **THEN** the card pinned with focus inside, the reply box opened, the first Escape closed the reply box and the second the card with focus back on the marker, Show pinned the second thread with focus in its card, and every focused control showed a focus mark
+
+### Requirement: Item Markers
+An item with comments that have no highlight (on the whole item, or Outdated) SHALL carry one marker beside its icon, on its top edge or, in an item with no head, on its first line, drawn in the comment layer: a button named with the item, the count and the state, with the count shown from two up, and dashed when all of them are Outdated. Pressing it SHALL pin the first thread, whose card SHALL offer Previous and Next through the rest.
+
+#### Scenario: Several on one item (`item_marker_steps_through_its_threads`)
+- **WHEN** an option has a whole-item comment and an Outdated one, and you press its marker, then Next
+- **THEN** one marker shows 2 and isn't dashed, the first thread is pinned, then the second, with focus in the card
+
+### Requirement: Drafts Open as Text
+An editable draft SHALL be shown as text, drawn as Markdown where it is Markdown, with Edit Text, which opens the text box with focus in it, and Show Text (Show Rendered for Markdown) to go back. It SHALL show the current text, your edit included, and open in the box only when the form isn't read-only and holds an edit you haven't sent. While the text shown is your edit rather than the agent's, it SHALL offer no comment on its words.
+
+#### Scenario: Text first (`draft_opens_as_text_with_edit_text`)
+- **WHEN** you open a plain draft, press Edit Text, change a word, and reload
+- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; a version published while that box has focus leaves it open with focus; and once submitted and reloaded, your text is shown as text
+
+#### Scenario: Your words aren't the agent's (`edited_draft_text_offers_no_comment`)
+- **WHEN** you edit a draft, press Show Text and select words in it
+- **THEN** no control is offered, while the draft's own icon still is
+
+### Requirement: Comments on Paper
+On paper the page SHALL show no item icon, comment control, compose box, thread card, bottom sheet or pill.
+
+#### Scenario: Ways to start one (`comment_controls_do_not_print`)
+- **WHEN** the comment control and an item's icon show, and the page is printed
+- **THEN** neither is on paper
+
+#### Scenario: Open over the page (`open_comment_surfaces_do_not_print`)
+- **WHEN** a thread card, and then a compose box, is open, beside its text and in the bottom sheet at 375 px, and the page is printed
+- **THEN** none of them is on paper, and each is still open after
 
 ## REMOVED Requirements
 

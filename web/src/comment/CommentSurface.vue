@@ -730,10 +730,16 @@ const iconOf = (target: EventTarget | null) =>
 
 /** What a click does something else on: a highlight under it leaves it alone. */
 const CONTROLS = 'a, button, input, textarea, select'
+/** What each click was on when it was first asked about: closing a surface can move the page before its next listener. */
+const clickHits = new WeakMap<MouseEvent, string[]>()
 /** The highlights a click in the page's text is on: none where a link or a control lies over them. */
 function highlightsUnder(e: MouseEvent): string[] {
+  const known = clickHits.get(e)
+  if (known) return known
   const onControl = e.composedPath().some((t) => t instanceof Element && t.matches(CONTROLS))
-  return onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
+  const ids = onControl ? [] : (layer.value?.hitAt(e.clientX, e.clientY) ?? [])
+  clickHits.set(e, ids)
+  return ids
 }
 const moved = (e: MouseEvent, from: { x: number; y: number }) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP
 
@@ -791,13 +797,16 @@ function onPress(e: PointerEvent): void {
   pressedOutside = isOutside(e.target) ? { x: e.clientX, y: e.clientY } : undefined
 }
 
-/** Whether a click is `onClick`'s, on a highlight: it pins the thread there, or closes the one it belongs to. */
+/**
+ * Whether a click is `onClick`'s, on a highlight, whatever it does there: pins
+ * the thread, closes it, or, over a selection or late in a double- or
+ * triple-click, leaves things as they are.
+ */
 const onHighlight = (e: MouseEvent) =>
   e.target instanceof Node &&
   !!articleRoot.value?.host.contains(e.target) &&
   !toolsOf(e.target) &&
-  highlightsUnder(e).length > 0 &&
-  !readSelection()
+  highlightsUnder(e).length > 0
 
 /**
  * A click outside closes the pinned card, and a compose box that is still
@@ -812,8 +821,10 @@ function onClickOutside(e: MouseEvent): void {
   const from = pressedOutside
   pressedOutside = undefined
   if (!from || e.detail === 0 || e.shiftKey || moved(e, from) || !isOutside(e.target)) return
+  // Asked before anything closes: without the sheet the page can be shorter, and scroll.
+  const highlight = onHighlight(e)
   if (draft.value?.text.trim() === '') dropDraft()
-  if (pinnedThread.value && !onHighlight(e)) unpin(false)
+  if (pinnedThread.value && !highlight) unpin(false)
 }
 
 /**

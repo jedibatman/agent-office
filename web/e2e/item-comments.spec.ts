@@ -949,6 +949,14 @@ test('click_outside_closes_a_pinned_thread', async ({ page }) => {
   await margin(page)
   await expect(card).toHaveCount(0)
   await expect(marker(page, 'restart')).not.toBeFocused()
+
+  // A toast is outside too.
+  await marker(page, 'restart').click()
+  await expect(card).toBeVisible()
+  await publish(svc, 'out-toast', 'options', 'Another Question', CACHE)
+  const toast = page.getByRole('status', { name: 'Notifications' }).locator('.toast', { hasText: 'Another Question' })
+  await toast.click({ position: { x: 4, y: 4 } })
+  await expect(card).toHaveCount(0)
   expect(await take().then((all) => all.map((a) => a.kind))).toEqual(['comment', 'comment'])
 })
 
@@ -1062,6 +1070,62 @@ test('long_answer_under_a_whole_quote_counts_as_read', async ({ page }) => {
   await expect(pill).toContainText('The agent answered')
   await card.evaluate((el) => el.scrollTo(0, 700))
   await expect(pill).toHaveCount(0)
+})
+
+test('sliver_of_an_answer_in_a_hover_card_stays_unread', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await publish(svc, 'sliver', 'options', 'Sliver', CACHE)
+  await pair(page, svc, '/pages/sliver')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  const whole = { item: DISK, quote: 'On Disk' }
+  const first = await commentAt(page, 'sliver', 1, whole, 'First?', true)
+  const second = await commentAt(page, 'sliver', 1, whole, 'Second?', true)
+  await take()
+  const long = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n')
+  await reply(svc, 'sliver', first, long(6))
+  await reply(svc, 'sliver', second, long(40))
+  const pill = page.locator('.reply-pill')
+  await expect(pill).toContainText('The agent answered')
+  await itemMarker(page, 'On Disk').focus()
+  const card = page.locator('.thread-card')
+  await expect(card.locator('.thread-card-thread')).toHaveCount(2)
+  await frames(page)
+  // The second answer's first lines show at the card's foot, and no more.
+  const showing = await card.evaluate((el) => {
+    const [, thread] = el.querySelectorAll('.thread-card-thread')
+    const answer = [...thread!.querySelectorAll('.thread-card-entry')].at(-1)!
+    return el.getBoundingClientRect().bottom - answer.getBoundingClientRect().top
+  })
+  expect(showing).toBeGreaterThan(20)
+  expect(showing).toBeLessThan(200)
+  await page.waitForTimeout(1500)
+  await expect(pill).toContainText('The agent answered')
+  await card.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect(pill).toHaveCount(0)
+})
+
+test('blank_box_tap_on_a_highlight_never_picks', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 430, height: 932 } })
+  const page = await context.newPage()
+  await publish(svc, 'tapped', 'options', 'Tapped', CACHE)
+  await pair(page, svc, '/pages/tapped')
+  await expect(option(page, 'In Memory')).toBeVisible()
+  await commentAt(page, 'tapped', 1, on({ ...DISK, id: 'memory' }, 'summary', 'after each', 5), 'Each?')
+  await expect.poll(() => highlighted(page)).toEqual(['after each'])
+  await icon(page, 'Comment on In Memory').tap()
+  const box = page.getByRole('form', { name: 'Comment on In Memory', exact: true })
+  await expect(box).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await frames(page)
+  const before = await page.evaluate(() => window.scrollY)
+  const at = await boxOf(option(page, 'In Memory').locator('.md p'), 'after each')
+  await page.touchscreen.tap((at.left + at.right) / 2, (at.top + at.bottom) / 2)
+  await expect(box).toHaveCount(0)
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: after each')
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  // The page did move as the box closed.
+  expect(before).toBeGreaterThan(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ao-sheet-inset')) || 0)))
+  await context.close()
 })
 
 test('item_icons_take_one_tab_stop_per_question', async ({ page }) => {

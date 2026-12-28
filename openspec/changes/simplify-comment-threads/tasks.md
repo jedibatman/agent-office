@@ -5,7 +5,7 @@
 
 ## 2. The Thread Card (Review Tier T2)
 
-- [x] 2.1 `app.css`: the sticky top line, in the card and the sheet, and the whole quote's height and the scroll padding; `sight.ts`: count from under the line (D5). Tests in `web/e2e/comments.spec.ts`: `long_thread_keeps_its_top_line_in_view`, `focus_in_a_long_thread_stays_clear_of_its_top_line`, `hover_card_keeps_each_threads_line`, `long_answer_under_a_whole_quote_counts_as_read`.
+- [x] 2.1 `app.css`: the sticky top line, in the card and the sheet, and the whole quote's height and the scroll padding; `sight.ts`: count from under the line (D5). Tests in `web/e2e/comments.spec.ts`: `long_thread_keeps_its_top_line_in_view`, `focus_in_a_long_thread_stays_clear_of_its_top_line`, `hover_card_keeps_each_threads_line`, `whole_quote_leaves_room_in_a_short_window`; in `web/e2e/item-comments.spec.ts`: `long_answer_under_a_whole_quote_counts_as_read`, `sliver_of_an_answer_in_a_hover_card_stays_unread`.
 - [x] 2.2 `app.css`: the two width steps (D2, D8). Test: `thread_card_widens_with_the_window`.
 - [x] 2.3 `CommentSurface.vue`: the outside click (D6, D7). Tests: `click_outside_closes_a_pinned_thread`, `click_outside_keeps_what_is_not_a_click`, `click_outside_keeps_a_box_with_text`, `click_outside_closes_the_sheet`, `click_outside_leaves_what_it_opens`, `blank_box_gives_way_to_a_highlight`. `escape_leaves_other_dialogs_alone` and the in-sight test in `web/e2e/replies.spec.ts` open the delete dialog from the keyboard.
 

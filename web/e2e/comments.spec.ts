@@ -1716,44 +1716,70 @@ test('double_click_or_link_in_a_highlight_pins_nothing', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
-test('pinned_reply_survives_clicks_on_its_highlight', async ({ page }) => {
-  const problems = await watchForScript(page)
-  await publish(svc, 'keep', 'report', 'Keep', { format: 'markdown', body: `The kept words have an answer.\n\n${FILLER}` })
-  await pair(page, svc, '/pages/keep')
-  await expect(page.locator('.report-host')).toContainText('kept words')
-  const c = await comment(page, 'keep', 'kept words')
-  await takeAll()
-  await reply(svc, 'keep', c.id, 'Answered.')
-  await expect(marker(page, 'kept words')).toHaveAccessibleName(/^Comment: kept words, Replied/)
-  await frames(page)
-  await clickText(page, 'kept words')
-  const card = pinnedCard(page)
-  await rectOf(card)
-  await card.getByRole('button', { name: 'Reply', exact: true }).click()
-  const box = card.getByRole('textbox', { name: 'Reply' })
-  await page.keyboard.type('Half a reply')
+for (const counted of [false, true])
+  test(`pinned_reply_survives_clicks_on_its_highlight${counted ? ' (WebKit counts presses)' : ''}`, async ({ page }) => {
+    const problems = await watchForScript(page)
+    // WebKit gives a press the number of its click; Chromium gives it 0.
+    if (counted) {
+      await page.addInitScript(() => {
+        let last = { at: 0, x: 0, y: 0, count: 0 }
+        window.addEventListener(
+          'pointerdown',
+          (e) => {
+            const again = e.timeStamp - last.at < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 4
+          last = { at: e.timeStamp, x: e.clientX, y: e.clientY, count: again ? last.count + 1 : 1 }
+            Object.defineProperty(e, 'detail', { value: last.count })
+          },
+          true,
+        )
+      })
+    }
+    await publish(svc, 'keep', 'report', 'Keep', { format: 'markdown', body: `The kept words have an answer.\n\n${FILLER}` })
+    await pair(page, svc, '/pages/keep')
+    await expect(page.locator('.report-host')).toContainText('kept words')
+    const c = await comment(page, 'keep', 'kept words')
+    await takeAll()
+    await reply(svc, 'keep', c.id, 'Answered.')
+    await expect(marker(page, 'kept words')).toHaveAccessibleName(/^Comment: kept words, Replied/)
+    await frames(page)
+    await clickText(page, 'kept words')
+    const card = pinnedCard(page)
+    await rectOf(card)
+    await card.getByRole('button', { name: 'Reply', exact: true }).click()
+    const box = card.getByRole('textbox', { name: 'Reply' })
+    await page.keyboard.type('Half a reply')
 
-  // A double-click on a word in the pinned highlight: its first click closes the card, its second
-  // puts the pin back, reply and all.
-  const r = await textRect(page, 'kept')
-  await page.mouse.move(r.left + r.width / 2, r.top + r.height / 2, { steps: 4 })
-  await page.mouse.dblclick(r.left + r.width / 2, r.top + r.height / 2)
-  await expect(card).toBeVisible()
-  await expect(box).toHaveValue('Half a reply')
-  // A click outside closes the card, and so does one on its highlight; pinned again after each,
-  // the reply is still there, and focus left alone.
-  await page.getByRole('heading', { level: 1 }).click()
-  await expect(card).toHaveCount(0)
-  for (const again of [true, false]) {
-    await clickText(page, 'kept words')
+    // A double-click on a word in the pinned highlight: its first click closes the card, its second
+    // puts the pin back, reply and all.
+    const r = await textRect(page, 'kept')
+    await page.mouse.move(r.left + r.width / 2, r.top + r.height / 2, { steps: 4 })
+    await page.mouse.dblclick(r.left + r.width / 2, r.top + r.height / 2)
+    await expect(card).toBeVisible()
     await expect(box).toHaveValue('Half a reply')
-    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
-    if (!again) break
-    await clickText(page, 'kept words')
+    await page.waitForTimeout(600)
+    // So does a triple-click, which selects the paragraph.
+    await page.mouse.click(r.left + r.width / 2, r.top + r.height / 2, { clickCount: 3 })
+    await frames(page)
+    await expect(card).toBeVisible()
+    await expect(box).toHaveValue('Half a reply')
+    await page.waitForTimeout(600)
+    // A click outside closes the card, and so does one on its highlight; pinned again after each,
+    // the reply is still there, and focus left alone.
+    await page.getByRole('heading', { level: 1 }).click()
     await expect(card).toHaveCount(0)
-  }
-  expect(await problems()).toEqual([])
-})
+    for (const again of [true, false]) {
+      await clickText(page, 'kept words')
+      await expect(box).toHaveValue('Half a reply')
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      if (!again) break
+      // Two clicks, not one double-click.
+      await page.waitForTimeout(500)
+      await clickText(page, 'kept words')
+      await expect(card).toHaveCount(0)
+      await page.waitForTimeout(500)
+    }
+    expect(await problems()).toEqual([])
+  })
 
 test('lit_marker_takes_a_click', async ({ page }) => {
   const problems = await watchForScript(page)
@@ -3028,7 +3054,9 @@ test('hover_card_keeps_each_threads_line', async ({ page }) => {
   await expect(card.locator('.thread-card-thread')).toHaveCount(2)
   const box = await rectOf(card)
   await page.mouse.move((box.left + box.right) / 2, (box.top + box.bottom) / 2, { steps: 10 })
-  const names: string[] = []
+  // Both quotes are there, and the lines the loop finds at the top are theirs.
+  const shown = await card.locator('.thread-card-quote').allTextContents()
+  expect([...shown].sort()).toEqual(quotes.map((q) => `On “${q}”`).sort())
   for (const i of [0, 1]) {
     const section = card.locator('.thread-card-thread').nth(i)
     await section.evaluate((el) => {
@@ -3038,13 +3066,35 @@ test('hover_card_keeps_each_threads_line', async ({ page }) => {
     const head = await rectOf(section.locator('.thread-card-head'))
     expect(Math.abs(head.top - box.top), `thread ${i}`).toBeLessThanOrEqual(1.5)
     await expect(section.locator('.thread-card-quote')).toBeInViewport({ ratio: 0.9 })
-    names.push(quotes.find((q) => q === quotes[i]) ?? '')
   }
   // The pin at the top now is the second thread's.
   const second = card.locator('.thread-card-thread').nth(1)
   const words = (await second.locator('.thread-card-quote').textContent()) ?? ''
   await second.getByRole('button', { name: 'Pin thread', exact: true }).click()
   await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${words.replace(/^On “|”$/g, '')}`)
+})
+
+test('whole_quote_leaves_room_in_a_short_window', async ({ page }) => {
+  const quote = Array.from({ length: 70 }, (_, i) => `quoted${i}`).join(' ').slice(0, 490).trim()
+  await publish(svc, 'short', 'report', 'Short', { format: 'markdown', body: `Opening words. ${quote}\n\n${FILLER}` })
+  await pair(page, svc, '/pages/short')
+  await expect(page.locator('.report-host')).toContainText('Opening words')
+  const c = await comment(page, 'short', quote)
+  await takeAll()
+  await reply(svc, 'short', c.id, PARAGRAPHS)
+  for (const [width, height] of [[1280, 340], [320, 256]] as const) {
+    await page.setViewportSize({ width, height })
+    await frames(page)
+    await page.locator('.comment-layer .comment-marker').press('Enter')
+    const box = threadBox(page)
+    await box.locator('.thread-card-quote').getByRole('button').click()
+    await expect(box.locator('.whole')).toHaveCount(1)
+    await box.evaluate((el) => el.scrollTo(0, 400))
+    const [card, head] = [await rectOf(box), await rectOf(box.locator('.thread-card-head'))]
+    expect(card.bottom - head.bottom, `${width} by ${height}`).toBeGreaterThan((card.bottom - card.top) / 3)
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
+  }
 })
 
 test('thread_card_widens_with_the_window', async ({ page }) => {

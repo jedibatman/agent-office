@@ -63,7 +63,7 @@ Step by step:
 
 ## Comments
 
-A comment is on something on a page: words you select, or a whole item such as an option or a plan section. Any page type takes one, on any version still kept, and it is checked against the version it names. Requirements: [answers](../../openspec/specs/answers/spec.md). The browser offers both on every page type: the icons at the end of a selection, and the icons each item carries. On a `work` page only the summary takes any, since its rows take none.
+A comment is on something on a page: words you select, or a whole item such as an option or a plan section. Any page type takes one, on any version still kept, and it is checked against the version it names. Requirements: [answers](../../openspec/specs/answers/spec.md). The browser offers both on every page type: the icon at the end of a selection, and the icon each item carries. On a `work` page only the summary takes any, since its rows take none.
 
 **Comment and Ask.** A comment's `data` is `{text}`, and the browser sends nothing else: the skill and a run's note tell the agent to read from its words whether it is a question, answered with nothing changed because of it, or feedback to act on in its own work. With `ask: true` it is an Ask, a question for certain. The browser no longer makes these; the service still takes them, for a tab open since before, and those already made keep their tag, their pill and their place in unattended reopen. `true` is the only value `ask` takes. Neither ever authorises anything consequential, such as an outward write, a delete, a merge or a paid change; only a Submit does. `take` and the hooks deliver `ask` and the anchor as they were sent.
 
