@@ -2061,6 +2061,7 @@ fn error_codes_map_to_http_status() {
             },
             409,
         ),
+        (E::PageRewriting, 409),
         (E::TooLarge { what: "bytes" }, 413),
         (
             E::InvalidData {
@@ -2165,6 +2166,17 @@ fn error_codes_map_to_http_status() {
         ),
         409,
         "stale_version",
+    );
+    let patched = svc.patch("/pages/q/state", &json!({"rewriting": true}));
+    assert_eq!(patched.status, 200, "{}", patched.body);
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "q", "version": 2, "kind": "answer",
+                                     "client_id": "x4", "data": {"answers": {}}}),
+        ),
+        409,
+        "page_rewriting",
     );
     db(&svc.home)
         .execute_batch("INSERT INTO runs (id, session_id, started_ms) VALUES ('r', 'session-a', 1)")

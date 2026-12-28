@@ -91,7 +91,8 @@ pub fn status_for(e: &Error) -> StatusCode {
         | Error::RunOpen
         | Error::NotOwner
         | Error::Protected
-        | Error::AnswersPending { .. } => StatusCode::CONFLICT,
+        | Error::AnswersPending { .. }
+        | Error::PageRewriting => StatusCode::CONFLICT,
         Error::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
         Error::InvalidData { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         Error::SocketPathTooLong { .. } | Error::AlreadyRunning | Error::Io(_) | Error::Db(_) => {

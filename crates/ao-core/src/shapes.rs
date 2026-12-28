@@ -1906,6 +1906,10 @@ pub struct QuestionState {
     pub result: Option<ResultBlock>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub closed: bool,
+    /// The agent is making the next version, so this one takes no Submit
+    /// (rewriting-state-and-sent-threads D9).
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub rewriting: bool,
     pub updated: Option<String>,
 }
 
@@ -1965,6 +1969,10 @@ pub struct ReportState {
     pub status: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub closed: bool,
+    /// The agent is making the next version
+    /// (rewriting-state-and-sent-threads D9).
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub rewriting: bool,
     /// Live series by chart id. Kept by a new version.
     #[serde(default, deserialize_with = "null_as_default")]
     pub charts: BTreeMap<String, ChartState>,

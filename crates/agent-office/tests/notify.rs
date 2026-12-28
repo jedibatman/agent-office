@@ -198,6 +198,26 @@ fn notifies_again_after_page_leaves_and_reenters() {
 }
 
 #[test]
+fn notifies_when_the_rewritten_page_is_published() {
+    let rig = Rig::new(&[]);
+    rig.publish("q", "Pick a secret source");
+    rig.wait_posts_for("q", 1);
+
+    // Its agent starts a rewrite: the page leaves Waiting on You.
+    let reply = rig.svc.patch("/pages/q/state", &json!({"rewriting": true}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    // So the notifier has seen it leave before the new version.
+    rig.sentinel("s1");
+    assert_eq!(rig.posts_for("q"), 1);
+
+    // The next version enters it again.
+    rig.publish("q", "Pick a secret source");
+    rig.wait_posts_for("q", 2);
+    rig.sentinel("s2");
+    assert_eq!(rig.posts_for("q"), 2, "{:?}", rig.posts());
+}
+
+#[test]
 fn notification_title_is_cut_to_120_chars() {
     // The store allows at most 200 characters; the cut counts characters,
     // not bytes, so some take two bytes.

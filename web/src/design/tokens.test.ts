@@ -469,6 +469,25 @@ describe('design tokens', () => {
     }
   })
 
+  it('design_md_covers_rewriting', () => {
+    // rewriting-state-and-sent-threads D3, D4: the tag, and the banner over the greyed page.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    expect(text).toContain('- Pills: Waiting, Closed, Rewriting.')
+    expect(text).toContain('- **Rewriting:** outlined in `primary` with `primary` text and no fill')
+    const section = /\n### Page Being Rewritten\n([\s\S]*?)(?=\n### |$)/.exec(text)?.[1] ?? ''
+    expect(section, 'a Page Being Rewritten heading').not.toBe('')
+    for (const w of [
+      'The agent is rewriting this page.',
+      "You can't submit this version. The new one shows here when it's ready, and you can still comment or send a message.",
+      "the agent's reason under it",
+      'polite status',
+      '60% opacity',
+      'Not available while the agent rewrites this page',
+      "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.",
+    ])
+      expect(section, w).toContain(w)
+  })
+
   it('design_md_covers_comments', () => {
     // add-comment-popover D26: report comments, from the control to the bottom sheet, and their icons.
     const text = readFileSync(DESIGN_MD, 'utf8')

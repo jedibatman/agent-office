@@ -214,6 +214,9 @@ pub struct PageSummary {
     pub version: u32,
     pub revision: u64,
     pub closed: bool,
+    /// Whether the agent is making its next version
+    /// (rewriting-state-and-sent-threads D9).
+    pub rewriting: bool,
     pub created_ms: i64,
     /// The last publish or state patch.
     pub updated_ms: i64,
@@ -270,8 +273,9 @@ pub struct OwnerStatus {
 
 /// A page as a preview shows it: the page view's fields without the
 /// unattended request or a position of its own, plus `closed`,
-/// `pinned_ms`, `held` and `claimed` as the listing gives them, and its
-/// owner status. It carries no answers, tokens, folders or records folders.
+/// `rewriting`, `pinned_ms`, `held` and `claimed` as the listing gives them,
+/// and its owner status. It carries no answers, tokens, folders or records
+/// folders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PagePreview {
     pub id: PageId,
@@ -285,6 +289,7 @@ pub struct PagePreview {
     pub created_ms: i64,
     pub updated_ms: i64,
     pub closed: bool,
+    pub rewriting: bool,
     pub pinned_ms: Option<i64>,
     pub held: u32,
     pub claimed: u32,

@@ -760,6 +760,84 @@ fn skill_tells_a_question_from_feedback() {
 }
 
 #[test]
+fn skill_says_when_to_rewrite_a_page() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "would no longer be any use",
+            "rewriting the page, and around what",
+            r#"{"rewriting": true, "status": "#,
+            "Any other feedback",
+            "waits for the next round",
+            "unless it needs a rewrite (next)",
+            "publish the same id",
+            "say why in the thread",
+            "a Submit that asks for a redraft",
+            "in the same turn",
+            "until none are held",
+            "in `status` alone",
+            r#""rewriting": null"#,
+        ],
+    );
+    assert_section_says(
+        "Update Live State",
+        &[
+            "`rewriting` (`true` while you make the next version",
+            "`closed`, `rewriting`, `charts`",
+            "clears `status`, `result`, `closed` and `rewriting`",
+        ],
+    );
+}
+
+#[test]
+fn skill_covers_the_edges_of_a_rewrite() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "For a report, which takes no Submit",
+            "A Submit gets no reply: the `status` in step 2",
+            "with that as its question; don't wait for it with the page locked",
+            "Don't drop it once you have taken a Submit on that version",
+            "a bare reconnect message is the one exception",
+        ],
+    );
+    assert_section_says(
+        "Keep a Wait Running",
+        &[
+            "or is a Submit on that page",
+            "If one does, finish the rewrite",
+        ],
+    );
+}
+
+#[test]
+fn skill_leaves_no_page_locked() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "is input to the new version, not a yes",
+            "carry out nothing from it",
+            "in the new version's `summary`",
+            "Never end a turn",
+            "If you find one from an earlier turn",
+        ],
+    );
+    assert_section_says("Answer Rules", &["calls for a rewrite, lock the page"]);
+    assert_section_says(
+        "Unattended Reopen",
+        &["finish the rewrite or drop it", "before the turn ends"],
+    );
+    assert_section_says(
+        "Keep a Wait Running",
+        &[
+            r#""rewriting": null"#,
+            "from an earlier turn",
+            "a message will start it again",
+        ],
+    );
+}
+
+#[test]
 fn skill_covers_comments_around_a_submit() {
     assert_section_says(
         "Answer Rules",
@@ -802,6 +880,7 @@ fn skill_states_item_id_contract() {
 fn skill_states_approval_rules() {
     assert_skill_says(&[
         "clear yes",
+        "A Submit you take mid-rewrite is not a yes to anything",
         "once per version",
         "a second Submit",
         "not Submits",

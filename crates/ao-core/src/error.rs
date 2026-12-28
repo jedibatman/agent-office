@@ -43,6 +43,9 @@ pub enum Error {
         held: u32,
         claimed: u32,
     },
+    /// An `Answer` refused because the page's agent is making its next
+    /// version (rewriting-state-and-sent-threads D10).
+    PageRewriting,
     SocketPathTooLong {
         len: usize,
         max: usize,
@@ -71,6 +74,7 @@ impl Error {
             Error::NotOwner => "not_owner",
             Error::Protected => "protected",
             Error::AnswersPending { .. } => "answers_pending",
+            Error::PageRewriting => "page_rewriting",
             Error::SocketPathTooLong { .. } => "socket_path_too_long",
             Error::AlreadyRunning => "already_running",
             Error::Io(_) => "io",

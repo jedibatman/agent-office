@@ -470,6 +470,38 @@ fn republish_reopens_closed_question_page() {
 }
 
 #[test]
+fn republish_clears_rewriting() {
+    let home = Home::new();
+    let report = json!({"format": "markdown", "body": "# Hi"});
+    let updated = "2026-12-28T10:00:00Z";
+    for (page, t, data, state, kept) in [
+        (
+            "p",
+            PageType::Options,
+            options_data(),
+            json!({"rewriting": true, "status": "Redoing it", "updated": updated}),
+            json!({"updated": updated}),
+        ),
+        (
+            "r",
+            PageType::Report,
+            report,
+            json!({"rewriting": true}),
+            json!({}),
+        ),
+    ] {
+        home.store
+            .publish(input(page, t, data.clone(), None))
+            .unwrap();
+        home.store.patch_state(&id(page), state, None).unwrap();
+        home.store.publish(input(page, t, data, None)).unwrap();
+        let view = home.store.page(&id(page)).unwrap();
+        assert_eq!(view.state, kept, "{page}");
+        assert_eq!((view.version, view.revision), (2, 3), "{page}");
+    }
+}
+
+#[test]
 fn create_only_on_existing_page_is_exists() {
     let home = Home::new();
     let mut first = input("p", PageType::Options, options_data(), None);
@@ -1162,6 +1194,45 @@ fn rejects_check_step_with_unknown_state() {
                 None,
             )
             .unwrap();
+    }
+}
+
+#[test]
+fn rewriting_is_state_on_question_pages_and_reports_only() {
+    let home = Home::new();
+    for t in PageType::ALL {
+        let mut page = fixture_input(t.as_str());
+        page.state = None;
+        let page_id = page.id.clone();
+        home.store.publish(page).unwrap();
+        let patch = |value: Value| {
+            home.store
+                .patch_state(&page_id, json!({"rewriting": value}), None)
+        };
+        if matches!(t, PageType::Checks | PageType::Work) {
+            for value in [true, false] {
+                assert_invalid(patch(json!(value)), "rewriting");
+            }
+            assert_eq!(home.store.page(&page_id).unwrap().state, json!({}), "{t}");
+            continue;
+        }
+        for value in [true, false] {
+            patch(json!(value)).unwrap_or_else(|e| panic!("{t}: {e}"));
+            assert_eq!(
+                home.store.page(&page_id).unwrap().state,
+                json!({"rewriting": value}),
+                "{t}"
+            );
+        }
+        assert_invalid(patch(json!("yes")), "rewriting");
+        patch(Value::Null).unwrap();
+        assert_eq!(home.store.page(&page_id).unwrap().state, json!({}), "{t}");
+        // A stored null, as a seed may hold, reads as absent.
+        match shapes::parse_state(*t, &json!({"rewriting": null})).unwrap() {
+            shapes::PageState::Question(s) => assert!(!s.rewriting),
+            shapes::PageState::Report(s) => assert!(!s.rewriting),
+            other => panic!("{t}: {other:?}"),
+        }
     }
 }
 
@@ -2233,6 +2304,29 @@ fn previews_read_pages_in_order_with_missing() {
 }
 
 #[test]
+fn page_summary_and_preview_say_rewriting() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    publish_versions(&home, "q", 1);
+    // What the summary and the preview of `p`, then of `q`, say.
+    let said = || {
+        let previews = home.store.previews(&[id("p"), id("q")]).unwrap();
+        let said = previews.pages.iter();
+        said.map(|p| (summary(&home, p.id.as_str()).rewriting, p.rewriting))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said(), [(false, false), (false, false)]);
+    home.store
+        .patch_state(&id("p"), json!({"rewriting": true}), None)
+        .unwrap();
+    assert_eq!(said(), [(true, true), (false, false)]);
+    home.store
+        .patch_state(&id("p"), json!({"rewriting": false}), None)
+        .unwrap();
+    assert_eq!(said(), [(false, false), (false, false)]);
+}
+
+#[test]
 fn previews_carry_owner_counts_and_pin() {
     let home = Home::new();
     let mut p = input("p", PageType::Options, options_data(), None);
@@ -2330,6 +2424,7 @@ fn previews_carry_owner_counts_and_pin() {
             "page_type",
             "pinned_ms",
             "revision",
+            "rewriting",
             "session",
             "state",
             "title",
