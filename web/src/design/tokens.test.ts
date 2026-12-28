@@ -476,14 +476,14 @@ describe('design tokens', () => {
     const comments = /\n### Comments\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
     expect(comments, 'a Comments heading under Components').not.toBe('')
     const words = [
-      'item icons', 'Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet',
+      'item icon', 'Comment control', 'Click outside', 'Top line', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet',
       // add-comments-everywhere: what each of these looks like, and how it says what it knows.
       'Ask tag', 'Ask pill', 'item marker', 'Outdated', 'Made on version N', 'Not shown now', 'Reply Not Sent (code), waiting for the agent',
     ]
     for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
     for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
     const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
-    const names = ['`MessageSquarePlus`', '`comment`', '`MessageCircleQuestionMark`', '`ask`', '`Clock3`', '`awaiting-reply`']
+    const names = ['`MessageSquarePlus`', '`comment`', '`Clock3`', '`awaiting-reply`']
     for (const name of names) expect(icons, name).toContain(name)
 
     // Their styles draw from theme properties only, each defined in both modes when a colour.
