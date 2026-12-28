@@ -15,8 +15,8 @@
 
 ## 4. What the Agent Is Told (Review Tier T2)
 
-- [ ] 4.1 `plugin/skills/agent-office/SKILL.md`: when to rewrite and how (D14), in Update Live State, Rounds, Links and Replies, Answer Rules (where "leave it open for its Submit" gains the exception), Approval Rules (a Submit taken mid-rewrite is not a yes), and in When You Are Reopened and When a Reconnect Message Arrives (D15, D16). Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_says_when_to_rewrite_a_page`, `skill_leaves_no_page_locked`, `skill_states_approval_rules`, `skill_covers_comments_and_asks`, `skill_covers_getting_a_reconnect_message`, `skill_covers_unattended_reopen`.
-- [ ] 4.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says to finish or drop a rewrite, and that a Submit on such a page is not a yes (D15, D16). Test in `crates/agent-office/tests/runner.rs`: `run_note_says_to_finish_a_rewrite`.
+- [x] 4.1 `plugin/skills/agent-office/SKILL.md`: when to rewrite and how (D14), in Update Live State, Rounds, Links and Replies, Answer Rules (where "leave it open for its Submit" gains the exception), Approval Rules (a Submit taken mid-rewrite is not a yes), and in When You Are Reopened and When a Reconnect Message Arrives (D15, D16). Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_says_when_to_rewrite_a_page`, `skill_leaves_no_page_locked`, `skill_states_approval_rules`, `skill_covers_comments_and_asks`, `skill_covers_getting_a_reconnect_message`, `skill_covers_unattended_reopen`.
+- [x] 4.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says to finish or drop a rewrite, and that a Submit on such a page is not a yes (D15, D16). Test in `crates/agent-office/tests/runner.rs`: `run_note_says_to_finish_a_rewrite`.
 
 ## 5. Docs (Review Tier T1)
 

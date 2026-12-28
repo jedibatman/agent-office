@@ -643,6 +643,7 @@ fn skill_covers_comments_and_asks() {
         r#""part""#,
         "not stale",
         "rather than publishing",
+        "unless it needs a rewrite",
     ]);
 
     // The table has a row for each kind of item, with every part the service
@@ -760,6 +761,50 @@ fn skill_tells_a_question_from_feedback() {
 }
 
 #[test]
+fn skill_says_when_to_rewrite_a_page() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "would no longer be any use",
+            r#"{"rewriting": true, "status": "#,
+            "Any other feedback",
+            "a Submit that asks for a redraft",
+            "in the same turn",
+            "until none are held",
+            "in `status` alone",
+            r#""rewriting": null"#,
+        ],
+    );
+    assert_section_says(
+        "Update Live State",
+        &[
+            "`rewriting` (`true` while you make the next version",
+            "clears `status`, `result`, `closed` and `rewriting`",
+        ],
+    );
+}
+
+#[test]
+fn skill_leaves_no_page_locked() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &["is input to the new version, not a yes", "Never end a turn"],
+    );
+    assert_section_says(
+        "Unattended Reopen",
+        &["finish the rewrite or drop it", "before the turn ends"],
+    );
+    assert_section_says(
+        "Keep a Wait Running",
+        &[
+            r#""rewriting": null"#,
+            "from an earlier turn",
+            "a message will start it again",
+        ],
+    );
+}
+
+#[test]
 fn skill_covers_comments_around_a_submit() {
     assert_section_says(
         "Answer Rules",
@@ -802,6 +847,7 @@ fn skill_states_item_id_contract() {
 fn skill_states_approval_rules() {
     assert_skill_says(&[
         "clear yes",
+        "A Submit you take mid-rewrite is not one",
         "once per version",
         "a second Submit",
         "not Submits",

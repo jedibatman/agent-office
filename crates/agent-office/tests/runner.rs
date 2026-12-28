@@ -1021,6 +1021,19 @@ fn run_note_says_only_a_submit_is_a_yes() {
     assert_eq!(NOTE.matches("outside writes").count(), 1, "{NOTE}");
 }
 
+#[test]
+fn run_note_says_to_finish_a_rewrite() {
+    for words in [
+        "still has `rewriting` set to true",
+        "finish the rewrite and publish it",
+        "set `rewriting` to null and say why",
+        "before ending your turn",
+        "a Submit on such a page is input to the rewrite, not a yes",
+    ] {
+        assert!(NOTE.contains(words), "{words:?} is not in the note: {NOTE}");
+    }
+}
+
 // ---- The update hold ----
 
 #[test]

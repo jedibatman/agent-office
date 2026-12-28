@@ -75,7 +75,10 @@ a question; where one could be a question or feedback, answer it and ask before 
 anything. This doesn't limit the other answers, a later \
 message in that thread included. Only a Submit (kind `answer`) is a yes to anything \
 consequential, such as deleting files or data, merging, or a paid or live change; a message or \
-comment never is, and never closes a page that still waits for its Submit. Even after a Submit, \
+comment never is, and never closes a page that still waits for its Submit. If a page of yours still has \
+`rewriting` set to true, the owner can't answer it: finish the rewrite and publish it, or set \
+`rewriting` to null and say why, before ending your turn; a Submit on such a page is input to \
+the rewrite, not a yes. Even after a Submit, \
 leave outside writes (pushes, pull requests and merging them, work-item or chat writes, paid, \
 cloud or live changes) for the owner and say on the page that they are waiting. Don't start `agent-office wait` or delete pages in this turn.";
 
@@ -532,7 +535,8 @@ impl RunnerHandle {
 /// Whether an event can make a new candidate. A publish can, by asking
 /// again for unattended reopen on a page whose answers were made on a
 /// requested version and withdrawn by a publish without the request. So can
-/// closing a page: its plain comments stop riding along.
+/// closing a page, or starting to rewrite it: its plain comments stop riding
+/// along (rewriting-state-and-sent-threads D13).
 fn wakes(event: &Event) -> bool {
     matches!(
         event,
