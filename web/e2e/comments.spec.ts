@@ -229,6 +229,9 @@ test('comment_highlights_show_their_states', async ({ page }) => {
     await route.continue()
   })
   await commentFromSelection(page, 'pending phrase', 'Never sent.')
+  // Its thread opens; closed, it covers none of the rest.
+  await expect(pinnedCard(page)).toContainText('Never sent.')
+  await page.keyboard.press('Escape')
 
   // The agent answers the late one while its thread is out of view.
   await page.evaluate(() => window.scrollTo(0, 0))
@@ -1082,6 +1085,9 @@ test('keyboard_comment_leaves_the_caret_at_the_quote_end', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(form).toHaveCount(0)
   await expect.poll(() => highlighted(page)).toEqual([quote])
+  // Its thread is pinned, and takes no focus (rewriting-state-and-sent-threads D7).
+  await expect(pinnedCard(page)).toContainText('Sent from the keyboard.')
+  expect(await pinnedCard(page).evaluate((el) => el.contains(document.activeElement))).toBe(false)
   // Sent: a caret at the quote's end, so caret browsing goes on from there; no control.
   const caret = await page.evaluate(() => {
     const root = document.querySelector('.report-host')?.shadowRoot
@@ -2701,7 +2707,11 @@ test('narrow_tap_opens_the_thread_sheet', async ({ browser }) => {
   await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
   await page.keyboard.type('From the sheet.')
   await page.keyboard.press('Enter')
-  await expect(sheet(page)).toHaveCount(0)
+  // Its thread takes the box's place in the sheet (rewriting-state-and-sent-threads D7).
+  await expect(form).toHaveCount(0)
+  await expect(pinnedCard(page)).toHaveClass(/comment-sheet/)
+  await expect(pinnedCard(page)).toContainText('From the sheet.')
+  await atTheBottom(page)
   await expect(indexRow(page, 'From the sheet.')).toHaveCount(1)
   expect(await problems()).toEqual([])
   await close()
@@ -3170,4 +3180,257 @@ test('blank_box_gives_way_to_a_highlight', async ({ browser }) => {
     expect(await problems()).toEqual([])
     await close()
   }
+})
+
+// The thread that stays open after Send (rewriting-state-and-sent-threads D1, D2, D6, D7).
+
+const scrolled = (page: Page) => page.evaluate(() => window.scrollY)
+/** Whether focus is in `loc`. */
+const holdsFocus = (loc: Locator) => loc.evaluate((el) => el.contains(document.activeElement))
+
+/** Selects `quote`, opens its compose box with the mouse and types `text`, unsent. */
+async function writeOn(page: Page, quote: string, text: string): Promise<Locator> {
+  await selectInReport(page, quote)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.type(text)
+  return form
+}
+
+/** Clicks the button `name` in `surface` with the mouse where it is, `count` times: a locator's own click scrolls the page first. */
+async function pressIn(page: Page, surface: Locator, name: string, count = 1): Promise<void> {
+  await rectOf(surface)
+  const at = await rectOf(surface.getByRole('button', { name, exact: true }))
+  await page.mouse.click((at.left + at.right) / 2, (at.top + at.bottom) / 2, { clickCount: count })
+}
+
+/** Answers every comment posted to page `id` with a refusal. */
+const refuseAnswers = (page: Page, id: string) =>
+  page.route(`**/api/pages/${id}/answers`, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' })
+      : route.continue(),
+  )
+
+test('sending_a_comment_shows_its_thread', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.\n\n${FILLER}`)
+  // Held on its way, so the thread is seen before the comment is stored.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/pages/pick/answers', async (route) => {
+    await gate
+    await route.continue()
+  })
+  const form = await writeOn(page, SENTENCE, 'Why only there?')
+  const scroll = await scrolled(page)
+  await pressIn(page, form, 'Send')
+  await expect(form).toHaveCount(0)
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Why only there?')
+  await expect(card.locator('.thread-card-state')).toHaveText('Not Delivered')
+  // Docked level with its words, which it leaves uncovered, and it takes no focus.
+  const quote = (await highlighted(page, 'ao-comment-pinned'))[0] ?? ''
+  expect(quote).toContain('10% head sampling')
+  const at = await rectOf(card)
+  for (const r of await rangeRects(page, quote)) expect(intersects(r, at), JSON.stringify({ r, at })).toBe(false)
+  expect(await holdsFocus(card)).toBe(false)
+  await card.evaluate((el) => el.setAttribute('data-kept', 'yes'))
+  // Stored, taken and replied to, it is the same card in the same place.
+  release()
+  await expect(indexRow(page, 'Why only there?')).not.toHaveAttribute('data-comment-thread', /^out:/)
+  const [sent] = await take()
+  if (!sent) throw new Error('nothing taken')
+  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
+  await reply(svc, 'pick', sent.id, 'It is a trial.')
+  await expect(card.locator('[data-reply-id]')).toContainText('It is a trial.')
+  await expect(card).toHaveAttribute('data-kept', 'yes')
+  expect((await rectOf(card)).top).toBe(at.top)
+  // A new version leaves it open too.
+  await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body: `A new line.\n\n${SENTENCE}\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('A new line.')
+  await frames(page)
+  await expect(card).toHaveAttribute('data-kept', 'yes')
+  expect(await holdsFocus(card)).toBe(false)
+  expect(await scrolled(page)).toBe(scroll)
+  await page.mouse.click(12, 500)
+  await expect(card).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('sent_thread_opens_where_the_box_was_when_its_words_go', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await openReport(page, `First note. ${SENTENCE} Last note.\n\n${FILLER}`)
+  const form = await writeOn(page, SENTENCE, 'Still wanted.')
+  await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body: `Entirely new text.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Entirely new text.')
+  await frames(page)
+  const box = await rectOf(form)
+  const scroll = await scrolled(page)
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Still wanted.')
+  const at = await rectOf(card)
+  expect(Math.abs(at.top - box.top)).toBeLessThanOrEqual(1)
+  expect(at.left).toBeLessThanOrEqual(box.left + 1)
+  expect(at.right).toBeGreaterThan(box.left)
+  expect(at.right).toBeLessThanOrEqual(1280)
+  await expect(page.locator('.comment-index')).not.toBeInViewport()
+  expect(await scrolled(page)).toBe(scroll)
+  // Smaller, then as it was: in the window each time, and not at its index row.
+  for (const [width, height] of [[1000, 320], [1280, 900]] as const) {
+    await page.setViewportSize({ width, height })
+    await frames(page)
+    const now = await rectOf(card)
+    expect(now.top, `top at ${width}`).toBeGreaterThanOrEqual(0)
+    expect(now.bottom, `bottom at ${width}`).toBeLessThanOrEqual(height)
+    expect(now.right, `right at ${width}`).toBeLessThanOrEqual(width)
+  }
+  expect(Math.abs((await rectOf(card)).top - box.top)).toBeLessThanOrEqual(1)
+  expect(await problems()).toEqual([])
+})
+
+test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  // The first phrase is left of where a card docks; the others are under it.
+  const before = 'These words run on so that what comes after them is well along the line, where a card docks:'
+  await openReport(
+    page,
+    [`${FILLER}`, 'The left phrase starts its line.', FILLER, `${before} the low phrase.`, FILLER, `${before} the middle phrase.`, FILLER].join('\n\n'),
+  )
+  const answer = Array.from({ length: 6 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
+  for (const [quote, bottom] of [
+    ['left phrase', 716],
+    ['low phrase', 716],
+    ['middle phrase', 370],
+  ] as const) {
+    /** Scrolls the words so that they end `bottom` px down the window. */
+    const settle = async () => {
+      const r = await textRect(page, quote)
+      await page.evaluate((dy) => window.scrollBy(0, dy), r.bottom - bottom)
+      await frames(page)
+    }
+    await page.evaluate((y) => window.scrollBy(0, y), (await textRect(page, quote)).top - 300)
+    const form = await writeOn(page, quote, `About the ${quote}.`)
+    await settle()
+    const scroll = await scrolled(page)
+    await page.keyboard.press('Enter')
+    await expect(form).toHaveCount(0)
+    const card = pinnedCard(page)
+    await expect(card).toContainText(`About the ${quote}.`)
+    const check = async (what: string) => {
+      const at = await rectOf(card)
+      expect(at.top, `${quote}, ${what}: top`).toBeGreaterThanOrEqual(0)
+      expect(at.bottom, `${quote}, ${what}: bottom`).toBeLessThanOrEqual(720)
+      for (const r of await rangeRects(page, quote)) expect(intersects(r, at), `${quote}, ${what}: ${JSON.stringify({ r, at })}`).toBe(false)
+      expect(await scrolled(page), `${quote}, ${what}: scroll`).toBe(scroll)
+      return at
+    }
+    const short = await check('sent')
+    const [sent] = await take()
+    if (!sent) throw new Error('nothing taken')
+    await reply(svc, 'pick', sent.id, answer)
+    await expect(card.locator('[data-reply-id]')).toContainText('Line 6')
+    const grown = await check('replied to')
+    // Held by its bottom edge.
+    expect(grown.height, quote).toBeGreaterThan(short.height)
+    expect(Math.abs(grown.bottom - short.bottom), quote).toBeLessThanOrEqual(1)
+    await expect(card.locator('[data-reply-id]'), quote).toBeInViewport({ ratio: 0.99 })
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('refused_comment_keeps_its_thread_open', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.\n\n${FILLER}`)
+  await refuseAnswers(page, 'pick')
+  for (const [width, height] of [[1280, 720], [375, 812]] as const) {
+    await page.setViewportSize({ width, height })
+    await frames(page)
+    const form = await writeOn(page, 'First note.', `Refused at ${width}.`)
+    const scroll = await scrolled(page)
+    await pressIn(page, form, 'Send')
+    const card = pinnedCard(page)
+    await expect(card).toContainText(`Refused at ${width}.`)
+    await expect(card.locator('.thread-card-state')).toHaveText('Not Sent (version_gone)')
+    await frames(page)
+    await expect(card).toBeVisible()
+    await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
+    await pressIn(page, card, 'Dismiss')
+    await expect(card).toHaveCount(0)
+    await expect(indexRow(page, `Refused at ${width}.`)).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused()
+    expect(await scrolled(page), `scroll at ${width}`).toBe(scroll)
+  }
+  expect((await problems()).filter((p) => !p.includes('409'))).toEqual([])
+})
+
+test('narrow_send_shows_the_thread_in_the_sheet', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note here. ${SENTENCE}\n\n${FILLER}`)
+  for (const [width, height, quote] of [[800, 900, 'First note'], [375, 812, 'head sampling']] as const) {
+    await page.setViewportSize({ width, height })
+    await frames(page)
+    // From the keyboard, so that focus has the text to go back to.
+    await selectInReport(page, quote)
+    const words = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+    const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+    await expect(verb).toBeVisible()
+    await verb.press('Enter')
+    await expect(composeBox(page).getByRole('textbox', { name: 'Comment' })).toBeFocused()
+    await page.keyboard.type(`Sent at ${width}.`)
+    // Under 40 rem the thread takes the box's place in the sheet it is in.
+    if (width === 375) await sheet(page).evaluate((el) => el.setAttribute('data-kept', 'yes'))
+    const scroll = await scrolled(page)
+    await page.keyboard.press('Enter')
+    const card = pinnedCard(page)
+    await expect(card).toHaveClass(/comment-sheet/)
+    await expect(card).toContainText(`Sent at ${width}.`)
+    await expect(composeBox(page)).toHaveCount(0)
+    await expect(sheet(page)).toHaveCount(1)
+    if (width === 375) await expect(card).toHaveAttribute('data-kept', 'yes')
+    await atTheBottom(page)
+    await frames(page)
+    expect(await holdsFocus(card), `focus at ${width}`).toBe(true)
+    // The text keeps a caret where the quote ends, and offers nothing.
+    expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('')
+    await expect(commentControl(page)).toHaveCount(0)
+    expect(await scrolled(page), `scroll at ${width}`).toBe(scroll)
+    await card.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(marker(page, words)).toBeFocused()
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('second_comment_replaces_the_sent_thread', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `The first phrase is here.\n\nThe second phrase is there.\n\n${FILLER}`)
+  await pressIn(page, await writeOn(page, 'first phrase', 'One.'), 'Send')
+  const card = pinnedCard(page)
+  await expect(card).toHaveAccessibleName(/first phrase/)
+  await pressIn(page, card, 'Reply')
+  await page.keyboard.type('Half a reply')
+  // Dragging over other words closes nothing.
+  const form = await writeOn(page, 'second phrase', 'Two.')
+  await expect(card).toHaveAccessibleName(/first phrase/)
+  // Sent by a double-click, whose second click lands on what the box was over.
+  await pressIn(page, form, 'Send', 2)
+  await expect(form).toHaveCount(0)
+  await expect(card).toHaveCount(1)
+  await expect(card).toHaveAccessibleName(/second phrase/)
+  await expect(card).toContainText('Two.')
+  await frames(page)
+  await expect(card).toHaveAccessibleName(/second phrase/)
+  // The reply half written in the first is there when it is next opened.
+  await marker(page, (await highlighted(page))[0] ?? '').click()
+  await expect(card).toHaveAccessibleName(/first phrase/)
+  await expect(card.getByRole('textbox', { name: 'Reply' })).toHaveValue('Half a reply')
+  expect(await problems()).toEqual([])
 })

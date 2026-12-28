@@ -1282,6 +1282,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       @seen="onSeen"
       @asked="onAsked"
       @box="onBox"
+      @dismissed="messageBox?.focus()"
     />
     <div v-if="data" class="submit-row">
       <button

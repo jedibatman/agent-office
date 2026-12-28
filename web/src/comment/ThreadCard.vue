@@ -26,7 +26,10 @@ import type { Box } from './layer'
 // one thread, is a labelled non-modal dialog, and docks at the report
 // column's right edge, level with the highlight's first line, or below the
 // highlight if it would cover it (or level with `dockTo`, a thread with no
-// highlight). It is placed when it opens and when its boxes are measured
+// highlight). One that Send opened (`sentFrom`) stays whole inside the window
+// as its reply comes: too low down, it is held by its bottom edge, and with
+// no highlight it opens where the compose box was
+// (rewriting-state-and-sent-threads D6). It is placed when it opens and when its boxes are measured
 // again (a resize), never because of anything the agent does: a reply grows
 // it away from its highlight (down, or up for a card above it) and moves
 // nothing else.
@@ -57,6 +60,8 @@ const props = defineProps<{
   anchorBoxes: readonly Box[]
   /** Docked level with this instead, when the thread has no highlight (D25). */
   dockTo?: HTMLElement
+  /** Send opened it: where its compose box hung from, in page coordinates. */
+  sentFrom?: { x: number; y: number }
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
@@ -83,6 +88,10 @@ const emit = defineEmits<{
 const GAP = 4
 const MARGIN = 8
 const INSET = 12
+/** The greatest height of a card, as a share of the window's (`.thread-card`'s `max-height`). */
+const TALLEST = 0.6
+/** Room for the quote's line and a line or two under it: a sent card isn't squeezed into less beside its words. */
+const LEAST = 96
 
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
@@ -146,13 +155,35 @@ function position(): void {
   const bottom = boxes.length > 0 ? Math.max(...boxes.map((b) => b.top + b.height)) : undefined
   const firstLine = boxes.find((b) => b.top === top)
   const lastLine = [...boxes].reverse().find((b) => b.top + b.height === bottom)
+  // A card held by its bottom edge grows upward. The top layer's containing block is the initial
+  // one, the window's size at the top of the page.
+  const heldAt = (edge: number) => ({ top: 'auto', bottom: `${document.documentElement.clientHeight - edge}px` })
 
   if (props.pinned) {
-    const left = clampLeft(props.column.right - INSET - width)
+    const from = boxes.length === 0 ? props.sentFrom : undefined
+    const left = clampLeft(from ? from.x : props.column.right - INSET - width)
+    /** Whether a card there from `start` to `end` lies over the highlight. */
+    const covers = (start: number, end: number) =>
+      boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
-    const covers = boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < at + height && b.top + b.height > at)
-    if (covers && bottom !== undefined) at = bottom + GAP
-    place.value = { left: `${left}px`, top: `${at}px` }
+    if (from) at = Math.max(from.y + GAP, sy + MARGIN)
+    if (bottom !== undefined && covers(at, at + height)) at = bottom + GAP
+    const tallest = vh * TALLEST
+    if (!props.sentFrom || sy + vh - at >= tallest) {
+      place.value = { left: `${left}px`, top: `${at}px` }
+      return
+    }
+    // Too low for its reply (rewriting-state-and-sent-threads D6): against the window's foot, or,
+    // where it could come to cover its words, on the side of them with more room, no taller than that.
+    const foot = sy + vh - MARGIN
+    const above = (top ?? 0) - GAP - (sy + MARGIN)
+    const below = foot - ((bottom ?? 0) + GAP)
+    if (top === undefined || bottom === undefined || !covers(foot - tallest, foot) || Math.max(above, below) < LEAST) {
+      place.value = { left: `${left}px`, ...heldAt(foot) }
+      return
+    }
+    const side = above >= below ? heldAt(top - GAP) : { top: `${bottom + GAP}px` }
+    place.value = { left: `${left}px`, ...side, maxHeight: `${Math.min(tallest, Math.max(above, below))}px` }
     return
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
@@ -163,10 +194,8 @@ function position(): void {
     return
   }
   // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
-  // from the highlight. The top layer's containing block is the initial one, the window's size
-  // at the top of the page.
-  const icb = document.documentElement.clientHeight
-  place.value = { left: `${clampLeft(firstLine.left)}px`, top: 'auto', bottom: `${icb - (top - GAP)}px` }
+  // from the highlight.
+  place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP) }
 }
 
 onMounted(() => {

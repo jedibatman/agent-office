@@ -772,6 +772,12 @@ test('comment_on_a_whole_item', async ({ page }) => {
     { kind: 'comment', data: { text: 'Why not both?' }, anchor: { item: DISK, quote: 'On Disk' } },
   ])
 
+  // Its thread, docked over the icon, closed: focus stays on the icon.
+  await expect(pinnedCard(page)).toContainText('Why not both?')
+  await page.keyboard.press('Escape')
+  await expect(pinnedCard(page)).toHaveCount(0)
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+
   // Cancel and Escape give focus back to the icon too.
   for (const close of ['Cancel', 'Escape']) {
     await icon(page, 'Comment on On Disk').click()
@@ -1048,6 +1054,30 @@ test('click_outside_leaves_what_it_opens', async ({ page }) => {
   await expect(card).toHaveAccessibleName('Thread: restart')
 })
 
+test('double_click_on_send_keeps_the_new_thread', async ({ page }) => {
+  await twoThreads(page, 'double')
+  // Narrow enough that Send lies over the page's column.
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await frames(page)
+  const card = pinnedCard(page)
+  // A click on a highlight, which a double-click there would take back.
+  await clickWords(page, option(page, 'In Memory').locator('.md p'), 'restart')
+  await expect(card).toHaveAccessibleName('Thread: restart')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Sent twice?')
+  await box.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  const at = await box.getByRole('button', { name: 'Send', exact: true }).boundingBox()
+  if (!at) throw new Error('not drawn')
+  // The second click lands on what the box was over.
+  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2)
+  await expect(box).toHaveCount(0)
+  await frames(page)
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(rows(page)).toHaveCount(3)
+})
+
 test('long_answer_under_a_whole_quote_counts_as_read', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 600 })
   const words = wordy('quoted', 55)
@@ -1189,10 +1219,39 @@ test('whole_item_comment_works_from_keyboard', async ({ page }) => {
   await expect(page.getByRole('form', { name: 'Comment on First A', exact: true }).getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Looks right.')
   await page.keyboard.press('Enter')
+  // Its thread opens, and leaves focus on the icon (rewriting-state-and-sent-threads D7).
+  await expect(pinnedCard(page)).toContainText('Looks right.')
   await expect(icon(page, 'Comment on First A')).toBeFocused()
   await expect.poll(async () => (await take()).map((a) => a.anchor)).toEqual([
     { item: { kind: 'option', of: 'first', id: 'a' }, quote: 'First A' },
   ])
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('first_whole_item_comment_shows_its_thread', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await publish(svc, 'first', 'options', 'First', CACHE)
+  await pair(page, svc, '/pages/first')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  // The page has no comment, so nothing has been drawn for them yet.
+  await expect(page.locator('.comment-layer')).toHaveCount(0)
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await expect(page.getByRole('form', { name: 'Comment on On Disk', exact: true }).getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Why this one?')
+  const scroll = await page.evaluate(() => scrollY)
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(card).toContainText('Why this one?')
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+  // Hung from the option's new marker, not from where the box was.
+  await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  const [at, mark, of] = [await card.boundingBox(), await itemMarker(page, 'On Disk').boundingBox(), await option(page, 'On Disk').boundingBox()]
+  if (!at || !mark || !of) throw new Error('not drawn')
+  expect(at.y).toBeGreaterThanOrEqual(mark.y - 1)
+  expect(at.y).toBeLessThanOrEqual(mark.y + mark.height + 5)
+  expect(at.y).toBeLessThan(of.y + of.height)
+  expect(await page.evaluate(() => scrollY)).toBe(scroll)
   await expect(page.locator('.option input:checked')).toHaveCount(0)
 })
 
