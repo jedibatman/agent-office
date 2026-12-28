@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A Sent Comment Shows Its Thread
-Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was and keep that place on resize. Docked, it SHALL open inside the window if it fits, and take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss.
+Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was and keep that place on resize. Docked, it SHALL take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss.
 
 #### Scenario: The reply arrives in it (`sending_a_comment_shows_its_thread`)
 - **WHEN** you select a sentence, send a comment on it with the mouse, and the agent takes it and replies
@@ -19,10 +19,6 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **WHEN** a comment you send is refused, in windows 1280 and 375 px wide, and you press Dismiss
 - **THEN** its card stays open and says Not Sent until then, and afterwards it is gone, focus is on the message box and nothing scrolled
 
-#### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
-- **WHEN** you comment on words at the bottom edge of a 1280 px wide window
-- **THEN** the whole card is inside the window and covers none of the words
-
 #### Scenario: In the sheet (`narrow_send_shows_the_thread_in_the_sheet`)
 - **WHEN** you send a comment in windows 800 and 375 px wide
 - **THEN** its thread is in the bottom sheet with focus in it, and closing it puts focus on the comment's marker
@@ -30,6 +26,13 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 #### Scenario: Another straight after (`second_comment_replaces_the_sent_thread`)
 - **WHEN** with a sent thread open you drag over other words, press Comment and send
 - **THEN** the second thread is open in place of the first
+
+### Requirement: A Sent Thread Fits the Window
+A docked card opened by Send with less than 60% of the window's height between its top, as "Pinned Thread Card" places it, and the window's bottom SHALL instead be held by its bottom edge: raised to be wholly inside the window, or above its highlight if it would cover it. Its reply SHALL grow it upward.
+
+#### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
+- **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines
+- **THEN** before and after the reply the whole card, the reply included, is inside the window and covers none of the words, and nothing scrolled
 
 ### Requirement: A Page Being Rewritten Is Locked
 While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.
@@ -55,7 +58,7 @@ While a page's state has `rewriting: true` and not `closed`, the page SHALL show
 - **THEN** there are no serious or critical violations
 
 ### Requirement: Unsent Work Survives a Rewrite
-Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version is shown, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
+Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version is shown or you submit again, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
 
 #### Scenario: Carried over (`unsent_work_survives_a_rewrite`)
 - **WHEN** you pick an option and edit a draft, the agent sets `rewriting: true`, you reload, and it publishes a version keeping those items
@@ -68,6 +71,10 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 #### Scenario: Caught in flight (`submit_caught_by_a_rewrite_keeps_your_picks`)
 - **WHEN** you press Submit and the page starts being rewritten before the service gets it
 - **THEN** nothing is stored, the page says so in words, and on the next version your picks are there and those words are gone
+
+#### Scenario: Refused late (`refusal_after_the_new_version_says_nothing`)
+- **WHEN** the new version is shown before the refusal of a Submit for the old one arrives
+- **THEN** no words about the refusal show on it, and your picks are there
 
 ## MODIFIED Requirements
 
@@ -118,6 +125,28 @@ For a reply in a comment thread (an Ask's: see "Ask Pill"), "in view" in "Reply 
 #### Scenario: A long thread (`show_scrolls_to_the_reply_in_a_long_thread`)
 - **WHEN** a reply waits at the end of a comment thread longer than its card and you press Show
 - **THEN** the reply is in sight in the card and the pill is gone
+
+### Requirement: Closing a Pinned Card
+A pinned card SHALL stay until its close button, its highlight or its marker's Enter is pressed again, Escape closes it, you click outside it ("A Click Outside Closes a Thread"), or another thread is pinned. Closing it from the keyboard SHALL return focus to the marker, or to the comment's index row when a new version has left its quote unfound and the marker is gone. It SHALL NOT close or move when the agent replies or publishes, except that a card held by its bottom edge grows upward.
+
+#### Scenario: Pin from the keyboard (`marker_enter_pins_and_returns_focus`)
+- **WHEN** you Tab to a highlight's marker, press Enter, then press Escape
+- **THEN** the card is pinned with focus inside it, then closed with focus back on the marker
+
+#### Scenario: A pinned card stays put (`pinned_card_stays_through_a_reply`)
+- **WHEN** a thread card is pinned and the agent replies in it
+- **THEN** the reply shows in the card, the card's top is where it was, and focus and scroll are unchanged
+
+#### Scenario: Its quote gone (`closing_a_card_whose_quote_went_returns_to_its_row`)
+- **WHEN** a card is pinned from its marker, the agent publishes a version without its quote, and you press Escape in the card
+- **THEN** the card stayed open through the new version, and on Escape it closes with focus on the comment's index row
+
+### Requirement: Unsent Submissions Are Retried
+A submit, message or comment that fails with a network error or a 5xx SHALL stay in an in-memory outbox and be retried with the same client id, after 1 s doubling to 30 s and at once when the event stream reconnects, until the service answers with a success or a 4xx. The UI SHALL show "Not sent yet" on a submit or message meanwhile, and Not Delivered on a comment. A 4xx SHALL end the retries and show the error code, or words in its place for `stale_version` and `page_rewriting`.
+
+#### Scenario: Retry after an outage (`outbox_retries_with_same_client_id`)
+- **WHEN** you submit while the service is stopped, and the service is started again
+- **THEN** Submit stays disabled while the answer waits, and the answer is stored once, with the client id it was first sent with
 
 ### Requirement: What Ends the Read-Only State
 The read-only state SHALL end when the state gains a `result` or `closed: true`, when a newer version is shown, when the answer is set aside, when another tab submits different work, or when you press Change Answer. A second answer on a version whose state already has a `result` is not locked. On an open page you have answered, Change Answer SHALL stay in the page, marked unavailable with its reason, whenever the form isn't locked or the page is being rewritten, so no agent drops its focus.

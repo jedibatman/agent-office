@@ -10,13 +10,13 @@
 
 ## 3. The State in the Browser (Review Tier T2)
 
-- [ ] 3.1 `web/src/types.ts`, `web/src/pages/defaults.ts`, `shapes.ts`, `PageHeader.vue`, `web/src/views/PageView.vue`, `app.css`: the banner, the lock and the kept work (D3, D11, D12). Tests in `web/e2e/answer.spec.ts`: `page_being_rewritten_locks_and_says_why`, `unsent_work_survives_a_rewrite`, `dropped_rewrite_gives_the_form_back`, `rewrite_after_a_submit_holds_change_answer`, `submit_caught_by_a_rewrite_keeps_your_picks`, `closed_wins_over_rewriting`; in `web/e2e/report.spec.ts`: `report_being_rewritten_says_so`.
+- [ ] 3.1 `web/src/types.ts`, `web/src/pages/defaults.ts`, `shapes.ts`, `PageHeader.vue`, `web/src/views/PageView.vue`, `app.css`: the banner, the lock and the kept work (D3, D11, D12). Tests in `web/e2e/answer.spec.ts`: `page_being_rewritten_locks_and_says_why`, `unsent_work_survives_a_rewrite`, `dropped_rewrite_gives_the_form_back`, `rewrite_after_a_submit_holds_change_answer`, `submit_caught_by_a_rewrite_keeps_your_picks`, `refusal_after_the_new_version_says_nothing`, `closed_wins_over_rewriting`; in `web/e2e/report.spec.ts`: `report_being_rewritten_says_so`.
 - [ ] 3.2 `web/src/list/PageRow.vue`, `PageTile.vue`, `web/src/find/Finder.vue`, `web/src/preview/CardDetails.vue`: the tag (D4). Tests: `rewriting_page_is_tagged_and_not_waiting` in `web/e2e/list.spec.ts`; axe in `web/e2e/a11y.spec.ts`: `a11y_rewriting_light_and_dark`.
 
 ## 4. What the Agent Is Told (Review Tier T2)
 
-- [ ] 4.1 `plugin/skills/agent-office/SKILL.md`: when to rewrite and how (D14), in Update Live State, Rounds, Links and Replies, and Answer Rules (where "leave it open for its Submit" gains the exception), and in When You Are Reopened and When a Reconnect Message Arrives (D15, D16). Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_says_when_to_rewrite_a_page`, `skill_leaves_no_page_locked`, `skill_covers_comments_and_asks`, `skill_covers_getting_a_reconnect_message`, `skill_covers_unattended_reopen`.
-- [ ] 4.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says to finish or drop a rewrite (D16). Test in `crates/agent-office/tests/runner.rs`: `run_note_says_to_finish_a_rewrite`.
+- [ ] 4.1 `plugin/skills/agent-office/SKILL.md`: when to rewrite and how (D14), in Update Live State, Rounds, Links and Replies, Answer Rules and Approval Rules (where "leave it open for its Submit" gains the exception), and in When You Are Reopened and When a Reconnect Message Arrives (D15, D16). Tests in `crates/agent-office/tests/plugin_files.rs`: `skill_says_when_to_rewrite_a_page`, `skill_leaves_no_page_locked`, `skill_states_approval_rules`, `skill_covers_comments_and_asks`, `skill_covers_getting_a_reconnect_message`, `skill_covers_unattended_reopen`.
+- [ ] 4.2 `NOTE` in `crates/agent-office/src/service/runner.rs` says to finish or drop a rewrite, and that a Submit on such a page is not a yes (D15, D16). Test in `crates/agent-office/tests/runner.rs`: `run_note_says_to_finish_a_rewrite`.
 
 ## 5. Docs (Review Tier T1)
 
