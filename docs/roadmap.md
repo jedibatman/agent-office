@@ -12,6 +12,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 | Report an issue from Agent Office | Not yet proposed | Planned (owner, 12/23/2026): "functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature'", landing in the GitHub issue forms | GitHub issue parity (done) |
 | Resolve a comment (part 3) | `add-comment-resolve`, not yet proposed | Planned (owner, 12/23/2026): the owner or the agent closes a thread; one more column on `answers`, so a migration | Comments everywhere (done) |
 | Comments on code and diff lines (part 4) | `add-line-comments`, not yet proposed | Planned (owner, 12/23/2026): a "+" beside each line, moving by line from the keyboard, and selecting in Split's columns | Resolve a comment |
+| Draggable comment threads | Not yet proposed | Planned (owner, 12/28/2026): move an open thread card by its top line; today it opens docked and stays there | Simpler comment threads (`simplify-comment-threads`) |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
