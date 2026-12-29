@@ -49,6 +49,14 @@ While a page's state has `rewriting: true` and not `closed`, the page SHALL show
 - **WHEN** you submit Request Changes, focus Change Answer, and the agent sets `rewriting: true`
 - **THEN** Change Answer keeps focus, says it is not available, and does nothing when pressed
 
+#### Scenario: An open draft box (`lock_leaves_an_open_draft_box_in_place`)
+- **WHEN** you are typing in a draft's box as the agent sets `rewriting: true`, and it then sets `null`, or publishes a new version
+- **THEN** the box stays open with your text, disabled while the page is locked, nothing below it moves, focus goes to no button, further keys do nothing, and afterwards you can type in it again
+
+#### Scenario: Lines about submitting (`lock_hides_lines_about_submitting`)
+- **WHEN** a version picked from your earlier answer, or one that asks you to review its changes and submit again, starts being rewritten, and the agent then drops the rewrite
+- **THEN** the line asking you to check or review before you submit is hidden while the page is locked, and is back afterwards
+
 #### Scenario: A report (`report_being_rewritten_says_so`)
 - **WHEN** the agent sets `rewriting: true` on a report
 - **THEN** the tag and the banner show, without the words about submitting
@@ -62,7 +70,7 @@ While a page's state has `rewriting: true` and not `closed`, the page SHALL show
 - **THEN** there are no serious or critical violations
 
 ### Requirement: Unsent Work Survives a Rewrite
-Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version is shown or you submit again, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
+Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules, or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version, another Submit or a close, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
 
 #### Scenario: Carried over (`unsent_work_survives_a_rewrite`)
 - **WHEN** you pick an option and edit a draft, the agent sets `rewriting: true`, you reload, and it publishes a version keeping those items
@@ -75,6 +83,10 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 #### Scenario: Caught in flight (`submit_caught_by_a_rewrite_keeps_your_picks`)
 - **WHEN** you press Submit and the page starts being rewritten before the service gets it
 - **THEN** nothing is stored, the page says so in words, and on the next version your picks are there and those words are gone
+
+#### Scenario: No longer true (`caught_submit_words_go_once_untrue`)
+- **WHEN** a Submit is refused that way, and the agent then closes the page, or drops the rewrite and you submit from another tab
+- **THEN** the words about your choices being kept are gone, and don't come back when the form opens again
 
 #### Scenario: Refused late (`refusal_after_the_new_version_asks_for_a_review`)
 - **WHEN** the new version is shown before the refusal of a Submit for the old one arrives

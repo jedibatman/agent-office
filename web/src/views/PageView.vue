@@ -232,6 +232,13 @@ const problem = ref('')
 const caughtOn = ref<string>()
 /** That version is still the one shown: a new one takes the words with it. */
 const caught = computed(() => !!page.value && caughtOn.value === versionKey(page.value, page.value.version))
+// Closed, or answered from another tab, the page no longer holds the choices it speaks of.
+watch(
+  () => caughtOn.value !== undefined && (closed.value || locked.value),
+  (untrue) => {
+    if (untrue) caughtOn.value = undefined
+  },
+)
 /**
  * On a blocks page, the input the last Submit found a problem with first,
  * and a count of such Submits: the body shows what each input still needs
@@ -240,6 +247,9 @@ const caught = computed(() => !!page.value && caughtOn.value === versionKey(page
 const blockProblem = ref<{ input: string; seq: number }>()
 /** What happened to the last answer you sent. */
 const banner = ref('')
+const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+/** The banner on screen: nothing asks for a Submit while the page is being rewritten. */
+const bannerShown = computed(() => (rewriting.value && banner.value === REVIEW_AGAIN ? '' : banner.value))
 /** The Delete confirm step. */
 const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
 /** The page went while the Delete confirm step was open: it says so. */
@@ -628,6 +638,7 @@ function onStorage(e: StorageEvent): void {
     othersSending.value = sending
     editedDuringNote = false
     problem.value = ''
+    caughtOn.value = undefined
     return
   }
   if (!kept && editedDuringNote && hasChoices(staged.value) && !unchangedOn(p, d, staged.value)) {
@@ -780,7 +791,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
       const now = page.value
       if (disposed || pageId !== id.value || (pageCreated !== undefined && now?.created_ms !== pageCreated)) return
       if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
-      else banner.value = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+      else banner.value = REVIEW_AGAIN
     } else {
       problem.value = `Your answer wasn't saved (${reply.code}).`
     }
@@ -1259,13 +1270,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <RunBanner v-if="openRun" :key="openRun.id" :run="openRun" @ask="askStop" />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
-    <p v-if="banner" class="banner" role="status">{{ banner }}</p>
+    <p v-if="bannerShown" class="banner" role="status">{{ bannerShown }}</p>
     <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>
-    <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
+    <p v-if="prefilledFrom !== undefined && !rewriting" class="banner prefill-line">
       Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
     </p>
-    <!-- Always there, so a screen reader hears the banner when it comes in. -->
-    <div role="status">
+    <!-- Always there, so a screen reader hears the banner when it comes in; a new reason is read alone. -->
+    <div role="status" aria-atomic="false">
       <p v-if="rewriting" id="rewriting-banner" class="banner rewriting-banner">
         <strong>The agent is rewriting this page.</strong>
         <template v-if="data"> You can't submit this version.</template>
@@ -1284,7 +1295,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :closed="closed || rewriting || answerPending || locked || restoring !== undefined"
         v-bind="
           page.page_type === 'draft'
-            ? { earlierEdits, restoring: restoring !== undefined, onRestored: restored }
+            ? { earlierEdits, rewriting, restoring: restoring !== undefined, onRestored: restored }
             : page.page_type === 'blocks'
               ? { problem: blockProblem }
               : {}

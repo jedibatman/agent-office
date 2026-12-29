@@ -1550,6 +1550,8 @@ test('page_being_rewritten_locks_and_says_why', async ({ page }) => {
   // The live region is there before the lock, so a screen reader hears what comes into it.
   const live = main(page).locator('[role="status"]:empty')
   await expect(live).toHaveCount(1)
+  // A new reason is read alone, not the whole banner again.
+  await expect(live).toHaveAttribute('aria-atomic', 'false')
   await live.evaluate((el) => ((window as unknown as { __aoLive: Element }).__aoLive = el))
 
   // You are writing a message when the lock comes.
@@ -1628,12 +1630,15 @@ test('unsent_work_survives_a_rewrite', async ({ page }) => {
 
   await patchState(svc, 'mine', { rewriting: true, status: 'Starting over.' })
   await expect(rewritingBanner(page)).toBeVisible()
-  const mine = async (step: string) => {
+  // The box you had open stays open, disabled; a reload opens the draft as text.
+  const mine = async (step: string, boxed = false) => {
     await expect(radio(page, 'GCP'), step).toBeChecked()
-    await expect(cardNamed('The PR').locator('.draft-text'), step).toHaveText('My words.')
+    if (boxed) await expect(box('The PR'), step).toHaveValue('My words.')
+    else await expect(cardNamed('The PR').locator('.draft-text'), step).toHaveText('My words.')
     await expect(page.getByRole('textbox', { name: 'Note on The Issue' }), step).toHaveValue('Shorter.')
   }
-  await mine('locked')
+  await mine('locked', true)
+  await expect(box('The PR')).toBeDisabled()
   expect(await staged(page, 'mine')).toBe(kept)
   await page.reload()
   await expect(rewritingBanner(page)).toBeVisible()
@@ -1702,8 +1707,17 @@ test('rewrite_after_a_submit_holds_change_answer', async ({ page }) => {
   await expect(radio(page, 'Per App')).toBeChecked()
   await expect(radio(page, 'Per App')).toBeDisabled()
 
+  // A result ends the read-only state, with your answer unchanged on the form: the banner alone says why Submit is off.
+  await patchState(svc, 'redraft', { result: { heading: 'So Far', text: 'Step 1 stands.', rows: [] } })
+  await expect(main(page).getByRole('heading', { name: 'So Far' })).toBeVisible()
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(main(page).getByText(NOTHING_CHANGED)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Submit Review' })).toHaveAccessibleDescription(`${REWRITING} Redrafting step 2.`)
+  await expect(changeAnswer(page)).toHaveAccessibleDescription(NOT_WHILE_REWRITING)
+  await expect(changeAnswer(page)).toBeFocused()
+
   // Dropped: it works again, never having lost focus.
-  await patchState(svc, 'redraft', { rewriting: null })
+  await patchState(svc, 'redraft', { rewriting: null, result: null })
   await expect(rewritingBanner(page)).toHaveCount(0)
   await expect(changeAnswer(page)).toBeFocused()
   await expect(changeAnswer(page)).not.toHaveAttribute('aria-disabled', 'true')
@@ -1800,4 +1814,84 @@ test('closed_wins_over_rewriting', async ({ page }) => {
   await page.goto(`${svc.origin}/`)
   const listed = main(page).locator('.row', { has: page.getByRole('link', { name: 'Both', exact: true }) })
   await expect(listed.locator('.row-state')).toHaveText('Closed')
+})
+
+/** Submits on page `id`, shown on `page`, just as its agent starts a rewrite. */
+async function submitCaught(page: Page, id: string): Promise<void> {
+  await page.route(`**/api/pages/${id}/answers`, async (route) => {
+    await patchState(svc, id, { rewriting: true })
+    await route.continue()
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByText(CAUGHT)).toBeVisible()
+}
+
+test('caught_submit_words_go_once_untrue', async ({ page, context }) => {
+  const caught = main(page).getByText(CAUGHT)
+  // The agent closes the page, which lets go of your choices.
+  await publish(svc, 'shuts', 'options', 'Shuts', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/shuts')
+  await pickBoth(page)
+  await submitCaught(page, 'shuts')
+  await patchState(svc, 'shuts', { closed: true })
+  await expect(main(page).locator('.page-head .tag.closed')).toBeVisible()
+  await expect(caught).toHaveCount(0)
+  // Open again, they don't come back.
+  await patchState(svc, 'shuts', { closed: null, rewriting: null })
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(caught).toHaveCount(0)
+
+  // The rewrite is dropped, and you submit in another tab.
+  await publish(svc, 'tabs', 'options', 'Tabs', TWO_QUESTIONS)
+  await page.goto(`${svc.origin}/pages/tabs`)
+  await pickBoth(page)
+  await submitCaught(page, 'tabs')
+  await patchState(svc, 'tabs', { rewriting: null })
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(caught).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/tabs`)
+  await expect(radio(other, 'MySQL')).toBeChecked()
+  await other.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(other)).toBeVisible()
+  await expect(readOnly(page)).toBeVisible()
+  await expect(caught).toHaveCount(0)
+  // Nor once the agent's result opens the form.
+  await patchState(svc, 'tabs', { result: { heading: 'What Happened', text: 'Done.', rows: [] } })
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(caught).toHaveCount(0)
+})
+
+test('lock_hides_lines_about_submitting', async ({ page }) => {
+  const second = { ...TWO_QUESTIONS, summary: 'Second version.' }
+  // Pre-picked from your answer to version 1.
+  await publish(svc, 'picked', 'options', 'Picked', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/picked')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await publish(svc, 'picked', 'options', 'Picked', second)
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await patchState(svc, 'picked', { rewriting: true })
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(prefillLine(page)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await patchState(svc, 'picked', { rewriting: null })
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+
+  // Refused as stale: the new version asks for a review.
+  await publish(svc, 'review', 'options', 'Review', TWO_QUESTIONS)
+  await page.goto(`${svc.origin}/pages/review`)
+  await pickBoth(page)
+  await page.route('**/api/pages/review/answers', async (route) => {
+    await publish(svc, 'review', 'options', 'Review', second)
+    await route.continue()
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByText(REVIEW)).toBeVisible()
+  await patchState(svc, 'review', { rewriting: true })
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(main(page).getByText(REVIEW)).toHaveCount(0)
+  await patchState(svc, 'review', { rewriting: null })
+  await expect(main(page).getByText(REVIEW)).toBeVisible()
 })

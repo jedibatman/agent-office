@@ -340,6 +340,51 @@ test('read_only_form_closes_the_draft_box', async ({ page }) => {
   await expect(show(card)).toBeFocused()
 })
 
+test('lock_leaves_an_open_draft_box_in_place', async ({ page }) => {
+  const data = (summary: string) => ({ summary, drafts: [pr, { ...pr, id: 'next', name: 'The Next' }] })
+  await publish(svc, 'held', 'draft', 'Held', data('One.'))
+  await pair(page, svc, '/pages/held')
+  const box = boxOf(page, 'The PR')
+  await edit(cardOf(page, 'The PR')).click()
+  await page.keyboard.type('Half a ')
+  /** How far the next card sits below this one's top. */
+  const drop = async () => (await cardOf(page, 'The Next').boundingBox())!.y - (await cardOf(page, 'The PR').boundingBox())!.y
+  const before = await drop()
+  const typed = `Half a ${AGENTS}`
+
+  await patchState(svc, 'held', { rewriting: true, status: 'Starting over.' })
+  await expect(main(page).getByText('The agent is rewriting this page.')).toBeVisible()
+  await expect(box).toBeDisabled()
+  await expect(box).toHaveValue(typed)
+  expect(await drop()).toBe(before)
+  // Focus went to no other control, so what you go on typing presses nothing.
+  expect(await page.evaluate(() => document.activeElement?.closest('button, a, input') ?? null)).toBeNull()
+  await page.keyboard.type('sentence ')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeDisabled()
+  await expect(box).toHaveValue(typed)
+
+  // Dropped, and again with a new version: the box is still open, with your text to go on with.
+  await patchState(svc, 'held', { rewriting: null })
+  await expect(box).toBeEnabled()
+  await expect(box).toHaveValue(typed)
+  await patchState(svc, 'held', { rewriting: true })
+  await expect(box).toBeDisabled()
+  await publish(svc, 'held', 'draft', 'Held', data('Two.'))
+  await expect(main(page).getByText('Two.')).toBeVisible()
+  await expect(box).toBeEnabled()
+  await expect(box).toHaveValue(typed)
+  await box.pressSequentially('!')
+  await expect(box).not.toHaveValue(typed)
+
+  // Closed while it is locked: shown as text, as any closed page is.
+  await patchState(svc, 'held', { rewriting: true })
+  await expect(box).toBeDisabled()
+  await patchState(svc, 'held', { closed: true })
+  await expect(main(page).locator('.tag.closed')).toBeVisible()
+  await expect(box).toHaveCount(0)
+})
+
 test('edit_picked_again_from_your_answer_opens_as_text', async ({ page }) => {
   // You sent it already, on version 1: on version 2 it is text to check, live and after a reload.
   await publish(svc, 'again', 'draft', 'Again', { summary: 'One.', drafts: [pr] })
