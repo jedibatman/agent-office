@@ -33,7 +33,10 @@ const now = useNow(() => (owner.value ? [owner.value] : []))
 /** The freshest of the two: the store's read, else the listing's summary. */
 const shown = computed(() => preview.value ?? props.page)
 const deleted = computed(() => !!props.gone || !!entry.value?.gone)
-const state = computed(() => (shown.value.closed ? 'Closed' : props.waiting ? 'Waiting' : 'Open'))
+/** Rewriting before Waiting: a page being rewritten isn't waiting, and its read may be newer than the listing. */
+const state = computed(() =>
+  shown.value.closed ? 'Closed' : shown.value.rewriting ? 'Rewriting' : props.waiting ? 'Waiting' : 'Open',
+)
 /** Held and Claimed: what the owner's session hasn't received yet. */
 const undeliveredCount = computed(() => shown.value.held + shown.value.claimed)
 const agent = computed(() => {

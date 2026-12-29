@@ -2759,6 +2759,10 @@ button.thread-card-dismiss {
     justify-content: flex-end;
   }
 
+  /* The longest pill is wider than the two buttons' columns it sits in, so the title stops short of it. */
+  .row:has(.tag.rewriting) .row-page {
+    padding-inline-end: 1.25rem;
+  }
 
   .row-agent {
     grid-area: agent;
@@ -3037,6 +3041,11 @@ button.thread-card-dismiss {
     column-gap: var(--ao-spacing-xs);
   }
 
+  /* The longest pill tightens too, to end before the agent's cell. */
+  .tile-state .tag.rewriting {
+    padding: 0 var(--ao-spacing-xs);
+    letter-spacing: 0;
+  }
 }
 
 /*

@@ -247,6 +247,7 @@ defineExpose({ open })
               <span class="finder-state">
                 <span v-if="row.waiting" class="tag waiting">Waiting</span>
                 <span v-else-if="row.page.closed" class="tag closed">Closed</span>
+                <span v-else-if="row.page.rewriting" class="tag rewriting">Rewriting</span>
               </span>
               <span class="finder-owner">{{ label(row.page) }}</span>
               <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>

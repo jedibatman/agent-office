@@ -631,7 +631,7 @@ Below 48 rem a row stacks, with every field kept, on the columns `1.5rem minmax(
 | Second | State pill at the right, under the age, beside the title |
 | Third | Agent mark, repo, then Open, Pin and Delete at the right |
 
-The type icon, the title's first line and the age sit level at the row's top.
+The type icon, the title's first line and the age sit level at the row's top. Rewriting is wider than the two columns its pill sits in, so on such a row the title stops 1.25 rem sooner.
 
 The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(min(19rem, 100%), 1fr))` with an `lg` (16 px) gap, so a tile is never wider than the column: three across in the 64 rem column (each about 20.7 rem), four in the 80 rem column and five in the 100 rem column (each about 19.2 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
 
@@ -643,7 +643,7 @@ The page list can also be drawn as **Cards**, picked with the Layout switch. Eac
 | Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
 | Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent mark, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
 
-The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its mark at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window.
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its mark at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At 19 rem (17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem. Below 23 rem of window, where a tile can be narrower than that, the footer tightens to `1.5rem 4.75rem minmax(1.75rem, 1fr) auto` with 4 px gaps, so the buttons still fit the 17 rem tile of a 320 px window. The Rewriting pill tightens there too, to `xs` side padding and no letter spacing, so it ends before the agent cell.
 
 ## Elevation & Depth
 

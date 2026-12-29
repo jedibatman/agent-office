@@ -935,3 +935,82 @@ test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
   await page.waitForTimeout(300)
   expect(opened(svc)).toEqual([])
 })
+
+test('rewriting_page_is_tagged_and_not_waiting', async ({ page }) => {
+  // Its session can be opened, so every button shows beside the tag.
+  await hook(svc, SESSION, 'start', undefined, undefined, 'local_e2e-rewriting')
+  const title = 'Pick a Database for Everything the Office Keeps, This Year and in All the Years After It'
+  await publish(svc, 'other', 'options', 'Other Question', OPTIONS)
+  await publish(svc, 'redo', 'options', title, OPTIONS)
+  await closedPage('shut', 'Shut Question')
+  await pair(page, svc)
+  await mark(page)
+  const waitingTitles = main(page).getByRole('region', { name: 'Waiting on You' }).locator('.row-title')
+  const count = (n: number) => page.getByRole('link', { name: `Waiting on You (${n})` })
+  const row = allRows(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
+  await leaveList(page)
+  await expect(waitingTitles).toHaveText([title, 'Other Question'])
+  await expect(count(2)).toBeVisible()
+  await expect(row.locator('.row-state')).toHaveText('Waiting')
+
+  await patchState(svc, 'redo', { rewriting: true, status: 'Starting over.' })
+  await expect(waitingTitles).toHaveText(['Other Question'])
+  await expect(count(1)).toBeVisible()
+  await expect(row.locator('.row-state')).toHaveText('Rewriting')
+  await expect(row).not.toHaveClass(/\bwaiting\b/)
+
+  // It isn't closed, so it is under Open, and under neither Waiting nor Closed.
+  for (const [label, titles] of [
+    ['Open', [title, 'Other Question']],
+    ['Waiting', ['Other Question']],
+    ['Closed', ['Shut Question']],
+    ['All', [title, 'Shut Question', 'Other Question']],
+  ] as const) {
+    await filter(page).selectOption({ label })
+    await expect(allTitles(page), label).toHaveText([...titles])
+  }
+
+  // The page card, and the finder's result and pane.
+  await row.locator('.row-age').hover()
+  const card = page.getByRole('dialog', { name: `${title}: details`, exact: true })
+  await expect(card.locator('.card-facts .tag')).toHaveText('Rewriting')
+  await leaveList(page)
+  await expect(card).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+K')
+  const finder = page.getByRole('dialog', { name: 'Find a page' })
+  await page.keyboard.type('Pick a')
+  const found = finder.getByRole('option', { name: /Pick a Database/ })
+  await expect(found.locator('.finder-state')).toHaveText('Rewriting')
+  await expect(finder.locator('.finder-pane .card-facts .tag')).toHaveText('Rewriting')
+
+  /** What the tag in `box`, a row, card or result, lies over or sticks out of. */
+  const over = (box: Locator) =>
+    box.evaluate((el) => {
+      const tag = el.querySelector('.tag.rewriting')!.getBoundingClientRect()
+      const around = el.getBoundingClientRect()
+      const others = [...el.querySelectorAll('.icon, .dot, button, [class$="-title"], [class$="-owner"], [class$="-age"]')]
+      return [
+        ...(tag.left < around.left || tag.right > around.right ? ['the edge'] : []),
+        ...others
+          .filter((o) => {
+            const r = o.getBoundingClientRect()
+            return r.width > 0 && r.left < tag.right && r.right > tag.left && r.top < tag.bottom && r.bottom > tag.top
+          })
+          .map((o) => o.getAttribute('class')),
+      ]
+    })
+  expect(await over(found), 'in the finder').toEqual([])
+  await page.keyboard.press('Escape')
+
+  // The tag fits its place at every width, in both layouts.
+  for (const layout of ['List', 'Cards'] as const) {
+    await main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: layout, exact: true }).click()
+    const box = layout === 'List' ? row : allSection(page).locator('.page-tile', { has: page.getByRole('link', { name: title, exact: true }) })
+    for (const width of [1920, 1280, 1000, 768, 767, 375, 320]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(box.locator('.row-state, .tile-state')).toHaveText('Rewriting')
+      expect(await over(box), `${layout} at ${width}`).toEqual([])
+    }
+  }
+  expect(await stillMarked(page), 'never reloaded').toBe(true)
+})
