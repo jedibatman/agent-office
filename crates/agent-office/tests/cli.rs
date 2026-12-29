@@ -694,7 +694,39 @@ fn answers_lists_held_pages() {
         .get_output()
         .stdout
         .clone();
-    assert_eq!(one_line(&out), json!({"count": 3, "pages": ["p1", "p2"]}));
+    assert_eq!(
+        one_line(&out),
+        json!({"count": 3, "pages": ["p1", "p2"], "rewriting": []})
+    );
+}
+
+#[test]
+fn answers_lists_pages_being_rewritten() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    cli(&svc)
+        .args([
+            "publish", "--id", "p2", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .success();
+    cli(&svc)
+        .args(["state", "p2", "--patch", "-"])
+        .write_stdin(r#"{"rewriting": true}"#)
+        .assert()
+        .success();
+    let out = cli(&svc)
+        .arg("answers")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        one_line(&out),
+        json!({"count": 0, "pages": [], "rewriting": ["p2"]})
+    );
 }
 
 #[test]

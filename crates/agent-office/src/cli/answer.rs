@@ -75,7 +75,11 @@ pub struct AnswersArgs {
 pub async fn run_answers(args: AnswersArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
     let summary = held(client, &session).await?;
-    emit(&json!({"count": summary["count"], "pages": summary["pages"]}))
+    emit(&json!({
+        "count": summary["count"],
+        "pages": summary["pages"],
+        "rewriting": summary["rewriting"],
+    }))
 }
 
 /// `GET /answers/held` for `session`: `{count, pages}`.

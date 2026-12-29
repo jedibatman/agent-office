@@ -27,6 +27,7 @@ None.
 - `notifications`: a rewritten page is announced when it is ready.
 - `unattended-reopen`: comments on a page being rewritten, and the run's note.
 - `claude-code-plugin`: the skill's rules.
+- `cli`: `agent-office answers` lists pages being rewritten.
 - `visual-identity`: what `DESIGN.md` says of the tag and the banner.
 
 ## Impact

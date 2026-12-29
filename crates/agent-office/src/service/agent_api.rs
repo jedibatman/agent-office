@@ -788,7 +788,7 @@ async fn release(
     fenced(app, Fenced::Release, body).await
 }
 
-/// The session's Held answers: `{count, pages}`.
+/// The session's Held answers and its pages being rewritten: `{count, pages, rewriting}`.
 async fn held(
     State(app): State<AppState>,
     RawQuery(query): RawQuery,

@@ -799,6 +799,15 @@ fn skill_covers_the_edges_of_a_rewrite() {
             "with that as its question; don't wait for it with the page locked",
             "Don't drop it once you have taken a Submit on that version",
             "a bare reconnect message is the one exception",
+            "On a page you had closed, add `\"closed\": null`",
+        ],
+    );
+    assert_section_says(
+        "How Answers Reach You",
+        &[
+            "No answer says that its page is locked",
+            "`agent-office answers` lists your pages still being rewritten",
+            "before acting on a Submit or ending your turn",
         ],
     );
     assert_section_says(

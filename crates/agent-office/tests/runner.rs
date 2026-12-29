@@ -1024,7 +1024,7 @@ fn run_note_says_only_a_submit_is_a_yes() {
 #[test]
 fn run_note_says_to_finish_a_rewrite() {
     for words in [
-        "still has `rewriting` set to true",
+        "still has `rewriting` set to true (`agent-office answers` lists them)",
         "finish the rewrite and publish it",
         "if no Submit has come on that version, set `rewriting` to null and say why",
         "before ending your turn",
