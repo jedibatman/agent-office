@@ -96,6 +96,14 @@ While a page's state has `rewriting: true` and not `closed`, the page SHALL show
 - **WHEN** a version picked from your earlier answer, or one that asks you to review its changes and submit again, starts being rewritten, and the agent then drops the rewrite
 - **THEN** the line asking you to check or review before you submit is hidden while the page is locked, and is back afterwards
 
+#### Scenario: An unfinished form (`lock_hides_what_a_block_page_still_needs`)
+- **WHEN** a Submit finds inputs missing on a block page, the agent sets `rewriting: true`, and then `null`
+- **THEN** the line by Submit and the message on each input are hidden while the page is locked, and are back afterwards with nothing scrolled and focus where it was; a refusal from the service, such as `too_large`, stays throughout
+
+#### Scenario: Text boxes (`locked_text_boxes_look_locked`)
+- **WHEN** a question page of any type is locked
+- **THEN** each text box in its form, an open draft box included, is greyed like its choices, and the message box is not
+
 #### Scenario: A report (`report_being_rewritten_says_so`)
 - **WHEN** the agent sets `rewriting: true` on a report
 - **THEN** the tag and the banner show, without the words about submitting
@@ -115,6 +123,18 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 - **WHEN** you pick an option and edit a draft, the agent sets `rewriting: true`, you reload, and it publishes a version keeping those items
 - **THEN** your pick and your edit are on the new version
 
+#### Scenario: Another tab (`new_version_keeps_work_from_another_tab`)
+- **WHEN** you pick an option and edit a draft in one tab, with the page also open in a tab with nothing picked and in one with an older pick, and a new version comes, after a lock or without one
+- **THEN** your pick and your edit are still there after you reload the first tab
+
+#### Scenario: Another tab's pre-fill (`pre_fill_leaves_work_from_another_tab`)
+- **WHEN** you change your answer in one tab, and a new version is pre-picked from the sent answer in another
+- **THEN** the change is still there after you reload the first tab
+
+#### Scenario: Cleared by you (`work_you_clear_leaves_the_store`)
+- **WHEN** you undo your only edit, in the tab you made it in or in one opened since
+- **THEN** nothing is kept for the page
+
 #### Scenario: Dropped (`dropped_rewrite_gives_the_form_back`)
 - **WHEN** the agent sets `rewriting: true` and then `null` on a page with your unsent pick
 - **THEN** the form is open again with the pick, and Submit is on
@@ -129,7 +149,7 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 
 #### Scenario: Closed before the refusal (`refusal_after_a_close_says_it_was_not_saved`)
 - **WHEN** a Submit is refused that way, and the agent closes the page before the refusal arrives
-- **THEN** the page says your answer wasn't saved, and nothing about your choices
+- **THEN** the page says your answer wasn't saved, and nothing about your choices, until a new version shows
 
 #### Scenario: Refused late (`refusal_after_the_new_version_asks_for_a_review`)
 - **WHEN** the new version is shown before the refusal of a Submit for the old one arrives

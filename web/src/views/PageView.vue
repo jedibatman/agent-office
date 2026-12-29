@@ -49,6 +49,7 @@ import {
   notSending,
   releaseClientId,
   saveStaged,
+  sortedJson,
   stagedKey,
 } from '../answer/staged'
 import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
@@ -228,6 +229,8 @@ type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'data
 const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
+/** The words of the last Submit the form itself held back, as unfinished: what the service refuses is never here. */
+const unfinished = ref('')
 /** The version (page id, creation time, version) a Submit was refused on because it was being rewritten, until the next Submit. */
 const caughtOn = ref<string>()
 /** That version is still the one shown: a new one takes the words with it. */
@@ -245,11 +248,17 @@ watch(
  * and brings that one into view, again on each press.
  */
 const blockProblem = ref<{ input: string; seq: number }>()
+// Hidden while the page is being rewritten. If the rewrite is dropped the
+// messages come back, naming no input, so nothing scrolls or takes focus.
+watch(rewriting, (on) => {
+  if (on && blockProblem.value) blockProblem.value = { ...blockProblem.value, input: '' }
+})
 /** What happened to the last answer you sent. */
 const banner = ref('')
 const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
-/** The banner on screen: nothing asks for a Submit while the page is being rewritten. */
+// Nothing on screen asks you to submit, or to finish the form, while the page is being rewritten.
+const problemShown = computed(() => (rewriting.value && problem.value === unfinished.value ? '' : problem.value))
 const bannerShown = computed(() => (rewriting.value && banner.value === REVIEW_AGAIN ? '' : banner.value))
 /** The Delete confirm step. */
 const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
@@ -307,7 +316,8 @@ let editedDuringNote = false
 /**
  * Staged work that is not this tab's to save or clear: work just taken from
  * another tab's write (in storage already, and writing it back could undo a
- * clear that came in meanwhile), or a reset made while storage holds other work.
+ * clear that came in meanwhile), or a reset, a move to a new version or a
+ * pre-fill made while storage holds other work.
  */
 let leaveStorage: Staged | undefined
 
@@ -430,6 +440,17 @@ function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
 }
 
 /**
+ * Whether storage holds work on `p` other than `held`, all this tab has:
+ * another tab's, which no move of this tab's own to a new version may
+ * clear or write over. That tab, or the next one to open, carries it over.
+ */
+function storedElsewhere(p: PageWithAnswers, held: Staged): boolean {
+  const kept = loadStaged(p.id, p.created_ms)
+  const same = (s: Staged) => sortedJson({ ...s, created: p.created_ms })
+  return kept !== undefined && same(kept) !== same(held)
+}
+
+/**
  * Moves the staged work to the version `p` shows (with data `d`): carried
  * over, with its marks and earlier edits. Work that is just your answer to
  * its own version (with data `fromData`, when known) is no change of yours
@@ -441,6 +462,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   othersSending.value = undefined
   editedDuringNote = false
   blockProblem.value = undefined
+  problem.value = ''
   let from = staged.value
   const isAnswer = fromData !== undefined && unchangedOn(p, fromData, from)
   // The pre-fill that follows reads your answer with this data: no need to read it again.
@@ -449,6 +471,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
     from = { ...nothingStaged(), version: from.version, prints: from.prints }
   }
   const carried = carryOver(from, d, p.version, p.title)
+  if (storedElsewhere(p, staged.value)) leaveStorage = carried.staged
   staged.value = carried.staged
   changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
   // Marks from before stay while their item does, until you answer.
@@ -604,7 +627,9 @@ async function tryPrefill(): Promise<void> {
   marks.value = carried.marks
   keepEdits(now, carried.earlierEdits)
   if (!hasChoices(carried.staged)) return
-  staged.value = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  const picked = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  if (storedElsewhere(now, staged.value)) leaveStorage = picked
+  staged.value = picked
   changing.value = true
 }
 
@@ -844,7 +869,7 @@ function submit(): void {
   if (first) blockProblem.value = { input: first.input.id, seq: (blockProblem.value?.seq ?? 0) + 1 }
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
-    problem.value = built.problem
+    problem.value = unfinished.value = built.problem
     return
   }
   blockProblem.value = undefined
@@ -1300,7 +1325,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
           page.page_type === 'draft'
             ? { earlierEdits, rewriting, restoring: restoring !== undefined, onRestored: restored }
             : page.page_type === 'blocks'
-              ? { problem: blockProblem }
+              ? { problem: rewriting ? undefined : blockProblem }
               : {}
         "
         @stage="stage"
@@ -1355,7 +1380,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
       <!-- A polite live region: Held to Taken is announced without moving focus. -->
       <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
-      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <p v-if="problemShown" class="problem" role="alert">{{ problemShown }}</p>
       <p v-if="caught" class="problem" role="alert">
         Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.
       </p>
