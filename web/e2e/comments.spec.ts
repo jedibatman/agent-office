@@ -3542,6 +3542,72 @@ test('resize_leaves_a_sent_thread_scrolled_away', async ({ page }) => {
   }
 })
 
+test('resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight', async ({ page }) => {
+  // Text that takes fewer lines in a wider window: the browser moves the scroll to keep the page still.
+  const long = Array.from({ length: 30 }, (_, i) => `Part ${i + 1}. ${WORDS.slice(0, 400)}`).join('\n\n')
+  await page.setViewportSize({ width: 910, height: 720 })
+  // Added before the page's own listeners, so that they can be told of the new scroll before the new size.
+  await page.addInitScript(() => {
+    window.addEventListener('resize', () => {
+      if (document.documentElement.hasAttribute('data-scroll-first')) document.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+  })
+  // What shows above the words is short, so they stay low in the window, where their usual place has no room.
+  await openReport(page, `${long}\n\n${FILLER}\n\nThe kept phrase.\n\n${FILLER}`)
+  const card = pinnedCard(page)
+  for (const first of ['the resize', 'the scroll']) {
+    await page.evaluate((on) => document.documentElement.toggleAttribute('data-scroll-first', on), first === 'the scroll')
+    await page.setViewportSize({ width: 910, height: 720 })
+    await frames(page)
+    await page.evaluate((dy) => window.scrollBy(0, dy), (await textRect(page, 'kept phrase')).top - 300)
+    const form = await writeOn(page, 'kept phrase', `Told of ${first} first.`)
+    await page.evaluate((dy) => window.scrollBy(0, dy), (await textRect(page, 'kept phrase')).top - 640)
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await expect(form).toHaveCount(0)
+    await expect(card).toContainText(`Told of ${first} first.`)
+    await expect(card, first).toBeInViewport({ ratio: 1 })
+    const scroll = await scrolled(page)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await frames(page)
+    expect(scroll - (await scrolled(page)), 'the browser moved the scroll').toBeGreaterThan(200)
+    await expect(card, first).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+  }
+})
+
+test('held_enter_opens_no_second_reply_box', async ({ page }) => {
+  await openReport(page, `First note. ${SENTENCE}`)
+  await comment(page, 'pick', 'First note.')
+  await clickText(page, 'First note.')
+  const card = pinnedCard(page)
+  const replyButton = card.getByRole('button', { name: 'Reply', exact: true })
+  const box = card.getByRole('textbox', { name: 'Reply' })
+  await replyButton.press('Enter')
+  await expect(box).toBeFocused()
+  // Held inside the box, the keys write as ever.
+  await page.keyboard.type('One')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Space')
+  await page.keyboard.up('Space')
+  await page.keyboard.down('Shift')
+  for (let i = 0; i < 2; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await page.keyboard.up('Shift')
+  await page.keyboard.type('two.')
+  await expect(box).toHaveValue('One   \n\ntwo.')
+  // Held to send, the first press sends, and the rest reach Reply, which has focus again.
+  await page.keyboard.down('Enter')
+  await expect(replyButton).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(box).toHaveCount(0)
+  await expect(card.locator('.thread-card-entry').filter({ hasText: 'two.' })).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+})
+
 test('reply_never_grows_a_sent_thread_over_its_words', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   const short = Array.from({ length: 6 }, (_, i) => `Short ${i + 1}.`)

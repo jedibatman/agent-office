@@ -15,6 +15,10 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **WHEN** you send a comment from an option's icon and keep Enter held down
 - **THEN** its thread is open, focus is on the icon and no compose box opens, until you press Enter again
 
+#### Scenario: Enter held down in a reply (`held_enter_opens_no_second_reply_box`)
+- **WHEN** you send a reply from a card's reply box and keep Enter held down
+- **THEN** the reply is sent once, focus is on Reply and no reply box opens, until you press Enter again; held inside the box, Space and Shift with Enter write as before
+
 #### Scenario: Its words gone (`sent_thread_opens_where_the_box_was_when_its_words_go`)
 - **WHEN** the agent publishes a version without the quote while you type, and you then send
 - **THEN** the thread opens within the window where the box was, nothing scrolls, and it is still in the window after a resize
@@ -45,6 +49,10 @@ A docked card opened by Send SHALL be wholly inside the window, and stay so on a
 #### Scenario: A resize after scrolling on (`resize_leaves_a_sent_thread_scrolled_away`)
 - **WHEN** you send a comment, scroll until its card is out of sight, and resize the window; and again after a version took its words
 - **THEN** the card stays out of sight, at its words, or where it was once they are gone
+
+#### Scenario: A resize that rewraps the page (`resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight`)
+- **WHEN** a sent card is in sight low in the window, far down a long report, and a wider window makes the text above take fewer lines, so the browser moves the scroll
+- **THEN** the whole card is still inside the window
 
 #### Scenario: A reply that grows it (`reply_never_grows_a_sent_thread_over_its_words`)
 - **WHEN** you comment on several short paragraphs and a long line under them, and the agent sends a reply of several lines

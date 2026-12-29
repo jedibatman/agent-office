@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
@@ -99,8 +99,11 @@ const LEAST = 96
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
-/** The page edge a pinned card was last placed at (its bottom one when held by that), and the window's height then. */
-let last: { edge: number; held: boolean; window: number } | undefined
+/**
+ * The page edge a pinned card was last placed at (its bottom one when held by that), the window's
+ * size then, and how far it has been scrolled at that size.
+ */
+let last: { edge: number; held: boolean; width: number; height: number; scroll: number } | undefined
 /**
  * The pinned card's reply: undefined while its box is closed, else what is
  * written so far. A model (`v-model:reply`), so the view keeps it when a new
@@ -167,7 +170,7 @@ function position(): void {
   if (props.pinned) {
     const put = (edge: number, held = false, most?: number) => {
       place.value = { left: `${left}px`, ...(held ? heldAt(edge) : { top: `${edge}px` }), ...(most ? { maxHeight: `${most}px` } : {}) }
-      last = { edge, held, window: vh }
+      last = { edge, held, width: window.innerWidth, height: vh, scroll: sy }
     }
     const from = boxes.length === 0 ? props.sentFrom : undefined
     const left = clampLeft(from ? from.x : props.column.right - INSET - width)
@@ -176,10 +179,10 @@ function position(): void {
     const covers = (some: readonly Box[], start: number, end: number) =>
       some.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
-    // Scrolled away since it was placed, a sent card isn't brought back (rewriting-state-and-sent-threads
+    // Scrolled away before the window changed, a sent card isn't brought back (rewriting-state-and-sent-threads
     // D6): it is placed as any pinned card is, and without its words it stays where it was.
     const was = last && (last.held ? last.edge - height : last.edge)
-    const away = last !== undefined && was !== undefined && (was + height <= sy || was >= sy + last.window)
+    const away = last !== undefined && was !== undefined && (was + height <= last.scroll || was >= last.scroll + last.height)
     if (from) at = away && was !== undefined ? was : from.y + GAP
     const tallest = vh * TALLEST
     // A sent card is kept off its words at the greatest height its reply can give it.
@@ -218,10 +221,20 @@ function position(): void {
   place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP) }
 }
 
+/**
+ * Text that wraps anew in another window size makes the browser move the scroll, which it may tell of
+ * before or after the resize: only a scroll at the size the card was placed in is the person's.
+ */
+function onScroll(): void {
+  if (last && window.innerWidth === last.width && window.innerHeight === last.height) last.scroll = window.scrollY
+}
+
 onMounted(() => {
   if (!props.sheet) el.value?.showPopover()
   position()
+  window.addEventListener('scroll', onScroll, { passive: true })
 })
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 watch(() => [props.anchorBoxes, props.column, props.dockTo, props.icon], position, { flush: 'post' })
 
 /** Gives focus to Reply, after the reply box has gone. */
