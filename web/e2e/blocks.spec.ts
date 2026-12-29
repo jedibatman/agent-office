@@ -7,6 +7,7 @@ import {
   cli,
   fixture,
   pair,
+  patchState,
   publish,
   publishFixture,
   startService,
@@ -375,6 +376,49 @@ test('block_submit_names_first_problem', async ({ page }) => {
   await submit(page).click()
   await expect(saved(page)).toBeVisible()
   expect((await take())[0]?.data).toEqual({ values: { count: 5, why: 'Because' } })
+})
+
+test('lock_hides_what_a_block_page_still_needs', async ({ page }) => {
+  await publish(svc, 'needs', 'blocks', 'Needs', {
+    summary: 'S.',
+    blocks: [
+      { type: 'field', id: 'why', label: 'Why' },
+      { type: 'table', columns: ['Filler'], rows: Array.from({ length: 60 }, (_, i) => [`row ${i}`]) },
+      { type: 'field', id: 'who', label: 'Who' },
+    ],
+  })
+  // No smooth scroll from Submit may still be running at the lock.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await pair(page, svc, '/pages/needs')
+  const alert = main(page).getByRole('alert')
+  const needs = body(page).locator('.block-message')
+  const why = page.getByRole('textbox', { name: 'Why' })
+  await submit(page).click()
+  await expect(alert).toHaveText('“Why”: Fill this in.')
+  await expect(needs).toHaveText(['Fill this in.', 'Fill this in.'])
+  await expect(why).toBeFocused()
+
+  // You are at the message box when the lock comes, and when it goes.
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await message.click()
+  await patchState(svc, 'needs', { rewriting: true })
+  await expect(main(page).getByText('The agent is rewriting this page.')).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await expect(needs).toHaveCount(0)
+  await expect(body(page).locator('.block-input.invalid')).toHaveCount(0)
+  await patchState(svc, 'needs', { rewriting: null })
+  await expect(needs).toHaveText(['Fill this in.', 'Fill this in.'])
+  await expect(alert).toHaveText('“Why”: Fill this in.')
+  // Brought back, with nothing scrolled into view and focus where it was.
+  await page.waitForTimeout(300)
+  await expect(message).toBeFocused()
+  await expect(message).toBeInViewport()
+  await expect(why).not.toBeInViewport()
+
+  // The next press brings the first one into view, as ever.
+  await submit(page).click()
+  await expect(why).toBeFocused()
+  await expect(why).toBeInViewport()
 })
 
 test('reload_keeps_block_values', async ({ page }) => {

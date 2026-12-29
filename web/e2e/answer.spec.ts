@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, type Route, expect, test } from '@playwright/test'
+import { type BrowserContext, type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
@@ -1659,6 +1659,115 @@ test('unsent_work_survives_a_rewrite', async ({ page }) => {
   await expect(cardNamed('The Issue').getByRole('tab', { name: 'Earlier Edits (1)' })).toBeVisible()
 })
 
+/** Holds `page`'s reads of page `id` until the returned function is called. */
+async function holdReads(page: Page, id: string): Promise<() => void> {
+  let go = () => {}
+  const gate = new Promise<void>((done) => (go = done))
+  await page.route(`**/api/pages/${id}`, async (route) => {
+    await gate
+    await route.continue()
+  })
+  return go
+}
+
+test('new_version_keeps_work_from_another_tab', async ({ page, context }) => {
+  const data = (summary: string) => ({
+    summary,
+    questions: [question('host', 'Host', ['AWS', 'GCP'])],
+    drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'The agent wrote this.' }],
+  })
+  const box = page.getByRole('textbox', { name: 'Text of The PR', exact: true })
+  await pair(page, svc)
+  for (const id of ['open', 'locked']) {
+    await publish(svc, id, 'draft', 'Tabs', data('One.'))
+    await page.goto(`${svc.origin}/pages/${id}`)
+    // Each way another tab can hold something else: nothing, and an older copy of your work.
+    const idle = await context.newPage()
+    await idle.goto(`${svc.origin}/pages/${id}`)
+    await expect(radio(idle, 'GCP')).not.toBeChecked()
+    await radio(page, 'AWS').check()
+    const older = await context.newPage()
+    await older.goto(`${svc.origin}/pages/${id}`)
+    await expect(radio(older, 'AWS')).toBeChecked()
+    await radio(page, 'GCP').check()
+    await editText(page, 'The PR')
+    await box.fill('My words.')
+    if (id === 'locked') {
+      await patchState(svc, id, { rewriting: true })
+      for (const tab of [page, idle, older]) await expect(rewritingBanner(tab)).toBeVisible()
+    }
+    // The other tabs draw the new version after this one, so theirs is the last word on the store.
+    const go = [await holdReads(idle, id), await holdReads(older, id)]
+    await publish(svc, id, 'draft', 'Tabs', data('Two.'))
+    await expect(main(page).getByText('Two.')).toBeVisible()
+    await expect(box).toHaveValue('My words.')
+    for (const release of go) release()
+    for (const tab of [idle, older]) {
+      await expect(main(tab).getByText('Two.')).toBeVisible()
+      await expect(radio(tab, 'GCP')).toBeEnabled()
+    }
+    expect(await staged(page, id), id).toContain('My words.')
+    await page.reload()
+    await expect(radio(page, 'GCP'), id).toBeChecked()
+    await expect(box, id).toHaveValue('My words.')
+    await idle.close()
+    await older.close()
+  }
+})
+
+test('pre_fill_leaves_work_from_another_tab', async ({ page, context }) => {
+  await publish(svc, 'both', 'options', 'Both', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/both')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/both`)
+  await expect(readOnly(other)).toBeVisible()
+  await changeAnswer(page).click()
+  await radio(page, 'Postgres').check()
+
+  const go = await holdReads(other, 'both')
+  await publish(svc, 'both', 'options', 'Both', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  go()
+  // The other tab is pre-picked from your answer; the store keeps what you changed here.
+  await expect(prefillLine(other)).toHaveText(PREFILLED_FROM_1)
+  await expect(radio(other, 'MySQL')).toBeChecked()
+  await page.reload()
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(prefillLine(page)).toHaveCount(0)
+})
+
+test('work_you_clear_leaves_the_store', async ({ page, context }) => {
+  const draft = (id: string, name: string) => ({ id, target: 'PR', name, text: 'The agent wrote this.' })
+  await publish(svc, 'clear', 'draft', 'Clear', { summary: 'One.', drafts: [draft('pr', 'The PR'), draft('issue', 'The Issue')] })
+  await pair(page, svc, '/pages/clear')
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/clear`)
+  const box = (tab: Page) => tab.getByRole('textbox', { name: 'Text of The PR', exact: true })
+  const reset = (tab: Page) => main(tab).locator('section.draft').first().getByRole('button', { name: /^Reset to Agent Text/ })
+  await editText(page, 'The PR')
+  await box(page).fill('Mine.')
+  await expect.poll(() => staged(page, 'clear')).toContain('Mine.')
+  await reset(page).click()
+  await expect.poll(() => staged(page, 'clear')).toBeNull()
+  // So does work this tab took from the store when it opened.
+  await box(page).fill('Mine.')
+  await other.reload()
+  await expect(box(other)).toHaveValue('Mine.')
+  await reset(other).click()
+  await expect.poll(() => staged(page, 'clear')).toBeNull()
+  // And work whose item the new version drops.
+  await box(other).fill('Again.')
+  await expect.poll(() => staged(other, 'clear')).toContain('Again.')
+  await page.close()
+  await publish(svc, 'clear', 'draft', 'Clear', { summary: 'Two.', drafts: [draft('issue', 'The Issue')] })
+  await expect(main(other).getByText('Two.')).toBeVisible()
+  await expect.poll(() => staged(other, 'clear')).toBeNull()
+})
+
 test('dropped_rewrite_gives_the_form_back', async ({ page }) => {
   await publish(svc, 'dropped', 'options', 'Dropped', TWO_QUESTIONS)
   await pair(page, svc, '/pages/dropped')
@@ -1817,6 +1926,11 @@ test('refusal_after_a_close_says_it_was_not_saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
   await expect(main(page).getByRole('alert')).toHaveText("Your answer wasn't saved, because the agent was rewriting this page.")
   await expect(radio(page, 'MySQL')).not.toBeChecked()
+  // A new version is open again, and takes the words with it.
+  await publish(svc, 'gone', 'options', 'Gone', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(main(page).getByRole('alert')).toHaveCount(0)
 })
 
 test('closed_wins_over_rewriting', async ({ page }) => {
@@ -1912,4 +2026,64 @@ test('lock_hides_lines_about_submitting', async ({ page }) => {
   await expect(main(page).getByText(REVIEW)).toHaveCount(0)
   await patchState(svc, 'review', { rewriting: null })
   await expect(main(page).getByText(REVIEW)).toBeVisible()
+
+  // What Submit found missing.
+  await publish(svc, 'missing', 'options', 'Missing', TWO_QUESTIONS)
+  await page.goto(`${svc.origin}/pages/missing`)
+  const alert = main(page).getByRole('alert')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(alert).toHaveText('Answer “Database” first.')
+  await patchState(svc, 'missing', { rewriting: true })
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await patchState(svc, 'missing', { rewriting: null })
+  await expect(alert).toHaveText('Answer “Database” first.')
+
+  // What the service refused stays: it asks for nothing.
+  await page.route('**/api/pages/missing/answers', (route) =>
+    route.fulfill({ status: 413, json: { code: 'too_large', detail: 'Too large.' } }), { times: 1 })
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(alert).toHaveText("Your answer wasn't saved (too_large).")
+  await patchState(svc, 'missing', { rewriting: true })
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(alert).toHaveText("Your answer wasn't saved (too_large).")
+})
+
+/** How see-through `box` is drawn, by itself and all it sits in. */
+const opacityOf = (box: Locator) =>
+  box.evaluate((el) => {
+    let all = 1
+    for (let at: Element | null = el; at; at = at.parentElement) all *= Number(getComputedStyle(at).opacity)
+    return Math.round(all * 100) / 100
+  })
+
+test('locked_text_boxes_look_locked', async ({ page }) => {
+  await pair(page, svc)
+  const asks = [{ ...question('db', 'Database', ['Postgres', 'MySQL']), other: true }]
+  const pages = [
+    ['options', { summary: 'S.', allowNote: true, questions: asks }, ['Other answer for Database', 'Note']],
+    ['plan', fixture('plan').data, ['Note']],
+    ['decisions', { asks: [{ id: 'a', name: 'The Ask', change: 'As shown.' }] }, ['Note on The Ask']],
+    ['draft', { drafts: [{ id: 'd', target: 'PR', name: 'The PR', text: 'Words.' }] }, ['Text of The PR', 'Note on The PR']],
+    ['blocks', { allowNote: true, blocks: [{ type: 'field', id: 't', label: 'Why' }] }, ['Why', 'Note']],
+  ] as const
+  for (const [type, data, names] of pages) {
+    await publish(svc, `look-${type}`, type, 'Look', data)
+    await page.goto(`${svc.origin}/pages/look-${type}`)
+    if (type === 'options') await main(page).getByRole('radio', { name: /^Other/ }).check()
+    if (type === 'draft') {
+      await editText(page, 'The PR')
+      await inGroup(page, 'Verdict on The PR', 'Change').check()
+    }
+    const boxes = names.map((name) => page.getByRole('textbox', { name, exact: true }))
+    for (const [i, box] of boxes.entries()) expect(await opacityOf(box), `${type} ${names[i]}, open`).toBe(1)
+    await patchState(svc, `look-${type}`, { rewriting: true })
+    await expect(rewritingBanner(page)).toBeVisible()
+    for (const [i, box] of boxes.entries()) {
+      await expect(box).toBeDisabled()
+      expect(await opacityOf(box), `${type} ${names[i]}, locked`).toBe(0.6)
+    }
+    expect(await opacityOf(page.getByRole('textbox', { name: 'Message' })), `${type}, the message box`).toBe(1)
+  }
 })

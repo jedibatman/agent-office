@@ -4070,10 +4070,12 @@ input.block-field {
   color: var(--ao-muted);
 }
 
+/* The form's text boxes, and a card preview's block inputs, which are in no form. One rule, so none fades twice. */
 .blocks-page input[type='text']:disabled,
 .blocks-page input[type='number']:disabled,
 .blocks-page input[type='date']:disabled,
-.blocks-page textarea:disabled {
+.blocks-page textarea:disabled,
+.answer-form textarea:disabled {
   cursor: default;
   opacity: 0.6;
 }
