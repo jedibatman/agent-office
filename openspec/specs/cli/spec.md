@@ -146,11 +146,15 @@ If the service restarts while `wait` runs, `wait` SHALL re-read `socket-token`, 
 - **THEN** `wait` exits 4
 
 ### Requirement: Answers Command
-`agent-office answers` SHALL print `{"count", "pages"}` for the session: the held count and the ids of the pages with held answers.
+`agent-office answers` SHALL print `{"count", "pages", "rewriting"}` for the session: the held count, the ids of the pages with held answers, and the ids of its pages being rewritten.
 
 #### Scenario: Held answers listed (`answers_lists_held_pages`)
 - **WHEN** a session has held answers on two pages
 - **THEN** `answers` prints the held count and both page ids
+
+#### Scenario: A page being rewritten (`answers_lists_pages_being_rewritten`)
+- **WHEN** a session has a page with `rewriting: true` and no held answers
+- **THEN** `answers` prints a count of 0 and lists that page under `rewriting`
 
 ### Requirement: Open Command
 `agent-office open [<page-id>] [--waiting] [--print]` SHALL ask the service for a pairing code over the socket, build `http://127.0.0.1:<port>/#pair=<code>` (or `/pages/<page-id>#pair=<code>`, or with `--waiting` `/waiting#pair=<code>`) with the port from `service.json`, open it in the default browser and print `{"opened": true}`. It SHALL need no session. A page id outside `[a-z0-9-]{1,64}`, or a page id with `--waiting`, SHALL exit 2. The usual exit codes apply.

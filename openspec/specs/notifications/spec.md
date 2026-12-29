@@ -25,6 +25,10 @@ The service SHALL post one notification for each page that enters Waiting on You
 - **WHEN** a page with a 200-character title (the longest a page title can be) enters Waiting on You
 - **THEN** the posted body is its first 120 characters
 
+#### Scenario: Rewritten (`notifies_when_the_rewritten_page_is_published`)
+- **WHEN** the agent sets `rewriting: true` on a waiting page nobody has answered and, more than 500 ms later, publishes its next version
+- **THEN** a second notification is posted for it
+
 ### Requirement: Notifications Run the Helper Without a Shell
 The service SHALL post through the installed app's main executable, and only when the service plist names its home, with argv `post <page-id> <title>`, never through a shell, and SHALL log only the page id. With no app installed, or a service on another home, it SHALL log one warning and post nothing. An update notice SHALL use argv `post-update <title> <body>` the same way and log only its kind and version.
 

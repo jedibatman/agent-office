@@ -690,3 +690,26 @@ One way to comment, and threads that are easier to close and to read.
 | D7 | A Compose Box Closes on a Click Outside Only While It Is Blank |
 | D8 | The Hover Card Is as Wide as the Pinned One |
 | D9 | One Icon Needs Less Room |
+
+### [`rewriting-state-and-sent-threads`](../../openspec/changes/archive/2026-12-28-rewriting-state-and-sent-threads/design.md)
+
+A page an agent is rewriting says so and can't be submitted, and a sent comment's thread stays open.
+
+| Number | Decision |
+|---|---|
+| D1 | The Thread Stays in View After Send (Owner, 12/28/2026) |
+| D2 | A Click Elsewhere Closes It, as for Any Thread (Owner, 12/28/2026) |
+| D3 | A Page Being Rewritten Is Greyed, With a Banner Over It (Owner, 12/28/2026) |
+| D4 | In the Lists It Is a Tag, Not a Section (Owner, 12/28/2026) |
+| D5 | It Stays Locked Until Its Agent Acts; No Unlock Button (Owner, 12/28/2026) |
+| D6 | How and Where a Sent Thread Opens |
+| D7 | Where Focus Goes After Send |
+| D8 | Read Means in Sight, for Every Comment |
+| D9 | `rewriting` Is a Boolean in Live State |
+| D10 | The Service Refuses a Submit, Not Only the Browser |
+| D11 | The Lock Is Not `closed`; Unsent Work Is Kept, Across Tabs Too |
+| D12 | The Status Line Moves Into the Banner |
+| D13 | A Plain Comment May Start an Unattended Run on Such a Page |
+| D14 | When an Agent Rewrites: Would a Submit Still Be Any Use? (Owner, 12/28/2026) |
+| D15 | A Submit Taken While Rewriting Is Not a Yes |
+| D16 | No Page Is Left Locked by a Turn That Ended |

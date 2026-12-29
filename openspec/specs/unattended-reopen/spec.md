@@ -313,6 +313,10 @@ A plain comment (one without `ask`), and a message whose thread is a plain comme
 - **WHEN** a plain comment is held on an eligible report, and another on an eligible plan page the agent then closes
 - **THEN** each session is a candidate, the second from the moment its page closes
 
+#### Scenario: A page being rewritten (`plain_comment_starts_a_run_while_the_page_is_rewritten`)
+- **WHEN** a plain comment is held on an eligible options page nobody has answered, and the page's state gains `rewriting: true`
+- **THEN** its session is a candidate from that moment, since no Submit can come to carry the comment
+
 ### Requirement: The Run's Note Covers Asks
 The fixed note a run writes to stdin SHALL say to answer a comment with `ask` in its thread, with `agent-office reply`, and to change nothing because of it, and to do the same for a comment without `ask` that asks a question; and that only a Submit is a yes to anything consequential, while a message or comment never is and never closes a page that waits for its Submit. So both rules hold in a conversation that has an older copy of the skill.
 
@@ -353,3 +357,10 @@ Opening a run SHALL claim, within the limit of 8, first the answers that aren't 
 #### Scenario: A Submit too long to show (`riders_take_no_failure_for_a_starter_too_long_to_show`)
 - **WHEN** a plain comment rides with a Submit too long for the text, through three runs
 - **THEN** the Submit is SetAside with reason `unattended runs failed 3 times`, and the comment is Held with no failed run listing it
+
+### Requirement: The Run's Note Covers a Rewrite
+The fixed note SHALL say that a page of the session's own whose state still has `rewriting: true` is locked for the owner, that `agent-office answers` lists such pages, and to finish the rewrite and publish it, or, if it is sure no Submit has come on that version, set `rewriting` to `null`, and `closed` to `true` if it had closed the page, and say why, before ending the turn; and that a Submit on such a page is input to the rewrite, not a yes.
+
+#### Scenario: Note (`run_note_says_to_finish_a_rewrite`)
+- **WHEN** a test reads the note
+- **THEN** it contains `rewriting`, `publish` and `null`, says before ending the turn, and says that a Submit on such a page is not a yes

@@ -148,3 +148,10 @@ In light and in dark, the `waiting` colour SHALL have a contrast ratio of at lea
 #### Scenario: Design covers mock-ups (`design_md_covers_mockups`)
 - **WHEN** a test reads `DESIGN.md`
 - **THEN** its Components section has a Mock-Ups heading naming the thumbnail, the full-size view, frames, Pick This and the preview icon
+
+### Requirement: Rewriting Tag and Banner Documented
+`DESIGN.md` SHALL describe the Rewriting tag (outlined in `primary`, no fill) and the banner of a page being rewritten: its words, the agent's reason under them, and the form greyed as on a closed page.
+
+#### Scenario: Documented (`design_md_covers_rewriting`)
+- **WHEN** a test reads `DESIGN.md`
+- **THEN** it describes the Rewriting tag and the banner

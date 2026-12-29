@@ -54,7 +54,7 @@ Republishing an existing page under a different type SHALL fail with `InvalidDat
 - **THEN** the publish fails with `InvalidData{path:"type"}` and the page is still an options page at version 1
 
 ### Requirement: Seeded State and Republish Rules
-Initial state SHALL seed a page's state only when the page is created. For options, decisions, plan, draft and report pages, a new version SHALL clear `status`, `result` and `closed` in the same transaction. For checks and work pages, publishing SHALL never touch state.
+Initial state SHALL seed a page's state only when the page is created. For options, decisions, plan, draft and report pages, a new version SHALL clear `status`, `result`, `closed` and `rewriting` in the same transaction. For checks and work pages, publishing SHALL never touch state.
 
 #### Scenario: Republishing a work page keeps state (`republish_work_page_keeps_state`)
 - **WHEN** a work page with live items is published again
@@ -63,6 +63,10 @@ Initial state SHALL seed a page's state only when the page is created. For optio
 #### Scenario: Republishing reopens a closed question page (`republish_reopens_closed_question_page`)
 - **WHEN** a closed options page with a result and status is published again
 - **THEN** `closed`, `result` and `status` are cleared, so the new round is open, and the state revision goes up
+
+#### Scenario: Republishing ends a rewrite (`republish_clears_rewriting`)
+- **WHEN** an options page and a report with `rewriting: true` are each published again
+- **THEN** neither has `rewriting` in its state
 
 ### Requirement: Take-Over by Another Session
 Publishing an existing page from a different session SHALL take the page over: the page's owning session changes, the reply names the previous session (`took_over_from`), and the page's held answers are repointed to the new session at once. Answers the previous session has already claimed SHALL stay its claims, with its ack still valid, until they are acked or their lease expires; an expired one returns to Held under the new session.
@@ -151,11 +155,15 @@ State SHALL change by JSON merge patch without a new version: `null` deletes a k
 - **THEN** the patch fails and neither the state nor its revision changes
 
 ### Requirement: Per-Type State Shapes
-State SHALL match its type: options, decisions, plan and draft hold `status`, `result`, `closed`, `updated`; checks holds `status`, `updated`, `order[]` and `steps` (state pending, running, pass, fail or skipped); work holds `items` keyed rows; report holds `status`, `closed` and `charts` (Report Chart State). `result` is `{heading, text, rows[{name, url?, outcome, note?}]}`.
+State SHALL match its type: options, decisions, plan and draft hold `status`, `result`, `closed`, `rewriting`, `updated`; checks holds `status`, `updated`, `order[]` and `steps` (state pending, running, pass, fail or skipped); work holds `items` keyed rows; report holds `status`, `closed`, `rewriting` and `charts` (Report Chart State). `rewriting` is `true`, `false` or `null`. `result` is `{heading, text, rows[{name, url?, outcome, note?}]}`.
 
 #### Scenario: Check step with an unknown state (`rejects_check_step_with_unknown_state`)
 - **WHEN** a checks page's state sets a step's state to a value outside pending, running, pass, fail or skipped
 - **THEN** the publish or patch fails with `InvalidData` naming the path
+
+#### Scenario: Which pages can be rewritten (`rewriting_is_state_on_question_pages_and_reports_only`)
+- **WHEN** `rewriting: true` is patched onto one page of each type, and `rewriting: "yes"` onto an options page
+- **THEN** every question page and the report take it, and the checks page, the work page and the text fail with `InvalidData` naming `rewriting`
 
 ### Requirement: Link Schemes on URL Fields
 Any `url` or `pageUrl` field, in version data or in state, SHALL have the scheme http, https or mailto; otherwise the write SHALL fail with `InvalidData{path}` naming the field. How links and Markdown in `summary` are rendered belongs to M2.
@@ -165,7 +173,7 @@ Any `url` or `pageUrl` field, in version data or in state, SHALL have the scheme
 - **THEN** the publish fails with `InvalidData` whose path names that `url` field, and nothing is written
 
 ### Requirement: Page Listing
-The store SHALL list every page as a summary: id, type, title, owning session, current version, state revision, whether it is closed, when it was created, when it last changed (`updated_ms`), when it was pinned (`pinned_ms`, null when not pinned), and how many of its answers are Held and how many Claimed.
+The store SHALL list every page as a summary: id, type, title, owning session, current version, state revision, whether it is closed, whether it is being rewritten, when it was created, when it last changed (`updated_ms`), when it was pinned (`pinned_ms`, null when not pinned), and how many of its answers are Held and how many Claimed.
 
 #### Scenario: Every page is listed (`pages_lists_every_page`)
 - **WHEN** three pages of different types have been published
@@ -174,6 +182,10 @@ The store SHALL list every page as a summary: id, type, title, owning session, c
 #### Scenario: Summary carries change time, pin and counts (`page_summary_has_change_time_pin_and_counts`)
 - **WHEN** a page is published, patched and pinned, and has one Held and one Claimed answer
 - **THEN** its summary's `updated_ms` equals the patch time its page view reports, and it has a `pinned_ms`, `held: 1` and `claimed: 1`, while another page's summary has `pinned_ms: null`, `held: 0` and `claimed: 0`
+
+#### Scenario: Being rewritten (`page_summary_and_preview_say_rewriting`)
+- **WHEN** one of two pages has `rewriting: true`
+- **THEN** its summary and its preview say `rewriting: true`, and the other's say `false`
 
 ### Requirement: Page Deletion
 Deleting a page SHALL remove, in one transaction, its page row, every stored version, its state, every reply on the page, every answer of the page whatever its status, every record of which image its versions use, and every image left unused (Image Retention), and SHALL record the id with its last version number in a deleted-page record. A failed delete SHALL change nothing. Unattended runs in `runs` SHALL be kept. A delete of an id with no page SHALL fail with `NotFound`.
@@ -398,7 +410,7 @@ A block's `showIf` SHALL be one of `{input, equals}`, `{input, in}`, `{input, in
 - **THEN** each publish fails with `InvalidData` naming the path inside `showIf` (`showIf.equals` for an `equals` of `null`)
 
 ### Requirement: Block Page State
-A blocks page's state SHALL take the question-page shape (`status`, `result`, `closed`, `updated`), and a new version SHALL clear `status`, `result` and `closed` in the same transaction, as for options pages.
+A blocks page's state SHALL take the question-page shape (`status`, `result`, `closed`, `rewriting`, `updated`), and a new version SHALL clear `status`, `result`, `closed` and `rewriting` in the same transaction, as for options pages.
 
 #### Scenario: Question state (`block_page_takes_question_state_and_republish_clears_it`)
 - **WHEN** a blocks page's state is patched with `result` and `closed: true`, and then with `steps`, and the page is published again
