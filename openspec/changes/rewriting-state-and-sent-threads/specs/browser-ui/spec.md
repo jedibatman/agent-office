@@ -66,6 +66,17 @@ A docked card opened by Send SHALL be wholly inside the window, and stay so on a
 - **WHEN** you comment on words that leave under 96 px above and below them in a low window, and send
 - **THEN** the card is over them at the window's bottom edge, wholly inside it
 
+#### Scenario: A double-click elsewhere (`double_click_elsewhere_leaves_a_sent_thread_scrolled_away`)
+- **WHEN** a sent card is scrolled out of sight, you double-click a word in another highlight, and you then resize the window
+- **THEN** the sent thread is still the open one, in the same place on the page, and stays out of sight
+
+### Requirement: A Reply Box Opens in View
+Reply in a docked card SHALL scroll the card, and never the page, until the reply's text box shows under the quote's line, as much of it as the card has room for.
+
+#### Scenario: A low card (`reply_opens_in_view_in_a_squeezed_sent_thread`)
+- **WHEN** in windows 420 and 330 px high a sent card is squeezed beside a quote of several lines, and you press Reply
+- **THEN** the text box has focus and shows whole, or fills the card under the quote's line, and the page hasn't scrolled
+
 ### Requirement: A Page Being Rewritten Is Locked
 While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.
 
@@ -127,11 +138,23 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 ## MODIFIED Requirements
 
 ### Requirement: Compose Box Keys and Sending
-In the compose box, Enter SHALL send, Enter with any modifier SHALL add a line break, and an input method's Enter SHALL be left to it, as in the message box. Send SHALL be disabled for blank text or over 4,000 characters. Sending SHALL hand the comment to the outbox, close the box and show its thread. Cancel and Escape SHALL close it, send nothing, and return focus to where it was before Comment was pressed, or to the text when that was the control's own button.
+In the compose, reply and message boxes, Enter SHALL send, unless held since before the box had focus; Enter with any modifier SHALL add a line break, and an input method's Enter SHALL be left to it. Send SHALL be disabled for blank text or over 4,000 characters. Sending SHALL hand the comment to the outbox, close the box and show its thread. Cancel and Escape SHALL close it unsent and return focus to where it was before Comment was pressed, or to the text when that was the control's own button.
 
 #### Scenario: Cancel (`compose_box_cancel_and_escape_send_nothing`)
 - **WHEN** you open the box, type, and press Cancel; then open it again, type, and press Escape; then select again, Tab to Comment, press Enter, type, and press Escape twice
 - **THEN** nothing is sent any time and the box is gone; from the keyboard the first Escape brings back the selection and the control with focus on Comment, and the second closes the control
+
+#### Scenario: Enter held down on Dismiss (`held_enter_on_dismiss_sends_no_message`)
+- **WHEN** a message is half-written, and you press Enter on a refused comment's Dismiss and keep it held down
+- **THEN** the comment is gone, focus is on the message box and the message is still there, unsent, until you press Enter again
+
+#### Scenario: Enter held down on another icon (`held_enter_on_another_icon_sends_nothing`)
+- **WHEN** a comment is half-written in the compose box, and you press Enter on another item's icon and keep it held down
+- **THEN** the box is on that item with its text, and nothing is sent until you press Enter again
+
+#### Scenario: Enter held down on Reply (`held_enter_on_reply_sends_no_kept_reply`)
+- **WHEN** a thread has a kept, half-written reply, and you press Enter on Reply in its hover card and keep it held down
+- **THEN** the thread is pinned with the reply in its box, and nothing is sent until you press Enter again
 
 ### Requirement: Keyboard Comment Returns to the Text
 After Comment is pressed from the keyboard, closing the box with focus still in it and nothing newer selected in the report SHALL return to the text: Cancel and Escape SHALL restore the selection and the control, with focus on Comment, if the quote is where it was selected on the version shown; Sending, or a moved quote, SHALL leave a collapsed selection at the quote's end, with focus in the sheet if the thread opens there. Otherwise the selection, the control and focus SHALL be left alone.

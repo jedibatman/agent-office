@@ -95,7 +95,8 @@ function onKeydown(e: KeyboardEvent): void {
   if (action === 'default') return
   e.preventDefault()
   if (action === 'send') {
-    sendMessage()
+    // One held down since before the box had focus isn't a press here (rewriting-state-and-sent-threads D7).
+    if (!e.repeat) sendMessage()
     return
   }
   const el = e.target as HTMLTextAreaElement

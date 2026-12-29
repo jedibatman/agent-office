@@ -17,7 +17,7 @@ import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
-import { type Box, type ItemMark, type Painted, type Scrollers, lineBoxes } from './layer'
+import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
 import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
@@ -393,6 +393,8 @@ interface CardPlace {
   sent?: SentFrom
   /** The box of `sent`'s icon. */
   icon?: Box
+  /** Where its card was, for a double-click that brings it back (rewriting-state-and-sent-threads D6). */
+  placed?: Placement
 }
 
 /** Where a comment was sent from: where its compose box hung, and so its thread with no highlight, and the item's icon that opened the box and has focus again. */
@@ -787,7 +789,8 @@ function onClick(e: MouseEvent): void {
     undefined,
   )
   if (shortest === undefined) return
-  undoClick = { client: pinnedClient.value, place: pinnedPlace.value, reply: pinnedReplyText.value }
+  const place = pinnedPlace.value && { ...pinnedPlace.value, placed: pinnedCard.value?.placement() }
+  undoClick = { client: pinnedClient.value, place, reply: pinnedReplyText.value }
   if (pinned.value === shortest) unpin()
   else pinThread(shortest, { focus: false })
 }
@@ -1131,7 +1134,7 @@ function onResize(): void {
     const { sent } = was
     // The one Send opened never goes to its index row, which may be off screen.
     const moved = pinnedAt.boxes.length > 0 || (pinnedAt.dockTo && !sent)
-    pinnedPlace.value = { ...(moved ? pinnedAt : { ...was, column: pinnedAt.column }), sent, icon: iconBox(sent) }
+    pinnedPlace.value = { ...(moved ? pinnedAt : { ...was, column: pinnedAt.column }), sent, icon: iconBox(sent), placed: undefined }
   }
 }
 
@@ -1728,6 +1731,7 @@ defineExpose({ showThread, drawn, start })
       :dock-to="pinnedPlace.dockTo"
       :sent-from="pinnedPlace.sent?.at"
       :icon="pinnedPlace.icon"
+      :placed="pinnedPlace.placed"
       :column="pinnedPlace.column"
       :sheet="false"
       v-model:reply="pinnedReplyText"

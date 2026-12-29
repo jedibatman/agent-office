@@ -8,7 +8,7 @@ import { Markdown } from '../text/Markdown'
 import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
 import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
-import type { Box } from './layer'
+import type { Box, Placement } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
@@ -65,6 +65,8 @@ const props = defineProps<{
   sentFrom?: { x: number; y: number }
   /** The item's icon it was sent from, which has focus again: such a card leaves it uncovered. */
   icon?: Box
+  /** Where it was a moment ago, when a double-click brings it back: it goes there again. */
+  placed?: Placement
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
@@ -99,11 +101,8 @@ const LEAST = 96
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
-/**
- * The page edge a pinned card was last placed at (its bottom one when held by that), the window's
- * size then, and how far it has been scrolled at that size.
- */
-let last: { edge: number; held: boolean; width: number; height: number; scroll: number } | undefined
+/** Where a pinned card was last placed. */
+let last: Placement | undefined
 /**
  * The pinned card's reply: undefined while its box is closed, else what is
  * written so far. A model (`v-model:reply`), so the view keeps it when a new
@@ -170,7 +169,7 @@ function position(): void {
   if (props.pinned) {
     const put = (edge: number, held = false, most?: number) => {
       place.value = { left: `${left}px`, ...(held ? heldAt(edge) : { top: `${edge}px` }), ...(most ? { maxHeight: `${most}px` } : {}) }
-      last = { edge, held, width: window.innerWidth, height: vh, scroll: sy }
+      last = { style: place.value, edge, held, width: window.innerWidth, height: vh, scroll: sy }
     }
     const from = boxes.length === 0 ? props.sentFrom : undefined
     const left = clampLeft(from ? from.x : props.column.right - INSET - width)
@@ -231,7 +230,11 @@ function onScroll(): void {
 
 onMounted(() => {
   if (!props.sheet) el.value?.showPopover()
-  position()
+  if (props.placed && !props.sheet) {
+    last = { ...props.placed }
+    place.value = last.style
+    onScroll()
+  } else position()
   window.addEventListener('scroll', onScroll, { passive: true })
 })
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
@@ -246,6 +249,23 @@ function onReply(thread: CommentThread): void {
   if (!props.pinned) return emit('pin', thread.id, true)
   replyFocus.value = true
   reply.value ??= ''
+  showReplyBox()
+}
+
+/**
+ * Scrolls the card, never the page, to the reply box that just opened, as far as shows its text box
+ * under the quote's line: a sent card beside its words can be low (rewriting-state-and-sent-threads D6).
+ */
+function showReplyBox(): void {
+  void nextTick(() => {
+    const card = el.value
+    const box = card?.querySelector('.comment-box')?.getBoundingClientRect()
+    const text = card?.querySelector('.comment-box textarea')?.getBoundingClientRect()
+    const head = card?.querySelector('.thread-card-head')?.getBoundingClientRect()
+    if (!card || props.sheet || !box || !text || !head) return
+    const most = text.top - head.bottom
+    card.scrollTop += Math.min(most, Math.max(0, box.bottom - card.getBoundingClientRect().bottom))
+  })
 }
 
 function sendReply(text: string): void {
@@ -273,7 +293,11 @@ function openReply(): void {
   // A kept reply is open already: focus goes into it.
   if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
   reply.value ??= ''
+  showReplyBox()
 }
+
+/** Where it is placed now. */
+const placement = () => last
 
 /** Closes the reply box, if it is open, leaving focus alone; says whether it was. */
 function closeReply(): boolean {
@@ -292,7 +316,7 @@ function hasFocus(): boolean {
   return !!el.value && el.value.contains(document.activeElement)
 }
 
-defineExpose({ openReply, closeReply, focus, hasFocus })
+defineExpose({ openReply, closeReply, placement, focus, hasFocus })
 </script>
 
 <template>

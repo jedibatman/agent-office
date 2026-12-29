@@ -38,6 +38,19 @@ export interface Box {
   height: number
 }
 
+/** Where a pinned card was put, to put it there again if it is mounted anew. */
+export interface Placement {
+  /** Its style. */
+  style: Record<string, string>
+  /** The page edge it was placed at: its bottom one when held by that. */
+  edge: number
+  held: boolean
+  /** The window's size then, and how far it has been scrolled at that size. */
+  width: number
+  height: number
+  scroll: number
+}
+
 export interface Lines {
   boxes: Box[]
   /** The last box's end; undefined when it is clipped away or there are no boxes. */

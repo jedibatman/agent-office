@@ -1313,6 +1313,25 @@ test('held_enter_opens_no_second_box', async ({ page }) => {
   await expect(box).toBeVisible()
 })
 
+test('held_enter_on_another_icon_sends_nothing', async ({ page }) => {
+  await publish(svc, 'moved', 'options', 'Moved', CACHE)
+  await pair(page, svc, '/pages/moved')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await page.keyboard.type('Half a comment')
+  await icon(page, 'Comment on In Memory').focus()
+  // The first press moves the box to the other item; the rest reach its text box.
+  await page.keyboard.down('Enter')
+  const box = page.getByRole('form', { name: 'Comment on In Memory', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(box.getByRole('textbox')).toHaveValue('Half a comment')
+  await expect(rows(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toHaveCount(1)
+})
+
 test('tab_from_a_form_selection_reaches_comment', async ({ page }) => {
   await publish(svc, 'from', 'options', 'From', CACHE)
   await pair(page, svc, '/pages/from')
