@@ -25,5 +25,5 @@
 ## 6. Acceptance
 
 - [ ] 6.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate rewriting-state-and-sent-threads --strict`.
-- [ ] 6.2 In light and dark at 1,920, 1,000 and 375 px, look at a sent thread (whole inside the window, or in the sheet at 375 px; the words it is on uncovered when docked) and at a page being rewritten (tag, banner with the reason, form at 60% opacity, no overlap or sideways scroll), and record what was seen.
-- [ ] 6.3 Run the new tests of `comments.spec.ts` and `item-comments.spec.ts` in WebKit, with a throwaway config outside the repo that sets `browserName: 'webkit'`, and record any that rest on Chromium's own ways.
+- [x] 6.2 In light and dark at 1,920, 1,000 and 375 px, look at a sent thread (whole inside the window, or in the sheet at 375 px; the words it is on uncovered when docked) and at a page being rewritten (tag, banner with the reason, form at 60% opacity, no overlap or sideways scroll), and record what was seen.
+- [x] 6.3 Run the new tests of `comments.spec.ts` and `item-comments.spec.ts` in WebKit, with a throwaway config outside the repo that sets `browserName: 'webkit'`, and record any that rest on Chromium's own ways.

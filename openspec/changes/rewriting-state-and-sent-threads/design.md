@@ -63,3 +63,15 @@ Text and picks that must survive the lock; focus after Send in every width; repl
 | Plan, 1 | Fresh reviewer over the plan and the code | Four: a scenario that D8 contradicts; a page left locked when a reopened run or a reconnect follows the older rules; a Submit taken while rewriting read as a yes; the refused Submit's message outliving the rewrite | All taken (D8's scenario, D16, D15, D11), and the eight minor ones |
 | Plan, 2 | Same reviewer, confirmation | One: a sent thread fitted to the window while short, so its reply could still land below it | D6 holds it by its bottom edge, tested with a reply. The five minor ones taken |
 | Plan, 3 | Same reviewer, confirmation | None: "No further material findings" | The four minor ones taken: a card between two short sides, a late refusal that said nothing, and two slips |
+| Service (group 2) | Fresh reviewer | None | One minor taken: a Submit after a rewrite dropped with `false` had no test |
+| Instructions (group 4) | Fresh reviewer, two passes | Three: a Submit has no thread to reply in; the rewrite test made no sense for a report; dropping a rewrite could strand a Submit | All fixed, with the minor ones; then "No further material findings" |
+| Thread (group 1) | Fresh reviewer, four passes | Three: a resize after scrolling on pulled the card to the window; a reply grew it over its words; a resize that rewraps the page left it partly below the window | All fixed, each with a test that failed first, with the minor ones; then "No further material findings" |
+| Locked page (group 3) | Fresh reviewer, two passes | One: the lock closed an open draft box and moved focus to its button | Fixed with a test that failed first, with the six minor ones; then "No further material findings" |
+
+## Checks
+
+- **In Safari's engine** (WebKit 26, a throwaway config outside the branch): 29 of the 33 new tests pass as written. The other four rest on Chromium's own ways, and pass without that part:
+  - Safari doesn't hold the view still when something appears above it, so the lock's banner pushes the page down by its height, as the banner of a run already does. `page_being_rewritten_locks_and_says_why`, and the scroll that `resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight` waits for.
+  - A click gives a button no focus there: `rewrite_after_a_submit_holds_change_answer`, and the click on Close in `narrow_send_shows_the_thread_in_the_sheet`.
+  - Comment pressed from the keyboard opens no box there. That is older than this change: `keyboard_comment_leaves_the_caret_at_the_quote_end` and its neighbours fail the same way.
+- **By eye**, in light and dark at 1,920, 1,000 and 375 px, in Chromium: a sent thread with its reply is whole inside the window, clear of its option's icon and marker, and in the sheet at 375 px. A page being rewritten shows the tag, the banner with the reason and the greyed form, with no overlap or sideways scroll, and Waiting on You drops to 0. A thread that is open when the lock comes stays where it is, so the banner can push its option under it.
