@@ -71,11 +71,15 @@ A docked card opened by Send SHALL be wholly inside the window, and stay so on a
 - **THEN** the sent thread is still the open one, in the same place on the page, and stays out of sight
 
 ### Requirement: A Reply Box Opens in View
-Reply in a docked card SHALL scroll the card, and never the page, until the reply's text box shows under the quote's line, as much of it as the card has room for.
+Reply SHALL scroll the docked card or the sheet, and never the page, until the reply's text box shows under the quote's line, as much of it as there is room for.
 
 #### Scenario: A low card (`reply_opens_in_view_in_a_squeezed_sent_thread`)
 - **WHEN** in windows 420 and 330 px high a sent card is squeezed beside a quote of several lines, and you press Reply
 - **THEN** the text box has focus and shows whole, or fills the card under the quote's line, and the page hasn't scrolled
+
+#### Scenario: A long thread in the sheet (`reply_opens_in_view_in_a_long_sheet`)
+- **WHEN** in windows 800 and 375 px wide a thread longer than its sheet is open, and you press Reply
+- **THEN** the text box has focus, it and Send show, and the page hasn't scrolled
 
 ### Requirement: A Page Being Rewritten Is Locked
 While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.

@@ -253,8 +253,9 @@ function onReply(thread: CommentThread): void {
 }
 
 /**
- * Scrolls the card, never the page, to the reply box that just opened, as far as shows its text box
- * under the quote's line: a sent card beside its words can be low (rewriting-state-and-sent-threads D6).
+ * Scrolls the card or the sheet, never the page, to the reply box that just opened, as far as shows its
+ * text box under the quote's line: a sent card beside its words can be low, and a thread longer than its
+ * sheet (rewriting-state-and-sent-threads D6).
  */
 function showReplyBox(): void {
   void nextTick(() => {
@@ -262,9 +263,10 @@ function showReplyBox(): void {
     const box = card?.querySelector('.comment-box')?.getBoundingClientRect()
     const text = card?.querySelector('.comment-box textarea')?.getBoundingClientRect()
     const head = card?.querySelector('.thread-card-head')?.getBoundingClientRect()
-    if (!card || props.sheet || !box || !text || !head) return
+    const scroller = props.sheet ? card?.closest('.comment-sheet') : card
+    if (!scroller || !box || !text || !head) return
     const most = text.top - head.bottom
-    card.scrollTop += Math.min(most, Math.max(0, box.bottom - card.getBoundingClientRect().bottom))
+    scroller.scrollTop += Math.min(most, Math.max(0, box.bottom - scroller.getBoundingClientRect().bottom))
   })
 }
 

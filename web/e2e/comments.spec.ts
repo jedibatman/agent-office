@@ -3734,6 +3734,32 @@ test('reply_opens_in_view_in_a_squeezed_sent_thread', async ({ page }) => {
   }
 })
 
+test('reply_opens_in_view_in_a_long_sheet', async ({ page }) => {
+  await openReport(page, `First note here.\n\n${FILLER}`)
+  const stored = await comment(page, 'pick', 'First note')
+  await reply(svc, 'pick', stored.id, Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n'))
+  const card = pinnedCard(page)
+  for (const [width, height] of [[800, 720], [375, 812]] as const) {
+    await page.setViewportSize({ width, height })
+    await frames(page)
+    await clickText(page, 'First note')
+    await expect(card).toHaveClass(/comment-sheet/)
+    await expect(card).toContainText('Line 30')
+    const scroll = await scrolled(page)
+    await card.getByRole('button', { name: 'Reply', exact: true }).evaluate((el) => (el as HTMLElement).click())
+    const box = card.getByRole('textbox', { name: 'Reply' })
+    await expect(box).toBeFocused()
+    await frames(page)
+    const [text, send] = [await rectOf(box), await rectOf(card.getByRole('button', { name: 'Send', exact: true }))]
+    expect(text.top, `the text box at ${width}`).toBeGreaterThan((await rectOf(card)).top)
+    expect(send.bottom, `Send at ${width}`).toBeLessThanOrEqual(height)
+    expect(await scrolled(page)).toBe(scroll)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+  }
+})
+
 test('reply_never_grows_a_sent_thread_over_its_words', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   const short = Array.from({ length: 6 }, (_, i) => `Short ${i + 1}.`)
