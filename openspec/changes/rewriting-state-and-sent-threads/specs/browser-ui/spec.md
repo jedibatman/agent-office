@@ -135,6 +135,10 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 - **WHEN** you change your answer in one tab, and a new version is pre-picked from the sent answer in another
 - **THEN** the change is still there after you reload the first tab
 
+#### Scenario: Change Answer in another tab (`change_answer_leaves_work_from_another_tab`)
+- **WHEN** you change your answer in one tab, press Change Answer in another and touch nothing there, and a new version comes, drawn first by either tab
+- **THEN** the change stays stored throughout, and is still there after you reload the first tab
+
 #### Scenario: Cleared by you (`work_you_clear_leaves_the_store`)
 - **WHEN** you undo your only edit, in the tab you made it in or in one opened since
 - **THEN** nothing is kept for the page

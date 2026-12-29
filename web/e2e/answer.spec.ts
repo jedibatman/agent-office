@@ -1740,6 +1740,39 @@ test('pre_fill_leaves_work_from_another_tab', async ({ page, context }) => {
   await expect(prefillLine(page)).toHaveCount(0)
 })
 
+test('change_answer_leaves_work_from_another_tab', async ({ page, context }) => {
+  await pair(page, svc)
+  // Whichever tab draws the new version first.
+  for (const last of ['mine', 'other'] as const) {
+    const id = `change-${last}`
+    await publish(svc, id, 'options', 'Both', TWO_QUESTIONS)
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await pickBoth(page)
+    await page.getByRole('button', { name: 'Submit Decisions' }).click()
+    await expect(saved(page)).toBeVisible()
+    const other = await context.newPage()
+    await other.goto(`${svc.origin}/pages/${id}`)
+    await expect(readOnly(other)).toBeVisible()
+    await changeAnswer(page).click()
+    await radio(page, 'Postgres').check()
+    await expect.poll(() => staged(page, id)).toContain('postgres')
+    // Pressed in the other tab too, which changes nothing there.
+    await changeAnswer(other).click()
+    await expect(radio(other, 'MySQL')).toBeEnabled()
+    expect(await staged(page, id), last).toContain('postgres')
+
+    const [first, second] = last === 'mine' ? [other, page] : [page, other]
+    const go = await holdReads(second, id)
+    await publish(svc, id, 'options', 'Both', { ...TWO_QUESTIONS, summary: 'Second version.' })
+    await expect(main(first).getByText('Second version.')).toBeVisible()
+    go()
+    await expect(main(second).getByText('Second version.')).toBeVisible()
+    await page.reload()
+    await expect(radio(page, 'Postgres'), last).toBeChecked()
+    await other.close()
+  }
+})
+
 test('work_you_clear_leaves_the_store', async ({ page, context }) => {
   const draft = (id: string, name: string) => ({ id, target: 'PR', name, text: 'The agent wrote this.' })
   await publish(svc, 'clear', 'draft', 'Clear', { summary: 'One.', drafts: [draft('pr', 'The PR'), draft('issue', 'The Issue')] })

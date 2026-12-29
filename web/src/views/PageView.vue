@@ -316,8 +316,8 @@ let editedDuringNote = false
 /**
  * Staged work that is not this tab's to save or clear: work just taken from
  * another tab's write (in storage already, and writing it back could undo a
- * clear that came in meanwhile), or a reset, a move to a new version or a
- * pre-fill made while storage holds other work.
+ * clear that came in meanwhile), or a reset, a move to a new version, a
+ * pre-fill or a Change Answer made while storage holds other work.
  */
 let leaveStorage: Staged | undefined
 
@@ -441,13 +441,14 @@ function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
 
 /**
  * Whether storage holds work on `p` other than `held`, all this tab has:
- * another tab's, which no move of this tab's own to a new version may
- * clear or write over. That tab, or the next one to open, carries it over.
+ * another tab's, which no move of this tab's own to a new version, and no
+ * Change Answer here, may clear or write over. That tab, or the next one to
+ * open, carries it over. A pre-fill nobody touched is nobody's work.
  */
 function storedElsewhere(p: PageWithAnswers, held: Staged): boolean {
   const kept = loadStaged(p.id, p.created_ms)
   const same = (s: Staged) => sortedJson({ ...s, created: p.created_ms })
-  return kept !== undefined && same(kept) !== same(held)
+  return kept !== undefined && kept.prefilledFrom === undefined && same(kept) !== same(held)
 }
 
 /**
@@ -753,8 +754,11 @@ const form = ref<HTMLElement>()
  * unavailable it does nothing.
  */
 async function changeAnswer(): Promise<void> {
-  if (!canChange.value) return
-  staged.value = notPrefilled(shown.value)
+  const p = page.value
+  if (!canChange.value || !p) return
+  const copy = toRaw(notPrefilled(shown.value))
+  if (storedElsewhere(p, staged.value)) leaveStorage = copy
+  staged.value = copy
   changing.value = true
   problem.value = ''
   await nextTick()
