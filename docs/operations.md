@@ -305,6 +305,8 @@ claude plugin install agent-office@agent-office --scope user
 
 Then `/reload-plugins` or restart open sessions.
 
+A conversation that loaded the skill before an update keeps the old text. The next time it is handed answers, or starts again with pages of its own, the hook tells it to load the skill again. To check by hand, compare the `Skill version` line near the top of the two copies.
+
 ## Releasing
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh), [`feed.sh`](../scripts/release/feed.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline). To publish without a new push, for example after a run that failed before it started, run `gh workflow run release.yml --ref main`. It builds `main`'s newest commit, even a docs-only one. On another branch the `release` environment, which admits only `main` and `v*` tags, refuses the run before any step (the guard would refuse too); on a prerelease tag the guard refuses; on a `vX.Y.Z` tag it acts as that tag's push, which recovers a stable release whose run failed to start.

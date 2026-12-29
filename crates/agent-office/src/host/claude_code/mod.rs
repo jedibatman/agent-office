@@ -53,9 +53,10 @@ impl AgentHost for ClaudeCode {
         resume::is_resume_command(command_line, session)
     }
 
-    /// The text with no tail line, since a run needs no wait.
+    /// The text with no tail line, since a run needs no wait, and no skill
+    /// line, since the run's SessionStart hook gives it.
     fn delivery_text(&self, claimed: &[Claimed], more: bool) -> (String, Vec<AnswerId>) {
-        delivery::delivery_text(claimed, more, None)
+        delivery::delivery_text(claimed, more, None, None)
     }
 
     fn label_rule(&self) -> LabelRule {

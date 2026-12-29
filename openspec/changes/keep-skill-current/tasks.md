@@ -10,14 +10,14 @@
 
 ## 3. Rewriting Rule (T1)
 
-- [ ] 3.1 `SKILL.md`: the wider test, Closed means done, and the background task exception; tests `skill_says_when_to_rewrite_a_page` and `skill_leaves_no_page_locked`
+- [ ] 3.1 `SKILL.md`: the wider test, Closed means done, and the background task exception; reviews before publishing, and no "working" status on a waiting page; tests `skill_says_when_to_rewrite_a_page`, `skill_leaves_no_page_locked`, `skill_keeps_reviews_before_publishing` and `skill_never_says_working_on_a_waiting_page`
 
 ## 4. Docs
 
-- [ ] 4.1 Guide, concepts, flows, the agent-host contract and the Claude Code binding page
+- [ ] 4.1 Guide, concepts, flows, the agent-host contract, the Claude Code binding page and operations
 - [ ] 4.2 Roadmap row and decision index
 
 ## 5. Acceptance
 
 - [ ] 5.1 Workspace tests, clippy and format pass; `openspec validate --all --strict` and `sh scripts/docs/check-links.sh` pass
-- [ ] 5.2 On a throwaway home with a stamped plugin, a real hook run shows the line
+- [ ] 5.2 On a throwaway home with a stamped plugin, a real hook run shows the line; and a Claude Code process older than an install gets the new text when it loads the skill again
