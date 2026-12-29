@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A Sent Comment Shows Its Thread
-Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was and keep that place on resize. Docked, it SHALL take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss.
+Sending a comment SHALL close its box and pin its thread at once, docked or in the sheet as "Pinned Thread Card" says. The card SHALL stay through the comment being stored, its reply and new versions, and close as any pinned card does. With no highlight or marker to hang from, it SHALL open where the box was and keep that place on resize. Docked, it SHALL take no focus. A refused comment's card SHALL stay, with Not Sent and Dismiss. Enter held down to send SHALL open no other box.
 
 #### Scenario: The reply arrives in it (`sending_a_comment_shows_its_thread`)
 - **WHEN** you select a sentence, send a comment on it with the mouse, and the agent takes it and replies
@@ -10,6 +10,10 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 #### Scenario: A whole item (`first_whole_item_comment_shows_its_thread`)
 - **WHEN** you send a page's first comment from an option's icon, with the keyboard
 - **THEN** its thread is pinned beside the option, over neither its marker nor its icon, and focus is on the icon
+
+#### Scenario: Enter held down (`held_enter_opens_no_second_box`)
+- **WHEN** you send a comment from an option's icon and keep Enter held down
+- **THEN** its thread is open, focus is on the icon and no compose box opens, until you press Enter again
 
 #### Scenario: Its words gone (`sent_thread_opens_where_the_box_was_when_its_words_go`)
 - **WHEN** the agent publishes a version without the quote while you type, and you then send
@@ -28,7 +32,7 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **THEN** the second thread is open in place of the first
 
 ### Requirement: A Sent Thread Fits the Window
-A docked card opened by Send SHALL be wholly inside the window. With its usual top above the window it SHALL be held by its top at the window's; with under 60% of the window's height below that top, by its bottom edge at the window's, its reply growing it upward. It SHALL cover none of its words that show, nor its marker or its item's Comment icon: it SHALL go above or below them, where there is more room, and be no taller than that room, unless both have under 96 px.
+A docked card opened by Send SHALL be wholly inside the window, and stay so on a resize unless scrolled out of sight. With its usual top above the window it SHALL be held by its top at the window's; with under 60% of the window's height below that top, by its bottom edge, a reply growing it upward. Neither it nor its growth SHALL cover its words that show, its marker or its item's icon: it SHALL go above or below them, where there is more room, no taller than that, unless both have under 96 px.
 
 #### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
 - **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines; and again on words halfway down it
@@ -37,6 +41,18 @@ A docked card opened by Send SHALL be wholly inside the window. With its usual t
 #### Scenario: Words scrolled away (`sent_thread_opens_inside_the_window_when_its_words_scrolled_away`)
 - **WHEN** you select words, press Comment and type, scroll the words off the top of the window, and send; and again with them scrolled off the bottom
 - **THEN** each time the whole card is inside the window, before and after a reply of several lines, and sending scrolled nothing
+
+#### Scenario: A resize after scrolling on (`resize_leaves_a_sent_thread_scrolled_away`)
+- **WHEN** you send a comment, scroll until its card is out of sight, and resize the window; and again after a version took its words
+- **THEN** the card stays out of sight, at its words, or where it was once they are gone
+
+#### Scenario: A reply that grows it (`reply_never_grows_a_sent_thread_over_its_words`)
+- **WHEN** you comment on several short paragraphs and a long line under them, and the agent sends a reply of several lines
+- **THEN** the card covers none of those words and is inside the window
+
+#### Scenario: No room beside the words (`sent_thread_covers_words_that_fill_the_window`)
+- **WHEN** you comment on words that leave under 96 px above and below them in a low window, and send
+- **THEN** the card is over them at the window's bottom edge, wholly inside it
 
 ### Requirement: A Page Being Rewritten Is Locked
 While a page's state has `rewriting: true` and not `closed`, the page SHALL show a Rewriting tag and, above its form, a banner saying the agent is rewriting it, with the `status` in it as the reason rather than in the header. A question page's choices and Submit SHALL be disabled, Change Answer unavailable with its reason, and the banner, a polite status, SHALL say the version can't be submitted. Comments and the message box SHALL work. A closed page SHALL show as closed.

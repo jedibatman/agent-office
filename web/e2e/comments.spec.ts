@@ -2583,6 +2583,53 @@ test('show_scrolls_to_the_reply_in_a_long_thread', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('flashed_card_does_not_count_as_read', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openReport(page, `${FILLER}\n\nThe early phrase and the late phrase.\n\n${'A line below them.\n\n'.repeat(5)}`)
+  await comment(page, 'pick', 'early phrase')
+  const late = await comment(page, 'pick', 'late phrase')
+  await takeAll()
+  await expect(marker(page, 'late phrase')).toHaveAccessibleName('Comment: late phrase, Taken')
+  await reply(svc, 'pick', late.id, 'Read me.')
+  await expect(pill(page)).toContainText('The agent replied')
+  // The first index row shows, and the second, which would count as reading, is just below the window.
+  await page.evaluate((y) => window.scrollBy(0, y), (await rectOf(indexRow(page, 'late phrase'))).top - 724)
+  await frames(page)
+  await expect(indexRow(page, 'early phrase')).toBeInViewport({ ratio: 0.5 })
+  await expect(indexRow(page, 'late phrase')).not.toBeInViewport()
+  /** Opens the card, moves the page so that the first row is reported on, and closes the card, all in a few frames. */
+  const flash = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    const mark = [...document.querySelectorAll<HTMLElement>('.comment-marker')].find((m) => m.getAttribute('aria-label')?.includes('late phrase'))
+    let reports = 0
+    const seen = new IntersectionObserver(() => reports++, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) })
+    seen.observe(document.querySelector('.comment-index [data-comment-thread]')!)
+    await frame()
+    await frame()
+    reports = 0
+    const from = performance.now()
+    mark?.click()
+    await frame()
+    await frame()
+    const row = document.querySelector('.thread-card [data-reply-id]')?.getBoundingClientRect()
+    window.scrollBy(0, -30)
+    for (let i = 0; i < 4; i++) await frame()
+    mark?.click()
+    await frame()
+    return { ms: performance.now() - from, reports, inWindow: !!row && row.top > 30 && row.bottom < innerHeight - 30 }
+  })
+  expect(flash.ms).toBeLessThan(500)
+  expect(flash.reports, 'the first row reported on').toBeGreaterThan(0)
+  expect(flash.inWindow, 'the reply in sight').toBe(true)
+  await expect(pinnedCard(page)).toHaveCount(0)
+  await page.waitForTimeout(700)
+  await expect(pill(page)).toContainText('The agent replied')
+  // Left open, it is read.
+  await marker(page, 'late phrase').evaluate((el) => (el as HTMLElement).click())
+  await expect(pinnedCard(page)).toBeVisible()
+  await expect(pill(page)).toHaveCount(0)
+})
+
 test('closing_a_card_whose_quote_went_returns_to_its_row', async ({ page }) => {
   const problems = await watchForScript(page)
   await publish(svc, 'gone', 'report', 'Gone', { format: 'markdown', body: `The going phrase will be cut.\n\n${FILLER}` })
@@ -3449,6 +3496,120 @@ test('sent_thread_opens_inside_the_window_when_its_words_scrolled_away', async (
     }
   }
   expect(await problems()).toEqual([])
+})
+
+test('resize_leaves_a_sent_thread_scrolled_away', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const before = 'These words run on so that what comes after them is well along the line, where a card docks:'
+  const body = (words: string) => `${FILLER}\n\n${words}\n\n${FILLER}`
+  const card = pinnedCard(page)
+  await openReport(page, body(`${before} the kept phrase.`))
+  for (const [what, y, on, size] of [
+    ['words above', 200, 900, { width: 1270, height: 720 }],
+    // Held by its bottom edge, which a new height moves until the card is placed again.
+    ['held by its bottom', 366, 600, { width: 1280, height: 1240 }],
+    ['words below', 200, -900, { width: 1270, height: 720 }],
+    ['words gone', 600, 900, { width: 1270, height: 720 }],
+  ] as const) {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await frames(page)
+    await page.evaluate((dy) => window.scrollBy(0, dy), (await textRect(page, 'kept phrase')).top - 300)
+    const form = await writeOn(page, 'kept phrase', `${what}.`)
+    await page.evaluate((dy) => window.scrollBy(0, dy), (await textRect(page, 'kept phrase')).top - y)
+    if (what === 'words gone') {
+      await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body: body('Something else.') })
+      await expect(page.locator('.report-host')).toContainText('Something else.')
+    }
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await expect(form).toHaveCount(0)
+    await expect(card).toContainText(`${what}.`)
+    const onPage = async () => (await rectOf(card)).top + (await scrolled(page))
+    const top = await onPage()
+    await page.evaluate((dy) => window.scrollBy(0, dy), on)
+    await frames(page)
+    await expect(card, what).not.toBeInViewport()
+    await page.setViewportSize(size)
+    await frames(page)
+    await expect(card, what).not.toBeInViewport()
+    if (what === 'words gone') expect(Math.abs((await onPage()) - top), what).toBeLessThanOrEqual(1)
+    else {
+      const [at, words] = [await rectOf(card), await textRect(page, 'kept phrase')]
+      expect(Math.abs(at.top - words.bottom), what).toBeLessThanOrEqual(10)
+    }
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+  }
+})
+
+test('reply_never_grows_a_sent_thread_over_its_words', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  const short = Array.from({ length: 6 }, (_, i) => `Short ${i + 1}.`)
+  const long = 'Then one long line that runs on across the whole column, well under the place where a card docks beside it.'
+  await openReport(page, [...short, long, FILLER].join('\n\n'))
+  const [from, to] = [await textRect(page, 'Short 1.'), await textRect(page, 'beside it.')]
+  await drag(page, { x: from.left + 1, y: from.top + from.height / 2 }, { x: to.right - 1, y: to.top + to.height / 2 })
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(composeBox(page).getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.type('All of these?')
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toContainText('All of these?')
+  const [sent] = await take()
+  if (!sent) throw new Error('nothing taken')
+  await reply(svc, 'pick', sent.id, Array.from({ length: 6 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n'))
+  await expect(card.locator('[data-reply-id]')).toContainText('Line 6')
+  const at = await rectOf(card)
+  const rects = await rangeRects(page, (await highlighted(page))[0] ?? '')
+  expect(rects.length).toBeGreaterThanOrEqual(7)
+  for (const r of rects) expect(intersects(r, at), JSON.stringify({ r, at })).toBe(false)
+  expect(at.bottom).toBeLessThanOrEqual(1000)
+})
+
+test('sent_thread_covers_words_that_fill_the_window', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 270 })
+  const quote = WORDS.slice(0, 480).trim()
+  await openReport(page, `${FILLER}\n\n${quote}\n\n${FILLER}`)
+  await page.evaluate((dy) => window.scrollBy(0, dy), (await textRect(page, 'word0 ')).top - 60)
+  const form = await writeOn(page, quote, 'Too much?')
+  const span = async () => {
+    const rects = await rangeRects(page, (await highlighted(page))[0] ?? '')
+    return { top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) }
+  }
+  // Its lines in the middle of the window, so that neither side has room for a card.
+  const [a, b] = [await textRect(page, 'word0 '), await textRect(page, quote.slice(-6))]
+  await page.evaluate((dy) => window.scrollBy(0, dy), (a.top + b.bottom) / 2 - 135)
+  await frames(page)
+  const scroll = await scrolled(page)
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Too much?')
+  const words = await span()
+  expect(words.top - 12, 'room above').toBeLessThan(96)
+  expect(270 - words.bottom - 12, 'room below').toBeLessThan(96)
+  const at = await rectOf(card)
+  expect(at.height).toBeGreaterThan(96)
+  expect(at.top).toBeGreaterThanOrEqual(0)
+  expect(Math.abs(at.bottom - 262)).toBeLessThanOrEqual(1)
+  expect(await scrolled(page)).toBe(scroll)
+})
+
+test('sent_thread_keeps_its_place_when_its_words_go_later', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await openReport(page, `First note. ${SENTENCE} Last note.\n\n${FILLER}`)
+  const form = await writeOn(page, 'First note.', 'Still here?')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Still here?')
+  const at = await rectOf(card)
+  await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body: `Entirely new text.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Entirely new text.')
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await frames(page)
+  expect(await rectOf(card)).toEqual(at)
 })
 
 test('refused_comment_keeps_its_thread_open', async ({ page }) => {

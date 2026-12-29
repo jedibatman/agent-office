@@ -1264,6 +1264,55 @@ test('first_whole_item_comment_shows_its_thread', async ({ page }) => {
   await expect(page.locator('.option input:checked')).toHaveCount(0)
 })
 
+test('stepping_keeps_a_sent_cards_place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 })
+  await publish(svc, 'steps', 'options', 'Steps', CACHE)
+  await pair(page, svc, '/pages/steps')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'steps', 1, { item: DISK, quote: 'On Disk' }, 'The first')
+  await expect(itemMarker(page, 'On Disk')).toBeVisible()
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await page.keyboard.type('The second')
+  // Low in the window, where the card is held by its bottom edge.
+  await icon(page, 'Comment on On Disk').evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 300))
+  await frames(page)
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toContainText('The second')
+  const place = () => card.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished))
+    return [el.style.top, el.style.bottom, el.style.left]
+  })
+  const at = await place()
+  expect(at[0]).toBe('auto')
+  await card.getByRole('button', { name: 'Previous', exact: true }).press('Enter')
+  await expect(card).toContainText('The first')
+  await frames(page)
+  expect(await place()).toEqual(at)
+  await expect(card.getByRole('button', { name: 'Previous', exact: true })).toBeFocused()
+})
+
+test('held_enter_opens_no_second_box', async ({ page }) => {
+  await publish(svc, 'held', 'options', 'Held', CACHE)
+  await pair(page, svc, '/pages/held')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Sent once.')
+  // Held down: the first press sends, and the rest reach the icon, which has focus again.
+  await page.keyboard.down('Enter')
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(box).toHaveCount(0)
+  await expect(pinnedCard(page)).toContainText('Sent once.')
+  await expect(rows(page)).toHaveCount(1)
+  // A new press opens it as ever.
+  await page.keyboard.press('Enter')
+  await expect(box).toBeVisible()
+})
+
 test('tab_from_a_form_selection_reaches_comment', async ({ page }) => {
   await publish(svc, 'from', 'options', 'From', CACHE)
   await pair(page, svc, '/pages/from')

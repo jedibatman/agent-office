@@ -1456,6 +1456,12 @@ function moveInIcons(e: KeyboardEvent): boolean {
  * something else has handled is left alone.
  */
 function onKeydown(e: KeyboardEvent): void {
+  // A key held down to send from an item's box goes on in its icon, which has focus again: it isn't
+  // a new press (rewriting-state-and-sent-threads D7).
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && iconOf(e.target)) {
+    e.preventDefault()
+    return
+  }
   const plain = !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
   if (plain && (tabToControl(e) || moveInIcons(e))) {
     e.preventDefault()

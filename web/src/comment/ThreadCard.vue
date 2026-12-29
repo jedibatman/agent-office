@@ -99,6 +99,8 @@ const LEAST = 96
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
+/** The page edge a pinned card was last placed at (its bottom one when held by that), and the window's height then. */
+let last: { edge: number; held: boolean; window: number } | undefined
 /**
  * The pinned card's reply: undefined while its box is closed, else what is
  * written so far. A model (`v-model:reply`), so the view keeps it when a new
@@ -163,6 +165,10 @@ function position(): void {
   const heldAt = (edge: number) => ({ top: 'auto', bottom: `${document.documentElement.clientHeight - edge}px` })
 
   if (props.pinned) {
+    const put = (edge: number, held = false, most?: number) => {
+      place.value = { left: `${left}px`, ...(held ? heldAt(edge) : { top: `${edge}px` }), ...(most ? { maxHeight: `${most}px` } : {}) }
+      last = { edge, held, window: vh }
+    }
     const from = boxes.length === 0 ? props.sentFrom : undefined
     const left = clampLeft(from ? from.x : props.column.right - INSET - width)
     /** What the card covers none of: its words or marker, and the icon focus went back to. */
@@ -170,29 +176,34 @@ function position(): void {
     const covers = (some: readonly Box[], start: number, end: number) =>
       some.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
-    if (from) at = from.y + GAP
-    if (covers(clear, at, at + height)) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
+    // Scrolled away since it was placed, a sent card isn't brought back (rewriting-state-and-sent-threads
+    // D6): it is placed as any pinned card is, and without its words it stays where it was.
+    const was = last && (last.held ? last.edge - height : last.edge)
+    const away = last !== undefined && was !== undefined && (was + height <= sy || was >= sy + last.window)
+    if (from) at = away && was !== undefined ? was : from.y + GAP
     const tallest = vh * TALLEST
+    // A sent card is kept off its words at the greatest height its reply can give it.
+    if (covers(clear, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
     const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
-    if (!props.sentFrom || (at >= head && sy + vh - at >= tallest)) {
-      place.value = { left: `${left}px`, top: `${at}px` }
+    if (!props.sentFrom || away || (at >= head && sy + vh - at >= tallest)) {
+      put(at)
       return
     }
     // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6): against the
     // window's edge there, or, where it could come to cover what shows of its words, on the side of
     // them with more room, no taller than that.
-    const edge = at < head ? { top: `${head}px` } : heldAt(foot)
     const start = at < head ? head : foot - tallest
     const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
     const first = Math.min(...shown.map((b) => b.top)) - GAP
-    const last = Math.max(...shown.map((b) => b.top + b.height)) + GAP
-    const room = Math.max(first - head, foot - last)
+    const end = Math.max(...shown.map((b) => b.top + b.height)) + GAP
+    const room = Math.max(first - head, foot - end)
     if (!covers(shown, start, start + tallest) || room < LEAST) {
-      place.value = { left: `${left}px`, ...edge }
+      if (at < head) put(head)
+      else put(foot, true)
       return
     }
-    const side = first - head >= foot - last ? heldAt(first) : { top: `${last}px` }
-    place.value = { left: `${left}px`, ...side, maxHeight: `${Math.min(tallest, room)}px` }
+    const above = first - head >= foot - end
+    put(above ? first : end, above, Math.min(tallest, room))
     return
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
