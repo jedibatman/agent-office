@@ -27,7 +27,7 @@ When `<home>/claude-plugin/plugin/skills/agent-office/SKILL.md` carries a versio
 - **THEN** a delivery has no skill line
 
 ### Requirement: Skill Line Stands Alone
-The skill line SHALL tell the agent, if the latest agent-office skill text in the conversation gives another version or none, or was cut short, to load the skill again before going on and follow the new text; and to carry on if it can't, or if the version still differs. It SHALL hold nothing else from the installed file.
+The skill line SHALL tell the agent, if the latest agent-office skill text in the conversation gives another version or none, or was cut short, to load the skill again before going on and follow the new text; and to carry on if it can't, or if it already did and the version still differs. It SHALL hold nothing else from the installed file.
 
 #### Scenario: The words (`skill_line_stands_alone`)
 - **WHEN** the skill line for version `0123abcd` is made
@@ -41,25 +41,25 @@ For a session that owns pages or has answers held, `hook session-start` SHALL re
 - **THEN** the first gets the wait advice and the skill line, and the other two only the skill line; a session that owns nothing gets nothing
 
 ### Requirement: Skill Never Closes a Page to Hold It Back
-The skill SHALL say that Closed means the agent is done with a page, that a page which will ask again is marked as being rewritten instead, and that feedback which changes only part of a waiting page gets a reply and waits for the next round, or on a report is published.
+The skill SHALL say that Closed means the agent is done with a page, that a page which will ask again is marked as being rewritten instead, and that feedback which changes only part of a waiting page gets a reply and waits for the next round, or on a report is published; and that on a page with a single draft, a change to its text can be a change to the whole page.
 
 #### Scenario: Stated (`skill_says_when_to_rewrite_a_page`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** the rounds section holds `Never close a page to hold it back` and `leave the change for the next round`
+- **THEN** the rounds section holds `Never close a page to hold it back`, `leave the change for the next round` and `a page with a single draft`
 
 ### Requirement: Skill Lets a Rewrite Wait on a Background Task
 The skill SHALL say that a turn may end with a page still being rewritten only while a background task the agent started for it is running and will wake the agent, with `status` saying what it waits on and the agent's `wait` running; never in a reopened run or a session nobody attends; and that a task the agent can't confirm is running counts as not running.
 
 #### Scenario: Stated where each is read (`skill_leaves_no_page_locked`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** the rounds section holds `background task` and `can't confirm is running`, and the reconnect paragraph `background task`
+- **THEN** the rounds section holds `background task` and `can't confirm is running`, and the reconnect paragraph `no background task of yours that you can confirm`
 
 ### Requirement: Skill Keeps Reviews Before Publishing
-The skill SHALL say that a review the new version needs comes before it is published, that a comment taken meanwhile which changes reviewed text has that change reviewed too, and that a review which changes nothing ends in dropping the rewrite, or in publishing again where it can't be dropped.
+The skill SHALL say that a review the new version needs comes before it is published, that a comment taken meanwhile which changes reviewed text has that change reviewed too, that a reviewed new version is published, and that a review of the version already on the page which changes nothing ends in dropping the rewrite, or in publishing again where it can't be dropped.
 
 #### Scenario: Stated (`skill_keeps_reviews_before_publishing`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** the rounds section holds `before you publish, not after`, `have that change reviewed too` and `If the review changes nothing`
+- **THEN** the rounds section holds `before you publish, not after`, `have that change reviewed too` and `If it was of a new version, publish that one`
 
 ### Requirement: Skill Never Says Working on a Waiting Page
 The skill SHALL say to set `status` on starting to act on a Submit, that a message or comment gets its reply instead, and never to use `status` to say the agent is working on a page that still asks for a Submit.
@@ -97,14 +97,14 @@ Delivered answers SHALL be one text: a first line `agent-office: <n> answer(s) a
 - **THEN** stdout is empty
 
 ### Requirement: Skill Says When to Rewrite a Page
-The skill SHALL say: mark a page as being rewritten when the agent wouldn't act on a Submit as the page stands: the owner's words undo what it asks, a Submit asked for a redraft, or the next version is being made or its content is out for review. Then reply in the thread, set `rewriting: true` with a one-line `status` saying why, never `status` alone, finish the version, take until none are held, and publish the same id. If it is dropped, set `rewriting` to `null` and say why in the thread.
+The skill SHALL say: mark a page as being rewritten when the agent wouldn't act on a Submit that came now, a Submit asked for a redraft, or the next version is being made or the page's content reviewed. Then reply in the thread, set `rewriting: true` with a one-line `status` saying why, never `status` alone, finish the version in the same turn, take until none are held, and publish the same id, which clears it. If dropped, set it to `null` and say why there.
 
 #### Scenario: When and how (`skill_says_when_to_rewrite_a_page`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
 - **THEN** the rounds section holds `"rewriting": true`, `would you act on any of it`, `out for review`, `in the same turn`, `until none are held`, `status` alone and `"rewriting": null`, and Update Live State lists `rewriting`
 
 ### Requirement: Skill Leaves No Page Locked
-The skill SHALL say: a Submit taken while rewriting is input to the new version and not a yes, so carry out nothing from it and say so in the new version's summary; never end a turn with a page still being rewritten; one found so from an earlier turn is finished or dropped before the turn ends, in a reopened run too; and after a reconnect message alone it is dropped, with a `status` saying that a message will start it again. A running background task is the one exception.
+The skill SHALL say: a Submit taken while rewriting is input to the new version and not a yes, so carry out nothing from it and say so in the new version's summary; never end a turn with a page still being rewritten; one found so from an earlier turn is finished or dropped before the turn ends, in a reopened run too; and after a reconnect message alone it is dropped, with a `status` saying the rewrite stopped and that a message will start it again. A running background task is the one exception.
 
 #### Scenario: Stated where each is read (`skill_leaves_no_page_locked`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
@@ -125,7 +125,7 @@ The skill SHALL say: a report is rewritten when it isn't worth reading as it sta
 - **THEN** the rounds section holds `For a report`, `A Submit gets no reply` and `with that as its question`
 
 ### Requirement: Skill Covers Getting a Reconnect Message
-The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; if it names this session, start a wait, unless one started since a reconnect message is known to run; then carry on with the work of a turn it arrived in, or end the turn; don't resume work stopped or cut off earlier, but unlock a page left rewriting with no task running for it. It approves nothing and asks for no reply.
+The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; if it names this session, start a wait, unless one started since such a message is known to run; then carry on with the turn's work, or end the turn; don't resume work stopped or cut off earlier, but unlock a page left rewriting with no task running for it. It approves nothing and asks for no other work or reply.
 
 #### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
 - **WHEN** the skill's Keep a Wait Running section is read

@@ -1343,7 +1343,7 @@ const SKILL_VERSION: &str = "0123abcd";
 const SKILL_LINE: &str = "agent-office skill version: 0123abcd. If the latest agent-office \
      skill text in this conversation gives another version, or none, or was cut short, load \
      the agent-office skill again before you go on, and follow the new text over the old. If \
-     you can't, or its version still differs, carry on.";
+     you can't, or you already did and its version still differs, carry on.";
 
 /// Puts a skill whose version line says `version` where install writes it.
 fn install_skill(svc: &Service, version: &str) {

@@ -22,6 +22,7 @@ None.
 ### Modified Capabilities
 
 - `claude-code-plugin`: the installed skill's version, the hook line that names it, and when a page is marked Rewriting.
+- `session-wake`: SessionStart's wording, which now covers the advice it gives.
 
 ## Impact
 

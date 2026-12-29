@@ -784,6 +784,7 @@ fn skill_says_when_to_rewrite_a_page() {
             "rewriting the page, and around what",
             r#"{"rewriting": true, "status": "#,
             "leave the change for the next round",
+            "a page with a single draft",
             "unless it needs a rewrite (next)",
             "publish the same id",
             "say why in the thread",
@@ -811,7 +812,8 @@ fn skill_keeps_reviews_before_publishing() {
         &[
             "before you publish, not after",
             "have that change reviewed too",
-            "If the review changes nothing",
+            "If the review was of the version already on the page",
+            "If it was of a new version, publish that one",
         ],
     );
 }
@@ -880,7 +882,7 @@ fn skill_leaves_no_page_locked() {
         "Keep a Wait Running",
         &[
             r#""rewriting": null"#,
-            "background task",
+            "with no background task of yours that you can confirm is still running",
             "from an earlier turn",
             "a message will start it again",
         ],

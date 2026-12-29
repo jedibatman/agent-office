@@ -74,7 +74,7 @@ pub fn skill_line(version: &str) -> String {
         "agent-office skill version: {version}. If the latest agent-office skill text in this \
          conversation gives another version, or none, or was cut short, load the agent-office \
          skill again before you go on, and follow the new text over the old. If you can't, or \
-         its version still differs, carry on."
+         you already did and its version still differs, carry on."
     )
 }
 
@@ -98,7 +98,7 @@ mod tests {
             "agent-office skill version: 0123abcd. If the latest agent-office skill text in \
              this conversation gives another version, or none, or was cut short, load the \
              agent-office skill again before you go on, and follow the new text over the \
-             old. If you can't, or its version still differs, carry on."
+             old. If you can't, or you already did and its version still differs, carry on."
         );
     }
 }
