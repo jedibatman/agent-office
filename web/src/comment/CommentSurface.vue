@@ -1456,9 +1456,10 @@ function moveInIcons(e: KeyboardEvent): boolean {
  * something else has handled is left alone.
  */
 function onKeydown(e: KeyboardEvent): void {
-  // A key held down to send goes on in the item's icon or the card's Reply, which has focus again: it
-  // isn't a new press (rewriting-state-and-sent-threads D7).
-  const opener = e.target instanceof Element && (iconOf(e.target) || e.target.closest('.thread-card-reply'))
+  // A key held down to send or close goes on in the item's icon, the card's Reply or the comment's
+  // marker, which has focus again: it isn't a new press (rewriting-state-and-sent-threads D7).
+  const opener =
+    e.target instanceof Element && (iconOf(e.target) || e.target.closest('.thread-card-reply, .comment-marker, .item-marker'))
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && opener) {
     e.preventDefault()
     return

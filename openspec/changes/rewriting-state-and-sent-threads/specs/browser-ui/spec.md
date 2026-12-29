@@ -19,6 +19,10 @@ Sending a comment SHALL close its box and pin its thread at once, docked or in t
 - **WHEN** you send a reply from a card's reply box and keep Enter held down
 - **THEN** the reply is sent once, focus is on Reply and no reply box opens, until you press Enter again; held inside the box, Space and Shift with Enter write as before
 
+#### Scenario: Enter held down on Close (`held_enter_on_close_keeps_the_thread_closed`)
+- **WHEN** you press Enter on an open thread's close button and keep it held down
+- **THEN** the thread is closed, focus is on its marker and the thread stays closed, until you press Enter again
+
 #### Scenario: Its words gone (`sent_thread_opens_where_the_box_was_when_its_words_go`)
 - **WHEN** the agent publishes a version without the quote while you type, and you then send
 - **THEN** the thread opens within the window where the box was, nothing scrolls, and it is still in the window after a resize

@@ -3608,6 +3608,24 @@ test('held_enter_opens_no_second_reply_box', async ({ page }) => {
   await expect(box).toBeFocused()
 })
 
+test('held_enter_on_close_keeps_the_thread_closed', async ({ page }) => {
+  await openReport(page, `First note. ${SENTENCE}`)
+  await comment(page, 'pick', 'First note.')
+  const marker = page.locator('.comment-marker')
+  await marker.press('Enter')
+  const card = pinnedCard(page)
+  await card.getByRole('button', { name: 'Close thread' }).focus()
+  // The first press closes, and the rest reach the marker, which has focus again.
+  await page.keyboard.down('Enter')
+  await expect(marker).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(card).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(card).toBeVisible()
+})
+
 test('reply_never_grows_a_sent_thread_over_its_words', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   const short = Array.from({ length: 6 }, (_, i) => `Short ${i + 1}.`)
