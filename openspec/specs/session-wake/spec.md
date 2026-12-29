@@ -36,7 +36,7 @@ agent-office SHALL identify the asking session by Claude Code's own `CLAUDE_CODE
 - **THEN** `CLAUDE_CODE_SESSION_ID` is set and names that session
 
 ### Requirement: Hook Delivery Points Follow the Decision Record
-Decision record 0001 shows all four hooks fire and their injected text reaches the model in the Code tab and the terminal. agent-office SHALL deliver held answers through UserPromptSubmit, PostToolUse and Stop in both places. SessionStart SHALL only register the session and say how many answers are held, taking none, because the agent can act on answers only once a turn runs.
+Decision record 0001 shows all four hooks fire and their injected text reaches the model in the Code tab and the terminal. agent-office SHALL deliver held answers through UserPromptSubmit, PostToolUse and Stop in both places. SessionStart SHALL take none: it registers the session and gives advice (see `claude-code-plugin`), because the agent can act on answers only once a turn runs.
 
 #### Scenario: Running turn (`post_tool_use_delivers_held_as_context`)
 - **WHEN** an answer is held while a turn runs

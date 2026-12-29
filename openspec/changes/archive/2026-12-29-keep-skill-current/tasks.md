@@ -15,7 +15,7 @@
 ## 4. Docs
 
 - [x] 4.1 Guide, concepts, flows, the agent-host contract, the Claude Code binding page and operations
-- [ ] 4.2 Roadmap row and decision index
+- [x] 4.2 Roadmap row and decision index
 
 ## 5. Acceptance
 
