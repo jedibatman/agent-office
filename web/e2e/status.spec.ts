@@ -195,7 +195,7 @@ test('message_box_sends_message_answer', async ({ page }) => {
   // The held answer still gates Submit; the message changed nothing.
   await expect(submit).toBeDisabled()
   release()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Your answer was saved.')
+  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /./ })).toHaveText('Your answer was saved.')
   await expect(sent(page).filter({ has: page.getByText('Answer', { exact: true }) })).toHaveCount(1)
   await page.unroute('**/api/pages/open/answers')
 

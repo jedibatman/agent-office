@@ -1607,3 +1607,30 @@ test('not_listening_is_accessible', async ({ browser }) => {
     await page.context().close()
   }
 })
+
+test('a11y_rewriting_light_and_dark', async ({ browser }) => {
+  test.setTimeout(60_000)
+  await publishFixture(svc, 'redo', fixture('plan'), 'Rewritten Plan')
+  await patchState(svc, 'redo', { rewriting: true, status: 'Splitting step 2 in two, as you asked.' })
+  await publish(svc, 'report', 'report', 'Rewritten Report', { format: 'markdown', body: 'Three things were found.' })
+  await patchState(svc, 'report', { rewriting: true, status: 'Adding the numbers you asked for.' })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    const { page, listed } = await openTab(browser, scheme)
+    listed()
+    await expect(row(page, 'Rewritten Plan').locator('.row-state')).toHaveText('Rewriting')
+    await check(page, `the list (${scheme})`, LIST_RULES)
+    await layoutButton(page, 'Cards').click()
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+    await expect(tile(page, 'Rewritten Plan').locator('.tile-state')).toHaveText('Rewriting')
+    await check(page, `the cards (${scheme})`, LIST_RULES)
+    for (const [id, title] of [['redo', 'Rewritten Plan'], ['report', 'Rewritten Report']] as const) {
+      await page.goto(`${svc.origin}/pages/${id}`)
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
+      await expect(main(page).getByRole('status').filter({ hasText: 'The agent is rewriting this page.' })).toBeVisible()
+      await check(page, `${title} (${scheme})`)
+    }
+    await page.context().close()
+  }
+})

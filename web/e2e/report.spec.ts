@@ -5,6 +5,7 @@ import {
   cli,
   commentControl,
   pair,
+  patchState,
   publish,
   selectInReport,
   startService,
@@ -291,4 +292,27 @@ test('comment_on_selected_report_text', async ({ page }) => {
   await expect(row).toContainText('Made on version 1')
   await expect.poll(() => page.evaluate(() => CSS.highlights.get('ao-comment')?.size ?? 0)).toBe(1)
   expect(await problems()).toEqual([])
+})
+
+test('report_being_rewritten_says_so', async ({ page }) => {
+  await publish(svc, 'redo', 'report', 'Findings', { format: 'markdown', body: 'Three things were found.' })
+  await pair(page, svc, '/pages/redo')
+  const head = page.locator('.page-head')
+  const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'The agent is rewriting this page.' })
+  await expect(report(page).getByText('Three things were found.')).toBeVisible()
+  await expect(banner).toHaveCount(0)
+
+  await patchState(svc, 'redo', { rewriting: true, status: 'Adding the numbers you asked for.' })
+  // A report takes no Submit, so nothing is said of one.
+  await expect(banner).toHaveText(
+    "The agent is rewriting this page. The new one shows here when it's ready, and you can still comment or send a message. Adding the numbers you asked for.",
+  )
+  await expect(head.getByText('Rewriting', { exact: true })).toBeVisible()
+  await expect(head.locator('.status')).toHaveCount(0)
+  await expect(report(page).getByText('Three things were found.')).toBeVisible()
+
+  await publish(svc, 'redo', 'report', 'Findings', { format: 'markdown', body: 'Three things were found, with numbers.' })
+  await expect(report(page).getByText('Three things were found, with numbers.')).toBeVisible()
+  await expect(banner).toHaveCount(0)
+  await expect(head.getByText('Rewriting', { exact: true })).toHaveCount(0)
 })

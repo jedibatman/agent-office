@@ -315,7 +315,10 @@ function result(v: unknown): ResultBlock | undefined {
 
 export function questionState(raw: unknown): QuestionState {
   const o = obj(raw)
-  return { status: str(o.status), result: result(o.result), closed: flag(o.closed, false), updated: str(o.updated) }
+  const closed = flag(o.closed, false)
+  // Closed is what shows where both are set; an older service sends no `rewriting`.
+  const rewriting = !closed && flag(o.rewriting, false)
+  return { status: str(o.status), result: result(o.result), closed, rewriting, updated: str(o.updated) }
 }
 
 const STEP_STATES: StepState[] = ['pending', 'running', 'pass', 'fail', 'skipped']
