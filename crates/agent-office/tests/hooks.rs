@@ -1337,3 +1337,119 @@ fn hook_sends_each_signal_and_keeps_the_turn_only_on_compact_start() {
         Vec::<Value>::new()
     );
 }
+
+/// The version [`install_skill`] gives, and the line hooks name it with.
+const SKILL_VERSION: &str = "0123abcd";
+const SKILL_LINE: &str = "agent-office skill version: 0123abcd. If the latest agent-office \
+     skill text in this conversation gives another version, or none, or was cut short, load \
+     the agent-office skill again before you go on, and follow the new text over the old. If \
+     you can't, or you already did and its version still differs, carry on.";
+
+/// Puts a skill whose version line says `version` where install writes it.
+fn install_skill(svc: &Service, version: &str) {
+    let dir = svc.home.join("claude-plugin/plugin/skills/agent-office");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("# Agent Office\n\nSkill version: `{version}`. More.\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn delivery_names_the_installed_skill() {
+    let svc = Service::start();
+    install_skill(&svc, SKILL_VERSION);
+    svc.publish("p1", SESSION);
+    for (event, name) in [
+        ("post-tool-use", "PostToolUse"),
+        ("user-prompt-submit", "UserPromptSubmit"),
+        ("stop", "Stop"),
+    ] {
+        let id = svc.message("p1", event);
+        let r = run(&svc, event, &input(&svc, name, json!({})));
+        let text = match event {
+            "stop" => printed(&r)["reason"].as_str().unwrap().to_owned(),
+            _ => context(&r, name),
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[..2], [FIRST_LINE_ONE, SKILL_LINE], "{event}");
+        let answer: Value = serde_json::from_str(lines[2]).unwrap();
+        assert_eq!(answer["id"], json!(id), "{event}");
+        assert_eq!(status_of(&svc, &id), "taken", "{event}");
+        // Nothing more is held: the hook has nothing to say.
+        if event != "stop" {
+            assert_quiet(&run(&svc, event, &input(&svc, name, json!({}))));
+        }
+    }
+}
+
+#[test]
+fn skill_line_counts_toward_the_limit() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    // An answer sized to fit alone with a few units to spare, and so not
+    // with the skill line. A control character prints as `\\u0001`, six
+    // units, which gets there within the message limit.
+    let probe = message_text(&svc, "p1", "c0", "x");
+    let step = input(&svc, "PostToolUse", json!({}));
+    let text = context(&run(&svc, "post-tool-use", &step), "PostToolUse");
+    assert_eq!(status_of(&svc, &probe), "taken");
+    let room = 9_000 - units(&text);
+    let id = message_text(&svc, "p1", "c1", &"\u{1}".repeat(room / 6));
+    install_skill(&svc, SKILL_VERSION);
+    let text = context(&run(&svc, "post-tool-use", &step), "PostToolUse");
+    assert!(units(&text) <= 9_000, "{}", units(&text));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines[0], SKILL_LINE);
+    assert!(
+        lines[1].starts_with(OVERFLOW) && lines[1].contains(&id),
+        "{text}"
+    );
+    assert_eq!(status_of(&svc, &id), "held");
+
+    std::fs::remove_dir_all(svc.home.join("claude-plugin")).unwrap();
+    let text = context(&run(&svc, "post-tool-use", &step), "PostToolUse");
+    assert_eq!(answer_lines(&text).len(), 1, "it fits without the line");
+}
+
+#[test]
+fn hooks_leave_out_an_unknown_skill_version() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let step = input(&svc, "PostToolUse", json!({}));
+    for version in [None, Some("unstamped"), Some("0123abc"), Some("")] {
+        if let Some(version) = version {
+            install_skill(&svc, version);
+        }
+        svc.message("p1", &format!("c{}", version.map_or(0, |v| v.len() + 1)));
+        let text = context(&run(&svc, "post-tool-use", &step), "PostToolUse");
+        assert!(!text.contains("skill version"), "{version:?}: {text}");
+        assert_eq!(answer_lines(&text).len(), 1, "{version:?}");
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn session_start_names_the_installed_skill() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    install_skill(&svc, SKILL_VERSION);
+    let start = input(&svc, "SessionStart", json!({"source": "compact"}));
+    assert_quiet(&run(&svc, "session-start", &start));
+
+    svc.publish("p1", SESSION);
+    let text = context(&run(&svc, "session-start", &start), "SessionStart");
+    assert!(text.contains("agent-office wait"), "{text}");
+    assert_eq!(text.lines().last(), Some(SKILL_LINE));
+
+    // Nobody attends: no wait advice, but still the skill's version.
+    let r = run_attended(&svc, "session-start", &start, "0");
+    assert_eq!(context(&r, "SessionStart"), SKILL_LINE);
+
+    // The same in a run agent-office opened.
+    svc.message("p1", "c1");
+    open_run(&svc, SESSION);
+    let r = run(&svc, "session-start", &start);
+    assert_eq!(context(&r, "SessionStart"), SKILL_LINE);
+}

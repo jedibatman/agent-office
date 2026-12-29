@@ -46,7 +46,7 @@ claude plugin install agent-office@agent-office --scope user
 claude plugin list
 ```
 
-Use `"$AGENT_OFFICE_HOME/claude-plugin"` instead if you set that variable. New sessions pick the plugin up; sessions that are already open need `/reload-plugins` or a restart. From then on the plugin Claude Code runs matches the binary on `PATH`.
+Use `"$AGENT_OFFICE_HOME/claude-plugin"` instead if you set that variable. New sessions pick the plugin up; sessions that are already open need `/reload-plugins` or a restart. From then on the plugin Claude Code runs matches the binary on `PATH`. After an update, an open session gets changed skill text when it loads the skill again, which the hooks tell it to do.
 
 The plugin's hooks run `agent-office hook <event>`, so the `agent-office` command must be on your `PATH`. `service install` links it into `~/.local/bin`.
 
@@ -304,6 +304,8 @@ claude plugin install agent-office@agent-office --scope user
 ```
 
 Then `/reload-plugins` or restart open sessions.
+
+A conversation that loaded the skill before an update keeps the old text. The next time it is handed answers, or starts again with pages of its own, the hook tells it to load the skill again. To check by hand, compare the `Skill version` line near the top of the two copies.
 
 ## Releasing
 

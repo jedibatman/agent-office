@@ -27,8 +27,9 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::delivery::{MAX_ANSWERS, delivery_text};
+use super::delivery::{MAX_ANSWERS, delivery_text, skill_line};
 use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
+use super::plugin::installed_skill_version;
 use crate::cli::client::{Client, segment};
 use crate::cli::take::{Rendered, claim_write_ack};
 use crate::cli::{CliError, folder, warn};
@@ -184,10 +185,15 @@ async fn hook(name: HookName) -> Result<(), CliError> {
                 let status = ctx.status().await?;
                 let held = status["held"].as_u64().unwrap_or(0);
                 let owns_pages = status["owns_pages"].as_bool() == Some(true);
+                if !owns_pages && held == 0 {
+                    return Ok(None);
+                }
                 // A run agent-office reopened, or any session nobody
                 // attends, gets no advice to keep a wait.
-                let quiet = unattended || run_open(&status) || !(owns_pages || held > 0);
-                Ok((!quiet).then(|| session_start_text(held)))
+                let quiet = unattended || run_open(&status);
+                let lines = [(!quiet).then(|| session_start_text(held)), ctx.skill_line()];
+                let text = lines.into_iter().flatten().collect::<Vec<_>>().join("\n");
+                Ok((!text.is_empty()).then_some(text))
             })
             .await?;
             match text {
@@ -314,7 +320,8 @@ async fn deliver(
 ) -> Result<bool, CliError> {
     let gate = Gate::new();
     let render = |claimed: &[Claimed]| {
-        let (text, included) = delivery_text(claimed, claimed.len() >= MAX_ANSWERS, tail);
+        let full = claimed.len() >= MAX_ANSWERS;
+        let (text, included) = delivery_text(claimed, full, ctx.skill_line().as_deref(), tail);
         let mut bytes = name.output(&text).to_string().into_bytes();
         bytes.push(b'\n');
         Rendered { bytes, included }
@@ -413,6 +420,7 @@ fn write_output(value: &Value) -> Result<(), CliError> {
 
 /// The session the hook runs for, where, and its client.
 struct Context {
+    home: PathBuf,
     client: Client,
     session: SessionId,
     folder: PathBuf,
@@ -443,11 +451,17 @@ impl Context {
         let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
         let client = Client::new(&home)?.with_timeout(REQUEST_LIMIT);
         Ok(Self {
+            home,
             client,
             session,
             folder,
             records_dir,
         })
+    }
+
+    /// The line naming the installed skill's version, if it has one.
+    fn skill_line(&self) -> Option<String> {
+        installed_skill_version(&self.home).map(|v| skill_line(&v))
     }
 
     /// Sends `signal`; `keep_turn` and `host_ref` go on the wire only when

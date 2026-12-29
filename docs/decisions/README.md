@@ -710,6 +710,26 @@ A page an agent is rewriting says so and can't be submitted, and a sent comment'
 | D11 | The Lock Is Not `closed`; Unsent Work Is Kept, Across Tabs Too |
 | D12 | The Status Line Moves Into the Banner |
 | D13 | A Plain Comment May Start an Unattended Run on Such a Page |
-| D14 | When an Agent Rewrites: Would a Submit Still Be Any Use? (Owner, 12/28/2026) |
+| D14 | When an Agent Rewrites: Would a Submit Still Be Any Use? (Owner, 12/28/2026; Widened by `keep-skill-current` D9) |
 | D15 | A Submit Taken While Rewriting Is Not a Yes |
 | D16 | No Page Is Left Locked by a Turn That Ended |
+
+### [`keep-skill-current`](../../openspec/changes/archive/2026-12-29-keep-skill-current/design.md)
+
+How a running session learns that the skill has changed, and when a page is marked Rewriting.
+
+| Number | Decision |
+|---|---|
+| D1 | Fix Both: the Rule and the Old Copies (Owner, 12/29/2026) |
+| D2 | A Simple, Local, General Rule (Owner, 12/29/2026) |
+| D3 | The Hook Says It, Not Only the Skill |
+| D4 | The Version Comes From the Skill's Text |
+| D5 | The Hook Reads the Version From the Installed Skill |
+| D6 | Nothing Is Stored |
+| D7 | It Goes With Deliveries and SessionStart |
+| D8 | Load Once |
+| D9 | Rewriting: Would You Act on Any of a Submit That Came Now? |
+| D10 | Closed Means Done |
+| D11 | A Turn May End Locked Only While a Background Task Runs |
+| D12 | Reviews Come Before Publishing |
+| D13 | `status` Never Says "Working on It" on a Waiting Page |

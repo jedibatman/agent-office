@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use include_dir::{Dir, DirEntry};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::version::VERSION;
 
@@ -32,6 +33,12 @@ pub const NAME: &str = "agent-office";
 pub const REFRESH_LIMIT: Duration = Duration::from_secs(60);
 
 const MANIFEST: &str = ".claude-plugin/plugin.json";
+const SKILL: &str = "skills/agent-office/SKILL.md";
+/// What the skill's version line starts with; the version follows, then a
+/// closing backtick.
+const SKILL_VERSION: &str = "Skill version: `";
+/// The version in the repo's copy of the skill.
+const UNSTAMPED: &str = "unstamped";
 
 /// Writes `<home>/claude-plugin/` for this build, replacing any earlier
 /// copy in one step. The folder and everything in it is owner-only.
@@ -59,6 +66,32 @@ pub fn installed_version(home: &Path) -> Option<String> {
     let path = home.join(FOLDER).join("plugin").join(MANIFEST);
     let manifest: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     manifest.get("version")?.as_str().map(str::to_owned)
+}
+
+/// The version of the skill installed in `home`: the 8 hex digits in its
+/// version line. `None` when no skill is installed there or it carries no
+/// such version.
+pub fn installed_skill_version(home: &Path) -> Option<String> {
+    let path = home.join(FOLDER).join("plugin").join(SKILL);
+    let text = fs::read_to_string(path).ok()?;
+    let rest = text.lines().find_map(|l| l.strip_prefix(SKILL_VERSION))?;
+    let (version, _) = rest.split_once('`')?;
+    let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    (version.len() == 8 && version.bytes().all(hex)).then(|| version.to_owned())
+}
+
+/// The skill as installed: `source` with its version in place of
+/// `unstamped`. The version is the start of the SHA-256 of `source`, so it
+/// changes only when the text does.
+fn stamp_skill(source: &str) -> io::Result<String> {
+    let line = |version: &str| format!("\n{SKILL_VERSION}{version}`");
+    let marker = line(UNSTAMPED);
+    if source.matches(&marker).count() != 1 {
+        return Err(io::Error::other("SKILL.md: no single version line"));
+    }
+    let digest = Sha256::digest(source.as_bytes());
+    let version: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+    Ok(source.replace(&marker, &line(&version)))
 }
 
 /// Whether `name` is one of the names `write` gives its work folder:
@@ -167,6 +200,10 @@ fn copy_embedded(dir: &Dir<'_>, to: &Path) -> io::Result<()> {
                         .map_err(|e| io::Error::other(format!("plugin.json: {e}")))?;
                     manifest["version"] = Value::String(VERSION.to_owned());
                     put(&path, &pretty(&manifest)?)?;
+                } else if entry.path() == Path::new(SKILL) {
+                    let source = std::str::from_utf8(file.contents())
+                        .map_err(|e| io::Error::other(format!("SKILL.md: {e}")))?;
+                    put(&path, stamp_skill(source)?.as_bytes())?;
                 } else {
                     put(&path, file.contents())?;
                 }
@@ -365,7 +402,8 @@ mod tests {
         let root = home.path().join("claude-plugin");
 
         // Every file of the repo's plugin folder is there, byte for byte,
-        // except plugin.json, which carries this build's version.
+        // except plugin.json, which carries this build's version, and the
+        // skill, which carries its own (tested below).
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin");
         for file in files(&source) {
             let rel = file.strip_prefix(&source).unwrap();
@@ -378,6 +416,9 @@ mod tests {
                 let got: serde_json::Value =
                     serde_json::from_slice(&fs::read(&written).unwrap()).unwrap();
                 assert_eq!(got, expected);
+                continue;
+            }
+            if rel == Path::new(SKILL) {
                 continue;
             }
             assert_eq!(
@@ -420,6 +461,49 @@ mod tests {
             }
         }
         walk(&root, &mode);
+    }
+
+    #[test]
+    fn plugin_write_stamps_the_skill_version() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugin")
+            .join(SKILL);
+        let source = fs::read_to_string(source).unwrap();
+        let digest = Sha256::digest(source.as_bytes());
+        let version = format!(
+            "{:02x}{:02x}{:02x}{:02x}",
+            digest[0], digest[1], digest[2], digest[3]
+        );
+
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(installed_skill_version(home.path()), None);
+        write(home.path()).unwrap();
+        let path = home.path().join("claude-plugin/plugin").join(SKILL);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            source.replace(
+                "\nSkill version: `unstamped`.",
+                &format!("\nSkill version: `{version}`.")
+            )
+        );
+        assert_eq!(
+            installed_skill_version(home.path()).as_deref(),
+            Some(version.as_str())
+        );
+
+        // Only 8 lower-case hex digits on that line read as a version.
+        for text in [
+            "",
+            "Skill version: 0123abcd.",
+            "Skill version: `unstamped`.",
+            "Skill version: `0123abc`.",
+            "Skill version: `0123abcg`.",
+            "Skill version: `0123ABCD`.",
+            "The Skill version: `0123abcd`.",
+        ] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(installed_skill_version(home.path()), None, "{text}");
+        }
     }
 
     #[test]
