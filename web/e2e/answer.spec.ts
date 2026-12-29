@@ -1801,6 +1801,24 @@ test('refusal_after_the_new_version_asks_for_a_review', async ({ page }) => {
   expect((await take()).map((t) => t.version)).toEqual([2])
 })
 
+test('refusal_after_a_close_says_it_was_not_saved', async ({ page }) => {
+  await publish(svc, 'gone', 'options', 'Gone', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/gone')
+  await pickBoth(page)
+  // The service refuses it, and the page is shown closed before the refusal arrives.
+  await page.route('**/api/pages/gone/answers', async (route) => {
+    await patchState(svc, 'gone', { rewriting: true })
+    const refusal = await route.fetch()
+    expect([refusal.status(), ((await refusal.json()) as { code: string }).code]).toEqual([409, 'page_rewriting'])
+    await patchState(svc, 'gone', { closed: true })
+    await expect(main(page).locator('.page-head .tag.closed')).toBeVisible()
+    await route.fulfill({ response: refusal })
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByRole('alert')).toHaveText("Your answer wasn't saved, because the agent was rewriting this page.")
+  await expect(radio(page, 'MySQL')).not.toBeChecked()
+})
+
 test('closed_wins_over_rewriting', async ({ page }) => {
   await publish(svc, 'both', 'options', 'Both', TWO_QUESTIONS)
   await patchState(svc, 'both', { closed: true, rewriting: true, status: 'Done here.' })

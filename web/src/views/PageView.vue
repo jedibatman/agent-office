@@ -247,6 +247,7 @@ watch(
 const blockProblem = ref<{ input: string; seq: number }>()
 /** What happened to the last answer you sent. */
 const banner = ref('')
+const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
 /** The banner on screen: nothing asks for a Submit while the page is being rewritten. */
 const bannerShown = computed(() => (rewriting.value && banner.value === REVIEW_AGAIN ? '' : banner.value))
@@ -790,7 +791,9 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
       await reload()
       const now = page.value
       if (disposed || pageId !== id.value || (pageCreated !== undefined && now?.created_ms !== pageCreated)) return
-      if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
+      // Closed since: your choices went with the close, so only that it wasn't saved is still true.
+      if (reply.code === 'page_rewriting' && closed.value) problem.value = REFUSED_THEN_CLOSED
+      else if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
       else banner.value = REVIEW_AGAIN
     } else {
       problem.value = `Your answer wasn't saved (${reply.code}).`

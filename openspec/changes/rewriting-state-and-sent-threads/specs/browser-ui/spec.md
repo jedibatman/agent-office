@@ -116,6 +116,10 @@ Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, 
 - **WHEN** a Submit is refused that way, and the agent then closes the page, or drops the rewrite and you submit from another tab
 - **THEN** the words about your choices being kept are gone, and don't come back when the form opens again
 
+#### Scenario: Closed before the refusal (`refusal_after_a_close_says_it_was_not_saved`)
+- **WHEN** a Submit is refused that way, and the agent closes the page before the refusal arrives
+- **THEN** the page says your answer wasn't saved, and nothing about your choices
+
 #### Scenario: Refused late (`refusal_after_the_new_version_asks_for_a_review`)
 - **WHEN** the new version is shown before the refusal of a Submit for the old one arrives
 - **THEN** the page says it changed before your answer was saved and to review it, and your picks are there

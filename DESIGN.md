@@ -831,7 +831,7 @@ Change Answer shows on every open question page that has your answer on any vers
 
 While the agent rewrites a page, the header has the Rewriting tag and a banner sits above the form: "The agent is rewriting this page." in semibold, then "You can't submit this version. The new one shows here when it's ready, and you can still comment or send a message.", and the agent's reason under it in `muted`. The reason shows there only, not in the header too. The banner is a polite status. The old version stays in view, its choices disabled at 60% opacity and Submit off, described by the banner; comments and the message box work. Change Answer, where it shows, is unavailable, with "Not available while the agent rewrites this page". A report has the tag and the banner, without "You can't submit this version."
 
-A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows or you submit again.
+A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows, you submit again in any tab, or the page closes; if the page closed first, it says only that the answer wasn't saved. Lines that ask you to submit are hidden during the lock.
 
 ### Pros and Cons
 

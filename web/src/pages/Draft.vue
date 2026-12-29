@@ -22,8 +22,9 @@ import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } 
 // back; both show the text as it stands, your edit included. An edit you
 // haven't sent opens in the box. After that only those buttons and the form
 // becoming read-only open or close it, never a new version, nor the lock on
-// a page being rewritten, which only disables it. Each has a character counter, Reset to Agent Text when editable, Approve, Change or
-// Skip, and a note once Change is picked.
+// a page being rewritten, which only disables it. Each has a character
+// counter, Reset to Agent Text when editable, Approve, Change or Skip, and a
+// note once Change is picked.
 // After a new version changed a draft's agent text, your edit of the old
 // text is an earlier edit (`earlierEdits`, never staged). A draft with any
 // has two tabs, itself and the list of them, each with Restore, which swaps
