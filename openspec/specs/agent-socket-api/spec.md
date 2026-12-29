@@ -36,7 +36,7 @@ The socket file SHALL be mode 0600, inside the home directory, which SHALL be mo
 - **THEN** the socket is mode 0600, the home is mode 0700, and `socket-token` and `service.json` are mode 0600
 
 ### Requirement: Socket Routes
-The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `DELETE /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `POST /pair-codes` (returns `{code, expires_ms}`, see `browser-access`), `POST /assets` (raw image bytes in, JSON out; see Asset Upload Route), `GET /events` (SSE of envelopes) and `GET /ping`.
+The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `DELETE /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=`, `POST /pair-codes` (returns `{code, expires_ms}`, see `browser-access`), `POST /assets` (raw image bytes in, JSON out; see Asset Upload Route), `GET /events` (SSE of envelopes) and `GET /ping`.
 
 #### Scenario: Publish then read (`publish_then_get_over_socket`)
 - **WHEN** an agent posts a page to `POST /pages` and then reads `GET /pages/{id}`
@@ -48,7 +48,7 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 
 #### Scenario: Held answers route (`held_route_returns_count_and_pages`)
 - **WHEN** a session has Held answers on two pages and a client reads `GET /answers/held?session=`
-- **THEN** it gets `{count, pages}` with the held count and both page ids
+- **THEN** it gets `{count, pages: [id], rewriting: [id]}` with the held count and both page ids
 
 #### Scenario: Bad session or folder (`bad_session_or_folder_is_refused_over_socket`)
 - **WHEN** `POST /pages`, `POST /answers/claim` or `GET /answers/held` carries a session id outside `[A-Za-z0-9_-]{1,128}` (or starting with `-`), or a publish carries a relative `folder` or `records_dir`
@@ -80,7 +80,7 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed. A body that isn't one JSON object, or has bytes after it, SHALL get 422 `invalid_data` at `body`.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
-- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
 
 #### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
@@ -104,7 +104,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** each gets 422 `{"code": "invalid_data", "detail": "invalid_data: body"}`
 
 ### Requirement: Error to HTTP Status
-Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected` and `AnswersPending` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending` and `PageRewriting` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
 
 #### Scenario: Status per error (`error_codes_map_to_http_status`)
 - **WHEN** a request fails with each error variant in turn

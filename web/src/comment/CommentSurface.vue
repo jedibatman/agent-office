@@ -17,7 +17,7 @@ import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
-import { type Box, type ItemMark, type Painted, type Scrollers, lineBoxes } from './layer'
+import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, lineBoxes } from './layer'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
 import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
@@ -57,7 +57,9 @@ import { type CommentThread, type CommentsShown, type Sits, commentThreads, inde
 // highlight, after a real move, or focusing its marker shows a hover card
 // listing every thread there; a single click on the highlight, a card's pin,
 // or Enter or Space on the marker pins one card, docked at the column's right
-// edge. Nothing the agent does opens, closes or moves a card. A pinned card
+// edge. Send pins the new comment's own card, which stays through all that
+// follows until it is closed as any other (rewriting-state-and-sent-threads
+// D1). Nothing the agent does opens, closes or moves a card. A pinned card
 // offers Reply once a comment of yours is stored (add-comments-everywhere D13).
 //
 // A comment also starts from an item's own icon, on the
@@ -74,8 +76,7 @@ import { type CommentThread, type CommentsShown, type Sits, commentThreads, inde
 //
 // The page lists every comment in the Comments index under the page (D8):
 // this view hands it the threads, their order on the page and the threads
-// a card shows now (`comments`), says when a card has stayed open long
-// enough to count as read (`seen`, D22) and when you reply to an Ask (`asked`),
+// a card shows now (`comments`), says when you reply to an Ask (`asked`),
 // and opens a thread for the index's or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
@@ -86,13 +87,13 @@ const props = defineProps<{
 }>()
 
 /**
- * `seen` names a thread whose card has stayed open a moment (D22); `comments`
- * hands the page what the Comments index lists and the pill counts as open,
+ * `comments` hands the page what the Comments index lists and the pill counts as open,
  * whenever that changes; `asked`: you sent a reply in an Ask's
  * thread; `box`: whether a compose box holds the bottom sheet, so that no
- * thread can open (add-comments-everywhere D22).
+ * thread can open (add-comments-everywhere D22); `dismissed`: a refused
+ * comment was let go in its own card, which went with it, and focus too.
  */
-const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown]; asked: []; box: [inSheet: boolean] }>()
+const emit = defineEmits<{ comments: [shown: CommentsShown]; asked: []; box: [inSheet: boolean]; dismissed: [] }>()
 
 /** The registered highlight for comments. highlight.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -198,9 +199,14 @@ watch(
   },
 )
 
+/** Dismiss in a card. For a refused comment itself the whole thread goes, and its card (rewriting-state-and-sent-threads D7). */
 function dismiss(clientId: string): void {
   forget(clientId)
   sent.value = sent.value.filter((s) => s.clientId !== clientId)
+  if (pinnedClient.value !== clientId) return
+  unpin(false)
+  // Once the card has gone, and the focus in it.
+  void nextTick(() => emit('dismissed'))
 }
 
 /** Every comment thread on the page, stored or on its way. */
@@ -373,8 +379,6 @@ const HOVER_REST_MS = 300
 const HOVER_GRACE_MS = 250
 /** How far a click's pointer may move between down and up and still pin (D5). */
 const CLICK_SLOP = 4
-/** How long a card must stay open before its thread counts as seen: past a double-click, so a flash counts for nothing. */
-const SEEN_AFTER_MS = 500
 /** The cards' element ids, which the markers name (D29). */
 const PREVIEW_ID = 'comment-card-preview'
 const PINNED_ID = 'comment-card-pinned'
@@ -385,6 +389,18 @@ interface CardPlace {
   column: DOMRect
   /** For a thread with no highlight: the element it docks level with. */
   dockTo?: HTMLElement
+  /** For the thread Send opened (rewriting-state-and-sent-threads D6). */
+  sent?: SentFrom
+  /** The box of `sent`'s icon. */
+  icon?: Box
+  /** Where its card was, for a double-click that brings it back (rewriting-state-and-sent-threads D6). */
+  placed?: Placement
+}
+
+/** Where a comment was sent from: where its compose box hung, and so its thread with no highlight, and the item's icon that opened the box and has focus again. */
+interface SentFrom {
+  at: { x: number; y: number }
+  icon?: OnIcon
 }
 
 /** The hover card: its threads by client id, what opened it, and where it hangs. */
@@ -479,26 +495,6 @@ function showPreview(ids: readonly string[], via: 'pointer' | 'focus'): void {
   if (!place) return
   onCard = false
   preview.value = { clients, via, place }
-  for (const id of shown) noteSeen(id)
-}
-
-/** Threads whose card opened, waiting out `SEEN_AFTER_MS` before `seen`. */
-const seeing = new Map<string, ReturnType<typeof setTimeout>>()
-
-/**
- * A card for `id` opened. It counts as seen only if a card still shows the
- * thread a moment later, so a pin a double-click took back, or a hover card a
- * mouse press on a marker flashed up on its way to pinning, says nothing.
- */
-function noteSeen(id: string): void {
-  if (seeing.has(id)) return
-  seeing.set(
-    id,
-    setTimeout(() => {
-      seeing.delete(id)
-      if (pinned.value === id || previewIds.value.includes(id)) emit('seen', id)
-    }, SEEN_AFTER_MS),
-  )
 }
 
 function closePreview(): void {
@@ -585,8 +581,9 @@ function focusMarkerOf(id: string): void {
  * hover card that had focus) focus moves into it; `reply` opens its reply box.
  * Under 56 rem it opens in the bottom sheet, which focus always moves into.
  * `step` shows it in the card that is open, leaving focus on its Previous or Next.
+ * `sent` says it is the comment just sent: docked, its card takes no focus.
  */
-function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: boolean }): void {
+function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: boolean; sent?: SentFrom }): void {
   // Under 40 rem the compose box holds the sheet: nothing is pinned behind it until it closes.
   if (narrow.value && draft.value) return
   const thread = threads.value.find((t) => t.id === id)
@@ -595,17 +592,27 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean; step?: bo
   const fromPreview = previewCard.value?.hasFocus() ?? false
   if (pinnedClient.value !== thread.clientId) dropEmptyReply()
   pinnedClient.value = thread.clientId
-  pinnedPlace.value = place
-  noteSeen(id)
+  // Stepping leaves a card that Send placed where it is: the threads it steps through share a marker.
+  if (!how.step || !pinnedPlace.value?.sent) pinnedPlace.value = { ...place, sent: how.sent, icon: iconBox(how.sent) }
   // Nothing left in the hover card, or only what the pinned one steps to.
   if (previewIds.value.every((p) => siblings.value.includes(p))) closePreview()
   if (how.step) return
   cardFor.value = thread.clientId
-  if (!how.focus && !how.reply && !fromPreview && !medium.value) return
+  if (!medium.value && (how.sent || !(how.focus || how.reply || fromPreview))) return
   void nextTick(() => {
     pinnedCard.value?.focus()
     if (how.reply) pinnedCard.value?.openReply()
   })
+}
+
+/** The comment just sent, by client id, until its thread opens. */
+let opening: { client: string; from: SentFrom } | undefined
+
+/** Opens the thread of the comment just sent (rewriting-state-and-sent-threads D6). */
+function openSent(): void {
+  const thread = opening && byClient(opening.client)
+  if (opening && thread) pinThread(thread.id, { focus: false, sent: opening.from })
+  opening = undefined
 }
 
 /** The threads of the item marker the pinned one is on, itself among them; itself alone when it is on none. */
@@ -782,7 +789,8 @@ function onClick(e: MouseEvent): void {
     undefined,
   )
   if (shortest === undefined) return
-  undoClick = { client: pinnedClient.value, place: pinnedPlace.value, reply: pinnedReplyText.value }
+  const place = pinnedPlace.value && { ...pinnedPlace.value, placed: pinnedCard.value?.placement() }
+  undoClick = { client: pinnedClient.value, place, reply: pinnedReplyText.value }
   if (pinned.value === shortest) unpin()
   else pinThread(shortest, { focus: false })
 }
@@ -812,7 +820,8 @@ const onHighlight = (e: MouseEvent) =>
  * A click outside closes the pinned card, and a compose box that is still
  * blank (simplify-comment-threads D6, D7). Not a drag, so words can be
  * selected beside an open thread, nor a click with Shift, which selects too,
- * nor one the keyboard makes (its `detail` is 0). Heard before anything else
+ * nor one the keyboard makes (its `detail` is 0), nor the second of a
+ * double-click, whose first may have pressed Send. Heard before anything else
  * hears the click, so it closes what was open before and never what the click
  * itself opens. The click goes on to do what it does on the page, and focus
  * stays where it put it.
@@ -820,7 +829,7 @@ const onHighlight = (e: MouseEvent) =>
 function onClickOutside(e: MouseEvent): void {
   const from = pressedOutside
   pressedOutside = undefined
-  if (!from || e.detail === 0 || e.shiftKey || moved(e, from) || !isOutside(e.target)) return
+  if (!from || e.detail !== 1 || e.shiftKey || moved(e, from) || !isOutside(e.target)) return
   // Asked before anything closes: without the sheet the page can be shorter, and scroll.
   const highlight = onHighlight(e)
   if (draft.value?.text.trim() === '') dropDraft()
@@ -907,6 +916,8 @@ function repaint(): void {
   unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId)))
   refilled = false
   for (const p of shown) placedBefore.add(p.thread.clientId)
+  // Drawn, so what it hangs from can be measured: a page's first comment has only now its layer.
+  if (opening) void nextTick(openSent)
 }
 
 /** The page changed: paint in the next frame, once for every change until then. */
@@ -1119,7 +1130,12 @@ function onResize(): void {
   const t = pinnedThread.value
   const was = pinnedPlace.value
   const pinnedAt = t && was && placeOf([t.id])
-  if (was && pinnedAt) pinnedPlace.value = pinnedAt.boxes.length > 0 || pinnedAt.dockTo ? pinnedAt : { ...was, column: pinnedAt.column }
+  if (was && pinnedAt) {
+    const { sent } = was
+    // The one Send opened never goes to its index row, which may be off screen.
+    const moved = pinnedAt.boxes.length > 0 || (pinnedAt.dockTo && !sent)
+    pinnedPlace.value = { ...(moved ? pinnedAt : { ...was, column: pinnedAt.column }), sent, icon: iconBox(sent), placed: undefined }
+  }
 }
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
@@ -1203,6 +1219,12 @@ function iconNow({ icon, item, name }: OnIcon): HTMLElement | undefined {
     articleRoot.value?.node.querySelector<HTMLElement>('.page-head h1'),
   ]
   return places.find((el) => el?.isConnected && el.getClientRects().length > 0) ?? undefined
+}
+
+/** The box, in page coordinates, of the icon a comment was sent from, or of the one that has its focus now. */
+function iconBox(sent: SentFrom | undefined): Box | undefined {
+  const r = sent?.icon && iconOf(iconNow(sent.icon) ?? null)?.getBoundingClientRect()
+  return r && { left: r.left + window.scrollX, top: r.top + window.scrollY, width: r.width, height: r.height }
 }
 
 /** The icon with focus, if one has it. */
@@ -1340,6 +1362,12 @@ function queue(item: Omit<OutItem, 'state'>): void {
   })
 }
 
+/**
+ * Send in the compose box: the comment goes, and its thread opens where the
+ * box was written from (rewriting-state-and-sent-threads D1, D6). Docked, it
+ * waits to be drawn. In the sheet it hangs from nothing, so it takes the
+ * box's place there at once, and focus last, after the text has its caret.
+ */
 function sendComment(text: string): void {
   const d = draft.value
   if (!d) return
@@ -1356,6 +1384,11 @@ function sendComment(text: string): void {
     },
   })
   closeDraft(true)
+  // A double-click on Send is no longer one on the highlight clicked before it.
+  undoClick = undefined
+  const icon = d.opener && d.anchor.item && { icon: d.opener, item: d.anchor.item, name: d.anchor.quote }
+  opening = { client: clientId, from: { at: d.at, icon } }
+  if (medium.value) openSent()
   status.value?.say('Comment sent')
 }
 
@@ -1426,6 +1459,14 @@ function moveInIcons(e: KeyboardEvent): boolean {
  * something else has handled is left alone.
  */
 function onKeydown(e: KeyboardEvent): void {
+  // A key held down to send or close goes on in the item's icon, the card's Reply or the comment's
+  // marker, which has focus again: it isn't a new press (rewriting-state-and-sent-threads D7).
+  const opener =
+    e.target instanceof Element && (iconOf(e.target) || e.target.closest('.thread-card-reply, .comment-marker, .item-marker'))
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && opener) {
+    e.preventDefault()
+    return
+  }
   const plain = !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
   if (plain && (tabToControl(e) || moveInIcons(e))) {
     e.preventDefault()
@@ -1550,7 +1591,6 @@ onBeforeUnmount(() => {
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()
   clearGrace()
-  for (const timer of seeing.values()) clearTimeout(timer)
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
     CSS.highlights.delete(PINNED)
@@ -1579,6 +1619,17 @@ watch(
   () => sheetHolds.value === 'box',
   (inSheet) => emit('box', inSheet),
 )
+/** What the sheet is drawn anew for: another thread, but not the one Send opened, which takes the compose box's place. */
+const sheetKey = computed(() => (sheetHolds.value === 'thread' && !pinnedPlace.value?.sent ? `thread:${cardFor.value}` : 'box'))
+/** What takes the place of something else in the same sheet starts at its top. */
+watch(
+  [sheetHolds, cardFor],
+  () => {
+    const el = sheetView.value?.$el as HTMLElement | undefined
+    if (el) el.scrollTop = 0
+  },
+  { flush: 'post' },
+)
 /** Whether the pinned thread shows, docked or in the sheet: the compose box takes the sheet first. */
 const pinnedShown = computed(() => !!pinnedThread.value && !!pinnedPlace.value && !(draft.value && narrow.value))
 
@@ -1588,7 +1639,7 @@ function closeSheet(): void {
   else if (sheetHolds.value === 'thread') unpin()
 }
 
-/** The threads a card shows now: a reply there is in view (D22). */
+/** The threads a card shows now: the page looks at what can be read there (D22). */
 const openThreads = computed<ReadonlySet<string>>(() => {
   const open = new Set(previewIds.value)
   if (pinned.value !== undefined && pinnedShown.value) open.add(pinned.value)
@@ -1678,6 +1729,9 @@ defineExpose({ showThread, drawn, start })
       :pinned="true"
       :anchor-boxes="pinnedPlace.boxes"
       :dock-to="pinnedPlace.dockTo"
+      :sent-from="pinnedPlace.sent?.at"
+      :icon="pinnedPlace.icon"
+      :placed="pinnedPlace.placed"
       :column="pinnedPlace.column"
       :sheet="false"
       v-model:reply="pinnedReplyText"
@@ -1692,7 +1746,7 @@ defineExpose({ showThread, drawn, start })
       v-if="sheetHolds"
       :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
       ref="sheetView"
-      :key="sheetHolds === 'thread' ? `thread:${cardFor}` : 'box'"
+      :key="sheetKey"
       :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : (draft?.name ?? '')"
       :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
       @close="closeSheet"

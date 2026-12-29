@@ -49,6 +49,7 @@ import {
   notSending,
   releaseClientId,
   saveStaged,
+  sortedJson,
   stagedKey,
 } from '../answer/staged'
 import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
@@ -111,6 +112,12 @@ const body = computed(() => (page.value ? BODIES[page.value.page_type] : undefin
 const data = computed(() => (page.value ? answerData(page.value.page_type, page.value.data) : undefined))
 const state = computed(() => questionState(page.value?.state))
 const closed = computed(() => state.value.closed)
+/**
+ * The agent is making the next version (rewriting-state-and-sent-threads
+ * D11): the form is disabled and Submit is off, but unlike a close nothing
+ * staged is let go of, here or in storage.
+ */
+const rewriting = computed(() => state.value.rewriting)
 const result = computed(() => (data.value ? state.value.result : undefined))
 const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
 
@@ -166,12 +173,14 @@ const lockLine = computed(() => {
 })
 /**
  * Change Answer is in the page on an open page you have answered (any
- * version), so nothing an agent does takes it away while it has focus.
+ * version), so nothing an agent does takes it away while it has focus. It
+ * works while the form is locked and the page isn't being rewritten.
  */
 const offersChange = computed(() => {
   const p = page.value
   return !!p && !!data.value && !closed.value && answersOf(p).some((a) => a.kind === 'answer' && a.made_by_person)
 })
+const canChange = computed(() => locked.value && !rewriting.value)
 
 /** The version your answer was pre-picked from, while the form shows that untouched pre-fill. */
 const prefilledFrom = computed(() =>
@@ -220,14 +229,37 @@ type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'data
 const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
+/** The words of the last Submit the form itself held back, as unfinished: what the service refuses is never here. */
+const unfinished = ref('')
+/** The version (page id, creation time, version) a Submit was refused on because it was being rewritten, until the next Submit. */
+const caughtOn = ref<string>()
+/** That version is still the one shown: a new one takes the words with it. */
+const caught = computed(() => !!page.value && caughtOn.value === versionKey(page.value, page.value.version))
+// Closed, or answered from another tab, the page no longer holds the choices it speaks of.
+watch(
+  () => caughtOn.value !== undefined && (closed.value || locked.value),
+  (untrue) => {
+    if (untrue) caughtOn.value = undefined
+  },
+)
 /**
  * On a blocks page, the input the last Submit found a problem with first,
  * and a count of such Submits: the body shows what each input still needs
  * and brings that one into view, again on each press.
  */
 const blockProblem = ref<{ input: string; seq: number }>()
+// Hidden while the page is being rewritten. If the rewrite is dropped the
+// messages come back, naming no input, so nothing scrolls or takes focus.
+watch(rewriting, (on) => {
+  if (on && blockProblem.value) blockProblem.value = { ...blockProblem.value, input: '' }
+})
 /** What happened to the last answer you sent. */
 const banner = ref('')
+const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
+const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+// Nothing on screen asks you to submit, or to finish the form, while the page is being rewritten.
+const problemShown = computed(() => (rewriting.value && problem.value === unfinished.value ? '' : problem.value))
+const bannerShown = computed(() => (rewriting.value && banner.value === REVIEW_AGAIN ? '' : banner.value))
 /** The Delete confirm step. */
 const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
 /** The page went while the Delete confirm step was open: it says so. */
@@ -284,7 +316,8 @@ let editedDuringNote = false
 /**
  * Staged work that is not this tab's to save or clear: work just taken from
  * another tab's write (in storage already, and writing it back could undo a
- * clear that came in meanwhile), or a reset made while storage holds other work.
+ * clear that came in meanwhile), or a reset, a move to a new version, a
+ * pre-fill or a Change Answer made while storage holds other work.
  */
 let leaveStorage: Staged | undefined
 
@@ -307,6 +340,7 @@ watch(
     othersSending.value = undefined
     editedDuringNote = false
     problem.value = ''
+    caughtOn.value = undefined
     blockProblem.value = undefined
     banner.value = ''
     deleteDialog.value?.close()
@@ -406,6 +440,18 @@ function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
 }
 
 /**
+ * Whether storage holds work on `p` other than `held`, all this tab has:
+ * another tab's, which no move of this tab's own to a new version, and no
+ * Change Answer here, may clear or write over. That tab, or the next one to
+ * open, carries it over. A pre-fill nobody touched is nobody's work.
+ */
+function storedElsewhere(p: PageWithAnswers, held: Staged): boolean {
+  const kept = loadStaged(p.id, p.created_ms)
+  const same = (s: Staged) => sortedJson({ ...s, created: p.created_ms })
+  return kept !== undefined && kept.prefilledFrom === undefined && same(kept) !== same(held)
+}
+
+/**
  * Moves the staged work to the version `p` shows (with data `d`): carried
  * over, with its marks and earlier edits. Work that is just your answer to
  * its own version (with data `fromData`, when known) is no change of yours
@@ -417,6 +463,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   othersSending.value = undefined
   editedDuringNote = false
   blockProblem.value = undefined
+  problem.value = ''
   let from = staged.value
   const isAnswer = fromData !== undefined && unchangedOn(p, fromData, from)
   // The pre-fill that follows reads your answer with this data: no need to read it again.
@@ -425,6 +472,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
     from = { ...nothingStaged(), version: from.version, prints: from.prints }
   }
   const carried = carryOver(from, d, p.version, p.title)
+  if (storedElsewhere(p, staged.value)) leaveStorage = carried.staged
   staged.value = carried.staged
   changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
   // Marks from before stay while their item does, until you answer.
@@ -580,7 +628,9 @@ async function tryPrefill(): Promise<void> {
   marks.value = carried.marks
   keepEdits(now, carried.earlierEdits)
   if (!hasChoices(carried.staged)) return
-  staged.value = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  const picked = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  if (storedElsewhere(now, staged.value)) leaveStorage = picked
+  staged.value = picked
   changing.value = true
 }
 
@@ -615,6 +665,7 @@ function onStorage(e: StorageEvent): void {
     othersSending.value = sending
     editedDuringNote = false
     problem.value = ''
+    caughtOn.value = undefined
     return
   }
   if (!kept && editedDuringNote && hasChoices(staged.value) && !unchangedOn(p, d, staged.value)) {
@@ -667,6 +718,7 @@ const canSubmit = computed(
   () =>
     !!page.value &&
     !closed.value &&
+    !rewriting.value &&
     !behind.value &&
     !answerPending.value &&
     !locked.value &&
@@ -675,8 +727,12 @@ const canSubmit = computed(
 )
 /** Why Submit is off, when the form is open but holds your answer as sent. */
 const submitReason = computed(() =>
-  unchanged.value && !locked.value && !closed.value && !answerPending.value ? 'Nothing changed since you submitted' : '',
+  unchanged.value && !locked.value && !closed.value && !rewriting.value && !answerPending.value
+    ? 'Nothing changed since you submitted'
+    : '',
 )
+/** What describes Submit: the banner over a page being rewritten, or the line beside it. */
+const submitDescribedBy = computed(() => (rewriting.value ? 'rewriting-banner' : submitReason.value ? 'submit-reason' : undefined))
 
 function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
@@ -698,8 +754,11 @@ const form = ref<HTMLElement>()
  * unavailable it does nothing.
  */
 async function changeAnswer(): Promise<void> {
-  if (!locked.value) return
-  staged.value = notPrefilled(shown.value)
+  const p = page.value
+  if (!canChange.value || !p) return
+  const copy = toRaw(notPrefilled(shown.value))
+  if (storedElsewhere(p, staged.value)) leaveStorage = copy
+  staged.value = copy
   changing.value = true
   problem.value = ''
   await nextTick()
@@ -726,8 +785,10 @@ function follow(item: OutItem): void {
 /**
  * An answer's reply: a success clears the page's staged work and says so; a
  * stale refusal reads the page again (your choices carry over) and asks you
- * to review; any other refusal names its code. Whichever view shows the page
- * when the reply comes deals with it.
+ * to review; one because the page is being rewritten reads it again too, and
+ * says so, or asks the same if the new version is already shown
+ * (rewriting-state-and-sent-threads D11); any other refusal names its code.
+ * Whichever view shows the page when the reply comes deals with it.
  */
 async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   const { pageId, clientId, pageCreated } = item
@@ -754,10 +815,15 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   if (pageCreated !== undefined && pageCreated !== page.value?.created_ms) return
   if (reply instanceof ApiError) {
     if (staged.value.sending === clientId) staged.value = notSending(staged.value)
-    if (reply.code === 'stale_version') {
-      // Nothing was stored: show the new version with your choices carried over.
+    if (reply.code === 'stale_version' || reply.code === 'page_rewriting') {
+      // Nothing was stored: show the page as it is now, with your choices carried over to a new version.
       await reload()
-      banner.value = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+      const now = page.value
+      if (disposed || pageId !== id.value || (pageCreated !== undefined && now?.created_ms !== pageCreated)) return
+      // Closed since: your choices went with the close, so only that it wasn't saved is still true.
+      if (reply.code === 'page_rewriting' && closed.value) problem.value = REFUSED_THEN_CLOSED
+      else if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
+      else banner.value = REVIEW_AGAIN
     } else {
       problem.value = `Your answer wasn't saved (${reply.code}).`
     }
@@ -797,6 +863,7 @@ function submit(): void {
   const d = data.value
   if (!p || !d || !canSubmit.value) return
   problem.value = ''
+  caughtOn.value = undefined
   banner.value = ''
   // What is sent is the work on the form, staged as yours.
   staged.value = notPrefilled(shown.value)
@@ -806,7 +873,7 @@ function submit(): void {
   if (first) blockProblem.value = { input: first.input.id, seq: (blockProblem.value?.seq ?? 0) + 1 }
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
-    problem.value = built.problem
+    problem.value = unfinished.value = built.problem
     return
   }
   blockProblem.value = undefined
@@ -873,19 +940,21 @@ async function stopPageRun(): Promise<void> {
 // focus except Show. The notes start again for a new page id or `created_ms`.
 //
 // A reply to a comment has no row of its own outside its card (a
-// card's copy is never watched): it is in view while its card is open, or by
+// card's copy is never watched): it is in view while it is in sight in its
+// open card (`inSight`, rewriting-state-and-sent-threads D8), or by
 // its thread's row in the Comments index (`data-comment-thread`), which the
 // observer watches too (add-comment-popover D22). That row is usually watched
 // long before the reply comes, so no report follows it: new replies are
 // settled at once against what was last seen, as well as on every report.
+// While an unread one waits in an open card, that is looked at again every
+// half second, whatever moves or uncovers it.
 //
 // An Ask of yours has the pill from when you send it until you have read the
 // answer (add-comments-everywhere D22): `pillOf` puts replies you haven't
 // seen before Asks that wait. Only Show, or its open card with the answer in
-// sight (`inSight`), counts as reading it; while one waits in an open card,
-// that is looked at again every half second, whatever moves or uncovers it.
-// What you haven't read of your Asks is kept for the tab (`pageNotes`), and
-// Hide puts the pill away until you reply in an Ask's thread or a reply comes.
+// sight, counts as reading it: its row in view doesn't. What you haven't read
+// of your Asks is kept for the tab (`pageNotes`), and Hide puts the pill away
+// until you reply in an Ask's thread or a reply comes.
 const notes = shallowRef<Notes>()
 /** The page the notes are for: `id:created_ms`. */
 let notesFor: string | undefined
@@ -919,8 +988,8 @@ onScopeDispose(() => sight?.disconnect())
 const replyThreads = computed(() => new Map((page.value?.replies ?? []).map((r) => [r.id, r.thread])))
 
 /** Whether a reply is in view by what has been seen so far (`sightOf`), undefined if nothing tells yet. */
-function sighted(reply: string): boolean | undefined {
-  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, comments.value?.open ?? noOpenCards, asks.value, readable)
+function sighted(reply: string, open: ReadonlySet<string> = comments.value?.open ?? noOpenCards): boolean | undefined {
+  return sightOf(reply, (r) => replyThreads.value.get(r), inView, threadInView, open, asks.value, readable)
 }
 
 /** The row of reply `id` in the card that shows it. */
@@ -932,13 +1001,13 @@ function readable(id: string): boolean {
   return row != null && inSight(row)
 }
 
-/** Your Asks' threads with an answer to read in a card that is open, each with its newest unread one. */
+/** The threads with a reply to read in a card that is open, each with its newest unread one. */
 const unreadInCards = computed(() => {
   const open = comments.value?.open ?? noOpenCards
-  return new Map((notes.value?.waiting ?? []).filter((w) => open.has(w.thread) && asks.value.has(w.thread)).map((w) => [w.thread, w.reply]))
+  return new Map((notes.value?.waiting ?? []).filter((w) => open.has(w.thread)).map((w) => [w.thread, w.reply]))
 })
 
-/** How often an open card with an unread answer is looked at: long enough that one flashed open counts for nothing. */
+/** How often an open card with an unread reply is looked at: long enough that one flashed open counts for nothing. */
 const LOOK_EVERY_MS = 500
 let looking: ReturnType<typeof setInterval> | undefined
 watch(
@@ -957,7 +1026,11 @@ function lookInCards(): void {
   if (n !== notes.value) takeNotes(n)
 }
 
-/** Records what the observer saw of each row (the rule is `inViewEntry`), then settles the notes. */
+/**
+ * Records what the observer saw of each row (the rule is `inViewEntry`), then
+ * settles the notes. A reply that waits is seen here by its row alone: an open
+ * card is `lookInCards`' to look at, so that one flashed open counts for nothing.
+ */
 function onSight(entries: IntersectionObserverEntry[]): void {
   for (const e of entries) {
     const { replyId, commentThread } = (e.target as HTMLElement).dataset
@@ -967,7 +1040,7 @@ function onSight(entries: IntersectionObserverEntry[]): void {
   let n = notes.value
   if (!n) return
   n = settle(n, sighted)
-  for (const w of n.waiting) if (!asks.value.has(w.thread) && sighted(w.reply)) n = markSeen(n, w.thread)
+  for (const w of n.waiting) if (!asks.value.has(w.thread) && sighted(w.reply, noOpenCards)) n = markSeen(n, w.thread)
   takeNotes(n)
 }
 
@@ -1096,12 +1169,6 @@ function onComments(shown: CommentsShown): void {
   void nextTick(watchRows)
 }
 
-/** A comment's card stayed open: its replies are seen (D22), but an Ask's answer only in sight (`lookInCards`). */
-function onSeen(thread: string): void {
-  const n = notes.value
-  if (n && !asks.value.has(thread)) takeNotes(markSeen(n, thread))
-}
-
 /** Hide was pressed: the pill goes until a reply comes, or until you reply in an Ask's thread (`onAsked`). */
 function hidePill(): void {
   const [key, n] = [pageKey.value, notes.value]
@@ -1127,19 +1194,14 @@ const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? 
  * even in a thread taller than the window, and focus its thread. Without
  * the row, the thread is centred instead. A comment's thread opens behind
  * its highlight instead, with focus in its card (add-comment-popover D22),
- * scrolled to an Ask's answer (add-comments-everywhere D22).
+ * scrolled to the reply (rewriting-state-and-sent-threads D8).
  */
 function showReply(): void {
   const n = notes.value
   const thread = n && nextThread(n)
   if (!n || thread === undefined) return
   if (comments.value?.threads.some((t) => t.id === thread) && commentSurface.value) {
-    // Focus goes into the card, so the pill's own focus rule (`changePill`) has nothing to do.
-    if (asks.value.has(thread)) void showAnswer(thread, n.waiting.find((w) => w.thread === thread)?.reply)
-    else {
-      void showComment(thread)
-      notes.value = markSeen(n, thread)
-    }
+    void showInCard(thread, n.waiting.find((w) => w.thread === thread)?.reply)
     return
   }
   const reply = n.waiting.find((w) => w.thread === thread)?.reply
@@ -1153,8 +1215,8 @@ function showReply(): void {
   takeNotes(markSeen(n, thread))
 }
 
-/** Show for an Ask: its card opens, scrolled to the answer if that isn't in sight, which is then read. */
-async function showAnswer(thread: string, reply: string | undefined): Promise<void> {
+/** Show for a comment: its card opens, scrolled to the reply if that isn't in sight, which is then read. */
+async function showInCard(thread: string, reply: string | undefined): Promise<void> {
   if (!(await showComment(thread))) return
   // Drawn, and focused, before it scrolls.
   await nextTick()
@@ -1164,7 +1226,7 @@ async function showAnswer(thread: string, reply: string | undefined): Promise<vo
 }
 
 /**
- * Show for a comment: the folded groups its item is in open first; then the
+ * Opens a comment's thread: the folded groups its item is in open first; then the
  * thread opens at its highlight or its item's marker, or beside its row. Says
  * whether its card opened.
  */
@@ -1240,11 +1302,20 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <RunBanner v-if="openRun" :key="openRun.id" :run="openRun" @ask="askStop" />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
-    <p v-if="banner" class="banner" role="status">{{ banner }}</p>
+    <p v-if="bannerShown" class="banner" role="status">{{ bannerShown }}</p>
     <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>
-    <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
+    <p v-if="prefilledFrom !== undefined && !rewriting" class="banner prefill-line">
       Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
     </p>
+    <!-- Always there, so a screen reader hears the banner when it comes in; a new reason is read alone. -->
+    <div role="status" aria-atomic="false">
+      <p v-if="rewriting" id="rewriting-banner" class="banner rewriting-banner">
+        <strong>The agent is rewriting this page.</strong>
+        <template v-if="data"> You can't submit this version.</template>
+        The new one shows here when it's ready, and you can still comment or send a message.
+        <span v-if="state.status" class="muted rewriting-reason">{{ state.status }}</span>
+      </p>
+    </div>
     <div v-if="body" ref="form" class="answer-form">
       <component
         :is="body"
@@ -1253,12 +1324,12 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :staged="shown"
         :marks="marks"
         :submitted="readBack"
-        :closed="closed || answerPending || locked || restoring !== undefined"
+        :closed="closed || rewriting || answerPending || locked || restoring !== undefined"
         v-bind="
           page.page_type === 'draft'
-            ? { earlierEdits, restoring: restoring !== undefined, onRestored: restored }
+            ? { earlierEdits, rewriting, restoring: restoring !== undefined, onRestored: restored }
             : page.page_type === 'blocks'
-              ? { problem: blockProblem }
+              ? { problem: rewriting ? undefined : blockProblem }
               : {}
         "
         @stage="stage"
@@ -1279,16 +1350,16 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :roots="readRoots"
       :unseen="unseenThreads"
       @comments="onComments"
-      @seen="onSeen"
       @asked="onAsked"
       @box="onBox"
+      @dismissed="messageBox?.focus()"
     />
     <div v-if="data" class="submit-row">
       <button
         type="button"
         class="primary"
         :disabled="!canSubmit"
-        :aria-describedby="submitReason ? 'submit-reason' : undefined"
+        :aria-describedby="submitDescribedBy"
         @click="submit"
       >
         {{ label }}
@@ -1298,20 +1369,25 @@ async function confirmDelete(heldShown: number): Promise<void> {
         <button
           type="button"
           class="change-answer"
-          :aria-disabled="locked ? undefined : 'true'"
-          :aria-describedby="locked ? undefined : 'change-answer-reason'"
+          :aria-disabled="canChange ? undefined : 'true'"
+          :aria-describedby="canChange ? undefined : 'change-answer-reason'"
           @click="changeAnswer"
         >
           Change Answer
         </button>
-        <span id="change-answer-reason" hidden>Available while your answer waits for the agent</span>
+        <span id="change-answer-reason" hidden>{{
+          rewriting ? 'Not available while the agent rewrites this page' : 'Available while your answer waits for the agent'
+        }}</span>
       </template>
       <span v-if="submitReason" id="submit-reason" class="muted">{{ submitReason }}</span>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
       <!-- A polite live region: Held to Taken is announced without moving focus. -->
       <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
-      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <p v-if="problemShown" class="problem" role="alert">{{ problemShown }}</p>
+      <p v-if="caught" class="problem" role="alert">
+        Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.
+      </p>
     </div>
     <AnswerList
       :answers="page.answers"

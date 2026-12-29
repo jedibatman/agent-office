@@ -838,7 +838,7 @@ fn claim_renew_ack_over_socket() {
     assert_eq!(statuses, ["taken", "taken"]);
     assert_eq!(
         svc.get(&format!("/answers/held?session={SESSION}")).body,
-        json!({"count": 0, "pages": []})
+        json!({"count": 0, "pages": [], "rewriting": []})
     );
 }
 
@@ -856,7 +856,7 @@ fn release_returns_answer_to_held() {
     assert_eq!(released.body, json!({"done": [a], "lost": []}));
     assert_eq!(
         svc.get(&format!("/answers/held?session={SESSION}")).body,
-        json!({"count": 1, "pages": ["p"]})
+        json!({"count": 1, "pages": ["p"], "rewriting": []})
     );
 }
 
@@ -1001,10 +1001,13 @@ fn held_route_returns_count_and_pages() {
     assert_eq!(reply.status, 200);
     assert_eq!(
         reply.body,
-        json!({"count": 3, "pages": ["first", "second"]})
+        json!({"count": 3, "pages": ["first", "second"], "rewriting": []})
     );
     let reply = svc.get("/answers/held?session=session-b");
-    assert_eq!(reply.body, json!({"count": 1, "pages": ["other"]}));
+    assert_eq!(
+        reply.body,
+        json!({"count": 1, "pages": ["other"], "rewriting": []})
+    );
     let reply = svc.get("/answers/held");
     assert_eq!(reply.status, 422);
     assert_eq!(reply.body["code"], "invalid_data");
@@ -2061,6 +2064,7 @@ fn error_codes_map_to_http_status() {
             },
             409,
         ),
+        (E::PageRewriting, 409),
         (E::TooLarge { what: "bytes" }, 413),
         (
             E::InvalidData {
@@ -2165,6 +2169,17 @@ fn error_codes_map_to_http_status() {
         ),
         409,
         "stale_version",
+    );
+    let patched = svc.patch("/pages/q/state", &json!({"rewriting": true}));
+    assert_eq!(patched.status, 200, "{}", patched.body);
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "q", "version": 2, "kind": "answer",
+                                     "client_id": "x4", "data": {"answers": {}}}),
+        ),
+        409,
+        "page_rewriting",
     );
     db(&svc.home)
         .execute_batch("INSERT INTO runs (id, session_id, started_ms) VALUES ('r', 'session-a', 1)")

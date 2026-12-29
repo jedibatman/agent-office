@@ -16,7 +16,7 @@ import { useNearScreen } from './nearScreen'
 // One page in the card grid (add-card-layout D3, D6), a list item: its live
 // preview, the title link (two lines at most, whole in its name), a line
 // saying how many answers are undelivered, the repo and age, then type,
-// Waiting or Closed, the agent, a button that opens the owner's session where
+// Waiting, Closed or Rewriting, the agent, a button that opens the owner's session where
 // there is one to open, Pin and Delete, each in a fixed place.
 // The title link's click area stretches over the preview, so a click on
 // either opens the page. No page card opens from a tile. The fields, Pin
@@ -108,6 +108,7 @@ const undelivered = computed(() => {
       <span class="tile-state">
         <span v-if="waiting" class="tag waiting">Waiting</span>
         <span v-else-if="page.closed" class="tag closed">Closed</span>
+        <span v-else-if="page.rewriting" class="tag rewriting">Rewriting</span>
       </span>
       <AgentDot v-if="owner" class="tile-agent" :owner="owner" :undelivered="undeliveredCount" :closed="page.closed" bare />
       <span v-else class="tile-agent"></span>

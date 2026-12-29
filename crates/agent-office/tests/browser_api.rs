@@ -1101,6 +1101,23 @@ fn api_submit_to_old_version_is_409_stale_version() {
 }
 
 #[test]
+fn api_submit_while_rewriting_is_409_page_rewriting() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let patched = svc.patch("/pages/q/state", &json!({"rewriting": true}));
+    assert_eq!(patched.status, 200, "{}", patched.body);
+    let reply = submit(port, &token, "q", &answer(1, "c1", options_answer()));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(
+        reply.json(),
+        json!({"code": "page_rewriting", "detail": "page_rewriting"})
+    );
+    assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
 fn api_resubmit_same_client_id_returns_same_id() {
     let svc = Service::start();
     let port = port(&svc);
@@ -3217,7 +3234,7 @@ fn previews(port: u16, token: &str, body: &Value) -> Raw {
 }
 
 /// The fields every preview carries; a report adds `report_html`.
-const PREVIEW_FIELDS: [&str; 15] = [
+const PREVIEW_FIELDS: [&str; 16] = [
     "claimed",
     "closed",
     "created_ms",
@@ -3228,6 +3245,7 @@ const PREVIEW_FIELDS: [&str; 15] = [
     "page_type",
     "pinned_ms",
     "revision",
+    "rewriting",
     "session",
     "state",
     "title",
@@ -3283,7 +3301,7 @@ fn api_page_previews_reads_many_in_one_reply() {
             assert_eq!(preview[key], view[key], "{page}: {key}");
         }
         let listed = summary(&listing, page);
-        for key in ["closed", "pinned_ms", "held", "claimed"] {
+        for key in ["closed", "rewriting", "pinned_ms", "held", "claimed"] {
             assert_eq!(preview[key], listed[key], "{page}: {key}");
         }
     }

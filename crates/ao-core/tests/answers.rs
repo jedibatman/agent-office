@@ -225,6 +225,13 @@ impl Home {
             .version
     }
 
+    /// Patches the page's `rewriting`.
+    fn rewriting(&self, page: &str, value: Value) {
+        self.store
+            .patch_state(&pid(page), json!({"rewriting": value}), None)
+            .unwrap();
+    }
+
     fn stop(&self, page: &str, ms: i64) {
         self.raw()
             .execute(
@@ -716,6 +723,75 @@ fn resubmit_identical_returns_same_id_even_after_republish() {
         )
         .unwrap();
     assert_eq!(c, c2);
+}
+
+#[test]
+fn submit_while_rewriting_is_refused_in_order() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("p", PageType::Options, options_data());
+    let submit = |version, client_id: &str, data: Value, person| {
+        h.submit_with(
+            "p",
+            version,
+            AnswerKind::Answer,
+            client_id,
+            data,
+            None,
+            person,
+        )
+    };
+    let stored = submit(2, "before", options_answer(), true).unwrap();
+    h.rewriting("p", json!(true));
+
+    // A new Submit is refused, whoever made it, and before its shape is read.
+    for person in [true, false] {
+        let r = submit(2, "new", options_answer(), person);
+        assert_eq!(code(&r), "page_rewriting", "{r:?}");
+        let r = submit(2, "new", json!({"nope": 1}), person);
+        assert_eq!(code(&r), "page_rewriting", "{r:?}");
+    }
+    // The client id, the size and the version are checked first.
+    let again = submit(2, "before", options_answer(), true).unwrap();
+    assert_eq!(again, stored);
+    let r = submit(2, "before", json!({"answers": {"q1": "b"}}), true);
+    assert_eq!(code(&r), "client_id_reused", "{r:?}");
+    let big = json!({"answers": {"q1": "a"}, "note": "n".repeat(32 * 1024)});
+    assert_too_large(submit(2, "new", big, true), "bytes");
+    let r = submit(1, "new", options_answer(), true);
+    assert!(
+        matches!(r, Err(Error::StaleVersion { current: 2 })),
+        "{r:?}"
+    );
+    assert_eq!(h.answer_count(), 1);
+
+    // The rewrite dropped, the refused Submit goes through as it was sent.
+    h.rewriting("p", Value::Null);
+    submit(2, "new", options_answer(), true).unwrap();
+    assert_eq!(h.answer_count(), 2);
+    // Dropped with `false`, too.
+    h.rewriting("p", json!(false));
+    submit(2, "newer", options_answer(), true).unwrap();
+    assert_eq!(h.answer_count(), 3);
+}
+
+#[test]
+fn comments_and_messages_pass_while_rewriting() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.rewriting("p", json!(true));
+    let on_question = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
+    let comment = h
+        .submit(
+            "p",
+            1,
+            AnswerKind::Comment,
+            json!({"text": "hm"}),
+            Some(on_question),
+        )
+        .unwrap();
+    let message = h.message("p", 1, true);
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW), [comment, message]);
 }
 
 #[test]
@@ -1901,6 +1977,28 @@ fn held_summary_lists_pages_with_held_answers() {
 }
 
 #[test]
+fn held_summary_lists_pages_being_rewritten() {
+    let h = Home::new();
+    for page in ["p2", "p1", "p3"] {
+        h.publish(page, PageType::Options, options_data());
+        h.rewriting(page, json!(true));
+    }
+    h.publish("open", PageType::Options, options_data());
+    h.publish_full("pb", PageType::Options, options_data(), None, SESSION_B);
+    h.rewriting("pb", json!(true));
+    let rewriting = || h.store.held_summary(&session(SESSION_A)).unwrap().rewriting;
+    // With nothing held, by id, and only this session's.
+    assert_eq!(rewriting(), vec![pid("p1"), pid("p2"), pid("p3")]);
+    // Dropped, or published again, it goes. Closed too, it stays: opening the page would lock it.
+    h.rewriting("p1", json!(false));
+    h.publish("p2", PageType::Options, options_data());
+    h.store
+        .patch_state(&pid("p3"), json!({"closed": true}), None)
+        .unwrap();
+    assert_eq!(rewriting(), vec![pid("p3")]);
+}
+
+#[test]
 fn answers_for_page_lists_every_status() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());
@@ -2045,6 +2143,28 @@ fn waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types() {
         .unwrap();
     assert_eq!(open.version, 2);
     assert!(!open.closed);
+}
+
+#[test]
+fn page_being_rewritten_is_not_waiting() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let waiting = || !h.store.waiting_on_you().unwrap().is_empty();
+    assert!(waiting());
+
+    // Dropping the rewrite brings the page back.
+    h.rewriting("p", json!(true));
+    assert!(!waiting());
+    h.rewriting("p", Value::Null);
+    assert!(waiting());
+    h.rewriting("p", json!(false));
+    assert!(waiting(), "false reads as absent");
+
+    // So does publishing the next version.
+    h.rewriting("p", json!(true));
+    assert!(!waiting());
+    h.publish("p", PageType::Options, options_data());
+    assert!(waiting());
 }
 
 #[test]

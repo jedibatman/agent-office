@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
@@ -8,7 +8,7 @@ import { Markdown } from '../text/Markdown'
 import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
 import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
-import type { Box } from './layer'
+import type { Box, Placement } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
@@ -26,7 +26,11 @@ import type { Box } from './layer'
 // one thread, is a labelled non-modal dialog, and docks at the report
 // column's right edge, level with the highlight's first line, or below the
 // highlight if it would cover it (or level with `dockTo`, a thread with no
-// highlight). It is placed when it opens and when its boxes are measured
+// highlight). One that Send opened (`sentFrom`) stays whole inside the window
+// as its reply comes: too low down, it is held by its bottom edge, and above
+// the window, by its top at the window's; and with
+// no highlight it opens where the compose box was
+// (rewriting-state-and-sent-threads D6). It is placed when it opens and when its boxes are measured
 // again (a resize), never because of anything the agent does: a reply grows
 // it away from its highlight (down, or up for a card above it) and moves
 // nothing else.
@@ -57,6 +61,12 @@ const props = defineProps<{
   anchorBoxes: readonly Box[]
   /** Docked level with this instead, when the thread has no highlight (D25). */
   dockTo?: HTMLElement
+  /** Send opened it: where its compose box hung from, in page coordinates. */
+  sentFrom?: { x: number; y: number }
+  /** The item's icon it was sent from, which has focus again: such a card leaves it uncovered. */
+  icon?: Box
+  /** Where it was a moment ago, when a double-click brings it back: it goes there again. */
+  placed?: Placement
   /** The report column's box, in page coordinates. */
   column: DOMRect
   sheet: boolean
@@ -83,10 +93,16 @@ const emit = defineEmits<{
 const GAP = 4
 const MARGIN = 8
 const INSET = 12
+/** The greatest height of a card, as a share of the window's (`.thread-card`'s `max-height`). */
+const TALLEST = 0.6
+/** Room for the quote's line and a line or two under it: a sent card isn't squeezed into less beside its words. */
+const LEAST = 96
 
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
+/** Where a pinned card was last placed. */
+let last: Placement | undefined
 /**
  * The pinned card's reply: undefined while its box is closed, else what is
  * written so far. A model (`v-model:reply`), so the view keeps it when a new
@@ -146,13 +162,50 @@ function position(): void {
   const bottom = boxes.length > 0 ? Math.max(...boxes.map((b) => b.top + b.height)) : undefined
   const firstLine = boxes.find((b) => b.top === top)
   const lastLine = [...boxes].reverse().find((b) => b.top + b.height === bottom)
+  // A card held by its bottom edge grows upward. The top layer's containing block is the initial
+  // one, the window's size at the top of the page.
+  const heldAt = (edge: number) => ({ top: 'auto', bottom: `${document.documentElement.clientHeight - edge}px` })
 
   if (props.pinned) {
-    const left = clampLeft(props.column.right - INSET - width)
+    const put = (edge: number, held = false, most?: number) => {
+      place.value = { left: `${left}px`, ...(held ? heldAt(edge) : { top: `${edge}px` }), ...(most ? { maxHeight: `${most}px` } : {}) }
+      last = { style: place.value, edge, held, width: window.innerWidth, height: vh, scroll: sy }
+    }
+    const from = boxes.length === 0 ? props.sentFrom : undefined
+    const left = clampLeft(from ? from.x : props.column.right - INSET - width)
+    /** What the card covers none of: its words or marker, and the icon focus went back to. */
+    const clear = props.icon ? [...boxes, props.icon] : boxes
+    const covers = (some: readonly Box[], start: number, end: number) =>
+      some.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
-    const covers = boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < at + height && b.top + b.height > at)
-    if (covers && bottom !== undefined) at = bottom + GAP
-    place.value = { left: `${left}px`, top: `${at}px` }
+    // Scrolled away before the window changed, a sent card isn't brought back (rewriting-state-and-sent-threads
+    // D6): it is placed as any pinned card is, and without its words it stays where it was.
+    const was = last && (last.held ? last.edge - height : last.edge)
+    const away = last !== undefined && was !== undefined && (was + height <= last.scroll || was >= last.scroll + last.height)
+    if (from) at = away && was !== undefined ? was : from.y + GAP
+    const tallest = vh * TALLEST
+    // A sent card is kept off its words at the greatest height its reply can give it.
+    if (covers(clear, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
+    const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
+    if (!props.sentFrom || away || (at >= head && sy + vh - at >= tallest)) {
+      put(at)
+      return
+    }
+    // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6): against the
+    // window's edge there, or, where it could come to cover what shows of its words, on the side of
+    // them with more room, no taller than that.
+    const start = at < head ? head : foot - tallest
+    const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
+    const first = Math.min(...shown.map((b) => b.top)) - GAP
+    const end = Math.max(...shown.map((b) => b.top + b.height)) + GAP
+    const room = Math.max(first - head, foot - end)
+    if (!covers(shown, start, start + tallest) || room < LEAST) {
+      if (at < head) put(head)
+      else put(foot, true)
+      return
+    }
+    const above = first - head >= foot - end
+    put(above ? first : end, above, Math.min(tallest, room))
     return
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
@@ -163,17 +216,29 @@ function position(): void {
     return
   }
   // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
-  // from the highlight. The top layer's containing block is the initial one, the window's size
-  // at the top of the page.
-  const icb = document.documentElement.clientHeight
-  place.value = { left: `${clampLeft(firstLine.left)}px`, top: 'auto', bottom: `${icb - (top - GAP)}px` }
+  // from the highlight.
+  place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP) }
+}
+
+/**
+ * Text that wraps anew in another window size makes the browser move the scroll, which it may tell of
+ * before or after the resize: only a scroll at the size the card was placed in is the person's.
+ */
+function onScroll(): void {
+  if (last && window.innerWidth === last.width && window.innerHeight === last.height) last.scroll = window.scrollY
 }
 
 onMounted(() => {
   if (!props.sheet) el.value?.showPopover()
-  position()
+  if (props.placed && !props.sheet) {
+    last = { ...props.placed }
+    place.value = last.style
+    onScroll()
+  } else position()
+  window.addEventListener('scroll', onScroll, { passive: true })
 })
-watch(() => [props.anchorBoxes, props.column, props.dockTo], position, { flush: 'post' })
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+watch(() => [props.anchorBoxes, props.column, props.dockTo, props.icon], position, { flush: 'post' })
 
 /** Gives focus to Reply, after the reply box has gone. */
 function focusReply(): void {
@@ -184,6 +249,25 @@ function onReply(thread: CommentThread): void {
   if (!props.pinned) return emit('pin', thread.id, true)
   replyFocus.value = true
   reply.value ??= ''
+  showReplyBox()
+}
+
+/**
+ * Scrolls the card or the sheet, never the page, to the reply box that just opened, as far as shows its
+ * text box under the quote's line: a sent card beside its words can be low, and a thread longer than its
+ * sheet (rewriting-state-and-sent-threads D6).
+ */
+function showReplyBox(): void {
+  void nextTick(() => {
+    const card = el.value
+    const box = card?.querySelector('.comment-box')?.getBoundingClientRect()
+    const text = card?.querySelector('.comment-box textarea')?.getBoundingClientRect()
+    const head = card?.querySelector('.thread-card-head')?.getBoundingClientRect()
+    const scroller = props.sheet ? card?.closest('.comment-sheet') : card
+    if (!scroller || !box || !text || !head) return
+    const most = text.top - head.bottom
+    scroller.scrollTop += Math.min(most, Math.max(0, box.bottom - scroller.getBoundingClientRect().bottom))
+  })
 }
 
 function sendReply(text: string): void {
@@ -211,7 +295,11 @@ function openReply(): void {
   // A kept reply is open already: focus goes into it.
   if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
   reply.value ??= ''
+  showReplyBox()
 }
+
+/** Where it is placed now. */
+const placement = () => last
 
 /** Closes the reply box, if it is open, leaving focus alone; says whether it was. */
 function closeReply(): boolean {
@@ -230,7 +318,7 @@ function hasFocus(): boolean {
   return !!el.value && el.value.contains(document.activeElement)
 }
 
-defineExpose({ openReply, closeReply, focus, hasFocus })
+defineExpose({ openReply, closeReply, placement, focus, hasFocus })
 </script>
 
 <template>

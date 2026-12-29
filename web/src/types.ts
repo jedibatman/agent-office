@@ -30,6 +30,8 @@ export interface PageSummary {
   version: number
   revision: number
   closed: boolean
+  /** Its agent is making its next version; absent from an older service. */
+  rewriting?: boolean
   created_ms: number
   /** The last publish or state change. */
   updated_ms: number
@@ -126,8 +128,8 @@ export interface PageWithAnswers extends PageView {
 
 /**
  * One page as `POST /api/page-previews` gives it: the page view's fields,
- * its owner and `closed` as `GET /api/pages/{id}` gives them, and its pin
- * and undelivered counts as the listing gives them. `report_html` is
+ * its owner and `closed` as `GET /api/pages/{id}` gives them, and its
+ * `rewriting`, pin and undelivered counts as the listing gives them. `report_html` is
  * present on report pages only. No answers.
  */
 export interface PagePreview {
@@ -143,6 +145,8 @@ export interface PagePreview {
   /** The last publish or state change. */
   updated_ms: number
   closed: boolean
+  /** As in `PageSummary`. */
+  rewriting?: boolean
   owner: OwnerStatus
   /** When it was pinned; null when it isn't. */
   pinned_ms: number | null

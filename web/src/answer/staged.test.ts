@@ -384,7 +384,7 @@ describe('kept staged work', () => {
     expect(choices().disabled).toBe(false)
     expect(loadStaged('p1', 200)?.notes).toEqual({ page: 'New page' })
     // Nor does it say anything about an answer here.
-    expect(view.find('[role=status]').exists()).toBe(false)
+    expect(view.findAll('[role=status]').map((el) => el.text()).join('')).toBe('')
     view.unmount()
   })
 
@@ -448,7 +448,7 @@ describe('kept staged work', () => {
     await flushPromises()
     reply(Promise.reject(new ApiError(409, 'stale_version', 'stale')))
     await flushPromises()
-    expect(view.find('[role=status]').exists()).toBe(false)
+    expect(view.findAll('[role=status]').map((el) => el.text()).join('')).toBe('')
     expect(view.find('[role=alert]').exists()).toBe(false)
     view.unmount()
   })

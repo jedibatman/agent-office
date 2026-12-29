@@ -1048,6 +1048,30 @@ test('click_outside_leaves_what_it_opens', async ({ page }) => {
   await expect(card).toHaveAccessibleName('Thread: restart')
 })
 
+test('double_click_on_send_keeps_the_new_thread', async ({ page }) => {
+  await twoThreads(page, 'double')
+  // Narrow enough that Send lies over the page's column.
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await frames(page)
+  const card = pinnedCard(page)
+  // A click on a highlight, which a double-click there would take back.
+  await clickWords(page, option(page, 'In Memory').locator('.md p'), 'restart')
+  await expect(card).toHaveAccessibleName('Thread: restart')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Sent twice?')
+  await box.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  const at = await box.getByRole('button', { name: 'Send', exact: true }).boundingBox()
+  if (!at) throw new Error('not drawn')
+  // The second click lands on what the box was over.
+  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2)
+  await expect(box).toHaveCount(0)
+  await frames(page)
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(rows(page)).toHaveCount(3)
+})
+
 test('long_answer_under_a_whole_quote_counts_as_read', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 600 })
   const words = wordy('quoted', 55)
@@ -1189,11 +1213,123 @@ test('whole_item_comment_works_from_keyboard', async ({ page }) => {
   await expect(page.getByRole('form', { name: 'Comment on First A', exact: true }).getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Looks right.')
   await page.keyboard.press('Enter')
+  // Its thread opens, and leaves focus on the icon (rewriting-state-and-sent-threads D7).
+  await expect(pinnedCard(page)).toContainText('Looks right.')
   await expect(icon(page, 'Comment on First A')).toBeFocused()
   await expect.poll(async () => (await take()).map((a) => a.anchor)).toEqual([
     { item: { kind: 'option', of: 'first', id: 'a' }, quote: 'First A' },
   ])
   await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('first_whole_item_comment_shows_its_thread', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await publish(svc, 'first', 'options', 'First', CACHE)
+  await pair(page, svc, '/pages/first')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  // The page has no comment, so nothing has been drawn for them yet.
+  await expect(page.locator('.comment-layer')).toHaveCount(0)
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await expect(page.getByRole('form', { name: 'Comment on On Disk', exact: true }).getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Why this one?')
+  const scroll = await page.evaluate(() => scrollY)
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toHaveAccessibleName('Thread: On Disk')
+  await expect(card).toContainText('Why this one?')
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+  // Beside the option, over neither its new marker nor the icon with focus.
+  const beside = async (what: string) => {
+    await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const [at, of] = [await card.boundingBox(), await option(page, 'On Disk').boundingBox()]
+    if (!at || !of) throw new Error('not drawn')
+    for (const clear of [itemMarker(page, 'On Disk'), icon(page, 'Comment on On Disk')]) {
+      const box = await clear.boundingBox()
+      if (!box) throw new Error('not drawn')
+      const over = box.x < at.x + at.width && at.x < box.x + box.width && box.y < at.y + at.height && at.y < box.y + box.height
+      expect(over, `${what}: ${JSON.stringify({ at, box })}`).toBe(false)
+    }
+    return { at, of }
+  }
+  const { at, of } = await beside('sent')
+  expect(at.y).toBeGreaterThanOrEqual(of.y - 1)
+  expect(at.y).toBeLessThan(of.y + of.height)
+  expect(await page.evaluate(() => scrollY)).toBe(scroll)
+  // In a window too short for a card at its usual place, and back.
+  for (const height of [400, 900]) {
+    await page.setViewportSize({ width: 1280, height })
+    await frames(page)
+    await beside(`${height} high`)
+  }
+  await expect(page.locator('.option input:checked')).toHaveCount(0)
+})
+
+test('stepping_keeps_a_sent_cards_place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 })
+  await publish(svc, 'steps', 'options', 'Steps', CACHE)
+  await pair(page, svc, '/pages/steps')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await commentAt(page, 'steps', 1, { item: DISK, quote: 'On Disk' }, 'The first')
+  await expect(itemMarker(page, 'On Disk')).toBeVisible()
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await page.keyboard.type('The second')
+  // Low in the window, where the card is held by its bottom edge.
+  await icon(page, 'Comment on On Disk').evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 300))
+  await frames(page)
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toContainText('The second')
+  const place = () => card.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished))
+    return [el.style.top, el.style.bottom, el.style.left]
+  })
+  const at = await place()
+  expect(at[0]).toBe('auto')
+  await card.getByRole('button', { name: 'Previous', exact: true }).press('Enter')
+  await expect(card).toContainText('The first')
+  await frames(page)
+  expect(await place()).toEqual(at)
+  await expect(card.getByRole('button', { name: 'Previous', exact: true })).toBeFocused()
+})
+
+test('held_enter_opens_no_second_box', async ({ page }) => {
+  await publish(svc, 'held', 'options', 'Held', CACHE)
+  await pair(page, svc, '/pages/held')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  const box = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('Sent once.')
+  // Held down: the first press sends, and the rest reach the icon, which has focus again.
+  await page.keyboard.down('Enter')
+  await expect(icon(page, 'Comment on On Disk')).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(box).toHaveCount(0)
+  await expect(pinnedCard(page)).toContainText('Sent once.')
+  await expect(rows(page)).toHaveCount(1)
+  // A new press opens it as ever.
+  await page.keyboard.press('Enter')
+  await expect(box).toBeVisible()
+})
+
+test('held_enter_on_another_icon_sends_nothing', async ({ page }) => {
+  await publish(svc, 'moved', 'options', 'Moved', CACHE)
+  await pair(page, svc, '/pages/moved')
+  await icon(page, 'Comment on On Disk').press('Enter')
+  await page.keyboard.type('Half a comment')
+  await icon(page, 'Comment on In Memory').focus()
+  // The first press moves the box to the other item; the rest reach its text box.
+  await page.keyboard.down('Enter')
+  const box = page.getByRole('form', { name: 'Comment on In Memory', exact: true })
+  await expect(box.getByRole('textbox')).toBeFocused()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await frames(page)
+  await expect(box.getByRole('textbox')).toHaveValue('Half a comment')
+  await expect(rows(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toHaveCount(1)
 })
 
 test('tab_from_a_form_selection_reaches_comment', async ({ page }) => {

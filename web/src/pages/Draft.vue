@@ -21,9 +21,10 @@ import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } 
 // title row, which opens its text box, then Show Text (Show Rendered) to go
 // back; both show the text as it stands, your edit included. An edit you
 // haven't sent opens in the box. After that only those buttons and the form
-// becoming read-only open or close it, never a new version. Each has a
-// character counter, Reset to Agent Text when editable, Approve, Change or
-// Skip, and a note once Change is picked.
+// becoming read-only open or close it, never a new version, nor the lock on
+// a page being rewritten, which only disables it. Each has a character
+// counter, Reset to Agent Text when editable, Approve, Change or Skip, and a
+// note once Change is picked.
 // After a new version changed a draft's agent text, your edit of the old
 // text is an earlier edit (`earlierEdits`, never staged). A draft with any
 // has two tabs, itself and the list of them, each with Restore, which swaps
@@ -34,6 +35,8 @@ const props = defineProps<{
   staged: Staged
   marks: Marks
   closed: boolean
+  /** Closed only while the agent rewrites the page: an open box stays open, disabled. */
+  rewriting?: boolean
   earlierEdits?: EarlierEdits
   /** Your answer to the version shown: its picks are tagged. */
   submitted?: Staged
@@ -92,9 +95,10 @@ watch(
 const cardOf = (el: Element | null) => el?.closest<HTMLElement>('.draft')
 
 // A form that becomes read-only shows every draft as text. Focus that was in
-// a box goes to the button that opens it, without scrolling.
+// a box goes to the button that opens it, without scrolling. A page being
+// rewritten is only locked for a while, so its boxes stay as they are.
 watch(
-  () => props.closed,
+  () => props.closed && !props.rewriting,
   (closed) => {
     if (!closed) return
     const at = document.activeElement

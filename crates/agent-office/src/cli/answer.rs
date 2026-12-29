@@ -75,10 +75,14 @@ pub struct AnswersArgs {
 pub async fn run_answers(args: AnswersArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
     let summary = held(client, &session).await?;
-    emit(&json!({"count": summary["count"], "pages": summary["pages"]}))
+    emit(&json!({
+        "count": summary["count"],
+        "pages": summary["pages"],
+        "rewriting": summary["rewriting"],
+    }))
 }
 
-/// `GET /answers/held` for `session`: `{count, pages}`.
+/// `GET /answers/held` for `session`: `{count, pages, rewriting}`.
 pub async fn held(client: &Client, session: &str) -> Result<serde_json::Value, CliError> {
     let query = serde_urlencoded::to_string([("session", session)])
         .map_err(|e| CliError::Usage(e.to_string()))?;

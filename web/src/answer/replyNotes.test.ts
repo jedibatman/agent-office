@@ -135,9 +135,6 @@ describe('reply notes', () => {
     // No row of its own: its thread row's sighting, in view or out.
     expect(sightOf('c1', threadOf, replyRows, threadRows, none)).toBe(true)
     expect(sightOf('c2', threadOf, replyRows, threadRows, none)).toBe(false)
-    // An open card counts as in view, whatever its row says.
-    expect(sightOf('c2', threadOf, replyRows, threadRows, new Set(['b']))).toBe(true)
-    expect(sightOf('c3', threadOf, replyRows, threadRows, new Set(['c']))).toBe(true)
     // Neither a row sighting nor an open card: not known yet.
     expect(sightOf('c3', threadOf, replyRows, threadRows, none)).toBeUndefined()
     expect(sightOf('nobody', threadOf, replyRows, threadRows, none)).toBeUndefined()
@@ -179,11 +176,33 @@ describe('reply notes', () => {
     expect(sightOf('ra', threadOf, new Map(), inSight, new Set(), asks, onlyIn('ra'))).toBe(false)
     expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('ra'))).toBe(true)
     expect(sightOf('ra', threadOf, new Map(), inSight, new Set(['ask']), asks, onlyIn('another'))).toBe(false)
-    // Any other comment's open card counts wherever it is.
-    expect(sightOf('rc', threadOf, new Map(), new Map(), new Set(['comment']), asks, onlyIn('another'))).toBe(true)
+    // Any other comment's row is.
     expect(sightOf('rc', threadOf, new Map(), inSight, new Set(), asks)).toBe(true)
     // Known at once, before any row has been watched.
     expect(sightOf('ra', threadOf, new Map(), new Map(), new Set(), asks)).toBe(false)
+  })
+})
+
+describe('a reply in an open card', () => {
+  it('sight_of_a_reply_in_an_open_card', () => {
+    // For every comment, an open card counts only while the reply in it can be read
+    // (rewriting-state-and-sent-threads D8).
+    const threadOf = (id: string) => ({ ra: 'a', rb: 'b', rc: 'c' })[id]
+    const threadRows = new Map([
+      ['a', false],
+      ['b', true],
+    ])
+    const open = new Set(['a', 'b', 'c'])
+    const sight = (id: string, readable: boolean) => sightOf(id, threadOf, new Map(), threadRows, open, new Set(), () => readable)
+    expect(sight('ra', true)).toBe(true)
+    expect(sight('ra', false)).toBe(false)
+    // Its index row in view still counts, whatever the card shows.
+    expect(sight('rb', false)).toBe(true)
+    // No row reported on yet: only the card can tell, and only that it is seen.
+    expect(sight('rc', true)).toBe(true)
+    expect(sight('rc', false)).toBeUndefined()
+    // Readable means nothing in a card that isn't open.
+    expect(sightOf('ra', threadOf, new Map(), threadRows, new Set(), new Set(), () => true)).toBe(false)
   })
 })
 

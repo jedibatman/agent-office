@@ -96,14 +96,17 @@ macro_rules! eligible_sql {
 }
 pub(crate) use eligible_sql;
 
-/// Whether page `p` is Waiting on You: a question page that isn't closed and
-/// whose current version has no person-made `Answer` that counts. It names
-/// nothing but `p` from outside, since `s` is the session in run candidates.
+/// Whether page `p` is Waiting on You: a question page that is neither closed
+/// nor being rewritten and whose current version has no person-made `Answer`
+/// that counts. It names nothing but `p` from outside, since `s` is the
+/// session in run candidates.
 macro_rules! waiting_sql {
     () => {
         "(p.type IN ('options', 'decisions', 'plan', 'draft', 'blocks')
-          AND (SELECT json_type(ps.state_json, '$.closed') FROM page_state ps
-                WHERE ps.page_id = p.id) IS NOT 'true'
+          AND NOT EXISTS (SELECT 1 FROM page_state ps
+                           WHERE ps.page_id = p.id
+                             AND (json_type(ps.state_json, '$.closed') IS 'true'
+                                  OR json_type(ps.state_json, '$.rewriting') IS 'true'))
           AND NOT EXISTS (SELECT 1 FROM answers w
                            WHERE w.page_id = p.id AND w.version = p.current_version
                              AND w.kind = 'answer' AND w.made_by_person = 1
@@ -129,7 +132,9 @@ pub(crate) use plain_sql;
 
 /// Whether answer `a` may start a run: it is eligible ([`eligible_sql`]),
 /// and not a plain one on a page Waiting on You. Such a plain one rides
-/// along: a run may claim it, but none starts for it.
+/// along: a run may claim it, but none starts for it. On a page being
+/// rewritten one may start a run, since no Submit can come to carry it
+/// (rewriting-state-and-sent-threads D13).
 macro_rules! starts_sql {
     () => {
         concat!(
@@ -249,10 +254,11 @@ const RIDES_ALONG: i64 = 2;
 
 impl Store {
     /// Stores an answer, checking in order: (1) client-id dedupe, (2) size
-    /// limits, (3) version, (4) payload shape, and for a message naming
-    /// `thread`, that thread (see [`replies::check_reply_back`]); then (5)
-    /// sets `made_ms` from the service clock. Returns the new id, or the
-    /// existing one for an identical resubmit.
+    /// limits, (3) version, (4) for an `Answer`, that the page isn't being
+    /// rewritten, (5) payload shape, and for a message naming `thread`, that
+    /// thread (see [`replies::check_reply_back`]); then (6) sets `made_ms`
+    /// from the service clock. Returns the new id, or the existing one for
+    /// an identical resubmit.
     pub fn submit_answer(&self, input: SubmitInput) -> Result<AnswerId, Error> {
         let anchor = input.anchor.filter(|a| !a.is_null());
         if input.client_id.is_empty() || input.client_id.len() > MAX_CLIENT_ID_BYTES {
@@ -303,12 +309,20 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (page_type, current, owner, requested): (String, u32, String, Option<u32>) = tx
+        let (page_type, current, owner, requested, rewriting): (
+            String,
+            u32,
+            String,
+            Option<u32>,
+            bool,
+        ) = tx
             .query_row(
-                "SELECT type, current_version, session_id, unattended_requested_version
-                   FROM pages WHERE id = ?1",
+                "SELECT p.type, p.current_version, p.session_id, p.unattended_requested_version,
+                        json_type(s.state_json, '$.rewriting') IS 'true'
+                   FROM pages p JOIN page_state s ON s.page_id = p.id
+                  WHERE p.id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -325,7 +339,13 @@ impl Store {
             .optional()?
             .ok_or(Error::VersionGone)?;
 
-        // 4. Payload shape, against the answered version, then the thread a
+        // 4. No Answer while the agent makes the next version, whoever made
+        // it (rewriting-state-and-sent-threads D10).
+        if rewriting && input.kind == AnswerKind::Answer {
+            return Err(Error::PageRewriting);
+        }
+
+        // 5. Payload shape, against the answered version, then the thread a
         // reply-back names.
         let page_type: PageType = stored(&page_type)?;
         shapes::check_answer(
@@ -341,7 +361,7 @@ impl Store {
             replies::check_reply_back(&tx, &input.page, input.made_by_person, thread)?;
         }
 
-        // 5. The service sets the time, and records whether the answered
+        // 6. The service sets the time, and records whether the answered
         // version is current and asks for unattended reopen right now.
         let on_requested = input.version == current && requested == Some(current);
         let id = AnswerId(ulid::Ulid::generate());
@@ -499,7 +519,8 @@ impl Store {
     }
 
     /// The held count plus the pages with Held answers, in the order their
-    /// first Held answer arrived.
+    /// first Held answer arrived, and the session's pages being rewritten, by
+    /// id. A closed one counts: it would be locked again once opened.
     pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error> {
         SessionId::parse(session.as_str())?;
         let mut stmt = self.conn.prepare(
@@ -514,12 +535,21 @@ impl Store {
         let mut summary = HeldSummary {
             count: 0,
             pages: Vec::new(),
+            rewriting: Vec::new(),
         };
         for row in rows {
             let (page, n) = row?;
             summary.count += n as usize;
             summary.pages.push(PageId(page));
         }
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id FROM pages p JOIN page_state s ON s.page_id = p.id
+              WHERE p.session_id = ?1 AND json_type(s.state_json, '$.rewriting') IS 'true'
+              ORDER BY p.id",
+        )?;
+        summary.rewriting = stmt
+            .query_map([&session.0], |r| r.get(0).map(PageId))?
+            .collect::<Result<_, _>>()?;
         Ok(summary)
     }
 
@@ -590,10 +620,11 @@ impl Store {
         .collect()
     }
 
-    /// Question pages (options, decisions, plan, draft, blocks) that aren't
-    /// closed and whose current version has no person-made `Answer`-kind
-    /// answer that is Held, Claimed or Taken. Set-aside answers, messages, comments
-    /// and agent-made answers don't count (owner decision 12/3/2026).
+    /// Question pages (options, decisions, plan, draft, blocks) that are
+    /// neither closed nor being rewritten and whose current version has no
+    /// person-made `Answer`-kind answer that is Held, Claimed or Taken.
+    /// Set-aside answers, messages, comments and agent-made answers don't
+    /// count (owner decision 12/3/2026).
     pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error> {
         self.page_summaries(waiting_sql!(), [])
     }
