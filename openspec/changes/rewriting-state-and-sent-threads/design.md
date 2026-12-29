@@ -72,7 +72,8 @@ Text and picks that must survive the lock; focus after Send in every width; repl
 
 ## Checks
 
-- **In Safari's engine** (WebKit 26, a throwaway config outside the branch): 29 of the 33 new tests pass as written. The other four rest on Chromium's own ways, and pass without that part:
+- **Every command of task 6.1** on the finished code, 12/28/2026: typecheck, 521 unit tests, web build, `cargo build`, 1,011 Rust tests, format, clippy, 578 browser tests in Chromium, design lint, links and strict validation all pass.
+- **In Safari's engine** (WebKit 26, a throwaway config outside the branch): 29 of the first 33 new tests pass as written, and so do all 12 that the branch review added. The other four rest on Chromium's own ways, and pass without that part:
   - Safari doesn't hold the view still when something appears above it, so the lock's banner pushes the page down by its height, as the banner of a run already does. `page_being_rewritten_locks_and_says_why`, and the scroll that `resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight` waits for.
   - A click gives a button no focus there: `rewrite_after_a_submit_holds_change_answer`, and the click on Close in `narrow_send_shows_the_thread_in_the_sheet`.
   - Comment pressed from the keyboard opens no box there. That is older than this change: `keyboard_comment_leaves_the_caret_at_the_quote_end` and its neighbours fail the same way.
