@@ -111,6 +111,12 @@ const body = computed(() => (page.value ? BODIES[page.value.page_type] : undefin
 const data = computed(() => (page.value ? answerData(page.value.page_type, page.value.data) : undefined))
 const state = computed(() => questionState(page.value?.state))
 const closed = computed(() => state.value.closed)
+/**
+ * The agent is making the next version (rewriting-state-and-sent-threads
+ * D11): the form is disabled and Submit is off, but unlike a close nothing
+ * staged is let go of, here or in storage.
+ */
+const rewriting = computed(() => state.value.rewriting)
 const result = computed(() => (data.value ? state.value.result : undefined))
 const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
 
@@ -166,12 +172,14 @@ const lockLine = computed(() => {
 })
 /**
  * Change Answer is in the page on an open page you have answered (any
- * version), so nothing an agent does takes it away while it has focus.
+ * version), so nothing an agent does takes it away while it has focus. It
+ * works while the form is locked and the page isn't being rewritten.
  */
 const offersChange = computed(() => {
   const p = page.value
   return !!p && !!data.value && !closed.value && answersOf(p).some((a) => a.kind === 'answer' && a.made_by_person)
 })
+const canChange = computed(() => locked.value && !rewriting.value)
 
 /** The version your answer was pre-picked from, while the form shows that untouched pre-fill. */
 const prefilledFrom = computed(() =>
@@ -220,6 +228,10 @@ type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'data
 const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
+/** The version (page id, creation time, version) a Submit was refused on because it was being rewritten, until the next Submit. */
+const caughtOn = ref<string>()
+/** That version is still the one shown: a new one takes the words with it. */
+const caught = computed(() => !!page.value && caughtOn.value === versionKey(page.value, page.value.version))
 /**
  * On a blocks page, the input the last Submit found a problem with first,
  * and a count of such Submits: the body shows what each input still needs
@@ -307,6 +319,7 @@ watch(
     othersSending.value = undefined
     editedDuringNote = false
     problem.value = ''
+    caughtOn.value = undefined
     blockProblem.value = undefined
     banner.value = ''
     deleteDialog.value?.close()
@@ -667,6 +680,7 @@ const canSubmit = computed(
   () =>
     !!page.value &&
     !closed.value &&
+    !rewriting.value &&
     !behind.value &&
     !answerPending.value &&
     !locked.value &&
@@ -675,8 +689,12 @@ const canSubmit = computed(
 )
 /** Why Submit is off, when the form is open but holds your answer as sent. */
 const submitReason = computed(() =>
-  unchanged.value && !locked.value && !closed.value && !answerPending.value ? 'Nothing changed since you submitted' : '',
+  unchanged.value && !locked.value && !closed.value && !rewriting.value && !answerPending.value
+    ? 'Nothing changed since you submitted'
+    : '',
 )
+/** What describes Submit: the banner over a page being rewritten, or the line beside it. */
+const submitDescribedBy = computed(() => (rewriting.value ? 'rewriting-banner' : submitReason.value ? 'submit-reason' : undefined))
 
 function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
@@ -698,7 +716,7 @@ const form = ref<HTMLElement>()
  * unavailable it does nothing.
  */
 async function changeAnswer(): Promise<void> {
-  if (!locked.value) return
+  if (!canChange.value) return
   staged.value = notPrefilled(shown.value)
   changing.value = true
   problem.value = ''
@@ -726,8 +744,10 @@ function follow(item: OutItem): void {
 /**
  * An answer's reply: a success clears the page's staged work and says so; a
  * stale refusal reads the page again (your choices carry over) and asks you
- * to review; any other refusal names its code. Whichever view shows the page
- * when the reply comes deals with it.
+ * to review; one because the page is being rewritten reads it again too, and
+ * says so, or asks the same if the new version is already shown
+ * (rewriting-state-and-sent-threads D11); any other refusal names its code.
+ * Whichever view shows the page when the reply comes deals with it.
  */
 async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   const { pageId, clientId, pageCreated } = item
@@ -754,10 +774,13 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   if (pageCreated !== undefined && pageCreated !== page.value?.created_ms) return
   if (reply instanceof ApiError) {
     if (staged.value.sending === clientId) staged.value = notSending(staged.value)
-    if (reply.code === 'stale_version') {
-      // Nothing was stored: show the new version with your choices carried over.
+    if (reply.code === 'stale_version' || reply.code === 'page_rewriting') {
+      // Nothing was stored: show the page as it is now, with your choices carried over to a new version.
       await reload()
-      banner.value = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+      const now = page.value
+      if (disposed || pageId !== id.value || (pageCreated !== undefined && now?.created_ms !== pageCreated)) return
+      if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
+      else banner.value = 'The page changed before your answer was saved. Review the marked changes and submit again.'
     } else {
       problem.value = `Your answer wasn't saved (${reply.code}).`
     }
@@ -797,6 +820,7 @@ function submit(): void {
   const d = data.value
   if (!p || !d || !canSubmit.value) return
   problem.value = ''
+  caughtOn.value = undefined
   banner.value = ''
   // What is sent is the work on the form, staged as yours.
   staged.value = notPrefilled(shown.value)
@@ -1240,6 +1264,15 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
       Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
     </p>
+    <!-- Always there, so a screen reader hears the banner when it comes in. -->
+    <div role="status">
+      <p v-if="rewriting" id="rewriting-banner" class="banner rewriting-banner">
+        <strong>The agent is rewriting this page.</strong>
+        <template v-if="data"> You can't submit this version.</template>
+        The new one shows here when it's ready, and you can still comment or send a message.
+        <span v-if="state.status" class="muted rewriting-reason">{{ state.status }}</span>
+      </p>
+    </div>
     <div v-if="body" ref="form" class="answer-form">
       <component
         :is="body"
@@ -1248,7 +1281,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :staged="shown"
         :marks="marks"
         :submitted="readBack"
-        :closed="closed || answerPending || locked || restoring !== undefined"
+        :closed="closed || rewriting || answerPending || locked || restoring !== undefined"
         v-bind="
           page.page_type === 'draft'
             ? { earlierEdits, restoring: restoring !== undefined, onRestored: restored }
@@ -1283,7 +1316,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         type="button"
         class="primary"
         :disabled="!canSubmit"
-        :aria-describedby="submitReason ? 'submit-reason' : undefined"
+        :aria-describedby="submitDescribedBy"
         @click="submit"
       >
         {{ label }}
@@ -1293,13 +1326,15 @@ async function confirmDelete(heldShown: number): Promise<void> {
         <button
           type="button"
           class="change-answer"
-          :aria-disabled="locked ? undefined : 'true'"
-          :aria-describedby="locked ? undefined : 'change-answer-reason'"
+          :aria-disabled="canChange ? undefined : 'true'"
+          :aria-describedby="canChange ? undefined : 'change-answer-reason'"
           @click="changeAnswer"
         >
           Change Answer
         </button>
-        <span id="change-answer-reason" hidden>Available while your answer waits for the agent</span>
+        <span id="change-answer-reason" hidden>{{
+          rewriting ? 'Not available while the agent rewrites this page' : 'Available while your answer waits for the agent'
+        }}</span>
       </template>
       <span v-if="submitReason" id="submit-reason" class="muted">{{ submitReason }}</span>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
@@ -1307,6 +1342,9 @@ async function confirmDelete(heldShown: number): Promise<void> {
       <!-- A polite live region: Held to Taken is announced without moving focus. -->
       <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <p v-if="caught" class="problem" role="alert">
+        Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.
+      </p>
     </div>
     <AnswerList
       :answers="page.answers"

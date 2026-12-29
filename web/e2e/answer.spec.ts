@@ -253,7 +253,7 @@ test('race_banner_names_saved_version', async ({ page }) => {
     await route.fulfill({ response: reply })
   })
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
-  await expect(main(page).getByRole('status')).toHaveText('Your answer was saved for version 1; version 2 has just arrived.')
+  await expect(main(page).getByRole('status').filter({ hasText: /./ })).toHaveText('Your answer was saved for version 1; version 2 has just arrived.')
   // Version 2 isn't the version you answered: it is open, with no Submitted tags.
   await expect(radio(page, 'Postgres')).toBeEnabled()
   await expect(main(page).locator('.tag.submitted')).toHaveCount(0)
@@ -375,7 +375,7 @@ test('stale_refusal_reloads_and_keeps_staged_choices', async ({ page }) => {
     await route.continue()
   })
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
-  await expect(main(page).getByRole('status')).toHaveText(
+  await expect(main(page).getByRole('status').filter({ hasText: /./ })).toHaveText(
     'The page changed before your answer was saved. Review the marked changes and submit again.',
   )
   await expect(main(page).getByText('Second version.')).toBeVisible()
@@ -983,7 +983,7 @@ test('set_aside_resend_refused_as_stale_keeps_the_picks', async ({ page }) => {
     await route.continue()
   })
   await submit.click()
-  await expect(main(page).getByRole('status')).toHaveText(
+  await expect(main(page).getByRole('status').filter({ hasText: /./ })).toHaveText(
     'The page changed before your answer was saved. Review the marked changes and submit again.',
   )
   await expect(main(page).getByText('Second version.')).toBeVisible()
@@ -1528,4 +1528,276 @@ test('answer_row_lists_what_was_sent', async ({ page }) => {
   )
   // Plain text, never markup.
   await expect(row.locator('b')).toHaveCount(0)
+})
+
+/** What the banner says over a page being rewritten, before the agent's reason. */
+const REWRITING =
+  "The agent is rewriting this page. You can't submit this version. The new one shows here when it's ready, and you can still comment or send a message."
+const NOT_WHILE_REWRITING = 'Not available while the agent rewrites this page'
+const CAUGHT = "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept."
+const REVIEW = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+const rewritingBanner = (page: Page) => main(page).getByRole('status').filter({ hasText: 'The agent is rewriting this page.' })
+const rewritingTag = (page: Page) => main(page).locator('.page-head').getByText('Rewriting', { exact: true })
+
+test('page_being_rewritten_locks_and_says_why', async ({ page }) => {
+  const plan = fixture('plan')
+  await publishFixture(svc, 'redo', plan)
+  await patchState(svc, 'redo', { status: 'Reading your comments.' })
+  await pair(page, svc, '/pages/redo')
+  const submit = page.getByRole('button', { name: 'Submit Review' })
+  await expect(main(page).locator('.page-head .status')).toHaveText('Reading your comments.')
+  await expect(submit).toBeEnabled()
+  // The live region is there before the lock, so a screen reader hears what comes into it.
+  const live = main(page).locator('[role="status"]:empty')
+  await expect(live).toHaveCount(1)
+  await live.evaluate((el) => ((window as unknown as { __aoLive: Element }).__aoLive = el))
+
+  // You are writing a message when the lock comes.
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await message.click()
+  await page.keyboard.type('Half a mess')
+  await page.keyboard.press('ArrowLeft')
+  const at = () =>
+    message.evaluate((el: HTMLTextAreaElement) => ({ top: Math.round(el.getBoundingClientRect().top), caret: el.selectionStart }))
+  const before = await at()
+  await patchState(svc, 'redo', { rewriting: true, status: 'Splitting step 2 in two, as you asked.' })
+
+  await expect(rewritingBanner(page)).toHaveText(`${REWRITING} Splitting step 2 in two, as you asked.`)
+  expect(
+    await rewritingBanner(page).evaluate((el) => el === (window as unknown as { __aoLive: Element }).__aoLive),
+    'the banner comes into the region that was there',
+  ).toBe(true)
+  await expect(rewritingTag(page)).toBeVisible()
+  // The reason is said once: not in the header too.
+  await expect(main(page).getByText('Splitting step 2 in two, as you asked.')).toHaveCount(1)
+  await expect(main(page).locator('.page-head .status')).toHaveCount(0)
+  for (const r of await main(page).getByRole('radio').all()) await expect(r).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await expect(submit).toHaveAccessibleDescription(`${REWRITING} Splitting step 2 in two, as you asked.`)
+  // Neither focus, the caret nor what you see moved.
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('Half a mess')
+  expect(await at()).toEqual(before)
+
+  // A message and a comment still send.
+  await message.fill('Keep step 3.')
+  await page.getByRole('button', { name: 'Send Message', exact: true }).click()
+  await page.getByRole('button', { name: 'Comment on Ingress Annotation', exact: true }).click()
+  await page.getByRole('form', { name: 'Comment on Ingress Annotation', exact: true }).getByRole('textbox').fill('Why here?')
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(async () => (await take()).map((t) => [t.kind, (t.data as { text: string }).text]))
+    .toEqual([['message', 'Keep step 3.'], ['comment', 'Why here?']])
+
+  // The new version: open, with no banner.
+  await publish(svc, 'redo', 'plan', plan.title, { ...plan.data, summary: 'Step 2 is two steps now.' })
+  await expect(main(page).getByText('Step 2 is two steps now.')).toBeVisible()
+  await expect(rewritingBanner(page)).toHaveCount(0)
+  await expect(rewritingTag(page)).toHaveCount(0)
+  await expect(radio(page, 'One Day')).toBeEnabled()
+  await expect(submit).toBeEnabled()
+  await expect(submit).toHaveAccessibleDescription('')
+  expect(await page.evaluate(() => '__aoLive' in window), 'never reloaded').toBe(true)
+})
+
+test('unsent_work_survives_a_rewrite', async ({ page }) => {
+  const draft = (id: string, name: string, text: string) => ({ id, target: 'PR', name, text })
+  const data = (summary: string, old: string) => ({
+    summary,
+    questions: [question('host', 'Host', ['AWS', 'GCP'])],
+    drafts: [draft('pr', 'The PR', 'The agent wrote this.'), draft('issue', 'The Issue', old)],
+  })
+  await publish(svc, 'mine', 'draft', 'Mine', data('One.', 'Old issue.'))
+  await pair(page, svc, '/pages/mine')
+  const box = (name: string) => page.getByRole('textbox', { name: `Text of ${name}`, exact: true })
+  const cardNamed = (name: string) =>
+    main(page).locator('section.draft', { has: page.getByRole('heading', { name, exact: true }) })
+  // An edit the next version sets aside, then a pick, a note and an edit not sent.
+  await editText(page, 'The Issue')
+  await box('The Issue').fill('My issue.')
+  await publish(svc, 'mine', 'draft', 'Mine', data('Two.', 'New issue.'))
+  await expect(cardNamed('The Issue').getByRole('tab', { name: 'Earlier Edits (1)' })).toBeVisible()
+  await radio(page, 'GCP').check()
+  await inGroup(page, 'Verdict on The Issue', 'Change').check()
+  await page.getByRole('textbox', { name: 'Note on The Issue' }).fill('Shorter.')
+  await editText(page, 'The PR')
+  await box('The PR').fill('My words.')
+  const kept = await staged(page, 'mine')
+  expect(kept).toContain('My words.')
+
+  await patchState(svc, 'mine', { rewriting: true, status: 'Starting over.' })
+  await expect(rewritingBanner(page)).toBeVisible()
+  const mine = async (step: string) => {
+    await expect(radio(page, 'GCP'), step).toBeChecked()
+    await expect(cardNamed('The PR').locator('.draft-text'), step).toHaveText('My words.')
+    await expect(page.getByRole('textbox', { name: 'Note on The Issue' }), step).toHaveValue('Shorter.')
+  }
+  await mine('locked')
+  expect(await staged(page, 'mine')).toBe(kept)
+  await page.reload()
+  await expect(rewritingBanner(page)).toBeVisible()
+  await mine('reloaded')
+  await expect(radio(page, 'GCP')).toBeDisabled()
+  expect(await staged(page, 'mine')).toBe(kept)
+  // The earlier edit can be read, not restored.
+  await cardNamed('The Issue').getByRole('tab', { name: 'Earlier Edits (1)' }).click()
+  await expect(cardNamed('The Issue').locator('.earlier-edit .draft-text')).toHaveText('My issue.')
+  await expect(cardNamed('The Issue').getByRole('button', { name: /^Restore/ })).toBeDisabled()
+  await cardNamed('The Issue').getByRole('tab', { name: 'Draft', exact: true }).click()
+
+  await publish(svc, 'mine', 'draft', 'Mine', data('Three.', 'New issue.'))
+  await expect(main(page).getByText('Three.')).toBeVisible()
+  await expect(rewritingBanner(page)).toHaveCount(0)
+  await mine('carried over')
+  await expect(radio(page, 'GCP')).toBeEnabled()
+  await expect(cardNamed('The Issue').getByRole('tab', { name: 'Earlier Edits (1)' })).toBeVisible()
+})
+
+test('dropped_rewrite_gives_the_form_back', async ({ page }) => {
+  await publish(svc, 'dropped', 'options', 'Dropped', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/dropped')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  for (const off of [null, false]) {
+    await patchState(svc, 'dropped', { rewriting: true, status: 'Starting over.' })
+    await expect(rewritingBanner(page)).toBeVisible()
+    await expect(radio(page, 'MySQL')).toBeDisabled()
+    await expect(submit).toBeDisabled()
+    await patchState(svc, 'dropped', { rewriting: off, status: 'No need after all.' })
+    await expect(rewritingBanner(page)).toHaveCount(0)
+    await expect(rewritingTag(page)).toHaveCount(0)
+    await expect(main(page).locator('.page-head .status')).toHaveText('No need after all.')
+    await expect(radio(page, 'MySQL')).toBeEnabled()
+    await expect(radio(page, 'MySQL')).toBeChecked()
+    await expect(radio(page, 'GCP')).toBeChecked()
+    await expect(submit).toBeEnabled()
+  }
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
+})
+
+test('rewrite_after_a_submit_holds_change_answer', async ({ page }) => {
+  await publishFixture(svc, 'redraft', fixture('plan'))
+  await pair(page, svc, '/pages/redraft')
+  await radio(page, 'Per App').check()
+  await radio(page, 'One Day').check()
+  await radio(page, 'Request Changes').check()
+  await page.getByRole('textbox', { name: 'Note' }).fill('Redraft step 2.')
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(readOnly(page)).toBeVisible()
+  await changeAnswer(page).focus()
+  await expect(changeAnswer(page)).not.toHaveAttribute('aria-disabled', 'true')
+
+  await patchState(svc, 'redraft', { rewriting: true, status: 'Redrafting step 2.' })
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(changeAnswer(page)).toBeFocused()
+  await expect(changeAnswer(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(changeAnswer(page)).toHaveAccessibleDescription(NOT_WHILE_REWRITING)
+  await page.keyboard.press('Enter')
+  await changeAnswer(page).click({ force: true })
+  await expect(changeAnswer(page)).toBeFocused()
+  await expect(readOnly(page)).toBeVisible()
+  await expect(radio(page, 'Per App')).toBeChecked()
+  await expect(radio(page, 'Per App')).toBeDisabled()
+
+  // Dropped: it works again, never having lost focus.
+  await patchState(svc, 'redraft', { rewriting: null })
+  await expect(rewritingBanner(page)).toHaveCount(0)
+  await expect(changeAnswer(page)).toBeFocused()
+  await expect(changeAnswer(page)).not.toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Enter')
+  await expect(radio(page, 'Per App')).toBeEnabled()
+})
+
+test('submit_caught_by_a_rewrite_keeps_your_picks', async ({ page }) => {
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  const caught = main(page).getByText(CAUGHT, { exact: true })
+  await publish(svc, 'caught', 'options', 'Caught', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/caught')
+  await pickBoth(page)
+  // The agent starts its rewrite before each held answer reaches the service.
+  let starts = true
+  await page.route('**/api/pages/caught/answers', async (route) => {
+    if (starts) await patchState(svc, 'caught', { rewriting: true, status: 'Starting over.' })
+    await route.continue()
+  })
+  await submit.click()
+  await expect(caught).toBeVisible()
+  await expect(main(page).getByText('page_rewriting')).toHaveCount(0)
+  await expect(rewritingBanner(page)).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+  expect(await take()).toEqual([])
+  // Its client id is let go of.
+  expect(await staged(page, 'caught')).toContain('mysql')
+  expect(await storedSending(page, 'caught')).toBeUndefined()
+
+  // Dropped: the words stay while you change a pick, and go when you submit again.
+  await patchState(svc, 'caught', { rewriting: null })
+  await expect(rewritingBanner(page)).toHaveCount(0)
+  await expect(caught).toBeVisible()
+  await radio(page, 'AWS').check()
+  await expect(caught).toBeVisible()
+  starts = false
+  const held = new Promise<Route>((resolve) => void page.route('**/api/pages/caught/answers', resolve, { times: 1 }))
+  await submit.click()
+  const route = await held
+  await expect(caught).toHaveCount(0)
+
+  // Caught again: this time the new version comes, and the words go with the old one.
+  await patchState(svc, 'caught', { rewriting: true })
+  await route.continue()
+  await expect(caught).toBeVisible()
+  await publish(svc, 'caught', 'options', 'Caught', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(caught).toHaveCount(0)
+  await expect(main(page).getByText(REVIEW)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'AWS')).toBeChecked()
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  expect((await take()).map((t) => [t.version, t.data])).toEqual([[2, { answers: { db: 'mysql', host: 'aws' } }]])
+})
+
+test('refusal_after_the_new_version_asks_for_a_review', async ({ page }) => {
+  await publish(svc, 'late', 'options', 'Late', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/late')
+  await pickBoth(page)
+  // The service refuses it, and the new version is shown before the refusal arrives.
+  await page.route('**/api/pages/late/answers', async (route) => {
+    await patchState(svc, 'late', { rewriting: true })
+    const refusal = await route.fetch()
+    expect([refusal.status(), ((await refusal.json()) as { code: string }).code]).toEqual([409, 'page_rewriting'])
+    await publish(svc, 'late', 'options', 'Late', { ...TWO_QUESTIONS, summary: 'Second version.' })
+    await expect(main(page).getByText('Second version.')).toBeVisible()
+    await route.fulfill({ response: refusal })
+  }, { times: 1 })
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await submit.click()
+  await expect(main(page).getByRole('status').filter({ hasText: REVIEW })).toBeVisible()
+  await expect(main(page).getByText(CAUGHT)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  expect((await take()).map((t) => t.version)).toEqual([2])
+})
+
+test('closed_wins_over_rewriting', async ({ page }) => {
+  await publish(svc, 'both', 'options', 'Both', TWO_QUESTIONS)
+  await patchState(svc, 'both', { closed: true, rewriting: true, status: 'Done here.' })
+  await pair(page, svc, '/pages/both')
+  await expect(main(page).locator('.page-head .tag.closed')).toHaveText('Closed')
+  await expect(rewritingTag(page)).toHaveCount(0)
+  await expect(rewritingBanner(page)).toHaveCount(0)
+  await expect(main(page).locator('.page-head .status')).toHaveText('Done here.')
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+
+  await page.goto(`${svc.origin}/`)
+  const listed = main(page).locator('.row', { has: page.getByRole('link', { name: 'Both', exact: true }) })
+  await expect(listed.locator('.row-state')).toHaveText('Closed')
 })

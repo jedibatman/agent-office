@@ -550,7 +550,8 @@ textarea {
   color: var(--ao-on-waiting);
 }
 
-.tag.unattended {
+.tag.unattended,
+.tag.rewriting {
   border-color: var(--ao-primary);
   color: var(--ao-primary);
 }
@@ -634,6 +635,17 @@ textarea {
 .banner:not(.clear-result) {
   box-sizing: border-box;
   padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
+}
+
+/* A page being rewritten: what is going on, then the agent's reason on its own line. */
+.rewriting-banner strong {
+  font-weight: 600;
+}
+
+.rewriting-reason {
+  display: block;
+  margin-top: var(--ao-spacing-xs);
+  overflow-wrap: anywhere;
 }
 
 .status {
@@ -2747,6 +2759,7 @@ button.thread-card-dismiss {
     justify-content: flex-end;
   }
 
+
   .row-agent {
     grid-area: agent;
   }
@@ -3023,6 +3036,7 @@ button.thread-card-dismiss {
     grid-template-columns: 1.5rem 4.75rem minmax(1.75rem, 1fr) auto;
     column-gap: var(--ao-spacing-xs);
   }
+
 }
 
 /*

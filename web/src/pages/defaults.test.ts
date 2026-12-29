@@ -68,6 +68,11 @@ describe('it-pages defaults', () => {
     // Absent and null state fields read as their defaults.
     expect(questionState({})).toMatchObject({ closed: false })
     expect(questionState({ closed: null, status: null })).toMatchObject({ closed: false, status: undefined })
+    // An older service sends no `rewriting`; a closed page is closed, whatever else is set.
+    for (const absent of [{}, { rewriting: null }, { rewriting: false }, { rewriting: true, closed: true }]) {
+      expect(questionState(absent), JSON.stringify(absent)).toMatchObject({ rewriting: false })
+    }
+    expect(questionState({ rewriting: true })).toMatchObject({ rewriting: true, closed: false })
     expect(checksState({ steps: null, order: null })).toMatchObject({ order: [], steps: {} })
     expect(workState({ items: null })).toMatchObject({ items: {} })
   })

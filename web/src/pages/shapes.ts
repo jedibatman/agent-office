@@ -292,6 +292,8 @@ export interface QuestionState {
   status?: string
   result?: ResultBlock
   closed: boolean
+  /** The agent is making the next version, and the page isn't closed (rewriting-state-and-sent-threads D9). */
+  rewriting: boolean
   updated?: string
 }
 

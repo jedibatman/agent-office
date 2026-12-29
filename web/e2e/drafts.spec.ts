@@ -101,7 +101,7 @@ test('draft_edit_survives_every_path', async ({ page }) => {
     await route.continue()
   })
   await submit(page).click()
-  await expect(main(page).getByRole('status')).toContainText('The page changed before your answer was saved.')
+  await expect(main(page).getByRole('status').filter({ hasText: /./ })).toContainText('The page changed before your answer was saved.')
   await expect(main(page).getByText('Four.')).toBeVisible()
   await asText()
 
@@ -535,7 +535,7 @@ test('sent_edit_rewritten_before_the_reply_is_listed', async ({ page }) => {
   await rewrite('race', 'Three.')
   await expect(card.locator('.draft-text')).toHaveText('Three.')
   release()
-  await expect(main(page).getByRole('status')).toContainText('Your answer was saved for version 2')
+  await expect(main(page).getByRole('status').filter({ hasText: /./ })).toContainText('Your answer was saved for version 2')
   await expect(tab(card, 'Earlier Edits (1)')).toBeVisible()
   expect(await listed(card)).toEqual([['Your edit to version 2', 'Sent words']])
 })
