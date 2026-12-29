@@ -342,11 +342,14 @@ pub struct ReplyView {
     pub made_ms: i64,
 }
 
-/// Held answers of one session: how many, and on which pages.
+/// Held answers of one session: how many, and on which pages. Also its pages
+/// still being rewritten, which no answer tells an agent that has lost its
+/// context (rewriting-state-and-sent-threads D16).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldSummary {
     pub count: usize,
     pub pages: Vec<PageId>,
+    pub rewriting: Vec<PageId>,
 }
 
 /// A session that needs a reconnect if it has no wait running, which the

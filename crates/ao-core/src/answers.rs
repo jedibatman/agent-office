@@ -519,7 +519,8 @@ impl Store {
     }
 
     /// The held count plus the pages with Held answers, in the order their
-    /// first Held answer arrived.
+    /// first Held answer arrived, and the session's pages being rewritten, by
+    /// id. A closed one counts: it would be locked again once opened.
     pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error> {
         SessionId::parse(session.as_str())?;
         let mut stmt = self.conn.prepare(
@@ -534,12 +535,21 @@ impl Store {
         let mut summary = HeldSummary {
             count: 0,
             pages: Vec::new(),
+            rewriting: Vec::new(),
         };
         for row in rows {
             let (page, n) = row?;
             summary.count += n as usize;
             summary.pages.push(PageId(page));
         }
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id FROM pages p JOIN page_state s ON s.page_id = p.id
+              WHERE p.session_id = ?1 AND json_type(s.state_json, '$.rewriting') IS 'true'
+              ORDER BY p.id",
+        )?;
+        summary.rewriting = stmt
+            .query_map([&session.0], |r| r.get(0).map(PageId))?
+            .collect::<Result<_, _>>()?;
         Ok(summary)
     }
 

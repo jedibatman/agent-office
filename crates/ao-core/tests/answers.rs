@@ -1977,6 +1977,28 @@ fn held_summary_lists_pages_with_held_answers() {
 }
 
 #[test]
+fn held_summary_lists_pages_being_rewritten() {
+    let h = Home::new();
+    for page in ["p2", "p1", "p3"] {
+        h.publish(page, PageType::Options, options_data());
+        h.rewriting(page, json!(true));
+    }
+    h.publish("open", PageType::Options, options_data());
+    h.publish_full("pb", PageType::Options, options_data(), None, SESSION_B);
+    h.rewriting("pb", json!(true));
+    let rewriting = || h.store.held_summary(&session(SESSION_A)).unwrap().rewriting;
+    // With nothing held, by id, and only this session's.
+    assert_eq!(rewriting(), vec![pid("p1"), pid("p2"), pid("p3")]);
+    // Dropped, or published again, it goes. Closed too, it stays: opening the page would lock it.
+    h.rewriting("p1", json!(false));
+    h.publish("p2", PageType::Options, options_data());
+    h.store
+        .patch_state(&pid("p3"), json!({"closed": true}), None)
+        .unwrap();
+    assert_eq!(rewriting(), vec![pid("p3")]);
+}
+
+#[test]
 fn answers_for_page_lists_every_status() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());

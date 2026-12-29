@@ -13,6 +13,17 @@ While a page's state has `rewriting: true`, an `Answer`, person-made or not, SHA
 
 ## MODIFIED Requirements
 
+### Requirement: Held Summary
+The service SHALL report, per session, the held count together with the ids of the pages that have Held answers, and the ids of the session's pages whose state has `rewriting: true`, closed or not.
+
+#### Scenario: Pages with held answers (`held_summary_lists_pages_with_held_answers`)
+- **WHEN** a session has Held answers on two pages and only Taken answers on a third
+- **THEN** the summary's count covers the Held answers and its pages are the first two
+
+#### Scenario: Pages being rewritten (`held_summary_lists_pages_being_rewritten`)
+- **WHEN** a session has pages being rewritten and no Held answers, and one is then dropped and one published again
+- **THEN** all are listed, by id, and then only those still being rewritten, and never another session's
+
 ### Requirement: Waiting on You
 Waiting on You SHALL list pages of type options, decisions, plan, draft or blocks whose state is neither closed nor `rewriting` and whose current version has no person-made `Answer`-kind answer that is Held, Claimed or Taken. Messages, comments, agent-made answers and set-aside answers SHALL NOT count (set-aside: owner decision 12/3/2026).
 

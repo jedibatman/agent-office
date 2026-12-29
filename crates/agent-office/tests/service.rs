@@ -838,7 +838,7 @@ fn claim_renew_ack_over_socket() {
     assert_eq!(statuses, ["taken", "taken"]);
     assert_eq!(
         svc.get(&format!("/answers/held?session={SESSION}")).body,
-        json!({"count": 0, "pages": []})
+        json!({"count": 0, "pages": [], "rewriting": []})
     );
 }
 
@@ -856,7 +856,7 @@ fn release_returns_answer_to_held() {
     assert_eq!(released.body, json!({"done": [a], "lost": []}));
     assert_eq!(
         svc.get(&format!("/answers/held?session={SESSION}")).body,
-        json!({"count": 1, "pages": ["p"]})
+        json!({"count": 1, "pages": ["p"], "rewriting": []})
     );
 }
 
@@ -1001,10 +1001,13 @@ fn held_route_returns_count_and_pages() {
     assert_eq!(reply.status, 200);
     assert_eq!(
         reply.body,
-        json!({"count": 3, "pages": ["first", "second"]})
+        json!({"count": 3, "pages": ["first", "second"], "rewriting": []})
     );
     let reply = svc.get("/answers/held?session=session-b");
-    assert_eq!(reply.body, json!({"count": 1, "pages": ["other"]}));
+    assert_eq!(
+        reply.body,
+        json!({"count": 1, "pages": ["other"], "rewriting": []})
+    );
     let reply = svc.get("/answers/held");
     assert_eq!(reply.status, 422);
     assert_eq!(reply.body["code"], "invalid_data");

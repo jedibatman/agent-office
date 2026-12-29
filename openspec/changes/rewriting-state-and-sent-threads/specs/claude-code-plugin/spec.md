@@ -1,5 +1,12 @@
 ## ADDED Requirements
 
+### Requirement: Skill Finds a Locked Page After Lost Context
+The skill SHALL say that no answer tells the agent its page is locked, that `agent-office answers` lists its pages still being rewritten, and to check it after a compaction, in a reopened run and after a reconnect message, before acting on a Submit or ending the turn. It SHALL say to add `closed: null` when it marks a page it had closed.
+
+#### Scenario: Stated (`skill_covers_the_edges_of_a_rewrite`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** its section on how answers arrive holds `No answer says that its page is locked` and `lists your pages still being rewritten`, and its rounds section holds `"closed": null`
+
 ### Requirement: Skill Covers the Edges of a Rewrite
 The skill SHALL say: a report is rewritten when it would no longer be worth reading once the feedback is in; a Submit that causes a rewrite gets no reply, so the `status` tells the owner; a rewrite that needs an answer is published with that as its question; and a rewrite is never dropped once a Submit on that version has been taken, except after a bare reconnect message, and then only while no answer delivered in that turn asks for the rewrite or is a Submit on that page.
 
