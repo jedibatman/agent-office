@@ -8,11 +8,18 @@ The skill SHALL say that no answer tells the agent its page is locked, that `age
 - **THEN** its section on how answers arrive holds `No answer says that its page is locked` and `lists your pages still being rewritten`, and its rounds section holds `"closed": null` and `"closed": true`
 
 ### Requirement: Skill Covers the Edges of a Rewrite
-The skill SHALL say: a report is rewritten when it would no longer be worth reading once the feedback is in; a Submit that causes a rewrite gets no reply, so the `status` tells the owner; a rewrite that needs an answer is published with that as its question; and a rewrite is never dropped once a Submit on that version has been taken, or may have been, except after a bare reconnect message, and then only while no answer delivered in that turn asks for the rewrite or is a Submit on that page.
+The skill SHALL say: a report is rewritten when it would no longer be worth reading once the feedback is in; a Submit that causes a rewrite gets no reply, so the `status` tells the owner; and a rewrite that needs an answer is published with that as its question.
 
 #### Scenario: Stated (`skill_covers_the_edges_of_a_rewrite`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** the rounds section holds `For a report`, `A Submit gets no reply`, `with that as its question` and `once you have taken a Submit on that version`, and the reconnect paragraph holds `is a Submit on that page`
+- **THEN** the rounds section holds `For a report`, `A Submit gets no reply` and `with that as its question`
+
+### Requirement: Skill Says When a Rewrite Can Be Dropped
+The skill SHALL say never to drop a rewrite once a Submit on that version has been taken, or may have been. The exceptions SHALL be a page that had been closed, since its Submit is dealt with, and a bare reconnect message, while no answer delivered in that turn asks for the rewrite or is a Submit on that page.
+
+#### Scenario: Stated where each is read (`skill_covers_the_edges_of_a_rewrite`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** the rounds section holds `once you have taken a Submit on that version` and `unless you had closed the page`, and the reconnect paragraph holds `is a Submit on that page`
 
 ### Requirement: Skill Leaves No Page Locked
 The skill SHALL say: a Submit taken while rewriting is input to the new version and not a yes, so carry out nothing from it and say so in the new version's summary; never end a turn with a page still being rewritten; one found so from an earlier turn is finished or dropped before the turn ends, in a reopened run too; and after a reconnect message alone, one left by an earlier turn is dropped, with a `status` saying the rewrite stopped and that a message will start it again.
