@@ -1026,7 +1026,7 @@ fn run_note_says_to_finish_a_rewrite() {
     for words in [
         "still has `rewriting` set to true (`agent-office answers` lists them)",
         "finish the rewrite and publish it",
-        "if you are sure no Submit has come on that version, set `rewriting` to null (and `closed` to true if you had closed the page before) and say why",
+        "if you are sure no Submit has come on that version, or you had closed the page before, set `rewriting` to null (and `closed` to true again on such a page) and say why",
         "before ending your turn",
         "a Submit on such a page is input to the rewrite, not a yes",
     ] {

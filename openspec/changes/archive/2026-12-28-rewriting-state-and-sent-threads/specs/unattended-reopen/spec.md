@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The Run's Note Covers a Rewrite
-The fixed note SHALL say that a page of the session's own whose state still has `rewriting: true` is locked for the owner, that `agent-office answers` lists such pages, and to finish the rewrite and publish it, or, if it is sure no Submit has come on that version, set `rewriting` to `null`, and `closed` to `true` if it had closed the page, and say why, before ending the turn; and that a Submit on such a page is input to the rewrite, not a yes.
+The fixed note SHALL say that a page of the session's own whose state still has `rewriting: true` is locked for the owner, that `agent-office answers` lists such pages, and to finish the rewrite and publish it, or, if it is sure no Submit has come on that version, or it had closed the page, set `rewriting` to `null`, with `closed: true` on such a page, and say why, before ending the turn; and that a Submit on such a page is input to the rewrite, not a yes.
 
 #### Scenario: Note (`run_note_says_to_finish_a_rewrite`)
 - **WHEN** a test reads the note

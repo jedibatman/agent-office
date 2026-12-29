@@ -800,7 +800,7 @@ fn skill_covers_the_edges_of_a_rewrite() {
             "Don't drop it once you have taken a Submit on that version",
             "or if you can't tell whether you have, unless you had closed the page",
             "with `\"closed\": true` if you had closed the page before",
-            "a bare reconnect message is the one exception",
+            "a bare reconnect message is the other exception",
             "On a page you had closed, add `\"closed\": null`",
         ],
     );

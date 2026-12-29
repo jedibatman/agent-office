@@ -703,7 +703,7 @@ A page an agent is rewriting says so and can't be submitted, and a sent comment'
 | D4 | In the Lists It Is a Tag, Not a Section (Owner, 12/28/2026) |
 | D5 | It Stays Locked Until Its Agent Acts; No Unlock Button (Owner, 12/28/2026) |
 | D6 | How and Where a Sent Thread Opens |
-| D7 | Where Focus Goes After Send |
+| D7 | Where Focus Goes After Send; the Sheet in a Narrow Window (Sheet: Owner, 12/28/2026) |
 | D8 | Read Means in Sight, for Every Comment |
 | D9 | `rewriting` Is a Boolean in Live State |
 | D10 | The Service Refuses a Submit, Not Only the Browser |
