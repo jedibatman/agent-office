@@ -102,6 +102,10 @@ fn unauthorized() -> Response {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use tokio::net::UnixSocket;
+
     use super::*;
 
     fn auth() -> Auth {
@@ -121,6 +125,40 @@ mod tests {
         assert!(!auth.allows(&me, Some(b"ab")));
         assert!(!auth.allows(&Peer { uid: Some(502) }, Some(token.as_bytes())));
         assert!(!auth.allows(&Peer { uid: None }, Some(token.as_bytes())));
+    }
+
+    /// Whether the peer of `fd` gets in with the right token, on a service
+    /// that runs as the user running the tests.
+    fn lets_in(fd: &impl AsRawFd) -> bool {
+        let auth = Auth {
+            uid: own_uid(),
+            ..auth()
+        };
+        let peer = Peer {
+            uid: peer_uid(fd.as_raw_fd()),
+        };
+        auth.allows(&peer, Some(auth.token.as_bytes()))
+    }
+
+    #[test]
+    fn peer_uid_reads_the_connected_user() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        assert_eq!(peer_uid(ours.as_raw_fd()), Some(own_uid()));
+        assert!(lets_in(&ours));
+    }
+
+    #[test]
+    fn unreadable_peer_is_refused() {
+        let not_a_socket = tempfile::tempfile().unwrap();
+        assert_eq!(peer_uid(not_a_socket.as_raw_fd()), None);
+        assert!(!lets_in(&not_a_socket));
+    }
+
+    #[test]
+    fn unconnected_peer_is_refused() {
+        let unconnected = UnixSocket::new_stream().unwrap();
+        assert_eq!(peer_uid(unconnected.as_raw_fd()), None);
+        assert!(!lets_in(&unconnected));
     }
 
     #[test]
