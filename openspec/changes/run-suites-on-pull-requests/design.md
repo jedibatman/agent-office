@@ -34,7 +34,7 @@ A `test.only` left behind makes the browser suite run that test alone and pass, 
 
 ## Decisions
 
-Planning decisions, 12/30/2026. The owner's choices are under Open Questions.
+Planning decisions, 12/30/2026. The owner's choices are under Owner's Decisions.
 
 - **D1: a workflow of its own.** The Linux job goes in `pr.yml`, not in `test.yml`. `test.yml` is what a stable release waits for, and its test holds it to one job on one Mac. Passed over: running `test.yml` on pull requests, which would leave them waiting for a Mac that often never comes; and running both with the Mac's result ignored, which would put a red mark on good pull requests and teach everyone to look past it. This revisits D3 of `fix-stable-release-flow`, which left merges untested because the suite then took most of an hour on a Mac. Merges to `main` still publish without tests; what is new is a check before them.
 - **D2: one job, every step runs.** Each step after the toolchain has `if: ${{ !cancelled() }}`, as in `test.yml`, so one run shows everything that fails. One job also means one name, `Linux suites`, if it becomes a required check.
@@ -71,9 +71,17 @@ Planning decisions, 12/30/2026. The owner's choices are under Open Questions.
 - **Ignored tests:** is each one really unable to run on Linux, and does it still run on the Mac?
 - **Sensitive Paths:** does the script read exactly the paths meant, and no stray word?
 
-## Open Questions
+## Owner's Decisions
 
-Each is the owner's. None is decided here.
+Approved by the owner on 12/30/2026, on version 1 of the plan page. Each answer is the recommended one; the reasoning is kept below as it was put to the owner.
+
+| Question | Answer |
+|---|---|
+| Q1. Required check on `main` | C: advisory first, then required after ten runs in a row with no false failure. Switching it on needs its own yes |
+| Q1's companion: branches up to date with `main` | Off |
+| Q2. The same-user check | A: the Mac's function stays as it is, with a Linux twin beside it |
+| Q3. Sensitive paths | B: the short list |
+| Q4. Docs-only pull requests | A: they run everything |
 
 ### Q1. Should `Linux suites` Be a Required Check on `main`?
 

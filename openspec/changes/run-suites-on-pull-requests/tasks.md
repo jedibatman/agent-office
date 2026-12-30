@@ -1,6 +1,6 @@
 Branch review tier: T3 (the socket's same-user check, installer and updater files, a new workflow, and the sensitive-path list itself). Six reviewers, then the owner's approval.
 
-Groups run in order. Nothing starts before the owner has answered Q1 to Q4 in `design.md`; the steps below follow the recommended answers, and a different answer changes the steps marked with its number first.
+Groups run in order. The owner answered Q1 to Q4 on 12/30/2026, each as recommended (`design.md`, Owner's Decisions); the steps below follow those answers.
 
 ## 1. Same-User Check
 
