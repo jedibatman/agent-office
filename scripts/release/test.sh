@@ -1331,7 +1331,8 @@ EOF
 }
 
 # pr_step_lines: every line that a step in pr.yml may hold below its name:
-# the one condition, release.yml's actions, the suites, and the setup here.
+# the one condition, three actions as release.yml pins them, the suites, and
+# the setup here.
 pr_step_lines() {
     cat <<'EOF'
         if: ${{ !cancelled() }}
@@ -1348,7 +1349,7 @@ pr_step_lines() {
         run: sudo apt-get install -y fontconfig fonts-roboto-unhinted
         run: mkdir -p ~/.config/fontconfig && cp web/e2e/fonts.conf ~/.config/fontconfig/ && fc-match sans-serif | grep -F Roboto
 EOF
-    grep '^        uses: ' "$root/.github/workflows/release.yml"
+    grep -E '^        uses: (actions/checkout|actions/setup-node|pnpm/action-setup)@' "$root/.github/workflows/release.yml"
     linux_suites | sed 's/^/        run: /'
 }
 
@@ -1365,10 +1366,14 @@ pr_shape() {
     pr_step_lines > "$work/pr_step_lines"
     awk '
         function refuse(why) { print why; bad = 1; exit 1 }
-        # A step has one run or uses, and after the first with the condition, all have it.
+        # A step has one run or uses, `with` only beside uses, and after the first with the
+        # condition, all have it. A checkout leaves no token behind.
         function step_ends() {
             if (name == "") return
             if (("run" in keys) + ("uses" in keys) != 1) refuse("not one run or uses:" name)
+            if ("with" in keys && !("uses" in keys)) refuse("with but no uses:" name)
+            if ("uses" in keys && keys["uses"] ~ /^actions\/checkout@/ && !("persist-credentials" in keys))
+                refuse("without persist-credentials: false:" name)
             if ("if" in keys) always = 1
             else if (always) refuse("a failure before it skips:" name)
         }
@@ -1389,7 +1394,7 @@ pr_shape() {
             # Deeper lines belong to `with`; under a `run` they would be more of its command.
             if ($0 ~ /^          / && !within) refuse("not under with: " $0)
             if ($0 !~ /^          /) within = (key == "with")
-            keys[key] = 1
+            keys[key] = $2
         }
         END { if (!bad) step_ends() }
     ' "$work/pr_step_lines" "$work/pr_lines"
@@ -1482,6 +1487,20 @@ $e2e" 'GITHUB_ENV' || return 1
     # It tests something else than the pull request.
     weaker '          persist-credentials: false' '          persist-credentials: false
           ref: main' 'ref: main' || return 1
+
+    # An action release.yml uses and this doesn't need: a pull request's cache helps no other.
+    cache=$(grep -m 1 '^        uses: Swatinem/rust-cache@' "$root/.github/workflows/release.yml")
+    [ -n "$cache" ] || { echo "no rust-cache in release.yml"; return 1; }
+    weaker '      - name: Check the release scripts' "      - name: Cache Rust builds
+$cache
+      - name: Check the release scripts" 'Swatinem/rust-cache' || return 1
+    # Settings on a step that takes none.
+    weaker "$e2e" "$e2e
+        with:
+          node-version: '24'" 'with but no uses' || return 1
+    # The token stays in the checkout while the pull request's code runs.
+    weaker '        with:
+          persist-credentials: false' '' 'without persist-credentials: false' || return 1
 }
 
 workflow_pr_holds_no_secret() {
