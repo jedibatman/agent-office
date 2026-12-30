@@ -24,7 +24,7 @@ Review tier: T3 (installer and updater files, though the Mac's side doesn't chan
 
 Review tier: T1 (one test).
 
-- [ ] 3.1 `crates/agent-office/tests/cli.rs`: `quiet_sessions_prints_one_line_each` checks that `message` starts with the literal `agent-office reconnect for session session-b.`, and no longer calls `reconnect_message` (D9). Show that it fails when `reconnect_message` in `crates/agent-office/src/host/mod.rs` returns an empty string, then put that back
+- [x] 3.1 `crates/agent-office/tests/cli.rs`: `quiet_sessions_prints_one_line_each` checks that `message` starts with the literal `agent-office reconnect for session session-b.`, and no longer calls `reconnect_message` (D9). Show that it fails when `reconnect_message` in `crates/agent-office/src/host/mod.rs` returns an empty string, then put that back
 
 ## 4. Pull Request Workflow
 
