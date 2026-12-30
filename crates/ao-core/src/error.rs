@@ -18,6 +18,16 @@ pub enum Error {
     InvalidData {
         path: String,
     },
+    /// A publish refused because the recommended option at `path` doesn't
+    /// say why (require-recommendation-reasons D4).
+    MissingWhy {
+        path: String,
+    },
+    /// A publish refused because the option at `path` says why it is
+    /// recommended, and isn't (D5).
+    StrayWhy {
+        path: String,
+    },
     StaleVersion {
         current: u32,
     },
@@ -64,6 +74,8 @@ impl Error {
             Error::Exists => "exists",
             Error::TooLarge { .. } => "too_large",
             Error::InvalidData { .. } => "invalid_data",
+            Error::MissingWhy { .. } => "missing_why",
+            Error::StrayWhy { .. } => "stray_why",
             Error::StaleVersion { .. } => "stale_version",
             Error::RevisionMismatch { .. } => "revision_mismatch",
             Error::ClientIdReused => "client_id_reused",
@@ -87,6 +99,17 @@ impl Error {
 /// long `steps` or `items` key, say) is cut short with an ellipsis.
 pub const MAX_SHOWN_PATH_CHARS: usize = 200;
 
+/// What a refused agent does about [`Error::MissingWhy`]. Its skill text may
+/// be older than the field, so this says all it needs.
+const MISSING_WHY_HELP: &str = "every recommended option needs a `why` (Markdown): in full \
+     sentences the owner can weigh without reading code, why it beats the other options here, \
+     what it costs, and what would change your pick. A \"Because...\" fragment isn't enough. \
+     Add one to each and publish again; don't drop `recommended` instead";
+
+/// What a refused agent does about [`Error::StrayWhy`].
+const STRAY_WHY_HELP: &str = "only a recommended option takes a `why`. If this is your pick, \
+     set its `recommended` to true; if not, move the text to its `summary`";
+
 /// Shows the code plus the variant's own fields only. Inner I/O and database
 /// errors are left to `source()`, so the text never echoes page content.
 impl fmt::Display for Error {
@@ -99,6 +122,8 @@ impl fmt::Display for Error {
                 write!(f, "{code}: {shown}…")
             }
             Error::InvalidData { path } => write!(f, "{code}: {path}"),
+            Error::MissingWhy { path } => write!(f, "{code}: {path}: {MISSING_WHY_HELP}"),
+            Error::StrayWhy { path } => write!(f, "{code}: {path}: {STRAY_WHY_HELP}"),
             Error::StaleVersion { current } => write!(f, "{code}: current {current}"),
             Error::RevisionMismatch { current } => write!(f, "{code}: current {current}"),
             Error::BadTransition { from, op } => write!(f, "{code}: {op} from {from}"),

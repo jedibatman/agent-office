@@ -8,7 +8,7 @@ import type { QuestionOption } from './shapes'
 import { Markdown } from '../text/Markdown'
 
 // One option card: its radio or checkbox and name, Recommended and Submitted
-// tags, its mock-up's thumbnail, the summary, pros, cons and cost. A click
+// tags, its mock-up's thumbnail, the summary, why it is recommended, pros, cons and cost. A click
 // anywhere on the card picks it, as its control would; it emits the option's
 // id. The thumbnail is a button of its own: it emits `enlarge` and never
 // picks. A slot after the body holds more, such as Other's text box. Not
@@ -95,6 +95,10 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
     </div>
     <MockupThumb v-if="option.images" ref="thumb" :name="option.name" :images="option.images" @open="emit('enlarge', option.id)" />
     <Markdown v-if="option.summary" :text="option.summary" v-bind="part('summary')" />
+    <div v-if="option.recommended && option.why" class="pick-why">
+      <p class="field-label">Why I Recommend This</p>
+      <Markdown :text="option.why" v-bind="part('why')" />
+    </div>
     <div v-if="option.pros.length > 0 || option.cons.length > 0" class="pros-cons">
       <div v-if="option.pros.length > 0" class="pros">
         <p class="field-label">Pros</p>

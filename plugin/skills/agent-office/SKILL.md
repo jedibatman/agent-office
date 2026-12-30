@@ -29,7 +29,14 @@ JSON
 - It prints `{"id", "version", "took_over_from", "url"}`. Remember the version: it is the page's current version until you publish again. Give the owner the `url` every time (see Rounds, Links and Replies).
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
 
-A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?, "images"?}` (`images`: see Mock-Ups). Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a question whose meaning changed a new id. Option ids count inside their question; plan sections have no id and match by position. On block pages the same holds for input ids, option ids inside their input and row ids inside their `rows` block.
+A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?, "why"?, "images"?}` (`why`: see below; `images`: see Mock-Ups). Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a question whose meaning changed a new id. Option ids count inside their question; plan sections have no id and match by position. On block pages the same holds for input ids, option ids inside their input and row ids inside their `rows` block.
+
+**Say why you recommend it.** Every option with `"recommended": true` needs a `why` (light Markdown). Its card shows it under "Why I Recommend This", and a publish without it is refused with `missing_why`.
+
+- **What it says,** in full sentences: why it beats the other options here, what it costs or gives up, and what would change your pick. The owner has to be able to weigh it without reading code or asking you. A "Because…" fragment, or the pros said again, is not a why. Two sentences do for a small choice; a big one needs more.
+- **Background goes on the question,** in its `why` (`help` on a block input): what happens today, and what the choice changes for the owner.
+- **No clear pick?** Leave `recommended` off and say what the choice turns on in the question's `why` (`help` on a block input). Do that only when you have no view, never to get past the refusal. Only a recommended option takes a `why`; on any other, the publish is refused with `stray_why`.
+- **Everywhere else you recommend something,** give the reason beside it too: an ask's `reason`, a plan section, a draft's `why`, a report, a reply, chat.
 
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
@@ -48,7 +55,8 @@ Example:
 agent-office publish --id cache-choice --type options --title "Which Cache Should We Use?" --data - <<'JSON'
 {"summary": "One choice blocks the build work.",
  "questions": [{"id": "cache", "title": "Cache", "options": [
-   {"id": "memory", "name": "In Memory", "recommended": true, "summary": "Simplest; lost on restart."},
+   {"id": "memory", "name": "In Memory", "recommended": true, "summary": "Lost on restart.",
+    "why": "A restart happens about once a month and refilling takes a minute, so keeping the data buys little. On Disk would add a clean-up job to look after. If restarts become daily, I would switch."},
    {"id": "disk", "name": "On Disk", "cons": ["Needs clean-up"]}]}]}
 JSON
 ```
@@ -57,8 +65,8 @@ JSON
 
 Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json`, `work.state.json` and `report.state.json` are `--state` to start from (live rows, or a report's live chart series).
 
-- **options:** one or more choices side by side, with trade-offs and a recommended pick. For a UI choice, attach a mock-up to each option (see Mock-Ups). Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
-- **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
+- **options:** one or more choices side by side, with trade-offs and a recommended pick that says why. For a UI choice, attach a mock-up to each option (see Mock-Ups). Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
+- **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer, and a `reason` that says why you propose it. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
 - **plan:** a plan with the decisions inside it shown in place, then Approve or Request Changes. A `changes` verdict means revise and publish the next round.
 - **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one. A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
 - **checks:** one task's checks or read-back steps, filling in as they finish. Nothing to submit.
@@ -203,6 +211,7 @@ Each prints `{"asset", "media_type", "width", "height", "bytes", "existing"}`, w
 agent-office publish --id nav-layout --type options --title "Where Should the Navigation Go?" --data - <<'JSON'
 {"questions": [{"id": "nav", "title": "Navigation", "options": [
    {"id": "side", "name": "Side Bar", "recommended": true, "summary": "Room for every section.",
+    "why": "You have nine sections, and a top bar fits six before it needs a menu. It costs some page width. With six sections or fewer I would pick the top bar.",
     "images": [{"asset": "<id of side-nav.png>", "alt": "The page list with its sections in a bar down the left"}]},
    {"id": "top", "name": "Top Bar", "summary": "Leaves the page its full width.",
     "images": [{"asset": "<id of top-bar-after.png>", "label": "After", "alt": "The page list with its sections in a row across the top"},
@@ -267,7 +276,7 @@ The owner can comment on any page, on selected words or a whole item, with or wi
 |---|---|
 | `{"kind": "summary"}` | `summary` |
 | `{"kind": "question", "id"}` | `title`, `why` |
-| `{"kind": "option", "of", "id"}`; `of` is its question or input | `name`, `summary`, `pros`, `cons`, `cost` |
+| `{"kind": "option", "of", "id"}`; `of` is its question or input | `name`, `summary`, `why`, `pros`, `cons`, `cost` |
 | `{"kind": "ask", "id"}`: one of a decisions page's `asks`, not the `ask` flag | `name`, `change`, `reason`, `risk` |
 | `{"kind": "section", "index", "heading"}` | `heading`, `body` |
 | `{"kind": "draft", "id"}` | `name`, `why`, `text` |

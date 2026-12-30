@@ -614,7 +614,7 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
       { type: 'callout', tone: 'warning', body: 'A warning from the agent.' },
       { type: 'callout', tone: 'risk', body: 'A risk from the agent.' },
       { type: 'table', columns: ['Run', 'Loss'], rows: [['a', 1.1]], caption: 'Runs' },
-      { type: 'choice', id: 'pick', label: 'Pick one', help: 'Choose a run.', options: [{ id: 'a', name: 'Alpha', recommended: true }, { id: 'b', name: 'Beta' }] },
+      { type: 'choice', id: 'pick', label: 'Pick one', help: 'Choose a run.', options: [{ id: 'a', name: 'Alpha', recommended: true, why: 'It is quicker.' }, { id: 'b', name: 'Beta' }] },
       { type: 'multi', id: 'tags', label: 'Tags', help: 'Two at most.', max: 2, options: [{ id: 'x', name: 'Ex' }, { id: 'y', name: 'Why' }, { id: 'z', name: 'Zed' }] },
       { type: 'field', id: 'name', label: 'Name', help: 'Any name.' },
       { type: 'field', id: 'story', label: 'Story', help: 'A few lines.', multiline: true, optional: true },
@@ -1109,7 +1109,7 @@ const cachePage = (memory: string) => ({
       id: 'cache',
       title: 'Where Does the Cache Live?',
       options: [
-        { id: 'disk', name: 'On Disk', summary: 'Survives a restart.', cons: ['Needs clean-up'], recommended: true },
+        { id: 'disk', name: 'On Disk', summary: 'Survives a restart.', cons: ['Needs clean-up'], recommended: true, why: 'It is the only one that keeps its data.' },
         { id: 'memory', name: 'In Memory', summary: memory },
       ],
     },

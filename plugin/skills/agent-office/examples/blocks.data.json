@@ -12,7 +12,8 @@
     {"type": "choice", "id": "dataset", "label": "Which dataset?", "other": true,
      "options": [
        {"id": "small", "name": "Small", "summary": "Fast; misses the slow paths."},
-       {"id": "large", "name": "Large", "summary": "Matches real sizes.", "recommended": true}]},
+       {"id": "large", "name": "Large", "summary": "Matches real sizes.", "recommended": true,
+        "why": "The slow cases show up only at real sizes, and they are what this run is for. It takes about 3 hours, where Small takes minutes. If you only want to know that the suite still runs, pick Small."}]},
     {"type": "multi", "id": "suites", "label": "Which suites run?", "min": 1,
      "options": [{"id": "parse", "name": "Parse"}, {"id": "render", "name": "Render"}, {"id": "export", "name": "Export"}]},
     {"type": "number", "id": "repeats", "label": "Runs per case", "min": 1, "max": 10, "step": 1, "default": 3},

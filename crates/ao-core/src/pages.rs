@@ -70,6 +70,7 @@ impl Store {
         let records_dir = path_text(&input.records_dir, "records_dir")?;
         let data_json = shapes::encode(&input.data)?;
         let data = shapes::parse_data(input.page_type, &input.data)?;
+        data.check_whys()?;
         let images = data.asset_refs();
         let seed_json = match &input.state {
             Some(state) => {
