@@ -13,7 +13,7 @@ Review tier: T3 (who may use the socket).
 
 Review tier: T3 (installer and updater files, though the Mac's side doesn't change). "On Linux" here and in group 1 means the container under How to Run It on Linux in `design.md`.
 
-- [ ] 2.1 `crates/agent-office/src/launchd.rs`: `quarantined` for macOS only, with a twin that says no. Test: `cargo clippy --all-targets --locked -- -D warnings` compiles on Linux; `install_warns_on_quarantined_app` passes on the Mac
+- [x] 2.1 `crates/agent-office/src/launchd.rs`: `quarantined` for macOS only, with a twin that says no. Test: `cargo clippy --all-targets --locked -- -D warnings` compiles on Linux; `install_warns_on_quarantined_app` passes on the Mac
 - [ ] 2.2 `crates/agent-office/src/service/lock.rs`: a Linux twin of `is_held` that tries a shared lock, with a comment on D6. Tests on Linux: `status_with_lock_and_ping_ok_is_running`, `status_with_lock_and_slow_ping_is_running_slow` and `status_with_lock_but_no_socket_is_never_not_running` in `tests/launchd.rs`
 - [ ] 2.3 `crates/agent-office/src/update/install.rs`: `TAR` is `/usr/bin/bsdtar` off the Mac. `crates/agent-office/tests/common/mod.rs`: `fake_release` uses `TAR`, and `flock` where there is no `lockf`. Tests on Linux: `update_cli_installs_and_reports_new_version` and `update_refuses_while_run_open` in `tests/cli.rs`, `install_refuses_path_outside_release_folder` in `install.rs`
 - [ ] 2.4 `crates/agent-office/tests/common/mod.rs`: `http_raw` accepts a reset connection once it has read a reply, which is how Linux ends a request refused before it was read whole. Test on Linux: `error_codes_map_to_http_status` in `tests/service.rs`
