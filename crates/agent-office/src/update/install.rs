@@ -55,7 +55,12 @@ use crate::signing;
 use crate::version::VERSION;
 
 /// The `tar` the installer lists and unpacks archives with.
+#[cfg(target_os = "macos")]
 pub const TAR: &str = "/usr/bin/tar";
+/// The same on Linux, where `tar` is another program: macOS's is bsdtar.
+/// Only the tests run there.
+#[cfg(not(target_os = "macos"))]
+pub const TAR: &str = "/usr/bin/bsdtar";
 /// The `codesign` that checks the new code, outside test hooks.
 pub const CODESIGN: &str = "/usr/bin/codesign";
 
