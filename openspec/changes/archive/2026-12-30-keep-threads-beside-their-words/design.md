@@ -25,6 +25,11 @@ The markers don't have the fault, because they are measured again on every chang
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
 | Branch, 12/30/2026 | Independent subagent | A thread docked by widening the window in one step wasn't carried; a page cut far shorter was left scrolled past its end, and the compose box was carried once rather than three times | What the card and box are on is noted again when either width is crossed, and only on a real change; they are carried until the page is no longer being cut (D3); a test for each. Also a test and a line of the spec for the hover card and the Comment control (D4), and a comment that had gone wrong |
+| Confirmation, 12/30/2026 | The same reviewer | None: "No further material findings" | |
+
+## Validation
+
+On 12/30/2026, on the reviewed code: 524 unit tests, `cargo test`, the typecheck, the design lint, the link check and `openspec validate --strict` pass. In the browser suite 586 pass and 3 fail: `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root`. They fail on `main` too with the older Chromium used here (1243, where the project pins 1255), and pass on Chrome 159.
 
 ## Checked in Both Engines
 
