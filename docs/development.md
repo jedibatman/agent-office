@@ -15,7 +15,8 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
-| `.github/workflows/test.yml` | Every test suite, run before a stable release or by hand ([Tests](#tests)) |
+| `.github/workflows/test.yml` | Every test suite on a Mac, run before a stable release or by hand ([Tests](#tests)) |
+| `.github/workflows/pr.yml` | The check on every pull request, `Linux suites`: the test suites that run on Linux ([Tests](#tests)) |
 | `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | The Bug Report and Request issue forms, the New Issue page's settings, and the pull request template ([Conventions](#conventions)) |
 | `DESIGN.md` | The visual design system |
 | `docs/` | The guide, operations, development, [architecture](architecture/), roadmap and decisions |
@@ -26,7 +27,8 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 - Rust, with `clippy` and `rustfmt`. [`rust-toolchain.toml`](../rust-toolchain.toml) names one exact version, so the format and lint checks agree on every machine and on GitHub. rustup installs it on first use. To move to a newer one, change the version there and fix what the checks then report.
 - Node 24 and pnpm (the version is pinned in [`web/package.json`](../web/package.json)).
 - Xcode or its command line tools, with Swift 6, for `swift` and `codesign`.
-- macOS. The service, the notifier and the install are macOS only.
+- macOS. The service, the notifier and the install are macOS only. Most of the tests also run on Linux ([Tests](#tests)), but Agent Office itself doesn't support it.
+- For the tests on Linux, in place of macOS and Xcode: `bsdtar` (Ubuntu's `libarchive-tools`), Chromium with its system packages (`pnpm --dir web exec playwright install --with-deps chromium`), and Roboto as the default font, set by [`web/e2e/fonts.conf`](../web/e2e/fonts.conf). The layout tests measure text, and Ubuntu's own default font is much wider than the Mac's. [`pr.yml`](../.github/workflows/pr.yml) has the commands for Ubuntu 24.04.
 
 ## Build
 
@@ -65,10 +67,10 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
 | `pnpm --dir web test` | The UI's unit tests (Vitest). Build the UI first: some read `web/dist`. Includes the `DESIGN.md` and `theme.css` match, and the issue forms against the area table in [Conventions](#conventions) |
-| `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. The page-load test holds an idle Mac to 200 ms; on GitHub's slower Macs, `test.yml` sets `AO_LOAD_LIMIT_MS` to 500, and a failed test is tried twice more: one that then passes is listed as flaky, and is worth fixing. To find such tests here, run the suite slowed down with `AO_LOAD_LIMIT_MS=1000 taskpolicy -b pnpm --dir web e2e`. |
+| `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. The page-load test holds an idle Mac to 200 ms; on GitHub's slower machines, `test.yml` and `pr.yml` set `AO_LOAD_LIMIT_MS` to 500, and a failed test is tried twice more: one that then passes is listed as flaky, and is worth fixing. A `test.only` left behind fails the run there. To find such tests here, run the suite slowed down with `AO_LOAD_LIMIT_MS=1000 taskpolicy -b pnpm --dir web e2e`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
-| `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, and that `test.yml` runs every suite here, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
-| `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac the check differs |
+| `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the release workflow's path filter and its `feed` job, that `test.yml` and `pr.yml` run the suites here, and that nothing in `pr.yml` was changed or added unnoticed, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
+| `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac or on Linux the check differs |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
 
@@ -90,7 +92,16 @@ The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures
 
 `sh scripts/release/test.sh` covers the update feed too: `feed.sh` rebuilding both manifests, comparing versions as semver, skipping unchanged manifests, refusing a legacy signature, an empty tarball or another repo, accepting any listed key, and uploading only after every signature verifies; the guard's `released` output on a re-run; `prune.sh` never deleting `update-feed`; and the workflow giving the signing secret to the `feed` job alone.
 
-On GitHub, [`test.yml`](../.github/workflows/test.yml) runs every command in the table but the notices check, which the release build runs. A stable release waits for it, and `gh workflow run test.yml --ref <branch>` starts it by hand. A merge to `main` publishes its prerelease without it, so run the tests before you merge. A new test command goes in both the table and `test.yml`; `sh scripts/release/test.sh` fails when one is missing.
+On GitHub, two workflows run the commands in the table:
+
+- **[`pr.yml`](../.github/workflows/pr.yml)** runs on Linux for every pull request, one that changes only docs included, as the check `Linux suites`. It runs all of them but the Swift tests and the notices check. GitHub doesn't require it yet, so wait for it to pass before you merge.
+- **[`test.yml`](../.github/workflows/test.yml)** runs on a Mac, all of them but the notices check, which the release build runs. A stable release waits for it, and `gh workflow run test.yml --ref <branch>` starts it by hand.
+
+**What Linux leaves out.** Besides the Swift tests, ten Rust tests are ignored there because they need a macOS tool (`plutil`, `PlistBuddy`, `xattr` or `chflags`): five in [`tests/launchd.rs`](../crates/agent-office/tests/launchd.rs), three in [`tests/notifier_bundle.rs`](../crates/agent-office/tests/notifier_bundle.rs) and two in [`update/install.rs`](../crates/agent-office/src/update/install.rs). One browser test, in [`comments.spec.ts`](../web/e2e/comments.spec.ts), is skipped because it needs the Mac's font. Each says why where it is ignored or skipped. A few functions also have a Linux version that only the tests use, so Linux never runs the Mac's ([list](architecture/bindings/platform/macos.md#unix-only-and-macos-only-code)).
+
+**Changing Mac code.** A change to Mac code needs the Mac suite too before it merges, on your Mac or with `gh workflow run test.yml --ref <branch>`. A merge to `main` publishes its prerelease without running any tests, so nothing else runs the Mac-only tests first. Mac code is everything in `macos/`, and in `crates/agent-office/src/`: `launchd.rs`, `launcher.rs`, `paths.rs`, `update/`, `cli/update.rs`, and `auth.rs`, `dialog.rs`, `lock.rs` and `process.rs` in `service/`.
+
+**Adding or changing a command.** A new test command goes in the table, `test.yml` and `pr.yml`; `sh scripts/release/test.sh` fails when one is missing. If it can't run on Linux, leave it out of `linux_suites` in [that script](../scripts/release/test.sh) instead of adding it to `pr.yml`. The script also lists every setting and setup command that `pr.yml` may hold, so a deliberate change to a setup step or to the time limit goes in both files.
 
 ## Conventions
 
