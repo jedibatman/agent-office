@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(target_os = "macos")]
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
@@ -38,6 +39,7 @@ pub fn acquire(path: &Path) -> Result<ServiceLock, Error> {
 /// see it). Nothing is locked, so a service starting at the same moment is
 /// never refused. A missing lock file means no service has started on this
 /// home; the check never creates the file.
+#[cfg(target_os = "macos")]
 pub fn is_held(path: &Path) -> std::io::Result<bool> {
     let file = match File::open(path) {
         Ok(file) => file,
@@ -57,4 +59,18 @@ pub fn is_held(path: &Path) -> std::io::Result<bool> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(probe.l_type != libc::F_UNLCK as libc::c_short)
+}
+
+/// The same on Linux, where `F_GETLK` doesn't see `flock` locks: tries a
+/// shared lock and lets it go at once. A service starting in that instant
+/// would be refused, which the check above never does; only the tests run
+/// here, and they can live with it.
+#[cfg(not(target_os = "macos"))]
+pub fn is_held(path: &Path) -> std::io::Result<bool> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    Ok(!FileExt::try_lock_shared(&file)?)
 }
