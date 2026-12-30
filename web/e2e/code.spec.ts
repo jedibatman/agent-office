@@ -870,6 +870,12 @@ function bigTypeScript(seed: number): string {
   return out.join('\n')
 }
 
+/**
+ * The longest task colouring may take. On GitHub's shared machines one fence takes up to 310 ms and
+ * all seven about 1,280 ms, so 500 still tells one per task from all in one.
+ */
+const LONGEST_MS = process.env.CI ? 500 : 250
+
 test('large_code_colours_without_long_tasks', async ({ page }) => {
   // D21: seven large fences colour one per task, so no task runs long.
   await page.addInitScript(() => {
@@ -899,7 +905,7 @@ test('large_code_colours_without_long_tasks', async ({ page }) => {
     from,
   )
   const longest = Math.max(0, ...long.map((e) => e.duration))
-  expect(longest, `long tasks while colouring: ${JSON.stringify(long)}`).toBeLessThan(250)
+  expect(longest, `long tasks while colouring: ${JSON.stringify(long)}`).toBeLessThan(LONGEST_MS)
 })
 
 test('highlighter_starts_without_request_idle_callback', async ({ page }) => {

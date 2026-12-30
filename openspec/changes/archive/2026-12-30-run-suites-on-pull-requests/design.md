@@ -188,6 +188,8 @@ These can't be checked before the push, and none is claimed until a run shows it
 
 The pull request for this change is the first run: GitHub runs `pr.yml` from the pull request itself. **If that run fails,** nothing is blocked, since the check isn't required, but the pull request stays open and isn't merged. The fix goes on the branch as a new commit, which starts a new run. A fault in the setup is fixed in `pr.yml`. A test that is only too slow gets a wait that fits, never a skip. After three failed rounds the owner is asked whether to go on or to merge with the browser tests left out for now.
 
+**First run (12/30/2026, `bce214ca`): failed after 21 minutes 40 seconds, on one browser test.** GitHub accepted the workflow and started it at once, and every step before the browser tests passed, with 1024 Rust tests. In the browser, 577 tests passed and `large_code_colours_without_long_tasks` failed all three tries: its longest task took 296 to 309 ms, against a limit of 250 ms. The machine was only slower. The seven fences still coloured in seven tasks, about 1,280 ms together, so the limit on GitHub is now 500 ms, which still fails if they run as one.
+
 ## Assumptions
 
 - The product stays macOS only. Nothing here promises that the service works on Linux.
