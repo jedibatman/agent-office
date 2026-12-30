@@ -54,8 +54,8 @@
         "parts": {
           "name": "On Disk",
           "summary": "Survives a restart.",
-          "pros": "No new serviceCheap",
           "why": "It is the only one that survives a restart.",
+          "pros": "No new serviceCheap",
           "cons": "Needs clean-up",
           "cost": "About 2 h"
         }
