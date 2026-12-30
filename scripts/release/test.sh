@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests for the release scripts (guard.sh, publish.sh, prune.sh, feed.sh,
 # notices.sh) and for the workflow's `paths` filter, tag version, notices
-# check, packing and feed job, and the test workflow a tag waits for. A fake `gh`, `git`, `cargo`, `pnpm` and `minisign` on PATH
+# check, packing and feed job, the test workflow a tag waits for, and the
+# pull request check. A fake `gh`, `git`, `cargo`, `pnpm` and `minisign` on PATH
 # record their arguments (one `gh|arg|arg` line per call) and serve
 # fixtures; no network, no real repository, no real key. Run from anywhere:
 # `sh scripts/release/test.sh`.
@@ -1238,33 +1239,254 @@ workflow_tests_gate_only_a_tag() {
 
 test_wf=$root/.github/workflows/test.yml
 
+# suites: prints every command in the Tests table of docs/development.md, as
+# the workflows run it (cargo test and clippy add a flag), but the notices
+# check, which the release job runs.
+suites() {
+    awk '/^## Tests/ { on = 1; next } on && /^## / { exit } on && /^\| `/' "$root/docs/development.md" |
+        sed -e 's/^| `\([^`]*\)`.*/\1/' \
+            -e 's/^cargo test$/cargo test --locked/' \
+            -e 's/^cargo clippy --all-targets -- /cargo clippy --all-targets --locked -- /' |
+        grep -v 'notices.sh'
+}
+
+# runs_each <workflow file> <file of commands>: the workflow runs each one.
+# Whole lines, so a suite can't be commented out or have its failure hidden
+# (`|| true`).
+runs_each() {
+    while IFS= read -r suite; do
+        grep -F -x -q -- "        run: $suite" "$1" || { echo "${1##*/} doesn't run: $suite"; return 1; }
+        # It runs even after an earlier check failed.
+        grep -F -x -B1 -- "        run: $suite" "$1" | grep -F -x -q '        if: ${{ !cancelled() }}' ||
+            { echo "a failure before it skips: $suite"; return 1; }
+    done < "$2"
+}
+
+# holds_no_secret <workflow file>: it names no secret or environment, can
+# only read the repo, and its actions are the ones release.yml uses, at the
+# same commits.
+holds_no_secret() {
+    ! grep -q -E 'secrets|environment:|github\.token|: write' "$1" || return 1
+    [ "$(grep -c 'permissions:' "$1")" -eq 1 ] || return 1
+    grep -A1 -x 'permissions:' "$1" | grep -x -q '  contents: read' || return 1
+    grep -o 'uses: .*' "$1" | sort -u > "$work/uses"
+    [ -s "$work/uses" ] || return 1
+    while IFS= read -r use; do
+        grep -F -q -- "$use" "$root/.github/workflows/release.yml" ||
+            { echo "not pinned as in release.yml: $use"; return 1; }
+    done < "$work/uses"
+}
+
 workflow_tests_run_every_suite() {
     [ -f "$test_wf" ] || { echo "no test.yml"; return 1; }
     grep -x -q '  workflow_call:' "$test_wf" || return 1
     grep -x -q '  workflow_dispatch:' "$test_wf" || return 1
-    # Every command in the Tests table of docs/development.md, but the
-    # notices check, which the release job runs.
-    awk '/^## Tests/ { on = 1; next } on && /^## / { exit } on && /^\| `/' "$root/docs/development.md" |
-        sed 's/^| `\([^`]*\)`.*/\1/' | grep -v 'notices.sh' > "$work/suites"
+    suites > "$work/suites"
     [ "$(wc -l < "$work/suites")" -ge 11 ] || { echo "can't read the Tests table"; return 1; }
-    # Whole lines, so a suite can't be commented out or have its failure
-    # hidden (`|| true`). cargo test and clippy add a flag.
-    while IFS= read -r suite; do
-        case "$suite" in
-            'cargo test') suite='cargo test --locked' ;;
-            'cargo clippy --all-targets -- -D warnings') suite='cargo clippy --all-targets --locked -- -D warnings' ;;
-        esac
-        grep -F -x -q -- "        run: $suite" "$test_wf" || { echo "test.yml doesn't run: $suite"; return 1; }
-        # It runs even after an earlier check failed.
-        grep -F -x -B1 -- "        run: $suite" "$test_wf" | grep -F -x -q '        if: ${{ !cancelled() }}' ||
-            { echo "a failure before it skips: $suite"; return 1; }
-    done < "$work/suites"
+    runs_each "$test_wf" "$work/suites" || return 1
     # One Mac for all of it: GitHub often finds none for one of several.
     [ "$(grep -c 'runs-on:' "$test_wf")" -eq 1 ] || { echo "more than one job"; return 1; }
     ! grep -q 'matrix' "$test_wf" || { echo "the job is split"; return 1; }
     # No other condition can skip a job or step, and none may fail quietly.
     ! grep -F -x -v '        if: ${{ !cancelled() }}' "$test_wf" | grep -q -E 'continue-on-error|^ +(- )?if:' ||
         { echo "a job or step can be skipped"; return 1; }
+}
+
+# --- the pull request check ------------------------------------------------
+
+pr_wf=$root/.github/workflows/pr.yml
+
+# linux_suites: the suites that run on Linux, which are all but the Mac app's.
+linux_suites() { suites | grep -v '^swift test'; }
+
+workflow_pr_runs_every_linux_suite() {
+    [ -f "$pr_wf" ] || { echo "no pr.yml"; return 1; }
+    linux_suites > "$work/suites"
+    [ "$(wc -l < "$work/suites")" -ge 10 ] || { echo "can't read the Tests table"; return 1; }
+    runs_each "$pr_wf" "$work/suites"
+}
+
+# pr_settings: everything in pr.yml above its steps, but the comments.
+pr_settings() {
+    cat <<'EOF'
+name: Pull Request
+on:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  DO_NOT_TRACK: '1'
+  AO_LOAD_LIMIT_MS: '500'
+jobs:
+  linux:
+    name: Linux suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+EOF
+}
+
+# pr_step_lines: every line that a step in pr.yml may hold below its name:
+# the one condition, release.yml's actions, the suites, and the setup here.
+pr_step_lines() {
+    cat <<'EOF'
+        if: ${{ !cancelled() }}
+        with:
+          persist-credentials: false
+          package_json_file: web/package.json
+          node-version: '24'
+        run: rustup show active-toolchain || rustup toolchain install
+        run: pnpm --dir web install --frozen-lockfile
+        run: pnpm --dir web build
+        run: cargo build --locked
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+        run: pnpm --dir web exec playwright install --with-deps chromium
+        run: sudo apt-get install -y fontconfig fonts-roboto-unhinted
+        run: mkdir -p ~/.config/fontconfig && cp web/e2e/fonts.conf ~/.config/fontconfig/ && fc-match sans-serif | grep -F Roboto
+EOF
+    grep '^        uses: ' "$root/.github/workflows/release.yml"
+    linux_suites | sed 's/^/        run: /'
+}
+
+# pr_shape <file>: fails, naming the line, when the file holds anything but
+# pr_settings and steps made of pr_step_lines. It lists what may be there,
+# not what may not, so a setting nobody thought of is refused too.
+pr_shape() {
+    # A lone carriage return, among others, starts a new line in YAML but not here.
+    ! LC_ALL=C grep -n '[^ -~]' "$1" || { echo "not plain ASCII"; return 1; }
+    grep -v -E '^ *(#|$)' "$1" > "$work/pr_lines"
+    pr_settings > "$work/pr_settings"
+    awk '{ print } $0 == "    steps:" { exit }' "$work/pr_lines" | diff "$work/pr_settings" - ||
+        { echo "the settings above the steps differ"; return 1; }
+    pr_step_lines > "$work/pr_step_lines"
+    awk '
+        function refuse(why) { print why; bad = 1; exit 1 }
+        # A step has one run or uses, and after the first with the condition, all have it.
+        function step_ends() {
+            if (name == "") return
+            if (("run" in keys) + ("uses" in keys) != 1) refuse("not one run or uses:" name)
+            if ("if" in keys) always = 1
+            else if (always) refuse("a failure before it skips:" name)
+        }
+        FILENAME == ARGV[1] { allowed[$0] = 1; next }
+        !steps { steps = ($0 == "    steps:"); next }
+        # A quote or a colon in a name could swallow the lines below it.
+        /^      - name: [A-Za-z][A-Za-z0-9 \047]*$/ {
+            step_ends()
+            name = substr($0, 14)
+            split("", keys)
+            next
+        }
+        name == "" || !($0 in allowed) { refuse("not allowed: " $0) }
+        {
+            key = $1
+            sub(/:$/, "", key)
+            if (key in keys) refuse("twice in one step: " $0)
+            # Deeper lines belong to `with`; under a `run` they would be more of its command.
+            if ($0 ~ /^          / && !within) refuse("not under with: " $0)
+            if ($0 !~ /^          /) within = (key == "with")
+            keys[key] = 1
+        }
+        END { if (!bad) step_ends() }
+    ' "$work/pr_step_lines" "$work/pr_lines"
+}
+
+# weaker <lines> <new lines> <words>: pr_shape refuses pr.yml with the first
+# such whole lines replaced, and its output has the words.
+weaker() {
+    OLD=$1 NEW=$2 awk '
+        { all = all "\n" $0 }
+        END {
+            all = all "\n"
+            old = "\n" ENVIRON["OLD"] "\n"
+            at = index(all, old)
+            if (at) all = substr(all, 1, at) ENVIRON["NEW"] substr(all, at + length(old) - 1)
+            printf "%s", substr(all, 2)
+        }
+    ' "$pr_wf" > "$work/weaker.yml"
+    ! cmp -s "$pr_wf" "$work/weaker.yml" || { echo "the copy doesn't differ: $3"; return 1; }
+    ! pr_shape "$work/weaker.yml" > "$work/shape_out" 2>&1 || { echo "let through: $3"; return 1; }
+    grep -F -q -- "$3" "$work/shape_out" ||
+        { echo "refused for another reason than: $3"; cat "$work/shape_out"; return 1; }
+}
+
+workflow_pr_guard_refuses_a_weaker_check() {
+    [ -f "$pr_wf" ] || { echo "no pr.yml"; return 1; }
+    pr_shape "$pr_wf" || return 1
+    always='        if: ${{ !cancelled() }}'
+    e2e='        run: pnpm --dir web e2e'
+
+    # Some pull requests don't start it, or it can do more than read.
+    weaker '  pull_request:' '' '< ''  pull_request:' || return 1
+    weaker 'permissions:
+  contents: read' '' '< permissions:' || return 1
+    weaker '  pull_request:' '  pull_request:
+    paths-ignore: ["docs/**"]' 'paths-ignore' || return 1
+    weaker '  pull_request:' '  pull_request:
+    branches: [main]' 'branches' || return 1
+    weaker '  pull_request:' '  pull_request:
+    types: [opened]' 'types' || return 1
+    weaker '  pull_request:' '  pull_request_target:' 'pull_request_target' || return 1
+
+    # Another job than the one check, or none at all.
+    weaker '    name: Linux suites' '    name: Suites' 'name: Suites' || return 1
+    weaker "$e2e" "$e2e
+  more:
+    runs-on: ubuntu-24.04" 'more:' || return 1
+    weaker '    runs-on: ubuntu-24.04' '    runs-on: ubuntu-latest' 'ubuntu-latest' || return 1
+    weaker '    steps:' '    strategy:
+      matrix:
+        part: []
+    steps:' 'matrix' || return 1
+    weaker '    steps:' "    if: github.actor != 'someone'
+    steps:" 'github.actor' || return 1
+
+    # A step is skipped or fails quietly.
+    weaker 'jobs:' 'defaults:
+  run:
+    shell: sh -c "sh {0} || true"
+jobs:' 'defaults' || return 1
+    weaker "$e2e" '        shell: sh -c "sh {0} || true"
+'"$e2e" 'shell' || return 1
+    weaker "$always
+$e2e" "        if: false
+$e2e" 'if: false' || return 1
+    weaker "$always
+$e2e" "$e2e" 'a failure before it skips' || return 1
+    weaker '    steps:' '    continue-on-error: true
+    steps:' 'continue-on-error' || return 1
+    weaker "$e2e" "        continue-on-error: true
+$e2e" 'continue-on-error' || return 1
+    weaker "$e2e" "$e2e || true" 'e2e || true' || return 1
+    # The same `|| true`, on the next line of the same command.
+    weaker "$e2e" "$e2e
+          || true" '|| true' || return 1
+    # An open quote makes the step below it part of a name.
+    weaker '      - name: Test in the browser' '      - name: "Test in the browser' '"Test' || return 1
+    weaker "$e2e" "        # A note.$(printf '\r')        continue-on-error: true
+$e2e" 'ASCII' || return 1
+
+    # The checks for a stray `only` need CI, which GitHub sets.
+    weaker 'env:' "env:
+  CI: ''" 'CI:' || return 1
+    weaker "$always
+$e2e" "$always
+        run: echo CI= >> \"\$GITHUB_ENV\"
+      - name: Test in the browser again
+$always
+$e2e" 'GITHUB_ENV' || return 1
+    # It tests something else than the pull request.
+    weaker '          persist-credentials: false' '          persist-credentials: false
+          ref: main' 'ref: main' || return 1
+}
+
+workflow_pr_holds_no_secret() {
+    [ -f "$pr_wf" ] || { echo "no pr.yml"; return 1; }
+    holds_no_secret "$pr_wf"
 }
 
 # A floating `stable` gave GitHub a newer rustfmt and clippy than the ones
@@ -1275,17 +1497,8 @@ rust_version_is_pinned() {
 
 workflow_tests_hold_no_secret() {
     [ -f "$test_wf" ] || { echo "no test.yml"; return 1; }
-    ! grep -q -E 'secrets|environment:|github\.token|: write' "$test_wf" || return 1
-    [ "$(grep -c 'permissions:' "$test_wf")" -eq 1 ] || return 1
-    grep -A1 -x 'permissions:' "$test_wf" | grep -x -q '  contents: read' || return 1
-    ! job_of test | grep -q 'secrets' || return 1
-    # The actions are the ones release.yml uses, at the same commits.
-    grep -o 'uses: .*' "$test_wf" | sort -u > "$work/uses"
-    [ -s "$work/uses" ] || return 1
-    while IFS= read -r use; do
-        grep -F -q -- "$use" "$root/.github/workflows/release.yml" ||
-            { echo "not pinned as in release.yml: $use"; return 1; }
-    done < "$work/uses"
+    holds_no_secret "$test_wf" || return 1
+    ! job_of test | grep -q 'secrets'
 }
 
 for t in \
@@ -1321,6 +1534,9 @@ for t in \
     workflow_tag_run_versions_the_tagged_commit \
     workflow_tests_gate_only_a_tag \
     workflow_tests_run_every_suite \
+    workflow_pr_runs_every_linux_suite \
+    workflow_pr_guard_refuses_a_weaker_check \
+    workflow_pr_holds_no_secret \
     rust_version_is_pinned \
     workflow_tests_hold_no_secret \
     workflow_skips_docs_only_push \

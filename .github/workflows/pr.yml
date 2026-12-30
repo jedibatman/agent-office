@@ -1,0 +1,127 @@
+# Runs on every pull request, on Linux: every suite in the Tests table of
+# docs/development.md but the Mac app's (`swift test`) and the notices check
+# (its list is made on Apple silicon). GitHub often has no free Mac, so the
+# full suite on one stays in test.yml. The tests that need a macOS tool or
+# font are ignored on Linux. It holds no secret, only reads the repo and
+# keeps no cache, which the next pull request couldn't read anyway.
+# scripts/release/test.sh checks that every suite is here, and refuses any
+# setting or command it doesn't list.
+name: Pull Request
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same pull request replaces the run in progress.
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: '1'
+  # The page-load target of 200 ms is for an idle Mac; GitHub's runners are shared and slower.
+  AO_LOAD_LIMIT_MS: '500'
+
+jobs:
+  # The steps carry on after a failure, so one run shows everything that fails.
+  linux:
+    name: Linux suites
+    # A fixed version: `ubuntu-latest` moves to a new Ubuntu on its own.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Check the release scripts
+        if: ${{ !cancelled() }}
+        run: sh scripts/release/test.sh
+
+      - name: Check the docs link checker
+        if: ${{ !cancelled() }}
+        run: sh scripts/docs/test.sh
+
+      - name: Check the docs' links
+        if: ${{ !cancelled() }}
+        run: sh scripts/docs/check-links.sh
+
+      - name: Check the Rust format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --check
+
+      - name: Install pnpm
+        if: ${{ !cancelled() }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - name: Install Node
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install the web packages
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web install --frozen-lockfile
+
+      # Some unit tests read the built UI.
+      - name: Build the UI
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web build
+
+      - name: Check the UI's types
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web typecheck
+
+      - name: Test the UI
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web test
+
+      - name: Check the design file
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web design:lint
+
+      - name: Lint the Rust code
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # The updater unpacks releases with bsdtar, which is macOS's own tar.
+      - name: Install bsdtar
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+
+      - name: Test the Rust code
+        if: ${{ !cancelled() }}
+        run: cargo test --locked
+
+      - name: Build the service
+        if: ${{ !cancelled() }}
+        run: cargo build --locked
+
+      - name: Install the test browser
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web exec playwright install --with-deps chromium
+
+      # The layout tests measure text, and Ubuntu's default font is much
+      # wider than the Mac's.
+      - name: Install a font about as wide as the Mac's
+        if: ${{ !cancelled() }}
+        run: sudo apt-get install -y fontconfig fonts-roboto-unhinted
+
+      - name: Make it the default font
+        if: ${{ !cancelled() }}
+        run: mkdir -p ~/.config/fontconfig && cp web/e2e/fonts.conf ~/.config/fontconfig/ && fc-match sans-serif | grep -F Roboto
+
+      # One test at a time (web/playwright.config.ts).
+      - name: Test in the browser
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web e2e
