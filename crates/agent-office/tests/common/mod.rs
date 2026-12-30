@@ -534,13 +534,14 @@ pub fn http_raw<S: Read + Write>(
         return Err(e);
     }
     let mut raw = Vec::new();
-    // Linux resets a connection closed with some of the request unread, but
-    // only once the reply has been read.
-    if let Err(e) = stream.read_to_end(&mut raw)
-        && (e.kind() != std::io::ErrorKind::ConnectionReset || raw.is_empty())
-    {
-        return Err(e);
-    }
+    // A connection closed with some of the request unread is reset; what
+    // arrived of the reply is read first, so accept the reset only if the
+    // reply is whole.
+    let reset = match stream.read_to_end(&mut raw) {
+        Ok(_) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset && !raw.is_empty() => Some(e),
+        Err(e) => return Err(e),
+    };
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -565,6 +566,15 @@ pub fn http_raw<S: Read + Write>(
         }
         out
     } else {
+        let length = headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+            .map_or(0, |(_, v)| v.parse().unwrap());
+        if let Some(e) = reset
+            && rest.len() != length
+        {
+            return Err(e);
+        }
         rest.to_vec()
     };
     Ok(Raw {

@@ -2036,6 +2036,71 @@ fn thread_over_socket() {
 
 // ---- Errors and logs ----
 
+/// A connection that gives `0`, then is reset.
+struct ResetAfter(&'static [u8]);
+
+impl Read for ResetAfter {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.0.is_empty() {
+            return Err(std::io::ErrorKind::ConnectionReset.into());
+        }
+        self.0.read(buf)
+    }
+}
+
+impl Write for ResetAfter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn read_until_reset(reply: &'static str) -> std::io::Result<Raw> {
+    http_raw(ResetAfter(reply.as_bytes()), "GET", "/", None, &[], None)
+}
+
+#[test]
+fn reply_cut_off_by_a_reset_is_an_error() {
+    for reply in [
+        "",
+        "HTTP/1.1 413 X\r\nContent-Length: 12\r\n\r\n",
+        "HTTP/1.1 413 X\r\nContent-Length: 12\r\n\r\n{\"code\"",
+        "HTTP/1.1 200 X\r\n\r\nof unknown length",
+        "HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel",
+        "HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
+    ] {
+        assert!(read_until_reset(reply).is_err(), "{reply:?}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "reply has no header end")]
+fn reply_head_cut_off_by_a_reset_panics() {
+    let _ = read_until_reset("HTTP/1.1 413 X\r\nContent-Length: 12\r\n");
+}
+
+#[test]
+fn whole_reply_before_a_reset_is_read() {
+    for (reply, body) in [
+        (
+            "HTTP/1.1 413 X\r\nContent-Length: 12\r\n\r\n{\"code\":\"x\"}",
+            "{\"code\":\"x\"}",
+        ),
+        ("HTTP/1.1 413 X\r\n\r\n", ""),
+        (
+            "HTTP/1.1 413 X\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+            "hello",
+        ),
+    ] {
+        let raw = read_until_reset(reply).unwrap();
+        assert_eq!((raw.status, raw.body.as_slice()), (413, body.as_bytes()));
+    }
+}
+
 #[test]
 fn error_codes_map_to_http_status() {
     use ao_core::Error as E;
