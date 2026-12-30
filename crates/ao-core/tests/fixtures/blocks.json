@@ -43,7 +43,8 @@
             "pros": ["Lower loss"],
             "cons": ["Took longer"],
             "cost": "3.5 h",
-            "recommended": true
+            "recommended": true,
+            "why": "Its loss is lower on every split, and the extra time is paid once. If you retrain weekly, Run B is the better pick."
           },
           {
             "id": "b",

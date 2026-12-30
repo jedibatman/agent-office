@@ -23,7 +23,8 @@
       "id": "pr-mode",
       "title": "Open the Pull Request As",
       "options": [
-        { "id": "ready", "name": "Ready for Review", "recommended": true },
+        { "id": "ready", "name": "Ready for Review", "recommended": true,
+          "why": "The tests pass and nothing is left to add, so review can start today. As a draft it would wait for someone to mark it ready. If you want to try it yourself first, pick Draft." },
         { "id": "draft", "name": "Draft" }
       ]
     },
@@ -32,7 +33,8 @@
       "title": "Team Chat Message",
       "options": [
         { "id": "post", "name": "Post It for Me" },
-        { "id": "self", "name": "I'll Post It Myself", "recommended": true }
+        { "id": "self", "name": "I'll Post It Myself", "recommended": true,
+          "why": "It changes a report other people use, so they may have questions, and you can answer those better than I can. It takes you a minute. If you only want them told, let me post it." }
       ]
     }
   ]

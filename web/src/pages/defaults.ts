@@ -78,6 +78,7 @@ function option(v: unknown): QuestionOption {
     cons: strings(o.cons),
     cost: str(o.cost),
     recommended: flag(o.recommended, false),
+    why: str(o.why),
     images: images(o.images),
   }
 }

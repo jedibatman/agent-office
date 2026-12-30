@@ -18,14 +18,18 @@ Page data is parsed by one function, `parse_data`, at publish and again whenever
 - **D1. Both layers (owner, 12/30/2026).** agent-office requires the reason on pages, and one global rule in the owner's instructions covers chat. The service can't see chat, and a rule alone was read and then followed only in form.
 - **D2. A field of its own on the option: `why`.** The owner asked for the reasoning "in the item on the page". The question's `why` and a thread reply had both been tried and weren't enough. A field can be checked and always looks the same; a phrase inside `summary` can't.
 - **D3. Checked at publish only.** Pages already waiting have recommended options with no reason. The check is therefore a step of its own in `publish`, not part of `parse_data`; inside it, those pages would refuse their Submit and comments after the update.
-- **D4. An error of its own that says what to do: `missing_why`, 422.** The refusal reaches agents whose skill text doesn't know the field. A bare path would tempt them to drop `recommended` instead. The detail is the path and one fixed sentence, never page data. The sentence states the rule for every recommended option, since only the first one missing is named.
-- **D5. Only a recommended option takes a `why`.** Its label is "Why I Recommend This", which would be false on another option. One on an option that isn't recommended is `invalid_data` at its path, at publish only.
+- **D4. An error of its own that says what to do: `missing_why`, 422.** The refusal reaches agents whose skill text doesn't know the field. A bare path would tempt them to drop `recommended` instead. The detail is the path and one fixed sentence, never page data. It speaks of every recommended option, since only the first one missing is named:
+
+  > every recommended option needs a `why` (Markdown): in full sentences the owner can weigh without reading code, why it beats the other options here, what it costs, and what would change your pick. A "Because..." fragment isn't enough. Add one to each and publish again; don't drop `recommended` instead
+
+- **D5. Only a recommended option takes a `why`.** Its label is "Why I Recommend This", which would be false on another option. One on an option that isn't recommended is refused with its own error, `stray_why`, at publish only. A bare path would read as "unknown field", and an agent that only forgot the flag would delete its reason. The detail says to set `recommended`, or to move the text to the `summary`.
 - **D6. No check of length or wording.** A minimum length would be met with padding, and refuse a good short reason. The skill and its examples carry the quality. A weak reason can still get through.
 - **D7. A proposed change's `reason` stays optional.** Agents already fill it in about three times in four. The skill now asks for it always. Requiring it can follow if that isn't enough.
 - **D8. The reason sits under the summary, above pros and cons.** The summary says what the option is, then the reason says why it is the pick. It uses the card's existing small label and body text: no new colour, box or token.
 
 ## Limits
 
+- A `why` is part of its question's content. When an agent republishes a waiting page and adds reasons, the question is marked Changed and an unsent pick on it is cleared, as for any reworded question.
 - A bad reason passes the check.
 - An agent can still leave out `recommended` to avoid writing one. The refusal and the skill both tell it not to.
 - Recommendations in a report, a plan's section text or a reply are covered by the skill and the global rule only.
@@ -46,3 +50,4 @@ Page data is parsed by one function, `parse_data`, at publish and again whenever
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
+| Plan 1 | Fresh, whole plan | The refusal of a stray `why` would lead an agent to delete its reason; the `missing_why` sentence wasn't written out and its test let a weak one pass; two examples inside `SKILL.md` had no reason and one wasn't published by a test | `stray_why` added; the sentence is in D4 and each part is tested; both examples fixed, checked and published |

@@ -353,6 +353,71 @@ fn skill_has_page_examples() {
 }
 
 #[test]
+fn skill_asks_why_you_recommend() {
+    assert_skill_says(&[
+        "missing_why",
+        "stray_why",
+        "Why I Recommend This",
+        "beats the other options",
+        "what it costs",
+        "would change your pick",
+        "is not a why",
+        "never to get past the refusal",
+        "an ask's `reason`",
+    ]);
+}
+
+/// The `why` of every recommended option in `value`, however deep.
+fn recommendation_whys(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("recommended") == Some(&Value::Bool(true)) {
+                let why = map.get("why").and_then(Value::as_str).unwrap_or_default();
+                out.push(why.to_owned());
+            }
+            map.values().for_each(|v| recommendation_whys(v, out));
+        }
+        Value::Array(list) => list.iter().for_each(|v| recommendation_whys(v, out)),
+        _ => {}
+    }
+}
+
+/// Agents copy the examples, so each recommended option there gives a reason
+/// of two sentences or more, those inside the skill's own text included, and
+/// each proposed change gives its `reason`.
+#[test]
+fn skill_examples_explain_their_picks() {
+    let mut whys = Vec::new();
+    for name in ["options", "plan", "draft", "blocks"] {
+        let before = whys.len();
+        let example = repo_json(&format!(
+            "plugin/skills/agent-office/examples/{name}.data.json"
+        ));
+        recommendation_whys(&example, &mut whys);
+        assert!(whys.len() > before, "{name} recommends an option");
+    }
+    let text = skill();
+    for id in ["cache-choice", "nav-layout"] {
+        let before = whys.len();
+        let page = text
+            .split_once(&format!("agent-office publish --id {id} "))
+            .and_then(|(_, rest)| rest.split_once("<<'JSON'\n"))
+            .and_then(|(_, rest)| rest.split_once("\nJSON"))
+            .map(|(data, _)| serde_json::from_str(data).expect("the page is JSON"))
+            .expect("the example page");
+        recommendation_whys(&page, &mut whys);
+        assert!(whys.len() > before, "{id} recommends an option");
+    }
+    let decisions = repo_json("plugin/skills/agent-office/examples/decisions.data.json");
+    for ask in decisions["asks"].as_array().expect("asks") {
+        assert!(ask["reason"].is_string(), "{} has a reason", ask["id"]);
+    }
+    for why in whys {
+        assert!(why.matches(['.', '?']).count() >= 2, "two sentences: {why}");
+    }
+}
+
+#[test]
 fn skill_covers_charts() {
     let text = skill();
     assert!(

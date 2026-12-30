@@ -24,7 +24,7 @@ None.
 ### Modified Capabilities
 
 - `page-store`: the option's `why`, and the check at publish.
-- `agent-socket-api`: the `missing_why` error.
+- `agent-socket-api`: the `missing_why` and `stray_why` errors.
 - `browser-ui`: the reason on the option card, and comments on it.
 - `claude-code-plugin`: what the skill says about recommendations.
 
@@ -33,6 +33,6 @@ None.
 - `crates/ao-core`: `shapes.rs`, `pages.rs`, `error.rs`, `comment_items.rs`. No migration.
 - `crates/agent-office`: the error's HTTP status.
 - `web/src`: the option's shape, card and comment parts.
-- `plugin/skills/agent-office/`: `SKILL.md` and four examples.
+- `plugin/skills/agent-office/`: `SKILL.md`, the two pages inside it that recommend, and five example files.
 - Docs: `DESIGN.md`, `docs/guide.md`, `docs/architecture/flows.md`.
 - Outside the repo: the owner's global agent instructions got the same rule for chat on 12/30/2026.

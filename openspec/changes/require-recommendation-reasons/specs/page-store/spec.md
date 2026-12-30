@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Recommended Options Say Why
-An option (in options, plan and draft questions and in block `choice` and `multi` inputs, groups included) SHALL accept a `why` in light Markdown. A publish SHALL fail with `MissingWhy`, naming the path of the first one, when an option with `recommended` true has no `why` or one of only white space, and with `InvalidData` at the `why` of an option that isn't recommended. Nothing SHALL be written then.
+An option (in options, plan and draft questions and in block `choice` and `multi` inputs, groups included) SHALL accept a `why` in light Markdown. A publish SHALL fail with `MissingWhy`, naming the path of the first one, when an option with `recommended` true has no `why` or one of only white space, and with `StrayWhy` at the `why` of an option that isn't recommended. Nothing SHALL be written then.
 
 #### Scenario: Reasons publish on every option kind (`publishes_recommended_options_with_a_why`)
 - **WHEN** an options, a plan and a draft page's question and a blocks page's `choice`, and `multi` inside a group, each recommend an option with a `why`
@@ -13,7 +13,7 @@ An option (in options, plan and draft questions and in block `choice` and `multi
 
 #### Scenario: Reason without a recommendation (`rejects_a_why_on_an_option_not_recommended`)
 - **WHEN** an option with `recommended` false or left out has a `why`
-- **THEN** the publish fails with `InvalidData` at that `why`
+- **THEN** the publish fails with `StrayWhy` at that `why`
 
 ### Requirement: Stored Pages Need No Reasons
 The check for a `why` SHALL run at publish only. A version stored without one SHALL still be read, answered and commented on.

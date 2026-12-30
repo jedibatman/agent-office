@@ -2196,6 +2196,56 @@ fn asset_add_then_publish_options_with_mockups() {
     assert_eq!((&page["version"], &page["data"]), (&json!(1), &data));
 }
 
+/// The refusals alone tell an agent whose skill never named `why` what to
+/// write, and hold none of the page's text.
+#[test]
+fn publish_refusals_about_a_why_say_what_to_do() {
+    let svc = Service::start();
+    let refused = |option: Value| {
+        let data = json!({"questions": [
+            {"id": "q1", "title": "Zebra Question", "options": [option]}]});
+        let out = cli(&svc)
+            .args([
+                "publish", "--id", "p1", "--type", "options", "--title", "Zebra", "--data", "-",
+            ])
+            .write_stdin(data.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        refusal(&out)
+    };
+    for (option, code, parts) in [
+        (
+            json!({"id": "a", "name": "Zebra Option", "recommended": true, "pros": ["Zebra"]}),
+            "missing_why",
+            &[
+                "`why` (Markdown)",
+                "full sentences",
+                "beats the other options",
+                "what it costs",
+                "would change your pick",
+                "fragment isn't enough",
+                "don't drop `recommended`",
+            ][..],
+        ),
+        (
+            json!({"id": "a", "name": "Zebra Option", "why": "Zebra reason."}),
+            "stray_why",
+            &["If this is your pick, set its `recommended` to true"][..],
+        ),
+    ] {
+        let refused = refused(option);
+        assert_eq!(refused["code"], code);
+        let detail = refused["detail"].as_str().unwrap();
+        let start = format!("{code}: questions[0].options[0].why: ");
+        assert!(detail.starts_with(&start), "{detail}");
+        for part in parts {
+            assert!(detail.contains(part), "{part}: {detail}");
+        }
+        assert!(!detail.contains("Zebra"), "{detail}");
+    }
+}
+
 #[test]
 fn publish_help_says_a_plain_publish_withdraws_the_request() {
     let out = Command::new(BIN)
@@ -2285,6 +2335,24 @@ fn plugin_skill_mockup_example_publishes() {
         publish = publish.replace(&place, added["asset"].as_str().unwrap());
     }
     assert_eq!(one_line(&run_example(&svc, &publish))["version"], 1);
+}
+
+/// The skill's first publish command, the one agents copy most, runs as
+/// written.
+#[test]
+fn plugin_skill_first_example_publishes() {
+    let skill =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/SKILL.md");
+    let skill = std::fs::read_to_string(skill).unwrap();
+    let script = skill
+        .split("```bash\n")
+        .filter_map(|rest| rest.split("```").next())
+        .find(|script| script.starts_with("agent-office publish --id cache-choice "))
+        .unwrap();
+    assert_eq!(
+        one_line(&run_example(&Service::start(), script))["version"],
+        1
+    );
 }
 
 /// Every page example in the plugin's skill publishes as written, and the

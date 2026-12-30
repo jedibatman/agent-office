@@ -5,8 +5,12 @@ The skill SHALL say: a recommended option needs a `why`, or `publish` refuses it
 
 #### Scenario: Skill states the rule (`skill_asks_why_you_recommend`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** it contains `missing_why`, `Why I Recommend This`, `beats the other options`, `what it costs`, `would change your pick`, `is not a why`, `never to get past the refusal` and `an ask's `reason``
+- **THEN** it contains `missing_why`, `stray_why`, `Why I Recommend This`, `beats the other options`, `what it costs`, `would change your pick`, `is not a why`, `never to get past the refusal` and `an ask's `reason``
 
 #### Scenario: Examples give reasons (`skill_examples_explain_their_picks`)
-- **WHEN** a test reads every example's recommended options
-- **THEN** each has a `why` of at least two sentences
+- **WHEN** a test reads every recommended option in the example files and in the pages inside `SKILL.md`, and every ask in the decisions example
+- **THEN** each option has a `why` of at least two sentences, and each ask a `reason`
+
+#### Scenario: First example publishes (`plugin_skill_first_example_publishes`)
+- **WHEN** the skill's first publish command runs as written
+- **THEN** it exits 0 at version 1

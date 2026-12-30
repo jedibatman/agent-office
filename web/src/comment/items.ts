@@ -149,6 +149,7 @@ export const optionInfo = (of: string, o: QuestionOption) =>
   info({ kind: 'option', of, id: o.id }, o.name, {
     name: o.name,
     summary: markdown(o.summary),
+    why: markdown(o.why),
     pros: o.pros.join(''),
     cons: o.cons.join(''),
     cost: o.cost,

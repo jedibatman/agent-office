@@ -16,7 +16,8 @@
               "pros": ["No new service", "Cheap"],
               "cons": ["Needs clean-up"],
               "cost": "About 2 h",
-              "recommended": true
+              "recommended": true,
+              "why": "It is the **only** one that survives a restart."
             },
             {"id": "memory", "name": "In Memory", "summary": "", "pros": [], "cons": [""]}
           ]
@@ -54,6 +55,7 @@
           "name": "On Disk",
           "summary": "Survives a restart.",
           "pros": "No new serviceCheap",
+          "why": "It is the only one that survives a restart.",
           "cons": "Needs clean-up",
           "cost": "About 2 h"
         }

@@ -833,6 +833,10 @@ While the agent rewrites a page, the header has the Rewriting tag and a banner s
 
 A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows, you submit again in any tab, or the page closes; if the page closed first, it says only that the answer wasn't saved. Lines that ask you to submit are hidden during the lock, as is what the last Submit found missing: the line by Submit, and on a block page the message and red edge on each input. They come back if the rewrite is dropped, moving nothing into view. What the service refused stays.
 
+### Why It Is Recommended
+
+A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone.
+
 ### Pros and Cons
 
 Option cards list pros and cons without bullets. Each pro starts with a bold plus in `working` and each con with a bold minus (U+2212) in `danger`, in a fixed 1 ch column so the text lines up. The marks are drawn in CSS with empty alternative text: the Pros and Cons labels already tell a screen reader which list it is.

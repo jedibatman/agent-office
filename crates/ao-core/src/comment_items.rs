@@ -133,6 +133,7 @@ fn parts_of(page_type: PageType, page: &PageData, item: &CommentItem) -> Option<
             Some(present_parts([
                 ("name", is_display_text(&option.name)),
                 ("summary", is_opt_text(option.summary.as_deref())),
+                ("why", is_opt_text(option.why.as_deref())),
                 ("pros", any_text(&option.pros)),
                 ("cons", any_text(&option.cons)),
                 ("cost", is_opt_text(option.cost.as_deref())),

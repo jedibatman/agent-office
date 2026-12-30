@@ -602,7 +602,7 @@ const CORNERS: Record<string, { type: string; data: unknown; state?: unknown }> 
     type: 'options',
     data: {
       summary: long,
-      questions: [{ id: 'q', title, why: long, options: [{ id: 'a', name: title, summary: long, recommended: true, cost: title }, { id: 'b', name: 'B', summary: long }] }],
+      questions: [{ id: 'q', title, why: long, options: [{ id: 'a', name: title, summary: long, recommended: true, why: long, cost: title }, { id: 'b', name: 'B', summary: long }] }],
     },
     state: { result: { heading: title, text: long, rows: [{ name: title, outcome: 'ok' }] } },
   },

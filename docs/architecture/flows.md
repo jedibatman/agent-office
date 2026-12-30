@@ -84,7 +84,7 @@ A comment is on something on a page: words you select, or a whole item such as a
 |---|---|---|
 | `{"kind": "summary"}` | every type, when it has a summary | `summary` |
 | `{"kind": "question", "id"}` | options, plan, draft | `title`, `why` |
-| `{"kind": "option", "of", "id"}` (`of` is the question, or a blocks page's `choice` or `multi` input) | options, plan, draft, blocks | `name`, `summary`, `pros`, `cons`, `cost` |
+| `{"kind": "option", "of", "id"}` (`of` is the question, or a blocks page's `choice` or `multi` input) | options, plan, draft, blocks | `name`, `summary`, `why`, `pros`, `cons`, `cost` |
 | `{"kind": "ask", "id"}` | decisions | `name`, `change`, `reason`, `risk` |
 | `{"kind": "section", "index", "heading"}` | plan | `heading`, `body` |
 | `{"kind": "draft", "id"}` | draft | `name`, `why`, `text` |

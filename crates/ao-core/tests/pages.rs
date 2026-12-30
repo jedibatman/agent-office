@@ -4298,3 +4298,92 @@ fn delete_removes_page_images_in_the_same_transaction() {
         .unwrap();
     assert_eq!(bytes, images::png(2, 2, None));
 }
+
+// ---------------------------------------------------------------------------
+// Reasons for recommendations
+
+/// A page of each kind that takes options, its second option `option`, with
+/// the path of that option.
+fn option_places(option: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let options = json!([{"id": "a", "name": "A"}, option]);
+    let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
+    let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
+    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
+    vec![
+        (
+            PageType::Options,
+            json!({"questions": questions}),
+            "questions[0].options[1].why",
+        ),
+        (
+            PageType::Plan,
+            json!({"sections": [{"heading": "H", "body": "B", "questions": ["q1"]}],
+                   "questions": questions}),
+            "questions[0].options[1].why",
+        ),
+        (
+            PageType::Draft,
+            json!({"drafts": [{"id": "d", "target": "PR", "name": "N", "text": "T"}],
+                   "questions": questions}),
+            "questions[0].options[1].why",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([text_block(), input("choice")])),
+            "blocks[1].options[1].why",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([group(group(input("multi")))])),
+            "blocks[0].blocks[0].blocks[0].options[1].why",
+        ),
+    ]
+}
+
+#[test]
+fn publishes_recommended_options_with_a_why() {
+    let home = Home::new();
+    let option = json!({"id": "b", "name": "B", "recommended": true, "why": "It is **quicker**."});
+    for (n, (page_type, data, at)) in option_places(&option).into_iter().enumerate() {
+        let page = format!("p-{n}");
+        home.store
+            .publish(input(&page, page_type, data.clone(), None))
+            .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        assert_eq!(home.store.page(&id(&page)).unwrap().data, data, "{at}");
+    }
+}
+
+#[test]
+fn rejects_a_recommendation_without_a_why() {
+    let home = Home::new();
+    for option in [
+        json!({"id": "b", "name": "B", "recommended": true}),
+        json!({"id": "b", "name": "B", "recommended": true, "why": ""}),
+        json!({"id": "b", "name": "B", "recommended": true, "why": " \n\t"}),
+    ] {
+        for (page_type, data, at) in option_places(&option) {
+            match home.store.publish(input("p", page_type, data, None)) {
+                Err(Error::MissingWhy { path }) => assert_eq!(path, at),
+                other => panic!("expected MissingWhy at {at}, got {other:?}"),
+            }
+            assert!(matches!(home.store.page(&id("p")), Err(Error::NotFound)));
+        }
+    }
+}
+
+#[test]
+fn rejects_a_why_on_an_option_not_recommended() {
+    let home = Home::new();
+    for option in [
+        json!({"id": "b", "name": "B", "why": "It is quicker."}),
+        json!({"id": "b", "name": "B", "recommended": false, "why": "It is quicker."}),
+    ] {
+        for (page_type, data, at) in option_places(&option) {
+            match home.store.publish(input("p", page_type, data, None)) {
+                Err(Error::StrayWhy { path }) => assert_eq!(path, at),
+                other => panic!("expected StrayWhy at {at}, got {other:?}"),
+            }
+            assert!(matches!(home.store.page(&id("p")), Err(Error::NotFound)));
+        }
+    }
+}

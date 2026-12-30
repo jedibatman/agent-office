@@ -71,7 +71,7 @@ const EVERY_INPUT = {
       help: 'Choose a run.',
       options: [
         { id: 'a', name: 'Alpha' },
-        { id: 'b', name: 'Beta', recommended: true },
+        { id: 'b', name: 'Beta', recommended: true, why: 'It is quicker.' },
       ],
     },
     {
