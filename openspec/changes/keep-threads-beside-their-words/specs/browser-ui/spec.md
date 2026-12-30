@@ -36,7 +36,7 @@ No event, agent reply or new version SHALL open a thread card, bottom sheet, Com
 - **THEN** no other card or sheet opens, the compose box and the pinned card keep their place and text, and focus, caret and scroll position are unchanged
 
 ### Requirement: Closing a Pinned Card
-A pinned card SHALL stay until its close button, its highlight or its marker's Enter is pressed again, Escape closes it, you click outside it ("A Click Outside Closes a Thread"), or another thread is pinned. Closing it from the keyboard SHALL return focus to the marker, or to the comment's index row when a new version has left its quote unfound and the marker is gone. It SHALL NOT close or move when the agent replies or publishes, except with the page ("Open Comment Surfaces Move With the Page"), and that one held by its bottom edge grows upward.
+A pinned card SHALL stay until its close button, its highlight or its marker's Enter is pressed again, Escape closes it, you click outside it ("A Click Outside Closes a Thread"), or another thread is pinned. Closing it from the keyboard SHALL return focus to the marker, or to the comment's index row when a new version has left its quote unfound and the marker is gone. It SHALL NOT close or move when the agent replies or publishes, except with the page, or upward when held by its bottom edge.
 
 #### Scenario: Pin from the keyboard (`marker_enter_pins_and_returns_focus`)
 - **WHEN** you Tab to a highlight's marker, press Enter, then press Escape
