@@ -23,7 +23,7 @@ None.
 ### Modified Capabilities
 
 - `release-delivery`: pull requests run the suites on Linux.
-- `agent-socket-api`: a peer whose user id can't be read is refused. The service already does this; the spec didn't say so, and no test read a real socket.
+- `agent-socket-api`: a peer whose user id can't be read is refused. The service already does this; the spec didn't say so, and no test covered a real socket whose user can't be read.
 
 ## Impact
 
