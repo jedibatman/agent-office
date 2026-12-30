@@ -749,6 +749,18 @@ How an agent is made to say why it recommends an option.
 | D7 | A Proposed Change's `reason` Stays Optional |
 | D8 | The Reason Sits Under the Summary, Above Pros and Cons |
 
+### [`keep-threads-beside-their-words`](../../openspec/changes/archive/2026-12-30-keep-threads-beside-their-words/design.md)
+
+How an open thread or compose box follows the page when it changes.
+
+| Number | Decision |
+|---|---|
+| D1 | It Moves as Far as What It Is On Moves |
+| D2 | What You Could See Stays in the Window |
+| D3 | The Scroll Before the Change Is Remembered; the Browser's Own Scrolling Isn't Taken for Yours |
+| D4 | The Same for the Compose Box, the Hover Card and the Comment Control |
+| D5 | Any Change in the Article's Size Counts |
+
 ### [`run-suites-on-pull-requests`](../../openspec/changes/archive/2026-12-30-run-suites-on-pull-requests/design.md)
 
 How the test suites run on Linux for every pull request, and which files always get the full review. The owner's four answers of 12/30/2026 (advisory first, the Mac's own same-user check, the short list of sensitive paths, docs included) are under Owner's Decisions there.

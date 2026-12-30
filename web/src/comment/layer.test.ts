@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Box, clipBox, hitTest, lineBoxes, mergeLines, placeItemMarker, spreadMarkers } from './layer'
+import { type Box, carriedTo, clipBox, hitTest, lineBoxes, mergeLines, placeItemMarker, spreadMarkers } from './layer'
 
 // jsdom lays nothing out, so `Range.getClientRects` is stubbed: each text
 // node sits on one line at a place the test gives, 8 px per character and
@@ -315,5 +315,32 @@ describe('comment layer', () => {
     expect(placeItemMarker(beside, 30, 16, [at(164, -4)])).toEqual({ x: 170, y: 12 })
     expect(placeItemMarker(beside, 30, 16, [at(164, 16)])).toEqual({ x: 170, y: 0 })
     expect(placeItemMarker(beside, 30, 16, [at(164, 6)])).toEqual({ x: 170, y: 6 })
+  })
+})
+
+describe('carriedTo', () => {
+  // A window 1,000 px high, scrolled to 500 before the page changed.
+  const card = { top: 1200, height: 200, scroll: 500 }
+  const at = (scroll: number) => ({ scroll, window: 1000 })
+
+  it('goes as far as what it is on', () => {
+    expect(carriedTo(card, 0, at(500))).toEqual({ top: 1200 })
+    expect(carriedTo(card, -300, at(500))).toEqual({ top: 900 })
+    // The browser scrolled as far, so on screen nothing moved.
+    expect(carriedTo(card, 400, at(900))).toEqual({ top: 1600 })
+  })
+
+  it('stops at the edge of the window it was in', () => {
+    // The page above got shorter, and the scroll was cut back with it.
+    expect(carriedTo(card, 0, at(100))).toEqual({ edge: 'foot' })
+    expect(carriedTo(card, 600, at(500))).toEqual({ edge: 'foot' })
+    expect(carriedTo(card, -800, at(500))).toEqual({ edge: 'head' })
+  })
+
+  it('leaves one you had scrolled away from, or half away, where that takes it', () => {
+    expect(carriedTo({ ...card, scroll: 0 }, 300, at(0))).toEqual({ top: 1500 })
+    expect(carriedTo({ ...card, scroll: 1500 }, -300, at(1500))).toEqual({ top: 900 })
+    // Its lower half was past the window's edge, and still is.
+    expect(carriedTo({ ...card, scroll: 300 }, 50, at(350))).toEqual({ top: 1250 })
   })
 })
