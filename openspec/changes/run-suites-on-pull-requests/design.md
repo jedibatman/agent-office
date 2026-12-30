@@ -233,6 +233,8 @@ A single test takes its name at the end, such as `cargo test --locked -p agent-o
 | Task | Result |
 |---|---|
 | 1.2 | On Linux (arm64 container, 12/30/2026), the twin names the peer and not the service's own user: with the service side running as 1001, connections from 1001, root and `nobody` gave 1001, 0 and 65534. Checked by hand, because a test would need a second user |
+| 7.1 and 7.3 | On the Mac, from a fresh clone at `cddd4bb1` with `main` merged in, every command passes: 1034 Rust tests with 3 ignored, 72 Swift tests, and 579 browser tests with none skipped and none flaky |
+| 7.2 | In the Linux arm64 container, from a fresh clone at `cddd4bb1`, every `run:` line of `pr.yml` in order passes, with `CI` and the workflow's own settings: 1024 Rust tests with 13 ignored, and 578 browser tests with 1 skipped and none flaky |
 
 ## Review Record
 

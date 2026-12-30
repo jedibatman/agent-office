@@ -54,9 +54,9 @@ Review tier: T0 (docs only).
 
 Record each result in `design.md`, under Validation.
 
-- [ ] 7.1 On the Mac, from a fresh checkout, the full suite: `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, `swift test --package-path macos/notifier`, `pnpm --dir web build`, `typecheck`, `test` and `design:lint`, `cargo build --locked`, `pnpm --dir web e2e`
+- [x] 7.1 On the Mac, from a fresh checkout, the full suite: `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, `swift test --package-path macos/notifier`, `pnpm --dir web build`, `typecheck`, `test` and `design:lint`, `cargo build --locked`, `pnpm --dir web e2e`
 - [ ] 7.2 On Linux, in the container `design.md` describes, every `run:` line of `pr.yml` in order; then the container is removed by its name
-- [ ] 7.3 With `main` merged in after `feat/require-recommendation-reasons`: 7.1 and the browser suite of 7.2 again
+- [x] 7.3 With `main` merged in after `feat/require-recommendation-reasons`: 7.1 and the browser suite of 7.2 again
 - [ ] 7.4 `openspec validate run-suites-on-pull-requests --strict`, and `openspec validate --all --strict` after the archive. The archive commit also moves this change to Done in `docs/roadmap.md`, adds its numbered decisions to `docs/decisions/README.md` updates the roadmap summary and the links to its folder, and runs `sh scripts/docs/check-links.sh`
 
 After the push (tracked in the pull request, not here): the first run of `Linux suites` on GitHub is green before the merge; its time and any retries go in the pull request. If it fails, see "What Only GitHub Can Prove" in `design.md`. Making it a required check is a separate step with the owner's yes (Q1).
