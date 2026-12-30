@@ -3008,6 +3008,7 @@ const ITEM_PARTS: &[&str] = &[
     "option",
     "option.name",
     "option.summary",
+    "option.why",
     "option.pros",
     "option.cons",
     "option.cost",
@@ -3594,4 +3595,40 @@ fn prune_keeps_unanswered_comments() {
     // They go with their page.
     h.store.delete_page(&pid("p"), session_delete()).unwrap();
     assert_eq!(h.answer_count(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Reasons for recommendations
+
+/// A page published before recommended options had to say why
+/// (require-recommendation-reasons D3) is still answered and commented on.
+#[test]
+fn page_without_whys_still_takes_answers_and_comments() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let data = json!({"questions": [{"id": "q1", "title": "Pick One", "options": [
+        {"id": "a", "name": "A", "recommended": true}, {"id": "b", "name": "B"}]}]});
+    h.raw()
+        .execute(
+            "UPDATE page_versions SET data_json = ?1 WHERE page_id = 'p'",
+            [data.to_string()],
+        )
+        .unwrap();
+    assert_eq!(h.store.page(&pid("p")).unwrap().data, data);
+    let picked = h
+        .submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"q1": "a"}}),
+            None,
+        )
+        .unwrap();
+    let option = json!({"kind": "option", "of": "q1", "id": "a"});
+    let comment = h
+        .comment("p", 1, json!({"item": option, "quote": "A"}))
+        .unwrap();
+    for id in [picked, comment] {
+        assert_eq!(h.status(id), AnswerStatus::Held);
+    }
 }

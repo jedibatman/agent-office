@@ -35,6 +35,38 @@ async function occurrences(page: Page, text: string): Promise<number> {
 const named = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const heading = (page: Page, name: string) => main(page).getByRole('heading', { name, exact: true })
 
+test('recommended_option_shows_its_why', async ({ page }) => {
+  const options = [
+    { id: 'a', name: 'Alpha', summary: 'What it is.', pros: ['A pro'], recommended: true, why: 'It is **quicker** here.' },
+    { id: 'b', name: 'Beta', summary: 'The other one.', pros: ['Its pro'] },
+  ]
+  await publish(svc, 'opts', 'options', 'Pick', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await publish(svc, 'plan', 'plan', 'Pick', {
+    sections: [{ heading: 'Step', body: 'Do it.', questions: ['q'] }],
+    questions: [{ id: 'q', title: 'Which?', options }],
+  })
+  await publish(svc, 'blocks', 'blocks', 'Pick', {
+    blocks: [
+      { type: 'choice', id: 'one', label: 'One', options },
+      { type: 'group', title: 'More', blocks: [{ type: 'multi', id: 'many', label: 'Many', options }] },
+    ],
+  })
+  await pair(page, svc, '/pages/opts')
+  for (const [path, cards] of [['opts', 1], ['plan', 1], ['blocks', 2]] as const) {
+    await page.goto(`${svc.origin}/pages/${path}`)
+    const picks = main(page).locator('.option').filter({ has: page.locator('.tag.recommended') })
+    await expect(picks).toHaveCount(cards)
+    for (const card of await picks.all()) {
+      await expect(card.getByText('Why I Recommend This', { exact: true })).toBeVisible()
+      await expect(card.locator('strong', { hasText: 'quicker' })).toBeVisible()
+      const top = async (text: string) => (await card.getByText(text).boundingBox())!.y
+      const order = [await top('What it is.'), await top('Why I Recommend This'), await top('here.'), await top('A pro')]
+      expect(order, 'summary, label, reason, pros').toEqual([...order].sort((a, b) => a - b))
+    }
+    await expect(main(page).getByText('Why I Recommend This', { exact: true })).toHaveCount(cards)
+  }
+})
+
 test('each_page_type_renders_from_fixture', async ({ page }) => {
   // The work fixture's rows are dated 11/29–12/2/2026; fix the clock so Stale and Done hold.
   await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'))

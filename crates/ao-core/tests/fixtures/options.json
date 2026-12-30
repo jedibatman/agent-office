@@ -19,6 +19,7 @@
             "name": "Secrets Library + Hydrate Job",
             "recommended": true,
             "summary": "Same path as the other labs.",
+            "why": "It is the path you already run in two labs, so nothing new needs approving or learning. Reading AWS directly saves a job per change, at the price of a second way to do it. **If the hydrate job is going away anyway,** I would pick the direct read.",
             "pros": [
               "No new IAM",
               "One runbook"
@@ -51,7 +52,8 @@
             "id": "after",
             "name": "After Lab-02",
             "recommended": true,
-            "summary": "Lab-02 proves it first."
+            "summary": "Lab-02 proves it first.",
+            "why": "A mistake then reaches one lab, not two. It costs about a day of waiting."
           },
           {
             "id": "together",

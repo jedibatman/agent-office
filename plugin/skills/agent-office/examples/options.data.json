@@ -8,7 +8,9 @@
       "title": "Where the Exports Live",
       "why": "The other jobs keep their output in the shared bucket. This one could follow, or write to its own database table.",
       "options": [
-        { "id": "bucket", "name": "Shared Bucket", "recommended": true, "summary": "Same place as the other jobs.", "pros": ["No new permissions", "One clean-up rule"], "cons": ["Files need a naming scheme"], "cost": "About 2 h" },
+        { "id": "bucket", "name": "Shared Bucket", "recommended": true, "summary": "Same place as the other jobs.",
+          "why": "The exports are read whole, by the same people who read the other jobs' output, so one place and one clean-up rule are worth more than being able to query them. It costs a naming scheme, which we agree once. If you expect to filter or join the exports, the table is the better pick.",
+          "pros": ["No new permissions", "One clean-up rule"], "cons": ["Files need a naming scheme"], "cost": "About 2 h" },
         { "id": "table", "name": "Own Table", "summary": "Rows in a new table.", "pros": ["Easy to query"], "cons": ["A migration", "Differs from the other jobs"], "cost": "About 1 day" }
       ]
     },
@@ -16,7 +18,8 @@
       "id": "rollout",
       "title": "Rollout Order",
       "options": [
-        { "id": "staging-first", "name": "Staging First", "recommended": true, "summary": "Staging runs it for a day before production." },
+        { "id": "staging-first", "name": "Staging First", "recommended": true, "summary": "Staging runs it for a day before production.",
+          "why": "The job runs nightly, so one day in staging shows a real run before production depends on it. It delays production by a day. If the old export stops working before then, I would release both at once." },
         { "id": "together", "name": "Both at Once", "summary": "One release for both." }
       ]
     }

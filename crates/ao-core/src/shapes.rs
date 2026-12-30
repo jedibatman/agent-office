@@ -239,6 +239,10 @@ pub struct QuestionOption {
     pub cost: Option<String>,
     #[serde(default)]
     pub recommended: bool,
+    /// Light Markdown: why it is recommended. A publish needs it on a
+    /// recommended option and takes it on no other
+    /// ([`PageData::check_whys`]).
+    pub why: Option<String>,
     /// The option's mock-up: 1 to [`MAX_IMAGES`] frames when given.
     pub images: Option<Vec<ImageRef>>,
 }
@@ -451,6 +455,26 @@ impl PageData {
         Ok(())
     }
 
+    /// Checks that every recommended option says why, and no other option
+    /// does. For a publish only: a version stored before this rule has none,
+    /// and is still answered and commented on
+    /// (require-recommendation-reasons D3).
+    pub(crate) fn check_whys(&self) -> Result<(), Error> {
+        match self {
+            PageData::Options(OptionsData { questions, .. })
+            | PageData::Plan(PlanData { questions, .. })
+            | PageData::Draft(DraftData { questions, .. }) => questions
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, q)| option_whys(&format!("questions[{i}]"), &q.options)),
+            PageData::Blocks(page) => block_whys("blocks", &page.blocks),
+            PageData::Decisions(_)
+            | PageData::Checks(_)
+            | PageData::Work(_)
+            | PageData::Report(_) => Ok(()),
+        }
+    }
+
     /// Every image the page names, with the path of its `asset` field, in
     /// reading order. One named twice is listed twice.
     pub fn asset_refs(&self) -> Vec<(String, &str)> {
@@ -477,6 +501,45 @@ impl PageData {
         }
         refs
     }
+}
+
+// ---------------------------------------------------------------------------
+// Reasons for recommendations
+
+fn option_whys(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
+    for (k, option) in options.iter().enumerate() {
+        let path = || format!("{at}.options[{k}].why");
+        match (option.recommended, option.why.as_deref()) {
+            (true, Some(why)) if is_display_text(why) => {}
+            (true, _) => return Err(Error::MissingWhy { path: path() }),
+            (false, Some(_)) => return Err(Error::StrayWhy { path: path() }),
+            (false, None) => {}
+        }
+    }
+    Ok(())
+}
+
+fn block_whys(path: &str, blocks: &[Block]) -> Result<(), Error> {
+    for (i, block) in blocks.iter().enumerate() {
+        let at = format!("{path}[{i}]");
+        match block {
+            Block::Group(g) => block_whys(&format!("{at}.blocks"), &g.blocks)?,
+            Block::Choice(c) => option_whys(&at, &c.options)?,
+            Block::Multi(m) => option_whys(&at, &m.options)?,
+            Block::Text(_)
+            | Block::Callout(_)
+            | Block::Table(_)
+            | Block::Code(_)
+            | Block::Diff(_)
+            | Block::Image(_)
+            | Block::Field(_)
+            | Block::Number(_)
+            | Block::Date(_)
+            | Block::Toggle(_)
+            | Block::Rows(_) => {}
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

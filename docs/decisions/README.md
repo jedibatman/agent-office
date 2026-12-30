@@ -733,3 +733,18 @@ How a running session learns that the skill has changed, and when a page is mark
 | D11 | A Turn May End Locked Only While a Background Task Runs |
 | D12 | Reviews Come Before Publishing |
 | D13 | `status` Never Says "Working on It" on a Waiting Page |
+
+### [`require-recommendation-reasons`](../../openspec/changes/archive/2026-12-30-require-recommendation-reasons/design.md)
+
+How an agent is made to say why it recommends an option.
+
+| Number | Decision |
+|---|---|
+| D1 | Both Layers: the Service and a Global Rule (Owner, 12/30/2026) |
+| D2 | A Field of Its Own on the Option: `why` |
+| D3 | Checked at Publish Only |
+| D4 | An Error of Its Own That Says What to Do: `missing_why` |
+| D5 | Only a Recommended Option Takes a `why` |
+| D6 | No Check of Length or Wording |
+| D7 | A Proposed Change's `reason` Stays Optional |
+| D8 | The Reason Sits Under the Summary, Above Pros and Cons |

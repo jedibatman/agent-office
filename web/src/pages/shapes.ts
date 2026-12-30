@@ -34,6 +34,8 @@ export interface QuestionOption {
   cons: string[]
   cost?: string
   recommended: boolean
+  /** Markdown: why it is recommended; a page from before publishing required one has none. */
+  why?: string
   /** The mock-up's frames, at least one. */
   images?: ImageRef[]
 }

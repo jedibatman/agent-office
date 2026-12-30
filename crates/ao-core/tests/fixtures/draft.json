@@ -32,7 +32,8 @@
             "id": "ready",
             "name": "Ready",
             "recommended": true,
-            "summary": "No auto-complete."
+            "summary": "No auto-complete.",
+            "why": "The checks have passed, so review can start now. A draft would only add a step."
           },
           {
             "id": "draft",

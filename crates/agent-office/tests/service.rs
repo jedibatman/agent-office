@@ -2072,6 +2072,18 @@ fn error_codes_map_to_http_status() {
             },
             422,
         ),
+        (
+            E::MissingWhy {
+                path: "questions[0].options[0].why".into(),
+            },
+            422,
+        ),
+        (
+            E::StrayWhy {
+                path: "questions[0].options[1].why".into(),
+            },
+            422,
+        ),
         (E::SocketPathTooLong { len: 120, max: 103 }, 500),
         (E::AlreadyRunning, 500),
         (E::Io(std::io::Error::other("x")), 500),
