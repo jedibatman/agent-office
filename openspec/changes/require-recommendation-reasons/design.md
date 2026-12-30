@@ -51,3 +51,4 @@ Page data is parsed by one function, `parse_data`, at publish and again whenever
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
 | Plan 1 | Fresh, whole plan | The refusal of a stray `why` would lead an agent to delete its reason; the `missing_why` sentence wasn't written out and its test let a weak one pass; two examples inside `SKILL.md` had no reason and one wasn't published by a test | `stray_why` added; the sentence is in D4 and each part is tested; both examples fixed, checked and published |
+| Branch 1 | Fresh, whole branch | The specs' lists of Markdown fields left out the option's `why`; two example reasons named no cost of their own | Both lists are modified here; both examples name their cost. Minors too: the publish flow, where to say what a choice turns on, the width rule's list, a plan page in the browser test |

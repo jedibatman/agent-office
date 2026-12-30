@@ -41,6 +41,10 @@ test('recommended_option_shows_its_why', async ({ page }) => {
     { id: 'b', name: 'Beta', summary: 'The other one.', pros: ['Its pro'] },
   ]
   await publish(svc, 'opts', 'options', 'Pick', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await publish(svc, 'plan', 'plan', 'Pick', {
+    sections: [{ heading: 'Step', body: 'Do it.', questions: ['q'] }],
+    questions: [{ id: 'q', title: 'Which?', options }],
+  })
   await publish(svc, 'blocks', 'blocks', 'Pick', {
     blocks: [
       { type: 'choice', id: 'one', label: 'One', options },
@@ -48,7 +52,7 @@ test('recommended_option_shows_its_why', async ({ page }) => {
     ],
   })
   await pair(page, svc, '/pages/opts')
-  for (const [path, cards] of [['opts', 1], ['blocks', 2]] as const) {
+  for (const [path, cards] of [['opts', 1], ['plan', 1], ['blocks', 2]] as const) {
     await page.goto(`${svc.origin}/pages/${path}`)
     const picks = main(page).locator('.option').filter({ has: page.locator('.tag.recommended') })
     await expect(picks).toHaveCount(cards)

@@ -35,7 +35,7 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 
 - **What it says,** in full sentences: why it beats the other options here, what it costs or gives up, and what would change your pick. The owner has to be able to weigh it without reading code or asking you. A "Because…" fragment, or the pros said again, is not a why. Two sentences do for a small choice; a big one needs more.
 - **Background goes on the question,** in its `why` (`help` on a block input): what happens today, and what the choice changes for the owner.
-- **No clear pick?** Leave `recommended` off and say what the choice turns on. Do that only when you have no view, never to get past the refusal. Only a recommended option takes a `why`; on any other, the publish is refused with `stray_why`.
+- **No clear pick?** Leave `recommended` off and say what the choice turns on in the question's `why` (`help` on a block input). Do that only when you have no view, never to get past the refusal. Only a recommended option takes a `why`; on any other, the publish is refused with `stray_why`.
 - **Everywhere else you recommend something,** give the reason beside it too: an ask's `reason`, a plan section, a draft's `why`, a report, a reply, chat.
 
 | Type | Use it to | Publish with | Version data |

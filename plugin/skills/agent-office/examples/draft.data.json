@@ -24,7 +24,7 @@
       "title": "Open the Pull Request As",
       "options": [
         { "id": "ready", "name": "Ready for Review", "recommended": true,
-          "why": "The tests pass and nothing is left to add, so review can start today. As a draft it would wait for someone to mark it ready. If you want to try it yourself first, pick Draft." },
+          "why": "The tests pass and nothing is left to add, so review can start today, where a draft would wait for someone to mark it ready. It takes reviewers' time before you have tried it. If you want to try it yourself first, pick Draft." },
         { "id": "draft", "name": "Draft" }
       ]
     },

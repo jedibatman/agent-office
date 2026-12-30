@@ -14,7 +14,7 @@
       { "id": "app", "name": "In Each Page", "pros": ["Fine-grained"], "cons": ["Six pages to change"] } ] },
     { "id": "soak", "title": "Time in Staging First", "options": [
       { "id": "1d", "name": "One Day", "recommended": true,
-        "why": "Sign-in problems show on the first working day, when people come back with expired sessions. Two more days would delay production and test nothing new. Over a weekend I would wait the three days." },
+        "why": "Sign-in problems show on the first working day, when people come back with expired sessions. It gives up two days in which a rarer fault could show, which matters less here because the check can be turned off in a minute. Over a weekend I would wait the three days." },
       { "id": "3d", "name": "Three Days" } ] }
   ]
 }
