@@ -871,10 +871,11 @@ function bigTypeScript(seed: number): string {
 }
 
 /**
- * The longest task colouring may take. On GitHub's shared machines one fence takes up to 310 ms and
- * all seven about 1,280 ms, so 500 still tells one per task from all in one.
+ * The longest task colouring may take. On GitHub's shared Linux machines one fence takes up to
+ * 310 ms and all seven about 1,280 ms, so 500 still tells one per task from all in one. Its Macs are
+ * fast enough for 250, and there all seven take little more than 500.
  */
-const LONGEST_MS = process.env.CI ? 500 : 250
+const LONGEST_MS = process.env.CI && process.platform !== 'darwin' ? 500 : 250
 
 test('large_code_colours_without_long_tasks', async ({ page }) => {
   // D21: seven large fences colour one per task, so no task runs long.
