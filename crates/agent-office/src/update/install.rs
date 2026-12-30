@@ -3016,6 +3016,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's chflags")]
     async fn swap_failure_clears_hold_and_keeps_running() {
         // The applications folder isn't writable, so the swap is refused;
         // then the rename of an app that can't be moved fails.
@@ -3066,6 +3067,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's chflags")]
     async fn swap_goes_through_a_checked_copy_across_volumes() {
         // The new app ends up installed from its copy in the applications
         // folder; the earlier app, left at the copy's temp name, is gone

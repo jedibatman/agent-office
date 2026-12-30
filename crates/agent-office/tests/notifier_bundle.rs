@@ -160,6 +160,7 @@ fn commit_count() -> String {
 /// Notification Center keeps an app's icon until it sees a higher bundle
 /// version, so every build must carry a build number that only grows.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's PlistBuddy")]
 fn stamped_notifier_bundle_version_is_the_commit_count() {
     let (_dir, plist) = stamped_plist(Some("0.1.0-pre.7"));
     let count = commit_count();
@@ -173,6 +174,7 @@ fn stamped_notifier_bundle_version_is_the_commit_count() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's PlistBuddy")]
 fn unstamped_notifier_bundle_version_is_the_commit_count() {
     let (_dir, plist) = stamped_plist(None);
     let count = commit_count();
@@ -186,6 +188,7 @@ fn unstamped_notifier_bundle_version_is_the_commit_count() {
 /// Outside a clone of this repo the commits can't be counted: a stamped
 /// build fails, and a source build keeps the plist's own version.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's PlistBuddy")]
 fn notifier_stamp_outside_the_repo_fails_only_when_stamped() {
     let dir = tempfile::tempdir().expect("temp dir");
     let here = dir.path().join("macos/notifier");
