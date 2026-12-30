@@ -1303,7 +1303,9 @@ workflow_pr_runs_every_linux_suite() {
     [ -f "$pr_wf" ] || { echo "no pr.yml"; return 1; }
     linux_suites > "$work/suites"
     [ "$(wc -l < "$work/suites")" -ge 10 ] || { echo "can't read the Tests table"; return 1; }
-    runs_each "$pr_wf" "$work/suites"
+    runs_each "$pr_wf" "$work/suites" || return 1
+    grep -F -x -q '  forbidOnly: !!process.env.CI,' "$root/web/playwright.config.ts" ||
+        { echo "a stray test.only would pass alone"; return 1; }
 }
 
 # pr_settings: everything in pr.yml above its steps, but the comments.
@@ -1384,6 +1386,7 @@ pr_shape() {
             step_ends()
             name = substr($0, 14)
             split("", keys)
+            within = 0
             next
         }
         name == "" || !($0 in allowed) { refuse("not allowed: " $0) }
@@ -1498,6 +1501,9 @@ $cache
     weaker "$e2e" "$e2e
         with:
           node-version: '24'" 'with but no uses' || return 1
+    # A setting straight under a step's name, which only the step before may hold.
+    weaker '      - name: Install the web packages' "      - name: Install the web packages
+          node-version: '24'" 'not under with' || return 1
     # The token stays in the checkout while the pull request's code runs.
     weaker '        with:
           persist-credentials: false' '' 'without persist-credentials: false' || return 1

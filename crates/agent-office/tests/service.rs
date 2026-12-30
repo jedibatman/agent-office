@@ -2036,7 +2036,7 @@ fn thread_over_socket() {
 
 // ---- Errors and logs ----
 
-/// A connection that gives `0`, then is reset.
+/// A connection that gives these bytes, then is reset.
 struct ResetAfter(&'static [u8]);
 
 impl Read for ResetAfter {

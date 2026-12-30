@@ -249,3 +249,4 @@ A single test takes its name at the end, such as `cargo test --locked -p agent-o
 | Group 5 (12/30/2026, `8b22dfad`) | Fresh reviewer | None. 1 minor: the reason in `AGENTS.md` left out the risk of the first two files | Fixed |
 | Group 6 (12/30/2026, `b2e7e955`) | Fresh reviewer | 1: the list of Mac code left out the release scripts, which a release runs on a Mac. 6 minor, in wording and prerequisites | All fixed; confirmation below |
 | Group 6 confirmation (12/30/2026, `cddd4bb1`) | The reviewer of group 6 | None | Covers the merge of `main` |
+| Branch, T3 (12/30/2026, `73667196`) | Six fresh reviewers, each over the whole branch | None. 6 minor: the guard let a setting through straight under a step's name, which makes the file invalid; no test held `forbidOnly`; the list of Mac code left out `ThreadCard.vue`; three wordings, one of them in the pull request's text | All fixed, the first two each with a test that failed before |
