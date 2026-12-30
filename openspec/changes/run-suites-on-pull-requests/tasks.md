@@ -39,7 +39,7 @@ Review tier: T3 (a workflow definition).
 
 Review tier: T3 (the list itself).
 
-- [ ] 5.1 (Q3) `AGENTS.md`: a Sensitive Paths section after Conventions, saying in one line that a change to any of these gets a T3 review, then the list in Q3, one full path per bullet and nothing else in backticks. Test: the review-tier script lists exactly those paths, and over `add-report-charts` (`afd105b0`) and `add-code-blocks` (`24ef89bb`) its rules match `web/src/report/sanitize.ts`
+- [x] 5.1 (Q3) `AGENTS.md`: a Sensitive Paths section after Conventions, saying in one line that a change to any of these gets a T3 review, then the list in Q3, one full path per bullet and nothing else in backticks. Test: the review-tier script lists exactly those paths, and over `add-report-charts` (`afd105b0`) and `add-code-blocks` (`24ef89bb`) its rules match `web/src/report/sanitize.ts`
 
 ## 6. Docs
 
