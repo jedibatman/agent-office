@@ -14,7 +14,7 @@
 - Do not sign commits or tags.
 
 ## Sensitive Paths
-A change to any of these gets a T3 review, because a small mistake in one can reach another user's access, the installed app or a published release.
+A change to any of these gets a T3 review, because a small mistake in one can let agent-written HTML run as script, let another user in, or break the installed app or a published release.
 
 - `web/src/report/sanitize.ts`
 - `crates/agent-office/src/service/shell.rs`

@@ -48,7 +48,7 @@ Review tier: T0 (docs only).
 - [x] 6.1 `docs/development.md`: Repo Layout (`pr.yml`), Prerequisites (what the tests need on Linux; the product stays macOS only), and Tests (what Linux leaves out, the font, `AO_LOAD_LIMIT_MS` in `pr.yml` too, and that a new command goes in the table and both workflows). "Run the tests before you merge" becomes: `Linux suites` runs them on the pull request, but a change to Mac code (`macos/`, or `launchd.rs`, `update/`, `paths.rs`, `auth.rs`, `lock.rs` or `launcher.rs` in the Rust service) still needs the Mac suite before it merges, on your Mac or with `gh workflow run test.yml --ref <branch>`, since nothing else runs the Swift tests and the ten Mac-only Rust tests before its prerelease. Test: `sh scripts/release/test.sh`
 - [x] 6.2 `docs/architecture/README.md`: Release tooling names `pr.yml`; the Known Gap on untested prereleases says what is checked before a merge, that it isn't required yet (Q1), and that the Mac-only tests run only by hand or for a stable release. `docs/architecture/flows.md`, Release Pipeline: the same. Test: `sh scripts/docs/check-links.sh`
 - [x] 6.3 `docs/architecture/bindings/platform/macos.md`: Agent Channel, Single-Instance Lock, Release Packaging and Release Signature Check, and the notes on `is_held`, the peer check and "the one platform `cfg`", which is no longer the only one. Test: `sh scripts/docs/check-links.sh`
-- [ ] 6.4 `docs/roadmap.md`: a row for making the check required after ten runs in a row with no false failure (Q1); at archive, this change moves to Done. `docs/decisions/README.md`: its numbered decisions. Test: `sh scripts/docs/check-links.sh`
+- [x] 6.4 `docs/roadmap.md`: a row for making the check required after ten runs in a row with no false failure (Q1), and this change's own row as in progress. Test: `sh scripts/docs/check-links.sh`
 
 ## 7. Acceptance
 
@@ -57,6 +57,6 @@ Record each result in `design.md`, under Validation.
 - [ ] 7.1 On the Mac, from a fresh checkout, the full suite: `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, `swift test --package-path macos/notifier`, `pnpm --dir web build`, `typecheck`, `test` and `design:lint`, `cargo build --locked`, `pnpm --dir web e2e`
 - [ ] 7.2 On Linux, in the container `design.md` describes, every `run:` line of `pr.yml` in order; then the container is removed by its name
 - [ ] 7.3 With `main` merged in after `feat/require-recommendation-reasons`: 7.1 and the browser suite of 7.2 again
-- [ ] 7.4 `openspec validate run-suites-on-pull-requests --strict`, and `openspec validate --all --strict` after the archive
+- [ ] 7.4 `openspec validate run-suites-on-pull-requests --strict`, and `openspec validate --all --strict` after the archive. The archive commit also moves this change to Done in `docs/roadmap.md`, adds its numbered decisions to `docs/decisions/README.md` and updates the links to its folder
 
 After the push (tracked in the pull request, not here): the first run of `Linux suites` on GitHub is green before the merge; its time and any retries go in the pull request. If it fails, see "What Only GitHub Can Prove" in `design.md`. Making it a required check is a separate step with the owner's yes (Q1).
