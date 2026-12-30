@@ -32,4 +32,4 @@ None.
 - Tests: `common/mod.rs`, `cli.rs`, `launchd.rs`, `liveness.rs` and `notifier_bundle.rs` under `crates/agent-office/tests/`; `web/e2e/comments.spec.ts` and `web/playwright.config.ts`.
 - Docs: `AGENTS.md`, `docs/development.md`, `docs/architecture/README.md`, `docs/architecture/flows.md`, `docs/architecture/bindings/platform/macos.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No change to the store, the schema, the CLI, the plugin or the browser UI.
-- Four choices are the owner's and are open: see Open Questions in `design.md`.
+- The owner answered four choices on 12/30/2026: see Owner's Decisions in `design.md`.
