@@ -18,7 +18,9 @@ Run in an Ubuntu 24.04 container on the owner's Mac (arm64, held to 4 CPUs, not 
 
 Clippy also passes for x64 Linux, GitHub's kind, by cross-compiling. No test and no browser has run on x64.
 
-With the trial's patch, clippy and the `liveness` and `service` tests pass on the Mac. The full Mac suite hasn't been run with it. The trial used one code path for the peer check, which Q2 now advises against.
+With the trial's patch, clippy and the `liveness` and `service` tests pass on the Mac. The full Mac suite hasn't been run with it. The trial used one code path for the peer check (Q2's option B).
+
+A `test.only` left behind makes the browser suite run that test alone and pass, on GitHub too. The UI unit tests don't have this hole: Vitest refuses `only` when `CI` is set, as GitHub sets it. Tried on 12/30/2026: with a stray `it.only`, `pnpm --dir web test` fails under `CI=true` and passes without it.
 
 ## Global Constraints
 
@@ -35,14 +37,20 @@ With the trial's patch, clippy and the `liveness` and `service` tests pass on th
 Planning decisions, 12/30/2026. The owner's choices are under Open Questions.
 
 - **D1: a workflow of its own.** The Linux job goes in `pr.yml`, not in `test.yml`. `test.yml` is what a stable release waits for, and its test holds it to one job on one Mac. Passed over: running `test.yml` on pull requests, which would leave them waiting for a Mac that often never comes; and running both with the Mac's result ignored, which would put a red mark on good pull requests and teach everyone to look past it. This revisits D3 of `fix-stable-release-flow`, which left merges untested because the suite then took most of an hour on a Mac. Merges to `main` still publish without tests; what is new is a check before them.
-- **D2: one job, every step runs.** Each step after the caches has `if: ${{ !cancelled() }}`, as in `test.yml`, so one run shows everything that fails. One job also means one name, `Linux suites`, if it becomes a required check.
+- **D2: one job, every step runs.** Each step after the toolchain has `if: ${{ !cancelled() }}`, as in `test.yml`, so one run shows everything that fails. One job also means one name, `Linux suites`, if it becomes a required check.
 - **D3: no path filter on the trigger.** GitHub leaves a required check that a filter skipped waiting for good, which would block the pull request.
-- **D4: a guard that reads the same table.** `scripts/release/test.sh` takes the suites from the Tests table for both workflows through one helper, so a new suite has to be added to both or left out on purpose.
+- **D4: a guard that allows only what it knows.** `scripts/release/test.sh` takes the suites from the Tests table for both workflows through one helper, so a new suite has to be added to both or left out on purpose. For `pr.yml` it also checks the workflow's shape against a short list of what may be there, and refuses anything else. A list of forbidden settings would miss the next one: the first draft's guard passed with a path filter, an empty matrix and a shell that hides failures. What may be there:
+  - top level: `name`, `on`, `concurrency`, `permissions`, `env`, `jobs`;
+  - `on`: a bare `pull_request:` and a bare `workflow_dispatch:`, with nothing under either;
+  - `env`: `DO_NOT_TRACK` and `AO_LOAD_LIMIT_MS`, so nothing can unset `CI`, which the `only` checks need;
+  - `jobs`: exactly one, with `name: Linux suites`, `runs-on: ubuntu-24.04`, `timeout-minutes` and `steps`;
+  - a step: `name`, `if: ${{ !cancelled() }}`, `uses`, `with` and `run`.
 - **D5: Linux code is for tests, and small.** Three functions get a Linux twin: `peer_uid` (Q2), `is_held` and `quarantined`. `TAR` names `bsdtar` there, since macOS's `tar` is bsdtar and the tests use its options.
 - **D6: the Linux `is_held` tries a shared lock for an instant.** macOS's `F_GETLK` sees a `flock` lock; Linux's doesn't. The Linux twin can therefore, very rarely, refuse a service that starts at that same moment, which the Mac's never does. That is acceptable in tests, and a comment says so. The Lock-Based Status requirement describes the Mac and stays.
-- **D7: ignore ten tests on Linux, don't rewrite them.** They run `plutil`, `PlistBuddy`, `xattr` or `chflags`, and check things only a Mac has. `#[cfg_attr(not(target_os = "macos"), ignore = "...")]` keeps them compiled there and running on the Mac.
+- **D7: ignore ten tests on Linux, don't rewrite them.** They run `plutil`, `PlistBuddy`, `xattr` or `chflags`, and check things only a Mac has. Nothing on GitHub runs them, or the Swift tests, before a merge publishes its prerelease, so the rule to run the Mac suite by hand before merging stays for changes to Mac code. `#[cfg_attr(not(target_os = "macos"), ignore = "...")]` keeps them compiled there and running on the Mac.
 - **D8: Roboto as the runner's default font.** The layout tests measure text. Ubuntu's default font is much wider than the Mac's, and six tests failed with it. Of the three fonts tried, Liberation Sans and Inter each failed two of the eight sensitive tests and Roboto failed one. That one, `resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight`, needs text that rewraps at an exact width, so it is skipped off the Mac.
 - **D9: the reconnect test checks the words.** `quiet_sessions_prints_one_line_each` builds its expected message by calling the function under test, so both sides go empty together. It will check the literal opening, `agent-office reconnect for session session-b.`, and then the other fields.
+- **D10: no caches.** GitHub shows a pull request's cache only to that pull request, or to all when it was saved on `main`, where `pr.yml` doesn't run. The last 20 pull requests merged 5 to 20 seconds after they opened, so nearly every run would be a first run: it would find no cache, then spend time saving one and take room from the release workflow's. The cost is that a second push to the same pull request compiles again; in the trial, `cargo test` took about a minute longer from cold (244 s against 185 s). Caches come back if pull requests start to take several pushes each, or if `pr.yml` ever runs on `main` too.
 
 ## Interfaces
 
@@ -51,7 +59,7 @@ Planning decisions, 12/30/2026. The owner's choices are under Open Questions.
 | 1 Same-User Check | Nothing | `peer_uid(fd: RawFd) -> Option<u32>` on both systems; `None` when the user can't be read |
 | 2 Rust Suite on Linux | Group 1, without which the crate doesn't compile on Linux | `cargo clippy` and `cargo test` that pass on Linux; `TAR`, used by the tests' `fake_release` too |
 | 3 Reconnect Message Test | Nothing | Nothing |
-| 4 Pull Request Workflow | Group 2's passing suites; the Tests table | The check named `Linux suites`; the tests `workflow_pr_runs_every_linux_suite` and `workflow_pr_holds_no_secret` |
+| 4 Pull Request Workflow | Group 2's passing suites; the Tests table | The check named `Linux suites`; the tests `workflow_pr_runs_every_linux_suite`, `workflow_pr_guard_refuses_a_weaker_check` and `workflow_pr_holds_no_secret` |
 | 5 Sensitive Paths | Q3's answer | The section the review-tier script reads |
 | 6 Docs | Everything above as built | Nothing |
 
@@ -69,20 +77,28 @@ Each is the owner's. None is decided here.
 
 ### Q1. Should `Linux suites` Be a Required Check on `main`?
 
-**What happens today.** The ruleset "Protect main" stops only force-pushes and deleting the branch. Nothing has to pass before a merge. `personal-dev-workflow` opens a pull request after your approval and merges it at once with `gh pr merge --merge`. Its rule is that in a repo with checks it waits for them to be green, so it should start waiting once `pr.yml` exists. That is an instruction an agent follows, not something GitHub enforces.
+**What happens today.** The ruleset "Protect main" stops only force-pushes and deleting the branch. Nothing has to pass before a merge. `personal-dev-workflow` opens a pull request after your approval and merges it at once with `gh pr merge --merge`; the last 20 merged 5 to 20 seconds after they opened. Its rule is that in a repo with checks it waits for them to be green, so it should start waiting once `pr.yml` exists. That is an instruction an agent follows, not something GitHub enforces.
 
 **What each option changes.**
 
 - **A. Leave it advisory.** Agents wait for green because the workflow says so. You can still merge past a red or slow check.
 - **B. Require it as soon as it has run once.** GitHub refuses any merge until it is green. The ruleset has no bypass, so that binds you too. It also ends direct pushes to `main`; there have been none since the repo went public on 12/14/2026.
-- **C. Advisory first, then required after ten pull requests in a row with no false failure.** The same end as B, after a trial.
+- **C. Advisory first, then required after ten runs in a row with no false failure.** The same end as B, after a trial. A false failure is a red run that wasn't the change's fault: it passes when run again as it is, or the runner was to blame. One of those starts the count again.
 
 **Recommendation: C.** The check has never run on GitHub, and its browser tests are timed. When the full suite first ran on GitHub's Macs, five browser tests failed because the machine was slower. If that happens under B, every merge stops until someone fixes the tests or edits the ruleset. Under A nothing ever makes sure that an agent waited, and a forgotten rule is how a broken merge would slip through. C gets B's guarantee once there is evidence that a red mark means a real fault.
 
-- **Cost:** for the first ten pull requests a merge can still slip past a red check, and someone has to remember to switch it on. A roadmap row will hold that.
-- **What would change my mind:** an agent merging past a red check during the trial means requiring it at once. More than one false failure in ten means fixing the tests first.
+- **Cost:** until the count is reached, a merge can still slip past a red check, and someone has to remember to switch it on. A roadmap row will hold that.
+- **What would change my mind:** an agent merging past a red check during the trial means requiring it at once. If the count keeps starting again, the tests need fixing before the check is required.
 - **Unknown:** how often it fails for no good reason on GitHub, and how long it takes there. My estimate is 18 to 25 minutes or more.
 - Adding the rule is a change to GitHub's settings and needs its own yes from you when the time comes. If you ever need past it, you can edit the ruleset, since you own the repo.
+
+**Its companion setting: must a branch also be up to date with `main`?** Without it, two pull requests can each be green and still break `main` together, because each was tested without the other. This can happen today too. With it, every merge makes all other open pull requests out of date, and each must take in `main` and run again before it can merge.
+
+**Recommendation: leave it off,** also once the check is required. You often have several sessions merging: 10 pull requests on 12/23 and 9 on 12/24. With the setting they could only land one after another, so ten would take about four hours of waiting at my estimate of 25 minutes a run. That is a high price for a rare clash, and the workflow already checks for overlapping files right before it pushes.
+
+- **Cost of leaving it off:** a clash of that kind is found only after both have merged, by the next pull request's run, and its prerelease is already out.
+- **What would change my mind:** it happening even once. The first step then would be to run `pr.yml` on `main` after each merge, which finds a clash within one run and makes nobody wait.
+- **Unknown:** whether it has happened already. Nothing tested `main` after most merges, so there is no record.
 
 ### Q2. Should the Mac Keep Its Own Code for the Same-User Check?
 
@@ -91,13 +107,13 @@ Each is the owner's. None is decided here.
 **What each option changes.**
 
 - **A. Leave the Mac's function as it is and add a Linux twin** beside it, which asks Linux's own way (`SO_PEERCRED`). The Mac app's check doesn't change at all.
-- **B. One path for both,** through the networking library's `peer_cred()`. The code is shorter and loses its one block of unsafe code, but the check on your Mac changes.
+- **B. One path for both,** through `peer_cred()` in Tokio, the networking library the service already uses. The code is shorter and loses its one block of unsafe code, but the check on your Mac changes.
 
-**Recommendation: A.** This check guards everything agents can do through the socket, and the reason for touching it is a test runner, not a fault. B also turned out to change what the Mac does. On macOS the library asks for the caller's process id first, and gives up when that fails. I tested this on your Mac: for a client that sends its request and closes before the service accepts it, `getpeereid` still names the user and the process id lookup fails. Today that request is let in and handled; with B it would be refused. That could lose a request from a hook that is stopped just after sending.
+**Recommendation: A, by a small margin.** This check decides who may use the socket, it works, and the only reason to touch it is a test runner. With A, nobody has to work out whether the check on your Mac still does the same thing, because not a line of it changes. B is tidier, but it isn't the same check: on macOS Tokio asks for the caller's process id first, and refuses the caller when that fails, which it does for one that has already hung up. Nobody has shown that this loses anything. The plan's reviewer sent 80 valid requests to a real service and hung up before the reply: the service recorded none of them with today's code either, and all 20 of those that waited for the reply. So the case against B is only that it changes a working security check for no gain on the Mac.
 
-- **Cost:** about 15 more lines, a second small block of unsafe code, and a Mac path that the Linux check never runs. The Mac's path is tested by the full Mac suite, before this merges and before each stable release.
-- **What would change my mind:** if Agent Office were ever to run on Linux as a product, or if the library stopped asking for the process id, one path would be better.
-- **Unknown:** how often a client really closes that early. I showed that it can happen, not that it does. The trial itself used B, and its `service` tests passed on the Mac, so those tests don't cover this case.
+- **Cost:** about 20 more lines and a second block of unsafe code, which only the tests on Linux use. The Linux check never runs the Mac's function; the Mac suite does, before this merges and before each stable release.
+- **What would change my mind:** if you would rather have less unsafe code than an untouched function, B is a sound choice. So it is if Agent Office ever runs on Linux as a product, where one path for both would be worth more.
+- **Unknown:** whether anything else differs between the two on macOS. The trial ran the `service` tests on the Mac with B and they passed, but none of them has a caller from another user.
 
 ### Q3. Which Files Always Get the Full Review?
 
@@ -172,10 +188,41 @@ The pull request for this change is the first run: GitHub runs `pr.yml` from the
 
 ## How to Run It on Linux
 
-In a throwaway container from `ubuntu:24.04` named `ao-pr-check`, as a user that isn't root: install `build-essential`, `git`, `curl`, `jq`, `lsof`, `procps`, Node 24, the pinned pnpm and rustup; copy the repo in with `git bundle`, never by mounting the checkout; then run each `run:` line of `pr.yml` in order, with its `env`. Remove the container by its name afterwards.
+Groups 1 and 2 need Linux before `pr.yml` exists. This is the recipe, run from the repo's root; it was tried on 12/30/2026 with the trial's patch. It copies the last commit, so commit first. Never mount the checkout: a Linux build would write into the Mac's `target/`.
+
+```sh
+dir=$(mktemp -d)
+git bundle create "$dir/repo.bundle" HEAD
+cat > "$dir/Dockerfile" <<'EOF'
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y build-essential git curl ca-certificates jq lsof procps python3 sudo unzip xz-utils libarchive-tools
+RUN useradd -m -u 1001 -s /bin/bash runner && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
+RUN v=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[].version | select(startswith("v24."))][0]') && a=$(dpkg --print-architecture | sed s/amd64/x64/) && curl -fsSL https://nodejs.org/dist/$v/node-$v-linux-$a.tar.xz | tar -xJ -C /usr/local --strip-components=1
+USER runner
+ENV CI=true DO_NOT_TRACK=1 AO_LOAD_LIMIT_MS=500 LANG=C.UTF-8 PATH=/home/runner/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+COPY --chown=runner repo.bundle /home/runner/repo.bundle
+RUN git clone -q /home/runner/repo.bundle /home/runner/repo
+WORKDIR /home/runner/repo
+RUN sudo npm install -g "$(jq -r .packageManager web/package.json)"
+EOF
+docker build -t ao-pr-check "$dir"
+docker run -d --init --cpus 4 --name ao-pr-check ao-pr-check sleep infinity
+docker exec ao-pr-check sh -c 'pnpm --dir web install --frozen-lockfile && pnpm --dir web build'
+
+# Groups 1 and 2
+docker exec ao-pr-check cargo clippy --all-targets --locked -- -D warnings
+docker exec ao-pr-check cargo test --locked
+
+# Always, at the end. Never stop Docker itself.
+docker rm -f ao-pr-check && docker rmi ao-pr-check
+```
+
+A single test takes its name at the end, such as `cargo test --locked -p agent-office --lib unconnected_peer_is_refused`. From group 4 on, run every `run:` line of `pr.yml` in the container in order.
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
-| Plan | Pending: a fresh reviewer, started by the session that owns this change | | |
+| Plan 1 (12/30/2026, `b0558bb8`) | Fresh reviewer, who also tried early hang-ups on a real service and weakened copies of `pr.yml` | 4. Q2 said option B would lose requests that are handled today; they aren't handled today either (0 of 80). The guard passed when the check never starts, or hides a failure. A stray `test.only` turns the browser suite green. The caches would almost never be used. 6 minor: Linux names a made-up user for an unconnected socket; a test that passes for the wrong reason on GitHub; nothing runs the Mac-only tests before a prerelease; the count of failed runs; Q1 contradicted itself and left out up-to-date branches; no commands for running on Linux | All applied. Q2 rewritten, and the task built on the wrong claim removed; D4 allows only known settings, with a failing case for each; `forbidOnly`, and Vitest found safe; D10 drops the caches; the rest in 1.1, 1.2, 6.1, the proposal, Q1 and the recipe |
+| Plan 2 | Pending: a confirmation pass | | |

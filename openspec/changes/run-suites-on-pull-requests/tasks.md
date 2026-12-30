@@ -6,13 +6,12 @@ Groups run in order. Nothing starts before the owner has answered Q1 to Q4 in `d
 
 Review tier: T3 (who may use the socket).
 
-- [ ] 1.1 `crates/agent-office/src/service/auth.rs`: tests first, on the Mac against today's code. `unreadable_peer_is_refused`: `peer_uid` of a file that isn't a socket is `None`, and `Auth::allows` refuses that peer with the right token. `peer_uid_reads_the_connected_user`: `peer_uid` of one end of a socket pair is `own_uid()`. `needs_same_user_and_token`, which refuses another user's id, still passes. Show that `unreadable_peer_is_refused` fails when `peer_uid` returns `own_uid()` after a failed read
-- [ ] 1.2 (Q2) `crates/agent-office/src/service/auth.rs`: `peer_uid` as it is, under `#[cfg(target_os = "macos")]`, and a twin for other systems that reads `SO_PEERCRED`. Tests: the three in 1.1, on both systems; `git diff origin/main` shows no changed line inside the Mac's function
-- [ ] 1.3 `crates/agent-office/src/service/auth.rs`: `departed_peer_is_still_read`, for macOS and Linux: a client that connects, writes and closes before the accept is still read as `own_uid()`. It keeps a later switch to the library's call from dropping such a request unnoticed
+- [ ] 1.1 `crates/agent-office/src/service/auth.rs`: tests first, on the Mac against today's code, with an `Auth` whose user is `own_uid()`, not the helper's fixed 501, which no GitHub runner has. `peer_uid_reads_the_connected_user`: `peer_uid` of one end of a socket pair is `own_uid()`, and `Auth::allows` lets that peer in with the right token. `unreadable_peer_is_refused`: `peer_uid` of a file that isn't a socket is `None`, and the same `Auth` refuses it with the right token. `unconnected_peer_is_refused`: the same for a Unix socket that was never connected. `needs_same_user_and_token`, which refuses another user's id, still passes. Show that the two refusal tests fail when `peer_uid` returns `own_uid()` after a failed read
+- [ ] 1.2 (Q2) `crates/agent-office/src/service/auth.rs`: `peer_uid` as it is, under `#[cfg(target_os = "macos")]`, and a twin for other systems that reads `SO_PEERCRED`. The twin gives `None` when the call fails, when the length it returns isn't that of `ucred`, and when the user is 4294967295, which is what Linux reports, as a success, for a socket that isn't connected. Tests: the four in 1.1, on both systems; show that `unconnected_peer_is_refused` fails on Linux without the last check; `git diff origin/main` shows no changed line inside the Mac's function
 
 ## 2. Rust Suite on Linux
 
-Review tier: T3 (installer and updater files, though the Mac's side doesn't change).
+Review tier: T3 (installer and updater files, though the Mac's side doesn't change). "On Linux" here and in group 1 means the container under How to Run It on Linux in `design.md`.
 
 - [ ] 2.1 `crates/agent-office/src/launchd.rs`: `quarantined` for macOS only, with a twin that says no. Test: `cargo clippy --all-targets --locked -- -D warnings` compiles on Linux; `install_warns_on_quarantined_app` passes on the Mac
 - [ ] 2.2 `crates/agent-office/src/service/lock.rs`: a Linux twin of `is_held` that tries a shared lock, with a comment on D6. Tests on Linux: `status_with_lock_and_ping_ok_is_running`, `status_with_lock_and_slow_ping_is_running_slow` and `status_with_lock_but_no_socket_is_never_not_running` in `tests/launchd.rs`
@@ -31,9 +30,10 @@ Review tier: T1 (one test).
 
 Review tier: T3 (a workflow definition).
 
-- [ ] 4.1 `scripts/release/test.sh`: one helper that reads the suites from the Tests table, used by `workflow_tests_run_every_suite` and by the new `workflow_pr_runs_every_linux_suite`; and `workflow_pr_holds_no_secret`. Both new tests fail while there is no `pr.yml`
-- [ ] 4.2 (Q4) New `.github/workflows/pr.yml`: `pull_request` and `workflow_dispatch`; one job, `Linux suites`, on `ubuntu-24.04` with a limit of 60 minutes; a newer push cancels the older run; the steps of `test.yml` without the Swift tests, plus `libarchive-tools`, Playwright's `--with-deps` and the Roboto default (D8). Tests: the two in 4.1; show that `workflow_pr_runs_every_linux_suite` fails with the browser step's command changed, and with `continue-on-error` added
-- [ ] 4.3 `web/e2e/comments.spec.ts`: `resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight` is skipped off the Mac, with its reason. Test: `pnpm --dir web e2e` passes on Linux with 1 skipped, and on the Mac with none
+- [ ] 4.1 `scripts/release/test.sh`: one helper that reads the suites from the Tests table, used by `workflow_tests_run_every_suite` and by the new `workflow_pr_runs_every_linux_suite`; `workflow_pr_holds_no_secret`; and a check of the workflow's shape that takes the file's path and refuses anything outside D4's list. Test: `workflow_pr_guard_refuses_a_weaker_check` runs that check on a copy of `pr.yml` for each of these and expects it to fail: `paths-ignore`, `branches` and `types` under `pull_request:`; `pull_request_target`; the job renamed; a second job; `ubuntu-latest`; an empty matrix; `defaults` with a shell that hides failures; `shell` on a step; an `if` on the job; another `if` on a step; `continue-on-error` on the job and on a step; `CI` set in `env`; `|| true` after a suite. It first checks that each copy differs from `pr.yml`, and that the untouched file passes. All the new tests fail while there is no `pr.yml`
+- [ ] 4.2 (Q4) New `.github/workflows/pr.yml`: `pull_request` and `workflow_dispatch`; one job, `Linux suites`, on `ubuntu-24.04` with a limit of 60 minutes; a newer push cancels the older run; the steps of `test.yml` without the Swift tests, `rust-cache` and pnpm's cache (D10), plus `libarchive-tools`, Playwright's `--with-deps` and the Roboto default (D8). Tests: the three in 4.1; show that `workflow_pr_runs_every_linux_suite` fails with the browser step's command changed
+- [ ] 4.3 `web/playwright.config.ts`: `forbidOnly: !!process.env.CI`. Show that `CI=true pnpm --dir web e2e` fails at once with a `test.only` added to `web/e2e/theme.spec.ts`, then take that out. Nothing to add for the UI unit tests, which already refuse `only` under `CI`
+- [ ] 4.4 `web/e2e/comments.spec.ts`: `resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight` is skipped off the Mac, with its reason. Test: `pnpm --dir web e2e` passes on Linux with 1 skipped, and on the Mac with none
 
 ## 5. Sensitive Paths
 
@@ -45,10 +45,10 @@ Review tier: T3 (the list itself).
 
 Review tier: T0 (docs only).
 
-- [ ] 6.1 `docs/development.md`: Repo Layout (`pr.yml`), Prerequisites (what the tests need on Linux; the product stays macOS only), and Tests (what Linux leaves out, the font, `AO_LOAD_LIMIT_MS` in `pr.yml` too, and that a new command goes in the table and both workflows). Test: `sh scripts/release/test.sh`
-- [ ] 6.2 `docs/architecture/README.md`: Release tooling names `pr.yml`; the Known Gap on untested prereleases says what is checked before a merge, and that it isn't required yet (Q1). `docs/architecture/flows.md`, Release Pipeline: the same. Test: `sh scripts/docs/check-links.sh`
+- [ ] 6.1 `docs/development.md`: Repo Layout (`pr.yml`), Prerequisites (what the tests need on Linux; the product stays macOS only), and Tests (what Linux leaves out, the font, `AO_LOAD_LIMIT_MS` in `pr.yml` too, and that a new command goes in the table and both workflows). "Run the tests before you merge" becomes: `Linux suites` runs them on the pull request, but a change to Mac code (`macos/`, or `launchd.rs`, `update/`, `paths.rs`, `auth.rs`, `lock.rs` or `launcher.rs` in the Rust service) still needs the Mac suite before it merges, on your Mac or with `gh workflow run test.yml --ref <branch>`, since nothing else runs the Swift tests and the ten Mac-only Rust tests before its prerelease. Test: `sh scripts/release/test.sh`
+- [ ] 6.2 `docs/architecture/README.md`: Release tooling names `pr.yml`; the Known Gap on untested prereleases says what is checked before a merge, that it isn't required yet (Q1), and that the Mac-only tests run only by hand or for a stable release. `docs/architecture/flows.md`, Release Pipeline: the same. Test: `sh scripts/docs/check-links.sh`
 - [ ] 6.3 `docs/architecture/bindings/platform/macos.md`: Agent Channel, Single-Instance Lock, Release Packaging and Release Signature Check, and the notes on `is_held`, the peer check and "the one platform `cfg`", which is no longer the only one. Test: `sh scripts/docs/check-links.sh`
-- [ ] 6.4 `docs/roadmap.md`: a row for making the check required after ten clean pull requests (Q1); at archive, this change moves to Done. `docs/decisions/README.md`: its numbered decisions. Test: `sh scripts/docs/check-links.sh`
+- [ ] 6.4 `docs/roadmap.md`: a row for making the check required after ten runs in a row with no false failure (Q1); at archive, this change moves to Done. `docs/decisions/README.md`: its numbered decisions. Test: `sh scripts/docs/check-links.sh`
 
 ## 7. Acceptance
 

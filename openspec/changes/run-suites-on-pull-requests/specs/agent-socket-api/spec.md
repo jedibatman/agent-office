@@ -7,6 +7,6 @@ Every socket request SHALL come from a peer with the same user id as the service
 - **WHEN** a process running as another user connects to the socket
 - **THEN** the request gets 401
 
-#### Scenario: Unreadable user (`unreadable_peer_is_refused`)
+#### Scenario: Unreadable user (`unreadable_peer_is_refused`, `unconnected_peer_is_refused`)
 - **WHEN** the system can't say which user is on the other end of a connection, and the request carries the current token
 - **THEN** the request is refused
