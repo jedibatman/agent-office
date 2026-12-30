@@ -534,7 +534,13 @@ pub fn http_raw<S: Read + Write>(
         return Err(e);
     }
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw)?;
+    // Linux resets a connection closed with some of the request unread, but
+    // only once the reply has been read.
+    if let Err(e) = stream.read_to_end(&mut raw)
+        && (e.kind() != std::io::ErrorKind::ConnectionReset || raw.is_empty())
+    {
+        return Err(e);
+    }
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
