@@ -228,9 +228,16 @@ docker rm -f ao-pr-check && docker rmi ao-pr-check
 
 A single test takes its name at the end, such as `cargo test --locked -p agent-office --lib unconnected_peer_is_refused`. From group 4 on, run every `run:` line of `pr.yml` in the container in order.
 
+## Validation
+
+| Task | Result |
+|---|---|
+| 1.2 | On Linux (arm64 container, 12/30/2026), the twin names the peer and not the service's own user: with the service side running as 1001, connections from 1001, root and `nobody` gave 1001, 0 and 65534. Checked by hand, because a test would need a second user |
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
 | Plan 1 (12/30/2026, `b0558bb8`) | Fresh reviewer, who also tried early hang-ups on a real service and weakened copies of `pr.yml` | 4. Q2 said option B would lose requests that are handled today; they aren't handled today either (0 of 80). The guard passed when the check never starts, or hides a failure. A stray `test.only` turns the browser suite green. The caches would almost never be used. 6 minor: Linux names a made-up user for an unconnected socket; a test that passes for the wrong reason on GitHub; nothing runs the Mac-only tests before a prerelease; the count of failed runs; Q1 contradicted itself and left out up-to-date branches; no commands for running on Linux | All applied. Q2 rewritten, and the task built on the wrong claim removed; D4 allows only known settings, with a failing case for each; `forbidOnly`, and Vitest found safe; D10 drops the caches; the rest in 1.1, 1.2, 6.1, the proposal, Q1 and the recipe |
 | Plan 2 (12/30/2026, `6baa6369`) | The same reviewer, over the changes | None. 2 minor: no case removes a required setting; the proposal said no test read a real socket | Both applied: D4, 4.1 and the proposal |
+| Group 1 (12/30/2026, `5f53aa37`) | Fresh reviewer | None. 2 minor: no test tells the peer's user from the service's own; no test covers the `rc == 0` check on Linux | The first is recorded under Validation. The second stays: both checks refuse, and starting from a real user's id to test one would be less safe |
