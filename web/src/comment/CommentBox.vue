@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { messageKey } from '../answer/messageKeys'
+import { MARGIN, carriedTo } from './layer'
 
 // The compose box (add-comment-popover D3, D4, D19): written in place, under
 // the selection's end, in the top layer (`popover="manual"`) and placed in
@@ -10,8 +11,9 @@ import { messageKey } from '../answer/messageKeys'
 // counter, Cancel and Send, and the hint, which describes the text box. Keys
 // follow the message box (`messageKey`): Enter sends, Enter with a modifier
 // is a new line, an input method's Enter is left to it; Escape cancels. It
-// is placed when it opens and when the window is resized, never because of
-// anything the agent does, so a new version leaves it and its text alone.
+// is placed when it opens and when the window is resized, and moves with what
+// it is on when the page changes under it (`carried`,
+// keep-threads-beside-their-words D1), its text left alone.
 // The card's reply box reuses it (`label: 'Reply'`). Inside the bottom sheet
 // (D15) or a thread card it is drawn in the flow instead (`sheet`). Its text
 // is a model (`v-model`), so the view keeps it when a new window width moves
@@ -35,9 +37,8 @@ const emit = defineEmits<{ send: [text: string]; cancel: [] }>()
 
 /** M1's limit on comment text, counted as the service counts it: Unicode scalar values. */
 const LIMIT = 4_000
-/** Space between the selection's line and the box, and between the box and the window's edge. */
+/** Space between the selection's line and the box. */
 const GAP = 4
-const MARGIN = 8
 
 const quoteId = useId()
 const hintId = useId()
@@ -112,12 +113,23 @@ onMounted(() => {
 watch(() => props.at, position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
 
+/**
+ * How far down the page the box hangs from now, when what it is on moved `by` since it hung from `y`
+ * with the page scrolled to `scroll`: it stays in the window if it was in it.
+ */
+function carried(y: number, by: number, scroll: number): number {
+  const height = el.value?.offsetHeight ?? 0
+  const to = carriedTo({ top: y + GAP, height, scroll }, by, { scroll: window.scrollY, window: window.innerHeight })
+  if (!to.edge) return y + by
+  return window.scrollY + MARGIN - GAP + (to.edge === 'head' ? 0 : Math.max(0, window.innerHeight - 2 * MARGIN - height))
+}
+
 /** The text box, for the view to give focus back to after a new window width moved the box. */
 function textarea(): HTMLTextAreaElement | undefined {
   return box.value
 }
 
-defineExpose({ textarea })
+defineExpose({ textarea, carried })
 </script>
 
 <template>

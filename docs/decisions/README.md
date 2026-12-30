@@ -748,3 +748,15 @@ How an agent is made to say why it recommends an option.
 | D6 | No Check of Length or Wording |
 | D7 | A Proposed Change's `reason` Stays Optional |
 | D8 | The Reason Sits Under the Summary, Above Pros and Cons |
+
+### [`keep-threads-beside-their-words`](../../openspec/changes/archive/2026-12-30-keep-threads-beside-their-words/design.md)
+
+How an open thread or compose box follows the page when it changes.
+
+| Number | Decision |
+|---|---|
+| D1 | It Moves as Far as What It Is On Moves |
+| D2 | What You Could See Stays in the Window |
+| D3 | The Scroll Before the Change Is Remembered; the Browser's Own Scrolling Isn't Taken for Yours |
+| D4 | The Same for the Compose Box, the Hover Card and the Comment Control |
+| D5 | Any Change in the Article's Size Counts |

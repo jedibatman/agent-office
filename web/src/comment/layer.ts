@@ -51,6 +51,36 @@ export interface Placement {
   scroll: number
 }
 
+/** The least space between a card or the compose box and the window's edge. */
+export const MARGIN = 8
+
+/** Where an open card or compose box stood when the page changed under it: its top on the page, its height, and the scroll then. */
+export interface Stood {
+  top: number
+  height: number
+  scroll: number
+}
+
+/** Where one goes: its top on the page, or against the window's edge it would have gone past. */
+export type Carried = { top: number; edge?: undefined } | { edge: 'head' | 'foot' }
+
+/**
+ * Where a card or the compose box goes when what it is on has moved `by` on
+ * the page (keep-threads-beside-their-words D1, D2): as far as that. One that
+ * was in the window and is somewhere else in it now stays whole inside it, so
+ * it stops at the edge; one scrolled away, or as much in sight as before, is
+ * left where that takes it.
+ */
+export function carriedTo(was: Stood, by: number, now: { scroll: number; window: number }): Carried {
+  const top = was.top + by
+  const away = was.top + was.height <= was.scroll || was.top >= was.scroll + now.window
+  const still = Math.abs(top - now.scroll - (was.top - was.scroll)) < 1
+  if (away || still) return { top }
+  if (top < now.scroll + MARGIN) return { edge: 'head' }
+  if (top + was.height > now.scroll + now.window - MARGIN) return { edge: 'foot' }
+  return { top }
+}
+
 export interface Lines {
   boxes: Box[]
   /** The last box's end; undefined when it is clipped away or there are no boxes. */
