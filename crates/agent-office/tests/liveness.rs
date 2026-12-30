@@ -46,8 +46,21 @@ fn own_start_time() -> String {
 /// same format.
 fn shifted(time: &str, shift: &str) -> String {
     const FORMAT: &str = "%a %b %e %H:%M:%S %Y";
-    let out = Command::new("date")
-        .args(["-j", &format!("-v{shift}"), "-f", FORMAT, time])
+    let mut date = Command::new("date");
+    if cfg!(target_os = "macos") {
+        date.args(["-j", &format!("-v{shift}"), "-f", FORMAT, time]);
+    } else {
+        // GNU `date` has no `-v`, and takes the unit as a word.
+        let (amount, unit) = shift.split_at(shift.len() - 1);
+        let unit = match unit {
+            "S" => "seconds",
+            "H" => "hours",
+            "d" => "days",
+            _ => panic!("no word for {shift}"),
+        };
+        date.args(["-d", &format!("{time} UTC {amount} {unit}")]);
+    }
+    let out = date
         .arg(format!("+{FORMAT}"))
         .env("LC_ALL", "C")
         .env("TZ", "UTC")

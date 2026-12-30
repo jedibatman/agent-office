@@ -1383,8 +1383,17 @@ fn quiet_sessions_prints_one_line_each() {
     quiet_session(&svc, SESSION, Some("local_a-1"));
     let output = quiet_cli(&svc).assert().code(0).get_output().clone();
     assert!(output.stderr.is_empty(), "{output:?}");
+    let mut line = one_line(&output.stdout);
+    let message = line.as_object_mut().unwrap().remove("message").unwrap();
+    assert!(
+        message
+            .as_str()
+            .unwrap()
+            .starts_with("agent-office reconnect for session session-b."),
+        "{message}"
+    );
     assert_eq!(
-        one_line(&output.stdout),
+        line,
         json!({
             "id": "session-b",
             "label": "project",
@@ -1393,7 +1402,6 @@ fn quiet_sessions_prints_one_line_each() {
             "held": 1,
             "pages": [{"id": "page-of-session-b", "title": "A Page"}],
             "send_to": "local_b-1",
-            "message": agent_office::host::reconnect_message("session-b"),
             "reason": null,
         })
     );

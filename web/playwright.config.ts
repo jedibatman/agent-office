@@ -6,7 +6,9 @@ export default defineConfig({
   testDir: 'e2e',
   workers: 1,
   fullyParallel: false,
-  // GitHub's Macs are shared and slow enough to upset a test's timing now and then. A test that
+  // A `test.only` left behind would run alone and pass; GitHub sets CI.
+  forbidOnly: !!process.env.CI,
+  // GitHub's machines are shared and slow enough to upset a test's timing now and then. A test that
   // passes when tried again is reported as flaky, and is worth fixing: a fault that happens only now
   // and then could pass this way.
   retries: process.env.CI ? 2 : 0,

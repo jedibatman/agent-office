@@ -1222,6 +1222,7 @@ fn temp_owner_alive(temp: &Path) -> bool {
 }
 
 /// Whether `path` itself carries the quarantine attribute.
+#[cfg(target_os = "macos")]
 fn quarantined(path: &Path) -> bool {
     let (Ok(path), Ok(name)) = (
         std::ffi::CString::new(path.as_os_str().as_encoded_bytes()),
@@ -1242,6 +1243,12 @@ fn quarantined(path: &Path) -> bool {
         )
     };
     size >= 0
+}
+
+/// Never on Linux, which has no quarantine. Only the tests run there.
+#[cfg(not(target_os = "macos"))]
+fn quarantined(_path: &Path) -> bool {
+    false
 }
 
 /// Uninstalls Agent Office: boots the menu's job out and removes its plist,

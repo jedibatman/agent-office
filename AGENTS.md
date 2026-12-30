@@ -13,6 +13,21 @@
 - No absolute local paths (`/Users/...`) in commits, docs, or code comments.
 - Do not sign commits or tags.
 
+## Sensitive Paths
+A change to any of these gets a T3 review, because a small mistake in one can let agent-written HTML run as script, let another user in, or break the installed app or a published release.
+
+- `web/src/report/sanitize.ts`
+- `crates/agent-office/src/service/shell.rs`
+- `crates/agent-office/src/service/auth.rs`
+- `crates/agent-office/src/service/browser_auth.rs`
+- `crates/agent-office/src/update/`
+- `crates/agent-office/src/launchd.rs`
+- `crates/agent-office/src/signing.rs`
+- `scripts/release/feed.sh`
+- `scripts/release/guard.sh`
+- `scripts/release/prune.sh`
+- `scripts/release/publish.sh`
+
 ## Keeping Docs Current
 - A change that alters what a doc describes (behaviour, a command, a file location, a flow, a decision) updates that doc in the same PR.
 - Architecture docs are concepts first, bindings second:

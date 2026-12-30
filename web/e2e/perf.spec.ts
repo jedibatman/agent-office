@@ -3,8 +3,8 @@ import { type Fixture, type Service, fixture, pair, publishFixture, startService
 
 // The roadmap's load target: under 200 ms at the 95th percentile over 20
 // loads, on an idle Mac. Measure it against the release binary
-// (AO_BIN=target/release/agent-office). GitHub's shared Macs are slower, so
-// test.yml sets a looser limit in AO_LOAD_LIMIT_MS.
+// (AO_BIN=target/release/agent-office). GitHub's shared machines are slower,
+// so test.yml and pr.yml set a looser limit in AO_LOAD_LIMIT_MS.
 
 let svc: Service
 

@@ -354,7 +354,7 @@ flowchart TD
 8. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release. A stable one takes its notes from `docs/releases/<version>.md`; a prerelease, or a stable one with no such file, takes GitHub's generated list. [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases, never touches stable ones, and looks only at tags of the form `v<version>`, so it never deletes `update-feed`. The temporary keychain is always removed.
 9. The guard's `released` output is true when the release is out from this commit, published now or by an earlier run. Then a separate `feed` job runs, on a fresh runner with no build, one at a time across the repo.
 
-No test suite runs before a prerelease (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
+No test suite runs here before a prerelease. The suites that work on Linux run earlier, on the pull request ([pr.yml](../../.github/workflows/pr.yml)), but that check isn't required yet, and the Mac-only tests run only by hand or for a stable release (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
 
 ### The Update Feed
 

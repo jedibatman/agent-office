@@ -77,6 +77,7 @@ fn installed_binary_is_inside_the_app() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's plutil")]
 fn plist_has_label_runatload_keepalive_throttle_and_logs() {
     let user = Path::new("/home/a & b");
     let t = Targets {
@@ -141,6 +142,7 @@ fn plist_env(file: &Path) -> Value {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's plutil")]
 fn plist_carries_install_path() {
     let s = Setup::new();
     let t = &s.targets;
@@ -701,6 +703,7 @@ fn install_from_bare_binary_exits_1() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's xattr")]
 fn install_warns_on_quarantined_app() {
     let s = Setup::new();
     let t = &s.targets;
@@ -999,6 +1002,7 @@ fn install_moves_legacy_layout() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's chflags")]
 fn install_removes_its_copy_when_the_app_cannot_be_swapped() {
     let s = Setup::new();
     let t = &s.targets;
@@ -1604,6 +1608,7 @@ fn release_install_keeps_previous_for_its_own_update() {
 // The menu's LaunchAgent, and starting and stopping
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's plutil")]
 fn menu_plist_has_label_runatload_keepalive_on_failure_and_aqua() {
     let user = Path::new("/home/a & b");
     let t = Targets {

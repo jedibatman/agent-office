@@ -534,7 +534,14 @@ pub fn http_raw<S: Read + Write>(
         return Err(e);
     }
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw)?;
+    // A connection closed with some of the request unread is reset; what
+    // arrived of the reply is read first, so accept the reset only if the
+    // reply is whole.
+    let reset = match stream.read_to_end(&mut raw) {
+        Ok(_) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset && !raw.is_empty() => Some(e),
+        Err(e) => return Err(e),
+    };
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -559,6 +566,15 @@ pub fn http_raw<S: Read + Write>(
         }
         out
     } else {
+        let length = headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+            .map_or(0, |(_, v)| v.parse().unwrap());
+        if let Some(e) = reset
+            && rest.len() != length
+        {
+            return Err(e);
+        }
         rest.to_vec()
     };
     Ok(Raw {
@@ -1034,7 +1050,8 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
              \"service install\")\n\
                printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"\n\
                if [ -n \"${{AO_FAKE_LAUNCHCTL_LOG:-}}\" ]; then echo 'release service install' >> \"$AO_FAKE_LAUNCHCTL_LOG\"; fi\n\
-               /usr/bin/lockf -k -s -t 0 \"${{AGENT_OFFICE_HOME:-}}/service.lock\" true; echo $? >> \"$(dirname \"$0\")/lock.log\"\n\
+               lock=\"${{AGENT_OFFICE_HOME:-}}/service.lock\"\n\
+               if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -k -s -t 0 \"$lock\" true; else flock -n \"$lock\" true; fi; echo $? >> \"$(dirname \"$0\")/lock.log\"\n\
                if [ -n \"${{AO_FAKE_INSTALL_PLACES:-}}\" ]; then\n\
                  app=$(cd \"$(dirname \"$0\")/../..\" && pwd)\n\
                  mkdir -p \"$HOME/Applications\" && cp -R \"$app\" \"$HOME/Applications/Agent Office.app\"\n\
@@ -1060,7 +1077,7 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
     let release_dir = feed.join(&tag);
     fs::create_dir_all(&release_dir).unwrap();
     let archive = release_dir.join(&asset);
-    let status = Command::new("/usr/bin/tar")
+    let status = Command::new(agent_office::update::install::TAR)
         .env("COPYFILE_DISABLE", "1")
         .args(["--uid", "0", "--gid", "0", "--numeric-owner", "-czf"])
         .arg(&archive)

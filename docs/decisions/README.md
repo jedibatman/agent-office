@@ -760,3 +760,20 @@ How an open thread or compose box follows the page when it changes.
 | D3 | The Scroll Before the Change Is Remembered; the Browser's Own Scrolling Isn't Taken for Yours |
 | D4 | The Same for the Compose Box, the Hover Card and the Comment Control |
 | D5 | Any Change in the Article's Size Counts |
+
+### [`run-suites-on-pull-requests`](../../openspec/changes/archive/2026-12-30-run-suites-on-pull-requests/design.md)
+
+How the test suites run on Linux for every pull request, and which files always get the full review. The owner's four answers of 12/30/2026 (advisory first, the Mac's own same-user check, the short list of sensitive paths, docs included) are under Owner's Decisions there.
+
+| Number | Decision |
+|---|---|
+| D1 | A Workflow of Its Own |
+| D2 | One Job, and Every Step Runs |
+| D3 | No Path Filter on the Trigger |
+| D4 | A Guard That Allows Only What It Knows |
+| D5 | Linux Code Is for Tests, and Small |
+| D6 | The Linux `is_held` Tries a Shared Lock for an Instant |
+| D7 | Ignore Ten Tests on Linux, Don't Rewrite Them |
+| D8 | Roboto as the Runner's Default Font |
+| D9 | The Reconnect Test Checks the Words |
+| D10 | No Caches |
