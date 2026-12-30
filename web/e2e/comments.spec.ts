@@ -3543,6 +3543,7 @@ test('resize_leaves_a_sent_thread_scrolled_away', async ({ page }) => {
 })
 
 test('resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight', async ({ page }) => {
+  test.skip(process.platform !== 'darwin', "needs text that rewraps at an exact width, as it does in the Mac's font")
   // Text that takes fewer lines in a wider window: the browser moves the scroll to keep the page still.
   const long = Array.from({ length: 30 }, (_, i) => `Part ${i + 1}. ${WORDS.slice(0, 400)}`).join('\n\n')
   await page.setViewportSize({ width: 910, height: 720 })
