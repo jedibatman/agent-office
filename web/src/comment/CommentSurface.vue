@@ -988,6 +988,7 @@ function drawn(how: Drawn): void {
     if (how === 'filled') filled()
     else if (how === 'recoloured') recoloured()
     else layer.value?.place()
+    onPageMoved()
   })
 }
 
@@ -1112,10 +1113,7 @@ function onFinish(): void {
 
 /** The window changed size and the text may have wrapped anew: the control and the compose box move with it. */
 function onResize(): void {
-  const c = control.value
-  const now = c && (stillOffered() ? find(c.anchor) : readSelection())
-  const at = now && (!('anchor' in now) || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
-  if (c && at) control.value = { ...c, at }
+  remeasureControl()
   const d = draft.value
   if (d) {
     const words = !d.opener && d.version === props.page.version ? find(d.anchor) : undefined
@@ -1124,9 +1122,7 @@ function onResize(): void {
     if (now) draft.value = { ...d, at: now }
   }
   // The cards follow their text, measured again; one whose text isn't shown keeps its place.
-  const p = preview.value
-  const previewAt = p && placeOf(previewIds.value)
-  if (p && previewAt && previewAt.boxes.length > 0) preview.value = { ...p, place: previewAt }
+  remeasurePreview()
   const t = pinnedThread.value
   const was = pinnedPlace.value
   const pinnedAt = t && was && placeOf([t.id])
@@ -1136,7 +1132,139 @@ function onResize(): void {
     const moved = pinnedAt.boxes.length > 0 || (pinnedAt.dockTo && !sent)
     pinnedPlace.value = { ...(moved ? pinnedAt : { ...was, column: pinnedAt.column }), sent, icon: iconBox(sent), placed: undefined }
   }
+  ride()
 }
+
+/** Moves the Comment control to its selection's end, where that is now; with `moved`, only if it has moved. */
+function remeasureControl(moved = false): void {
+  const c = control.value
+  const now = c && (stillOffered() ? find(c.anchor) : readSelection())
+  const at = now && (!('anchor' in now) || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
+  if (!c || !at || (moved && Math.hypot(at.x - c.at.x, at.y - c.at.y) < 1)) return
+  control.value = { ...c, at }
+}
+
+/** Moves the hover card to its highlights, where they are now; with `moved`, only if they have moved. */
+function remeasurePreview(moved = false): void {
+  const p = preview.value
+  const place = p && placeOf(previewIds.value)
+  const [was, now] = [p?.place.boxes[0]?.top, place?.boxes[0]?.top]
+  if (!p || !place || now === undefined || (moved && was !== undefined && Math.abs(now - was) < 1)) return
+  preview.value = { ...p, place }
+}
+
+/**
+ * Where on the page the things a card or the compose box is on start, the
+ * closest first: its words, its item, the index row its card is docked to,
+ * and the article or the report; undefined for one that isn't drawn.
+ */
+type Tops = readonly (number | undefined)[]
+
+function topsOf(anchor: Anchor, words: Range | undefined, row?: Element | null): Tops {
+  const item = anchor.item && articleRoot.value?.node.querySelector(`[data-ao-item="${CSS.escape(itemKey(anchor.item))}"]`)
+  const root = (anchor.item ? undefined : reportRoot.value) ?? articleRoot.value
+  return [words, item, row, root?.host].map((at) => {
+    const box = at?.getBoundingClientRect()
+    return box && box.height > 0 ? box.top + window.scrollY : undefined
+  })
+}
+
+/** How far down the page things have moved, by the closest of them that is drawn both times. */
+function movedBy(was: Tops, now: Tops): number {
+  const i = was.findIndex((top, i) => top !== undefined && now[i] !== undefined)
+  return (now[i] ?? 0) - (was[i] ?? 0)
+}
+
+/** What the open card, and the open compose box, were on when last placed or carried (keep-threads-beside-their-words D1). */
+let cardOn: { client: string; tops: Tops } | undefined
+let boxOn: { key: number; tops: Tops } | undefined
+/** How far the page was scrolled before anything in it changed. */
+let scrolled = 0
+/** The page is changing: where the card and the box stood before, and how far what they are on has moved since. */
+let change: { scroll: number; card?: { from: Placement; by: number }; box?: { y: number; by: number } } | undefined
+let settling = 0
+
+const cardTops = (t: CommentThread) =>
+  topsOf(
+    t.anchor,
+    painted.value.find((p) => p.thread.id === t.id)?.range,
+    pinnedPlace.value?.dockTo ? document.getElementById(threadDomId(t.id)) : undefined,
+  )
+const boxTops = (d: Draft) => topsOf(d.anchor, find(d.anchor)?.range)
+
+/** Notes what the open card and box are on, once they are placed. */
+function ride(): void {
+  const t = pinnedThread.value
+  const d = draft.value
+  cardOn = t && !medium.value ? { client: t.clientId, tops: cardTops(t) } : undefined
+  boxOn = d && !narrow.value ? { key: d.key, tops: boxTops(d) } : undefined
+  change = undefined
+  scrolled = window.scrollY
+}
+
+/** Moves the open card and box as far as what they are on has moved, keeping what was in the window in it (D1, D2). */
+function carry(): void {
+  const t = pinnedThread.value
+  const card = pinnedCard.value
+  const from = change?.card?.from ?? card?.placement()
+  if (change && t && card && from && cardOn?.client === t.clientId) {
+    const tops = cardTops(t)
+    const by = (change.card?.by ?? 0) + movedBy(cardOn.tops, tops)
+    change.card = { from, by }
+    cardOn = { client: t.clientId, tops }
+    card.carry(from, by, change.scroll, placeOf([t.id])?.boxes ?? [], iconBox(pinnedPlace.value?.sent))
+  }
+  const d = draft.value
+  if (change && d && boxOn?.key === d.key) {
+    const tops = boxTops(d)
+    const { y } = change.box ?? d.at
+    const by = (change.box?.by ?? 0) + movedBy(boxOn.tops, tops)
+    change.box = { y, by }
+    boxOn = { key: d.key, tops }
+    const to = composeView.value?.carried(y, by, change.scroll)
+    if (to !== undefined && Math.abs(to - d.at.y) >= 0.5) draft.value = { ...d, at: { x: d.at.x, y: to } }
+  }
+}
+
+/** The page got too short for how far it was scrolled, and the browser scrolled it back to its end. */
+const cutShort = (was: number) =>
+  window.scrollY < was - 1 && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1
+
+/**
+ * The page changed. Where that moved nothing the card and the box are on, and
+ * didn't cut the page short, there is nothing to do: any other scroll is
+ * yours. Otherwise the browser may yet move the scroll for it, in the next
+ * frame, so they are carried again until it has.
+ */
+function onPageMoved(): void {
+  if (!cardOn && !boxOn && !preview.value && !control.value) return
+  // Measured first, which lays the page out as it is now: only then has a page cut short scrolled.
+  const t = pinnedThread.value
+  const d = draft.value
+  const moved = (cardOn && t ? movedBy(cardOn.tops, cardTops(t)) : 0) || (boxOn && d ? movedBy(boxOn.tops, boxTops(d)) : 0)
+  remeasurePreview(true)
+  remeasureControl(true)
+  if (!change && !moved && !cutShort(scrolled)) return
+  change ??= { scroll: scrolled }
+  carry()
+  cancelAnimationFrame(settling)
+  settling = requestAnimationFrame(() => {
+    carry()
+    settling = requestAnimationFrame(() => {
+      carry()
+      change = undefined
+      scrolled = window.scrollY
+    })
+  })
+}
+
+/** Notes how far you have scrolled, but not how far the browser does as the page changes. */
+function onScrolled(): void {
+  if (!change) scrolled = window.scrollY
+}
+
+/** The article changed size: a picture came, a fold opened, a font loaded. */
+let sizes: ResizeObserver | undefined
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
 function closeControl(): void {
@@ -1572,6 +1700,10 @@ onMounted(() => {
   narrowQuery?.addEventListener('change', onWidth)
   mediumQuery?.addEventListener('change', onWidth)
   window.addEventListener('resize', onResize)
+  window.addEventListener('scroll', onScrolled, { passive: true })
+  scrolled = window.scrollY
+  sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onPageMoved)
+  if (sizes && articleRoot.value) sizes.observe(articleRoot.value.host)
 })
 
 onBeforeUnmount(() => {
@@ -1588,6 +1720,9 @@ onBeforeUnmount(() => {
   narrowQuery?.removeEventListener('change', onWidth)
   mediumQuery?.removeEventListener('change', onWidth)
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('scroll', onScrolled)
+  sizes?.disconnect()
+  cancelAnimationFrame(settling)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()
   clearGrace()
@@ -1608,6 +1743,16 @@ watch(
   { flush: 'post', immediate: true },
 )
 watch(pinned, paintPinned)
+// After the repaint, so the words' new places are known. The two that open a surface come after it is drawn.
+watch(() => props.page, onPageMoved, { flush: 'post' })
+watch([pinnedPlace, pinnedClient, () => draft.value?.key], ride, { flush: 'post' })
+watch(
+  () => articleRoot.value?.host,
+  (el, before) => {
+    if (before) sizes?.unobserve(before)
+    if (el) sizes?.observe(el)
+  },
+)
 
 /** What the bottom sheet holds (D15): the compose box under 40 rem, else the pinned thread under 56 rem. */
 const sheetHolds = computed<'box' | 'thread' | undefined>(() => {

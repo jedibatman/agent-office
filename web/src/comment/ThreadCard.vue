@@ -8,7 +8,7 @@ import { Markdown } from '../text/Markdown'
 import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
 import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
-import type { Box, Placement } from './layer'
+import { type Box, MARGIN, type Placement, carriedTo } from './layer'
 
 // A comment thread behind its highlight (add-comment-popover D5, D19, D21,
 // D29), in the top layer (`popover="manual"`: we decide when it closes) and
@@ -31,7 +31,8 @@ import type { Box, Placement } from './layer'
 // the window, by its top at the window's; and with
 // no highlight it opens where the compose box was
 // (rewriting-state-and-sent-threads D6). It is placed when it opens and when its boxes are measured
-// again (a resize), never because of anything the agent does: a reply grows
+// again (a resize). When the page changes under it, it moves with what it is on (`carry`,
+// keep-threads-beside-their-words D1). Nothing else the agent does moves it: a reply grows
 // it away from its highlight (down, or up for a card above it) and moves
 // nothing else.
 //
@@ -89,9 +90,8 @@ const emit = defineEmits<{
   leave: []
 }>()
 
-/** Space between the highlight and the card, the window's edge and the card, and the column's edge and a docked card (`md`). */
+/** Space between the highlight and the card, and the column's edge and a docked card (`md`). */
 const GAP = 4
-const MARGIN = 8
 const INSET = 12
 /** The greatest height of a card, as a share of the window's (`.thread-card`'s `max-height`). */
 const TALLEST = 0.6
@@ -147,6 +147,54 @@ const finite = (e: CommentEntry) => Number.isFinite(e.madeMs)
 /** Your entries show their state where it says something: a reply-back always, and anything not stored yet. */
 const showsState = (e: CommentEntry) => e.state !== undefined && (e.kind === 'reply_back' || !finite(e))
 
+/** A card's style at `edge`, the page's top or, `held`, bottom edge of it. */
+const styleAt = (left: string, edge: number, held: boolean, most?: string): Record<string, string> => ({
+  left,
+  ...(held ? heldAt(edge) : { top: `${edge}px` }),
+  ...(most ? { maxHeight: most } : {}),
+})
+/**
+ * A card held by its bottom edge grows upward. The top layer's containing block is the initial
+ * one, the window's size at the top of the page.
+ */
+const heldAt = (edge: number) => ({ top: 'auto', bottom: `${document.documentElement.clientHeight - edge}px` })
+
+/** Puts the pinned card at `edge`, and notes it. */
+function put(left: string, edge: number, held = false, most?: string): void {
+  place.value = styleAt(left, edge, held, most)
+  last = { style: place.value, edge, held, width: window.innerWidth, height: window.innerHeight, scroll: window.scrollY }
+}
+
+/** What the card covers none of: its words or marker, and the icon focus went back to. */
+const keepClear = (boxes: readonly Box[], icon: Box | undefined) => (icon ? [...boxes, icon] : boxes)
+/** Whether the card, `width` wide at `left`, would cover some of `boxes` between `start` and `end`. */
+const covers = (boxes: readonly Box[], left: number, width: number, start: number, end: number) =>
+  boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
+
+/**
+ * Puts the pinned card against an edge of the window, or, where it could come to cover what shows
+ * of `clear`, on the side of that with more room, no taller than that
+ * (rewriting-state-and-sent-threads D6).
+ */
+function fitAt(side: 'head' | 'foot', left: number, width: number, clear: readonly Box[]): void {
+  const sy = window.scrollY
+  const vh = window.innerHeight
+  const tallest = vh * TALLEST
+  const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
+  const start = side === 'head' ? head : foot - tallest
+  const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
+  const first = Math.min(...shown.map((b) => b.top)) - GAP
+  const end = Math.max(...shown.map((b) => b.top + b.height)) + GAP
+  const room = Math.max(first - head, foot - end)
+  if (!covers(shown, left, width, start, start + tallest) || room < LEAST) {
+    if (side === 'head') put(`${left}px`, head)
+    else put(`${left}px`, foot, true)
+    return
+  }
+  const above = first - head >= foot - end
+  put(`${left}px`, above ? first : end, above, `${Math.min(tallest, room)}px`)
+}
+
 function position(): void {
   const node = el.value
   if (!node || props.sheet) return
@@ -162,21 +210,11 @@ function position(): void {
   const bottom = boxes.length > 0 ? Math.max(...boxes.map((b) => b.top + b.height)) : undefined
   const firstLine = boxes.find((b) => b.top === top)
   const lastLine = [...boxes].reverse().find((b) => b.top + b.height === bottom)
-  // A card held by its bottom edge grows upward. The top layer's containing block is the initial
-  // one, the window's size at the top of the page.
-  const heldAt = (edge: number) => ({ top: 'auto', bottom: `${document.documentElement.clientHeight - edge}px` })
 
   if (props.pinned) {
-    const put = (edge: number, held = false, most?: number) => {
-      place.value = { left: `${left}px`, ...(held ? heldAt(edge) : { top: `${edge}px` }), ...(most ? { maxHeight: `${most}px` } : {}) }
-      last = { style: place.value, edge, held, width: window.innerWidth, height: vh, scroll: sy }
-    }
     const from = boxes.length === 0 ? props.sentFrom : undefined
     const left = clampLeft(from ? from.x : props.column.right - INSET - width)
-    /** What the card covers none of: its words or marker, and the icon focus went back to. */
-    const clear = props.icon ? [...boxes, props.icon] : boxes
-    const covers = (some: readonly Box[], start: number, end: number) =>
-      some.some((b) => b.left + b.width > left && b.left < left + width && b.top < end && b.top + b.height > start)
+    const clear = keepClear(boxes, props.icon)
     let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
     // Scrolled away before the window changed, a sent card isn't brought back (rewriting-state-and-sent-threads
     // D6): it is placed as any pinned card is, and without its words it stays where it was.
@@ -185,27 +223,11 @@ function position(): void {
     if (from) at = away && was !== undefined ? was : from.y + GAP
     const tallest = vh * TALLEST
     // A sent card is kept off its words at the greatest height its reply can give it.
-    if (covers(clear, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
-    const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
-    if (!props.sentFrom || away || (at >= head && sy + vh - at >= tallest)) {
-      put(at)
-      return
-    }
-    // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6): against the
-    // window's edge there, or, where it could come to cover what shows of its words, on the side of
-    // them with more room, no taller than that.
-    const start = at < head ? head : foot - tallest
-    const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
-    const first = Math.min(...shown.map((b) => b.top)) - GAP
-    const end = Math.max(...shown.map((b) => b.top + b.height)) + GAP
-    const room = Math.max(first - head, foot - end)
-    if (!covers(shown, start, start + tallest) || room < LEAST) {
-      if (at < head) put(head)
-      else put(foot, true)
-      return
-    }
-    const above = first - head >= foot - end
-    put(above ? first : end, above, Math.min(tallest, room))
+    if (covers(clear, left, width, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
+    const head = sy + MARGIN
+    if (!props.sentFrom || away || (at >= head && sy + vh - at >= tallest)) put(`${left}px`, at)
+    // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6).
+    else fitAt(at < head ? 'head' : 'foot', left, width, clear)
     return
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
@@ -218,6 +240,21 @@ function position(): void {
   // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
   // from the highlight.
   place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP) }
+}
+
+/**
+ * What the pinned card is on moved `by` on the page since the card was at `from`, with the page
+ * scrolled to `scroll`: it moves as far, and stays in the window if it was in it
+ * (keep-threads-beside-their-words D1, D2). `boxes` and `icon` are what it covers none of, now.
+ */
+function carry(from: Placement, by: number, scroll: number, boxes: readonly Box[], icon: Box | undefined): void {
+  const node = el.value
+  if (!node || props.sheet) return
+  const height = node.offsetHeight
+  const top = from.held ? from.edge - height : from.edge
+  const to = carriedTo({ top, height, scroll }, by, { scroll: window.scrollY, window: window.innerHeight })
+  if (to.edge) fitAt(to.edge, node.getBoundingClientRect().left + window.scrollX, node.offsetWidth, keepClear(boxes, icon))
+  else put(from.style.left ?? '', from.edge + by, from.held, from.style.maxHeight)
 }
 
 /**
@@ -318,7 +355,7 @@ function hasFocus(): boolean {
   return !!el.value && el.value.contains(document.activeElement)
 }
 
-defineExpose({ openReply, closeReply, placement, focus, hasFocus })
+defineExpose({ openReply, closeReply, placement, carry, focus, hasFocus })
 </script>
 
 <template>

@@ -2157,6 +2157,149 @@ test('comment_on_a_removed_item_is_listed_only', async ({ page }) => {
   await expect(pinnedCard(page)).toContainText('On all of it')
 })
 
+// An open thread or compose box when a new version moves the page (keep-threads-beside-their-words).
+
+/** Two long drafts, `lines` paragraphs each, over a short one that is commented on. */
+const review = (lines: number, lead = 'before this runs at a venue:') => {
+  const long = Array.from({ length: lines }, (_, i) => `Paragraph ${i + 1} of a review comment.`).join('\n\n')
+  return {
+    drafts: [
+      { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true },
+      { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true },
+      { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true },
+    ],
+  }
+}
+const draftCard = (id: string) => `[data-ao-item='["draft","${id}"]']`
+const LAST_DRAFT = draftCard('reply')
+
+/** Where a surface, the last draft and the commented words are in the window. */
+async function stand(page: Page, surface: Locator): Promise<{ card: Box; draft: number; words: number | undefined }> {
+  await surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  await frames(page)
+  await frames(page)
+  const card = await surface.evaluate((el) => (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()))
+  return page.evaluate(
+    ([at, last]) => ({
+      card: at,
+      draft: document.querySelector(last)?.getBoundingClientRect().top ?? Number.NaN,
+      words: [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => (r as Range).getBoundingClientRect().top)[0],
+    }),
+    [card, LAST_DRAFT] as const,
+  )
+}
+
+const HEIGHT = 1000
+const expectInside = (box: Box) => {
+  expect(box.top).toBeGreaterThanOrEqual(0)
+  expect(box.bottom).toBeLessThanOrEqual(HEIGHT)
+}
+
+/** Opens the review page and writes on the last draft's words, up to Send. */
+async function writeOnReview(page: Page, lines: number): Promise<Locator> {
+  await page.setViewportSize({ width: 1400, height: HEIGHT })
+  await publish(svc, 'moves', 'draft', 'Moves', review(lines))
+  await pair(page, svc, '/pages/moves')
+  await select(page, page.locator(LAST_DRAFT), 'before this runs at a venue:')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const box = page.locator('.comment-box')
+  await page.keyboard.type('Can we relax this?')
+  return box
+}
+
+/** The same, sent: its thread is open. */
+async function openOnReview(page: Page, lines: number): Promise<Locator> {
+  await writeOnReview(page, lines)
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Can we relax this?')
+  await expect(markers(page)).toHaveCount(1)
+  return card
+}
+
+/** Publishes the review again and waits for it to be drawn. */
+async function again(page: Page, lines: number, lead?: string): Promise<void> {
+  await publish(svc, 'moves', 'draft', 'Moves', review(lines, lead))
+  await expect(page.locator(`${draftCard('one')} p`, { hasText: 'of a review comment' })).toHaveCount(lines)
+  if (lead) await expect(page.locator(LAST_DRAFT)).toContainText(lead)
+}
+
+test('open_thread_stays_in_sight_when_its_words_go', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const card = await openOnReview(page, 12)
+  const before = await stand(page, card)
+  expectInside(before.card)
+  const [comment] = await page.evaluate(() => [...document.querySelectorAll('.comment-index [data-comment-thread]')].map((r) => r.getAttribute('data-comment-thread') ?? ''))
+  // The words go, and the page above them gets much shorter.
+  await again(page, 2, 'before go-live:')
+  await expect(rows(page).first()).toContainText('Outdated')
+  const after = await stand(page, card)
+  expectInside(after.card)
+  await expect(card).toContainText('Can we relax this?')
+  // The reply lands where it can be read.
+  await reply(svc, 'moves', comment ?? '', 'Agreed.\n\nThe page is updated.\n\nIt now says before go-live.')
+  await expect(card).toContainText('It now says before go-live.')
+  expectInside((await stand(page, card)).card)
+  expect(await problems()).toEqual([])
+})
+
+for (const [name, from, to] of [
+  ['shrinks', 12, 2],
+  ['grows', 4, 40],
+] as const) {
+  test(`open_thread_stays_in_sight_when_the_page_above_${name}`, async ({ page }) => {
+    const card = await openOnReview(page, from)
+    expectInside((await stand(page, card)).card)
+    await again(page, to)
+    await expect(markers(page)).toHaveCount(1)
+    expectInside((await stand(page, card)).card)
+  })
+}
+
+test('open_thread_moves_with_its_words', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: HEIGHT })
+  const at = (lines: number) => review(lines).drafts
+  await publish(svc, 'moves', 'draft', 'Moves', { drafts: at(6) })
+  await pair(page, svc, '/pages/moves')
+  await commentAt(page, 'moves', 1, on({ kind: 'draft', id: 'reply' }, 'text', 'before this runs', 37), 'When?')
+  await expect(markers(page)).toHaveCount(1)
+  await clickWords(page, page.locator(LAST_DRAFT), 'before this runs')
+  const card = pinnedCard(page)
+  await expect(card).toContainText('When?')
+  const before = await stand(page, card)
+  const beside = before.card.top - (before.words ?? Number.NaN)
+  // A little shorter, so words and thread both stay in the window.
+  await again(page, 5)
+  const after = await stand(page, card)
+  expect(after.card.top - (after.words ?? Number.NaN)).toBeCloseTo(beside, 0)
+  expect(after.card.left).toBeCloseTo(before.card.left, 0)
+})
+
+test('thread_scrolled_away_stays_away_through_a_new_version', async ({ page }) => {
+  const card = await openOnReview(page, 30)
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }))
+  const before = await stand(page, card)
+  expect(before.card.top).toBeGreaterThan(HEIGHT)
+  await again(page, 28, 'before go-live:')
+  const after = await stand(page, card)
+  expect(after.card.top).toBeGreaterThan(HEIGHT)
+  // It went with its draft.
+  expect(after.card.top - after.draft).toBeCloseTo(before.card.top - before.draft, 0)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
+test('compose_box_stays_in_sight_when_the_page_moves', async ({ page }) => {
+  const box = await writeOnReview(page, 12)
+  expectInside((await stand(page, box)).card)
+  await page.keyboard.press('ArrowLeft')
+  await again(page, 2, 'before go-live:')
+  expectInside((await stand(page, box)).card)
+  const text = box.getByRole('textbox', { name: 'Comment' })
+  await expect(text).toBeFocused()
+  await page.keyboard.type('!')
+  await expect(text).toHaveValue('Can we relax this!?')
+})
+
 test('hidden_item_comment_is_not_outdated', async ({ page }) => {
   await publish(svc, 'hide', 'blocks', 'Hide', {
     blocks: [
