@@ -20,5 +20,5 @@
 
 ## 4. Acceptance
 
-- [ ] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
-- [ ] 4.2 By eye on a throwaway service: a card with a reason on an options and a blocks page, light, dark and narrow; the refusal as an agent sees it
+- [x] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
+- [x] 4.2 By eye on a throwaway service: a card with a reason on an options page (light, dark, narrow) and a blocks page (light, dark); the refusal as an agent sees it
