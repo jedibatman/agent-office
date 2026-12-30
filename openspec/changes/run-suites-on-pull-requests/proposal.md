@@ -29,7 +29,7 @@ None.
 
 - Workflows and scripts: new `.github/workflows/pr.yml`; `scripts/release/test.sh`.
 - Rust: `service/auth.rs`, `service/lock.rs`, `launchd.rs` and `update/install.rs` under `crates/agent-office/src/`.
-- Tests: `common/mod.rs`, `cli.rs`, `launchd.rs`, `liveness.rs` and `notifier_bundle.rs` under `crates/agent-office/tests/`; `web/e2e/comments.spec.ts` and `web/playwright.config.ts`.
-- Docs: `AGENTS.md`, `docs/development.md`, `docs/architecture/README.md`, `docs/architecture/flows.md`, `docs/architecture/bindings/platform/macos.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
+- Tests: `common/mod.rs`, `cli.rs`, `launchd.rs`, `liveness.rs`, `notifier_bundle.rs` and `service.rs` under `crates/agent-office/tests/`; `comments.spec.ts`, `perf.spec.ts` (a comment) and the new `fonts.conf` under `web/e2e/`; `web/playwright.config.ts`.
+- Docs: `AGENTS.md`, `docs/development.md`, `docs/operations.md`, `docs/architecture/README.md`, `docs/architecture/flows.md`, `docs/architecture/bindings/platform/macos.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No change to the store, the schema, the CLI, the plugin or the browser UI.
 - The owner answered four choices on 12/30/2026: see Owner's Decisions in `design.md`.
