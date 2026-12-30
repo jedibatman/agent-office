@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Open Comment Surfaces Move With the Page
-When the page changes around an open docked thread card or compose box, it SHALL move as far as what it is on moves: its words, else its item, else the index row it is docked to. Where that has not moved, neither SHALL it. Focus, the caret and what is written SHALL be left alone, and the UI SHALL NOT scroll the page for it.
+When the page changes around an open docked thread card or compose box, it SHALL move as far as what it is on moves: its words, else its item, else the index row it is docked to. Where that has not moved, neither SHALL it. A hover card and the Comment control SHALL stay at their words. Focus, the caret and what is written SHALL be left alone, and the UI SHALL NOT scroll the page for it.
 
 #### Scenario: Beside its words (`open_thread_moves_with_its_words`)
 - **WHEN** a thread is pinned by a click on its highlight and a new version makes the drafts above a little shorter
 - **THEN** the card is as far from its words as before
+
+#### Scenario: Hover card and control (`comment_control_and_hover_card_move_with_their_words`)
+- **WHEN** the Comment control is open on selected words, or a hover card on a highlight, and a new version makes the drafts above a little shorter
+- **THEN** it is still open, as far from its words as before
 
 ### Requirement: Open Comment Surfaces Stay in the Window
 A docked thread card or compose box that was in the window SHALL be wholly inside it after the page has changed around it, unless it stands where it did in the window. A card SHALL be fitted as a sent thread is ("A Sent Thread Fits the Window"). One you had scrolled away from SHALL NOT be brought back.
@@ -17,6 +21,14 @@ A docked thread card or compose box that was in the window SHALL be wholly insid
 #### Scenario: Its words stay (`open_thread_stays_in_sight_when_the_page_above_shrinks`, `open_thread_stays_in_sight_when_the_page_above_grows`)
 - **WHEN** a new version keeps the words, and the drafts above them get much shorter, or much longer
 - **THEN** the card is wholly inside the window
+
+#### Scenario: Docked by a wider window (`thread_docked_by_a_wider_window_moves_with_the_page`)
+- **WHEN** a thread is open in the bottom sheet, the window widens in one step so that it docks, and a new version makes the drafts above much shorter
+- **THEN** the card is wholly inside the window
+
+#### Scenario: A page cut far shorter (`open_thread_holds_no_blank_page_open`, `open_compose_box_holds_no_blank_page_open`)
+- **WHEN** a thread or the compose box is open many windows down the page, in a browser that keeps no scroll anchor, and a new version leaves the page a few windows long
+- **THEN** the page is scrolled no further than its own end, and the card or box is wholly inside the window
 
 #### Scenario: Scrolled away (`thread_scrolled_away_stays_away_through_a_new_version`)
 - **WHEN** you send a comment, scroll back to the top of the page until its card is out of sight, and a new version changes its words and the drafts above

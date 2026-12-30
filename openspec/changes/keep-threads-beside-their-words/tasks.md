@@ -1,6 +1,6 @@
 ## 1. Open Surfaces Move With the Page (Review Tier T1)
 
-- [x] 1.1 In `web/e2e/item-comments.spec.ts`, the six tests the spec names. Each fails on `main` before the fix.
+- [x] 1.1 In `web/e2e/item-comments.spec.ts`, the tests the spec names. Each fails without the fix.
 - [x] 1.2 In `web/src/comment/layer.ts`, `carriedTo` (D1, D2), with unit tests in `layer.test.ts`.
 - [x] 1.3 In `ThreadCard.vue`, `CommentBox.vue` and `CommentSurface.vue`, carry the open card and box when the page changes (D1 to D5).
 - [x] 1.4 Say it in `DESIGN.md`, `docs/guide.md` and `docs/roadmap.md`.

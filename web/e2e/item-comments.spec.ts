@@ -2159,14 +2159,16 @@ test('comment_on_a_removed_item_is_listed_only', async ({ page }) => {
 
 // An open thread or compose box when a new version moves the page (keep-threads-beside-their-words).
 
-/** Two long drafts, `lines` paragraphs each, over a short one that is commented on. */
-const review = (lines: number, lead = 'before this runs at a venue:') => {
-  const long = Array.from({ length: lines }, (_, i) => `Paragraph ${i + 1} of a review comment.`).join('\n\n')
+const paragraphs = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} of a review comment.`).join('\n\n')
+/** Two long drafts, `lines` paragraphs each, over a short one that is commented on, and `below` it one more. */
+const review = (lines: number, lead = 'before this runs at a venue:', below = 0) => {
+  const long = paragraphs(lines)
   return {
     drafts: [
       { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true },
       { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true },
       { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true },
+      ...(below > 0 ? [{ id: 'below', target: 'PR Comment', name: 'Third Comment', text: paragraphs(below), markdown: true }] : []),
     ],
   }
 }
@@ -2175,7 +2177,7 @@ const LAST_DRAFT = draftCard('reply')
 
 /** Where a surface, the last draft and the commented words are in the window. */
 async function stand(page: Page, surface: Locator): Promise<{ card: Box; draft: number; words: number | undefined }> {
-  await surface.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  await surface.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
   await frames(page)
   await frames(page)
   const card = await surface.evaluate((el) => (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()))
@@ -2195,11 +2197,13 @@ const expectInside = (box: Box) => {
   expect(box.bottom).toBeLessThanOrEqual(HEIGHT)
 }
 
-/** Opens the review page and writes on the last draft's words, up to Send. */
-async function writeOnReview(page: Page, lines: number): Promise<Locator> {
-  await page.setViewportSize({ width: 1400, height: HEIGHT })
-  await publish(svc, 'moves', 'draft', 'Moves', review(lines))
+/** Opens the review page and writes on the short draft's words, up to Send. */
+async function writeOnReview(page: Page, lines: number, { width = 1400, below = 0 } = {}): Promise<Locator> {
+  await page.setViewportSize({ width, height: HEIGHT })
+  await publish(svc, 'moves', 'draft', 'Moves', review(lines, undefined, below))
   await pair(page, svc, '/pages/moves')
+  // With a draft below it, it starts at the window's top.
+  if (below > 0) await page.locator(LAST_DRAFT).evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
   await select(page, page.locator(LAST_DRAFT), 'before this runs at a venue:')
   await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
   const box = page.locator('.comment-box')
@@ -2218,8 +2222,8 @@ async function openOnReview(page: Page, lines: number): Promise<Locator> {
 }
 
 /** Publishes the review again and waits for it to be drawn. */
-async function again(page: Page, lines: number, lead?: string): Promise<void> {
-  await publish(svc, 'moves', 'draft', 'Moves', review(lines, lead))
+async function again(page: Page, lines: number, lead?: string, below = 0): Promise<void> {
+  await publish(svc, 'moves', 'draft', 'Moves', review(lines, lead, below))
   await expect(page.locator(`${draftCard('one')} p`, { hasText: 'of a review comment' })).toHaveCount(lines)
   if (lead) await expect(page.locator(LAST_DRAFT)).toContainText(lead)
 }
@@ -2298,6 +2302,57 @@ test('compose_box_stays_in_sight_when_the_page_moves', async ({ page }) => {
   await expect(text).toBeFocused()
   await page.keyboard.type('!')
   await expect(text).toHaveValue('Can we relax this!?')
+})
+
+test('thread_docked_by_a_wider_window_moves_with_the_page', async ({ page }) => {
+  await writeOnReview(page, 12, { width: 800 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.comment-sheet')).toContainText('Can we relax this?')
+  // One step across the width where the sheet's thread docks.
+  await page.setViewportSize({ width: 1400, height: HEIGHT })
+  const card = pinnedCard(page)
+  await expect(card).toContainText('Can we relax this?')
+  expectInside((await stand(page, card)).card)
+  await again(page, 2)
+  expectInside((await stand(page, card)).card)
+})
+
+for (const surface of ['thread', 'compose_box'] as const) {
+  test(`open_${surface}_holds_no_blank_page_open`, async ({ page }) => {
+    await writeOnReview(page, 150, { below: 20 })
+    // As in a browser that keeps no scroll anchor.
+    await page.evaluate(() => document.documentElement.style.setProperty('overflow-anchor', 'none'))
+    if (surface === 'thread') await page.keyboard.press('Enter')
+    const open = surface === 'thread' ? pinnedCard(page) : page.locator('.comment-box')
+    if (surface === 'thread') await expect(open).toContainText('Can we relax this?')
+    expectInside((await stand(page, open)).card)
+    await again(page, 2, 'before go-live:', 20)
+    // The page is at its own end, not past it, with the surface in the window.
+    await expect.poll(() => article(page).evaluate((el) => el.getBoundingClientRect().bottom)).toBeGreaterThan(HEIGHT / 2)
+    expectInside((await stand(page, open)).card)
+  })
+}
+
+test('comment_control_and_hover_card_move_with_their_words', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: HEIGHT })
+  await publish(svc, 'moves', 'draft', 'Moves', review(6))
+  await pair(page, svc, '/pages/moves')
+  await commentAt(page, 'moves', 1, on({ kind: 'draft', id: 'reply' }, 'text', 'before this runs', 37), 'When?')
+  await expect(markers(page)).toHaveCount(1)
+  for (const [lines, surface, open] of [
+    [5, commentControl(page), () => select(page, page.locator(LAST_DRAFT), 'Questions to answer')],
+    [4, page.locator('.thread-card'), () => markers(page).first().focus()],
+  ] as const) {
+    await open()
+    await expect(surface).toBeVisible()
+    const before = await stand(page, surface)
+    await again(page, lines)
+    await expect(surface).toBeVisible()
+    const after = await stand(page, surface)
+    expect(after.draft).not.toBeCloseTo(before.draft, 0)
+    expect(after.card.top - after.draft).toBeCloseTo(before.card.top - before.draft, 0)
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('hidden_item_comment_is_not_outdated', async ({ page }) => {

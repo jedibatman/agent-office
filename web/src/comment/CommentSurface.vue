@@ -59,8 +59,10 @@ import { type CommentThread, type CommentsShown, type Sits, commentThreads, inde
 // or Enter or Space on the marker pins one card, docked at the column's right
 // edge. Send pins the new comment's own card, which stays through all that
 // follows until it is closed as any other (rewriting-state-and-sent-threads
-// D1). Nothing the agent does opens, closes or moves a card. A pinned card
-// offers Reply once a comment of yours is stored (add-comments-everywhere D13).
+// D1). Nothing the agent does opens or closes a card, and one moves only with
+// what it is on, when the page changes under it (keep-threads-beside-their-words
+// D1). A pinned card offers Reply once a comment of yours is stored
+// (add-comments-everywhere D13).
 //
 // A comment also starts from an item's own icon, on the
 // item as a whole (add-comments-everywhere D3). There can be hundreds, so
@@ -1233,8 +1235,10 @@ const cutShort = (was: number) =>
 /**
  * The page changed. Where that moved nothing the card and the box are on, and
  * didn't cut the page short, there is nothing to do: any other scroll is
- * yours. Otherwise the browser may yet move the scroll for it, in the next
- * frame, so they are carried again until it has.
+ * yours. Otherwise the browser may yet move the scroll for it, so they are
+ * carried again in the next two frames, and on while the page is still being
+ * cut short: where it stood, the card or the box held the page open, and each
+ * time it moves the page can shrink by about a window more.
  */
 function onPageMoved(): void {
   if (!cardOn && !boxOn && !preview.value && !control.value) return
@@ -1248,13 +1252,23 @@ function onPageMoved(): void {
   change ??= { scroll: scrolled }
   carry()
   cancelAnimationFrame(settling)
+  settle(1, window.scrollY)
+}
+
+/** The most frames to go on for, should the page never come to rest. */
+const LONGEST_SETTLE = 60
+
+function settle(frame: number, was: number): void {
   settling = requestAnimationFrame(() => {
+    const more = frame < 2 || (frame < LONGEST_SETTLE && cutShort(was))
+    const now = window.scrollY
     carry()
-    settling = requestAnimationFrame(() => {
-      carry()
-      change = undefined
-      scrolled = window.scrollY
-    })
+    if (more) {
+      settle(frame + 1, now)
+      return
+    }
+    change = undefined
+    scrolled = now
   })
 }
 
@@ -1745,7 +1759,8 @@ watch(
 watch(pinned, paintPinned)
 // After the repaint, so the words' new places are known. The two that open a surface come after it is drawn.
 watch(() => props.page, onPageMoved, { flush: 'post' })
-watch([pinnedPlace, pinnedClient, () => draft.value?.key], ride, { flush: 'post' })
+// Getters, so that only a real change counts: a shallow ref among the sources would run it on every one.
+watch([() => pinnedPlace.value, () => pinnedClient.value, () => draft.value?.key, () => medium.value, () => narrow.value], ride, { flush: 'post' })
 watch(
   () => articleRoot.value?.host,
   (el, before) => {
