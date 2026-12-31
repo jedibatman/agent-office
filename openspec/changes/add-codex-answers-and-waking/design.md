@@ -137,7 +137,7 @@ If the service is down when the woken turn starts, the hook gives nothing, and t
 
 ### What This Needs From `serve-several-agent-hosts`
 
-`HostId`, `Hosts`, `HostTools` and `tools()`, the `host` field on signals and publishes, `RunCandidate.host`, `sessions.host`, `sessions.woken_ms`, `sessions.interrupted` and `sessions.outer_session`. Nothing else in this plan hinges on how that change turns out. If its names change, only the names here do. That change is released by itself first (owner, 12/31/2026).
+`HostId`, `Hosts`, `HostTools` and `tools()`, the `host` field on signals and publishes, `RunCandidate.host`, `sessions.host`, `sessions.woken_ms`, `sessions.interrupted` and `sessions.outer_session`. Checked on 12/31/2026 against `main` at `3bb0f90b`, which holds that change: each one is there under this name. That change is released by itself first (owner, 12/31/2026).
 
 ### Group 1: Shared Hook Code
 
@@ -256,7 +256,7 @@ pub fn cancel_wake(&self, session: &SessionId, mark: &WakeMark) -> Result<(), Er
 /// Sessions of these hosts with a Held answer.
 pub fn sessions_holding(&self, hosts: &[HostId]) -> Result<Vec<SessionId>, Error>;
 // Signal gains Interrupt => "interrupt": turn idle and interrupted = 1. Any other signal that sets a turn sets it to 0.
-// OwnerStatus gains, all #[serde(skip)]: host: Option<HostId>, records_dir: Option<PathBuf>, interrupted: bool, and
+// OwnerStatus (in crates/ao-core/src/model.rs) gains, all #[serde(skip)]: host: Option<HostId>, records_dir: Option<PathBuf>, interrupted: bool, and
 // waiting_since_ms: Option<i64>, the latest of the oldest Held answer's made_ms, woken_ms and last_hook_ms;
 // None with nothing held.
 ```
@@ -324,8 +324,8 @@ impl Reach {
 
 | Work | What to Do |
 |---|---|
-| `serve-several-agent-hosts` | Must be merged first |
-| `feat/separate-yes-no-from-choices` | Planned to be merged first. It adds 22 lines to `SKILL.md` and changes six, none of them inside a part, so both hosts get its text. If it isn't merged yet, start anyway: the marked file and that branch merged without a conflict in a trial on 12/31/2026, and came out as if it had been first. Merge `main` again before 8.1 |
+| `serve-several-agent-hosts` | Merged (12/31/2026) |
+| `separate-yes-no-from-choices` | Merged (12/31/2026). It added 22 lines to `SKILL.md` and changed six, none of them inside a part, so both hosts get its text. The counts in D12 and Group 4 are from before it |
 | `feat/change-page-type` | A plan for now. It will change `SKILL.md` in shared text, so either order works |
 | `show-any-page` | Either order works. If it lands first, this change takes over its Codex part: `specs/codex-plugin/spec.md` and Group 4 of its tasks |
 
