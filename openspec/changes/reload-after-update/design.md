@@ -41,6 +41,12 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 - **D8: judged at three moments, not continuously:** going out of date, going to the background, and a check after the stream reopens. A hold that clears in between leaves the bar, which costs one press.
 - **D9: a tab forgets a page that is gone (owner, 12/31/2026).** A tab open on a page deleted before a restart asked for it again on every event of any page: 736 refused requests in the log in one night. `Tracker` in `web/src/live.ts` still held the last read, whose `boot` differs from every event's after a restart, and a different `boot` counts as a change whatever the event is about. On `not_found` it now drops that read. Then only an event about the page itself, or the stream opening again, reads it, so a page published again under the same id still comes back.
 
+**Known limits, left as they are.** None loses an answer or typed text.
+
+- A reply stored in the seconds between the service coming back and a hidden tab reconnecting can lose its "The agent replied" cue, if that tab reloads before it has read the page. The reply is on the page. Waiting for the page's read first would add a state that could get stuck.
+- A pin, Stop or Delete on its way doesn't hold a reload on a screen change. The service has it by then; only its message could go unseen.
+- In the moment the service goes down, the tab still counts its stream as up, so a screen change then could reload into the browser's error page.
+
 ## Interfaces
 
 - `web/src/update/build.ts`: `assetsIn(html: string): string[]` (sorted, unique names), `ownAssets(doc: Document): string[]`, `differs(own: string[], served: string[]): boolean` (false when either is empty).
