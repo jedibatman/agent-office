@@ -1,9 +1,9 @@
 //! The browser side of the service on loopback TCP: pairing, the session
 //! cookie, the Host, Origin and header guard, the response headers, the
-//! app shell, and the browser API (pages, answers, events, the unattended
-//! setting and Stop). Each test spawns `agent-office service run` on a
-//! temporary home with port 0. The setting and Stop tests use the fake
-//! dialog and the fake `claude` from `tests/fixtures`, never the real ones.
+//! app shell, and the browser API (pages, answers, events, the settings
+//! and Stop). Each test spawns `agent-office service run` on a temporary
+//! home with port 0. The setting and Stop tests use the fake dialog and
+//! the fake `claude` from `tests/fixtures`, never the real ones.
 
 mod common;
 
@@ -2810,7 +2810,7 @@ fn settings_turn_on_after_dialog_confirms() {
     let rig = Rig::new(&[]);
     assert_eq!(
         rig.settings(),
-        json!({"unattended": {"on": false, "on_ms": null}})
+        json!({"unattended": {"on": false, "on_ms": null}, "ask_on_pages": {"on": false}})
     );
     let mut events = Events::open_tcp(rig.port, &rig.token);
 
@@ -2874,7 +2874,7 @@ fn settings_stay_off_when_dialog_cancelled() {
     assert_eq!(rig.dialogs().len(), 1);
     assert_eq!(
         rig.settings(),
-        json!({"unattended": {"on": false, "on_ms": null}})
+        json!({"unattended": {"on": false, "on_ms": null}, "ask_on_pages": {"on": false}})
     );
 }
 
@@ -2896,7 +2896,7 @@ fn settings_turn_off_without_dialog() {
     // The on time is kept until the next turn-on.
     assert_eq!(
         rig.settings(),
-        json!({"unattended": {"on": false, "on_ms": on_ms}})
+        json!({"unattended": {"on": false, "on_ms": on_ms}, "ask_on_pages": {"on": false}})
     );
 }
 
@@ -2948,9 +2948,95 @@ fn settings_routes_need_cookie_and_header() {
     assert!(rig.dialogs().is_empty(), "{:?}", rig.dialogs());
     assert_eq!(
         rig.settings(),
-        json!({"unattended": {"on": false, "on_ms": null}})
+        json!({"unattended": {"on": false, "on_ms": null}, "ask_on_pages": {"on": false}})
     );
     assert_eq!(rig.last_stops(), vec![("p".to_owned(), None)]);
+}
+
+const ASK_ON_PAGES: &str = "/api/settings/ask-on-pages";
+
+#[test]
+fn ask_on_pages_route_turns_on_and_off() {
+    let rig = Rig::new(&[]);
+    rig.dialog("cancel");
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    let before = rig.settings();
+    assert_eq!(before["ask_on_pages"], json!({"on": false}), "{before}");
+
+    for on in [true, false] {
+        // The second time changes nothing and sends no event.
+        for _ in 0..2 {
+            let reply = rig.post(ASK_ON_PAGES, &json!({"on": on}));
+            assert_eq!(reply.status, 200, "{}", reply.text());
+            assert_eq!(reply.json(), json!({"on": on}));
+        }
+        let settings = rig.settings();
+        assert_eq!(settings["ask_on_pages"], json!({"on": on}), "{settings}");
+        assert_eq!(settings["unattended"], before["unattended"]);
+        assert_eq!(
+            rig.svc.get("/settings").body,
+            json!({"ask_on_pages": {"on": on}})
+        );
+        assert_eq!(
+            events.next().data["event"],
+            json!({"type": "ask_on_pages_changed", "on": on})
+        );
+    }
+
+    for body in [
+        json!({"on": true, "force": true}),
+        json!({}),
+        json!({"on": 1}),
+    ] {
+        let reply = rig.post(ASK_ON_PAGES, &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(reply.json()["code"], "invalid_data", "{body}");
+    }
+    assert_eq!(rig.settings(), before);
+    // The next event is the page's, so nothing else was sent.
+    publish(&rig.svc, "p", "checks", json!({}));
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
+    assert!(rig.dialogs().is_empty(), "{:?}", rig.dialogs());
+
+    let log = rig.svc.log();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("api_set_ask_on_pages") && l.contains("INFO"))
+        .collect();
+    assert_eq!(lines.len(), 4, "{log}");
+    assert!(lines[0].contains("on=true"), "{}", lines[0]);
+    assert!(lines[3].contains("on=false"), "{}", lines[3]);
+}
+
+#[test]
+fn ask_on_pages_route_needs_cookie_and_header() {
+    let rig = Rig::new(&[]);
+    for on in [false, true] {
+        let reply = rig.post(ASK_ON_PAGES, &json!({"on": on}));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        let before = rig.settings();
+        assert_eq!(before["ask_on_pages"], json!({"on": on}), "{before}");
+
+        let good = rig.opts().json(&json!({"on": !on}));
+        let mut no_cookie = good.clone();
+        no_cookie.cookie = None;
+        let mut no_header = good.clone();
+        no_header.custom = None;
+        let mut foreign = good.clone();
+        foreign.origin = Some("http://evil.example".into());
+        let mut no_origin = good.clone();
+        no_origin.origin = None;
+        for (what, opts, status) in [
+            ("no cookie", no_cookie, 401),
+            ("no header", no_header, 403),
+            ("foreign origin", foreign, 403),
+            ("no origin", no_origin, 403),
+        ] {
+            let reply = send(rig.port, "POST", ASK_ON_PAGES, &opts);
+            assert_eq!(reply.status, status, "{what}: {}", reply.text());
+        }
+        assert_eq!(rig.settings(), before);
+    }
 }
 
 #[test]
@@ -3212,7 +3298,7 @@ fn dropped_dialog_request_leaves_setting_off() {
     });
     assert_eq!(
         rig.settings(),
-        json!({"unattended": {"on": false, "on_ms": null}})
+        json!({"unattended": {"on": false, "on_ms": null}, "ask_on_pages": {"on": false}})
     );
     // No setting change reached the browser before this page did.
     publish(&rig.svc, "p", "checks", json!({}));

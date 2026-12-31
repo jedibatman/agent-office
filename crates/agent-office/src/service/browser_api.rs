@@ -20,9 +20,12 @@
 //!   owner session.
 //! - `POST /api/pages/{id}/open-session`: opens the page's session in its
 //!   agent host's app. The address is in neither the request nor the reply.
-//! - `GET /api/settings` and `POST /api/settings/unattended`: the
-//!   unattended setting. Turning it on takes the native dialog's Turn On;
-//!   this route is the only way to turn it on.
+//! - `GET /api/settings`: the unattended setting and Keep Questions on
+//!   Pages.
+//! - `POST /api/settings/unattended`: turning it on takes the native
+//!   dialog's Turn On; this route is the only way to turn it on.
+//! - `POST /api/settings/ask-on-pages`: Keep Questions on Pages, with no
+//!   dialog. The socket can only read it.
 //! - `GET /api/updates`, `POST /api/updates/settings`, `POST
 //!   /api/updates/check` and `POST /api/updates/install`: self-update's
 //!   state, the mode and channel (turning on automatic installs takes the
@@ -60,7 +63,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::agent_api::{
-    ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
+    ApiError, ApiResult, AppState, OnReply, Submitted, event_stream, parse_body, path_page_id,
 };
 use super::dialog::{self, Confirm, DialogResult};
 use super::store_thread::now_ms;
@@ -83,6 +86,7 @@ pub fn router() -> Router<AppState> {
         .route("/page-previews", post(page_previews))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
+        .route("/settings/ask-on-pages", post(set_ask_on_pages))
         .route("/updates", get(get_updates))
         .route("/updates/settings", post(update_settings))
         .route("/updates/check", post(update_check))
@@ -844,6 +848,7 @@ async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionEr
 #[derive(Serialize)]
 struct Settings {
     unattended: SettingView,
+    ask_on_pages: OnReply,
 }
 
 #[derive(Serialize)]
@@ -854,23 +859,27 @@ struct SettingView {
 
 async fn get_settings(State(app): State<AppState>) -> ApiResult<Settings> {
     app.store
-        .call(|s| s.unattended_setting())
-        .await
-        .map(|u| {
-            Json(Settings {
+        .call(|s| {
+            let unattended = s.unattended_setting()?;
+            Ok(Settings {
                 unattended: SettingView {
-                    on: u.on,
-                    on_ms: u.on_ms,
+                    on: unattended.on,
+                    on_ms: unattended.on_ms,
+                },
+                ask_on_pages: OnReply {
+                    on: s.ask_on_pages()?,
                 },
             })
         })
+        .await
+        .map(Json)
         .map_err(|e| ApiError::new("api_settings", e))
 }
 
-/// The body of `POST /api/settings/unattended`.
+/// The body of each `POST` under `/api/settings/`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct UnattendedBody {
+struct OnBody {
     on: bool,
 }
 
@@ -892,7 +901,7 @@ async fn set_unattended(
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<UnattendedReply> {
     const ROUTE: &str = "api_set_unattended";
-    let req: UnattendedBody = parse_body(ROUTE, body)?;
+    let req: OnBody = parse_body(ROUTE, body)?;
     let fail = |e| ApiError::new(ROUTE, e);
     let (setting, confirmed) = if req.on {
         let current = app
@@ -941,6 +950,25 @@ async fn set_unattended(
         on: setting.on,
         confirmed,
     }))
+}
+
+/// Turns Keep Questions on Pages on or off, at once and with no dialog:
+/// turning it on gives an agent no new power (ask-on-pages D3). Replies
+/// with the setting. A change sends `ask_on_pages_changed` after it
+/// commits; asking for the state it is already in sends nothing.
+async fn set_ask_on_pages(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<OnReply> {
+    const ROUTE: &str = "api_set_ask_on_pages";
+    let OnBody { on } = parse_body(ROUTE, body)?;
+    let on = app
+        .store
+        .call(move |s| s.set_ask_on_pages(on, now_ms()))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    tracing::info!(route = ROUTE, on, "ask on pages setting");
+    Ok(Json(OnReply { on }))
 }
 
 /// `GET /api/events`: the socket's event stream, unchanged.

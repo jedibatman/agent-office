@@ -16,7 +16,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 ## 2. Routes (T2)
 
 - [x] 2.1 `crates/agent-office/src/service/agent_api.rs`: `GET /settings`. Test in `crates/agent-office/tests/service.rs`: `settings_route_is_read_only_over_socket`.
-- [ ] 2.2 `crates/agent-office/src/service/browser_api.rs`: the route and the field. Tests in `crates/agent-office/tests/browser_api.rs`: `ask_on_pages_route_turns_on_and_off`, `ask_on_pages_route_needs_cookie_and_header`.
+- [x] 2.2 `crates/agent-office/src/service/browser_api.rs`: the route and the field. Tests in `crates/agent-office/tests/browser_api.rs`: `ask_on_pages_route_turns_on_and_off`, `ask_on_pages_route_needs_cookie_and_header`.
 
 ## 3. Hook and Skill (T2)
 
