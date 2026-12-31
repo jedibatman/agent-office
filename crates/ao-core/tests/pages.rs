@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
 use ao_core::assets::AssetId;
-use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
+use ao_core::model::{
+    AnswerId, AnswerKind, DeleteBy, Deleted, HostId, PageId, PageType, SessionId,
+};
 use ao_core::replies::ReplyInput;
 use ao_core::shapes::{self, MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LANGUAGE_CHARS, PageData};
 use ao_core::{Error, PublishInput, Store};
@@ -19,6 +21,14 @@ use common::images;
 
 const SESSION_A: &str = "session-a";
 const SESSION_B: &str = "session-b";
+
+/// The agent host the tests' sessions run in, unless one says otherwise.
+const HOST_A: &str = "host-a";
+const HOST_B: &str = "host-b";
+
+fn host(id: &str) -> HostId {
+    HostId::parse(id).unwrap()
+}
 
 struct Home {
     dir: TempDir,
@@ -210,6 +220,7 @@ fn input(page: &str, page_type: PageType, data: Value, state: Option<Value>) -> 
         session: SessionId(SESSION_A.into()),
         folder: PathBuf::from("/work/project"),
         records_dir: PathBuf::from("/work/config"),
+        host: host(HOST_A),
     }
 }
 
@@ -1596,6 +1607,7 @@ fn publish_does_not_move_hook_recorded_folder() {
     home.store
         .record_signal(
             &SessionId(SESSION_A.into()),
+            &host(HOST_A),
             Path::new("/p"),
             Path::new("/c"),
             ao_core::Signal::Start,
@@ -1614,6 +1626,7 @@ fn publish_does_not_move_hook_recorded_folder() {
     home.store
         .record_signal(
             &SessionId(SESSION_A.into()),
+            &host(HOST_A),
             Path::new("/p2"),
             Path::new("/c4"),
             ao_core::Signal::StopIdle,
@@ -1639,6 +1652,47 @@ fn publish_sets_folder_before_any_hook() {
         session_paths(&home, SESSION_A),
         ("/q/sub".into(), "/c2".into())
     );
+}
+
+#[test]
+fn publish_sets_host_with_the_folder() {
+    let home = Home::new();
+    let publish = |page: &str, folder: &str, from: &str| {
+        let mut i = input(page, PageType::Checks, json!({}), None);
+        i.folder = PathBuf::from(folder);
+        i.host = host(from);
+        home.store.publish(i).unwrap();
+    };
+    let stored = || -> (String, String) {
+        home.raw()
+            .query_row(
+                "SELECT folder, host FROM sessions WHERE id = ?1",
+                [SESSION_A],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    publish("x", "/q", HOST_A);
+    assert_eq!(stored(), ("/q".into(), HOST_A.into()));
+    publish("y", "/r", HOST_B);
+    assert_eq!(stored(), ("/r".into(), HOST_B.into()));
+
+    home.store
+        .record_signal(
+            &SessionId(SESSION_A.into()),
+            &host(HOST_A),
+            Path::new("/p"),
+            Path::new("/c"),
+            ao_core::Signal::Start,
+            false,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+    assert_eq!(stored(), ("/p".into(), HOST_A.into()));
+    publish("z", "/r", HOST_B);
+    assert_eq!(stored(), ("/p".into(), HOST_A.into()));
 }
 
 #[test]
@@ -2347,6 +2401,7 @@ fn previews_carry_owner_counts_and_pin() {
     home.store
         .record_signal(
             &SessionId(SESSION_A.into()),
+            &host(HOST_A),
             Path::new("/u/repos/alpha-folder"),
             Path::new("/u/alpha-config-dir"),
             ao_core::Signal::Prompt,

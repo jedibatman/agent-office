@@ -105,7 +105,7 @@ mod tests {
     use ao_core::sessions::{Signal, session_label};
 
     use super::ClaudeCode;
-    use crate::host::AgentHost;
+    use crate::host::{AgentHost, default_id};
 
     #[test]
     fn session_link_only_for_desktop_ids() {
@@ -158,6 +158,7 @@ mod tests {
             store
                 .record_signal(
                     &SessionId(session.into()),
+                    &default_id(),
                     Path::new(folder),
                     Path::new("/work/config"),
                     Signal::Start,

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
 use ao_core::events::Event;
-use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, SessionId};
+use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, HostId, PageId, PageType, SessionId};
 use ao_core::runs::{OpenedRun, RunId, RunLimits, RunOutcome, StopResult};
 use ao_core::sessions::Signal;
 use ao_core::settings::UnattendedSetting;
@@ -32,6 +32,13 @@ const LIMITS: RunLimits = RunLimits {
 };
 const SEVEN_DAYS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
+/// The agent host the tests' sessions run in, unless one says otherwise.
+const HOST_A: &str = "host-a";
+
+fn host(id: &str) -> HostId {
+    HostId::parse(id).unwrap()
+}
+
 struct Home {
     dir: TempDir,
     store: Store,
@@ -54,6 +61,7 @@ impl Home {
         self.store
             .record_signal(
                 &sid(session),
+                &host(HOST_A),
                 Path::new(FOLDER),
                 Path::new(CONFIG),
                 Signal::Start,
@@ -91,6 +99,7 @@ impl Home {
                 session: sid(session),
                 folder: PathBuf::from(FOLDER),
                 records_dir: PathBuf::from(CONFIG),
+                host: host(HOST_A),
             })
             .unwrap()
             .version

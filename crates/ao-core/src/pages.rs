@@ -11,7 +11,7 @@ use crate::assets::{self, MAX_PAGE_ASSET_BYTES};
 use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
-    AnswerStatus, DeleteBy, Deleted, PageId, PagePreview, PageSummary, PageType, PageView,
+    AnswerStatus, DeleteBy, Deleted, HostId, PageId, PagePreview, PageSummary, PageType, PageView,
     Previews, SessionId,
 };
 use crate::shapes::{self, MAX_TITLE_CHARS};
@@ -39,6 +39,10 @@ pub struct PublishInput {
     /// anew.
     pub unattended_requested: bool,
     pub session: SessionId,
+    /// The agent host the session runs in. Stored with the folder and the
+    /// records folder, under one rule: only until the session's first
+    /// signal (serve-several-agent-hosts D3).
+    pub host: HostId,
     pub folder: PathBuf,
     /// Where the agent host keeps its records of the session.
     pub records_dir: PathBuf,
@@ -199,17 +203,27 @@ impl Store {
         assets::drop_unused(&tx, &pruned_images)?;
         check_image_budget(&tx, &id)?;
         // Once a hook has reported the session's folder, only hooks move it:
-        // a run resumes there, and a publish may come from a subfolder.
+        // a run resumes there, and a publish may come from a subfolder. The
+        // host and the records folder go with it, since neither means
+        // anything without the other.
         tx.execute(
-            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms)
-             VALUES (?1, ?2, ?3, ?4, ?4)
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms, host)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5)
              ON CONFLICT (id) DO UPDATE
                 SET folder = CASE WHEN last_hook_ms IS NULL
                                   THEN excluded.folder ELSE folder END,
                     records_dir = CASE WHEN last_hook_ms IS NULL
                                       THEN excluded.records_dir ELSE records_dir END,
+                    host = CASE WHEN last_hook_ms IS NULL
+                                THEN excluded.host ELSE host END,
                     last_seen_ms = excluded.last_seen_ms",
-            params![input.session.0, folder, records_dir, now],
+            params![
+                input.session.0,
+                folder,
+                records_dir,
+                now,
+                input.host.as_str()
+            ],
         )?;
         let revision: i64 = tx.query_row(
             "SELECT revision FROM page_state WHERE page_id = ?1",

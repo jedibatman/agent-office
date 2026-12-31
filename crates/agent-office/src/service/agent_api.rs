@@ -43,7 +43,7 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
-use crate::host::AgentHost;
+use crate::host::{self, AgentHost};
 use crate::update::Updates;
 use crate::update::install::{self, Caller, Request};
 
@@ -383,6 +383,7 @@ async fn publish(
         create_only: req.create_only,
         unattended_requested: req.unattended_requested,
         session: req.session,
+        host: host::default_id(),
         folder: req.folder,
         records_dir: req.records_dir,
     };
@@ -847,6 +848,7 @@ async fn record_signal(
         .call(move |s| {
             s.record_signal(
                 &session,
+                &host::default_id(),
                 &req.folder,
                 &req.records_dir,
                 req.signal,

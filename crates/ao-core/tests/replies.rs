@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
-use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, SessionId};
+use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, HostId, PageId, PageType, SessionId};
 use ao_core::replies::{Replied, ReplyInput};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::{Connection, params};
@@ -48,6 +48,7 @@ impl Home {
                 session: sid(session),
                 folder: PathBuf::from("/work/project"),
                 records_dir: PathBuf::from("/work/config"),
+                host: HostId::parse("host-a").unwrap(),
             })
             .unwrap();
     }

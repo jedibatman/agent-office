@@ -19,7 +19,7 @@ use crate::answers::stored;
 use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
-    OwnerStatus, PageId, PageSummary, QuietPage, QuietSession, SessionId, string_enum,
+    HostId, OwnerStatus, PageId, PageSummary, QuietPage, QuietSession, SessionId, string_enum,
 };
 use crate::pages::path_text;
 use crate::store::Store;
@@ -117,14 +117,16 @@ pub struct SessionStatus {
 }
 
 impl Store {
-    /// Records a lifecycle signal: inserts the session or updates its
+    /// Records a lifecycle signal: inserts the session or updates its host,
     /// folder, records folder, `last_seen_ms` and `last_hook_ms`, and sets
-    /// its turn, unless `keep_turn` asks to leave the turn as it was.
+    /// its turn, unless `keep_turn` asks to leave the turn as it was. The
+    /// host that runs the hooks knows itself for certain, so it replaces
+    /// whatever was stored (serve-several-agent-hosts D3).
     /// Sends `SessionChanged` after commit when the turn after the signal
     /// differs from the turn read just before it (stale rule applied, idle
     /// for a new session), or when it is busy and falls in a different
     /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none),
-    /// or when the signal changes the stored host reference.
+    /// or when the signal changes the stored host or host reference.
     /// A non-empty `path` (the session's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
@@ -138,6 +140,7 @@ impl Store {
     pub fn record_signal(
         &self,
         id: &SessionId,
+        host: &HostId,
         folder: &Path,
         records_dir: &Path,
         signal: Signal,
@@ -154,18 +157,18 @@ impl Store {
         let turn = new_turn.map(Turn::as_str);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
-        let before: Option<(String, Option<i64>, Option<String>)> = tx
+        let before: Option<(String, Option<i64>, Option<String>, HostId)> = tx
             .query_row(
-                "SELECT turn, last_hook_ms, host_ref FROM sessions WHERE id = ?1",
+                "SELECT turn, last_hook_ms, host_ref, host FROM sessions WHERE id = ?1",
                 [id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let (stored_turn, last_hook_ms, stored_ref) = match before {
-            Some((turn, last_hook_ms, host_ref)) => {
-                (stored::<Turn>(&turn)?, last_hook_ms, host_ref)
+        let (stored_turn, last_hook_ms, stored_ref, stored_host) = match before {
+            Some((turn, last_hook_ms, host_ref, host)) => {
+                (stored::<Turn>(&turn)?, last_hook_ms, host_ref, Some(host))
             }
-            None => (Turn::Idle, None, None),
+            None => (Turn::Idle, None, None, None),
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
         let turn_after = new_turn.unwrap_or(stored_turn);
@@ -173,16 +176,17 @@ impl Store {
         let refresh =
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
         let ref_changed = host_ref.is_some() && host_ref != stored_ref.as_deref();
+        let host_changed = stored_host.is_some_and(|stored| stored != *host);
         tx.execute(
             "INSERT INTO sessions
                     (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
-                     path_env, host_ref)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7)
+                     path_env, host_ref, host)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7, ?8)
              ON CONFLICT (id) DO UPDATE
                 SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env),
-                    host_ref = coalesce(?7, host_ref)",
+                    host_ref = coalesce(?7, host_ref), host = excluded.host",
             params![
                 id.as_str(),
                 folder,
@@ -190,10 +194,11 @@ impl Store {
                 now_ms,
                 turn,
                 path,
-                host_ref
+                host_ref,
+                host.as_str()
             ],
         )?;
-        if turn_after != turn_before || refresh || ref_changed {
+        if turn_after != turn_before || refresh || ref_changed || host_changed {
             tx.emit(Event::SessionChanged {
                 session: id.clone(),
                 turn: turn_after,
