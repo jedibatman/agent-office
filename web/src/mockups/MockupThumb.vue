@@ -7,20 +7,25 @@ import MockupCanvas from './MockupCanvas.vue'
 import MockupStatus from './MockupStatus.vue'
 import type { Box, ImageState } from './images'
 
-// A mock-up's first frame, small (add-option-mockups D19): one button that
-// opens the full-size view, named for its item and described by the frame's
-// `alt`. Its box is the same size whatever it holds, so an image arriving
-// moves nothing. In a preview it is an icon in the same box, and no image is
-// fetched (D20). An image block's picture is the same button, as wide as its
-// column (`wide`): the picture sets its height, and the block draws the frame
-// buttons, so `frame` says which one to show and there is no count.
-const props = withDefaults(defineProps<{ name: string; images: ImageRef[]; frame?: number; wide?: boolean }>(), { frame: 0, wide: false })
+// A mock-up's cover, or else its first frame, small (add-option-mockups D19,
+// add-cover-frame D1): one button that opens the full-size view, named for its
+// item and described by the frame's `alt`. A cover is named in the corner, with
+// its place, where the count would be (add-cover-frame D3). Its box is the same
+// size whatever it holds, so an image arriving moves nothing. In a preview it
+// is an icon in the same box, and no image is fetched (D20). An image block's
+// picture is the same button, as wide as its column (`wide`): the picture sets
+// its height, and the block draws the frame buttons, so `frame` says which one
+// to show and there is no count.
+const props = withDefaults(defineProps<{ name: string; images: ImageRef[]; frame?: number; wide?: boolean }>(), { wide: false })
 const emit = defineEmits<{ open: [] }>()
 
 const still = useStill()
 const id = useId()
-const shown = computed(() => props.images[props.frame])
+const at = computed(() => props.frame ?? Math.max(0, props.images.findIndex((f) => f.cover)))
+const shown = computed(() => props.images[at.value])
 const frames = computed(() => (!props.wide && props.images.length > 1 ? `${props.images.length} frames` : undefined))
+/** The cover's place among the frames, as the corner says it after its label. */
+const place = computed(() => (frames.value && shown.value?.cover ? `, ${at.value + 1} of ${props.images.length}` : undefined))
 const state = ref<ImageState>('loading')
 const button = ref<HTMLButtonElement>()
 const image = ref<InstanceType<typeof MockupCanvas>>()
@@ -88,7 +93,12 @@ defineExpose({ focus })
       <MockupCanvas v-if="box" ref="image" :asset="shown.asset" :box="box" @state="state = $event" />
     </button>
     <!-- Over the button, not in it: words seen in a button belong in its name, and these only describe it. -->
-    <span v-if="frames" :id="`${id}-frames`" class="mockup-count" data-ao-ui>{{ frames }}</span>
+    <template v-if="place">
+      <!-- Two boxes, so only the label is cut short; they would be read out with a gap, so the button is described by one copy of the words. -->
+      <span class="mockup-count mockup-cover" aria-hidden="true" data-ao-ui><span class="mockup-cover-label">{{ shown.label }}</span><span>{{ place }}</span></span>
+      <span :id="`${id}-frames`" class="sr-only" data-ao-ui>{{ shown.label }}{{ place }}</span>
+    </template>
+    <span v-else-if="frames" :id="`${id}-frames`" class="mockup-count" data-ao-ui>{{ frames }}</span>
     <MockupStatus v-if="state === 'missing' || state === 'failed'" :state="state" :alt="shown.alt" @retry="image?.retry()" />
     <span :id="`${id}-alt`" class="sr-only" data-ao-ui>{{ shown.alt }}</span>
   </div>

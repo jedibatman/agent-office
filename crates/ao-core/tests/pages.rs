@@ -4211,14 +4211,28 @@ fn options_with(images: &Value) -> Value {
     json!([{"id": "a", "name": "A"}, {"id": "b", "name": "B", "images": images}])
 }
 
+fn covered(asset: &str, label: &str) -> Value {
+    json!({"asset": asset, "alt": "The settings page", "label": label, "cover": true})
+}
+
+fn group(block: Value) -> Value {
+    json!({"type": "group", "title": "G", "blocks": [block]})
+}
+
 /// Every place that takes `images`: a page with that list there, and the
 /// path of what holds it.
 fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let mut places = card_places(images);
+    places.extend(image_block_places(images));
+    places
+}
+
+/// The places where a card stands for its images, showing one frame: an
+/// option of each kind and an ask.
+fn card_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
     let options = options_with(images);
     let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
     let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
-    let image = json!({"type": "image", "images": images});
-    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
     vec![
         (
             PageType::Options,
@@ -4255,7 +4269,6 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
             blocks(json!([input("multi")])),
             "blocks[0].options[1]",
         ),
-        (PageType::Blocks, blocks(json!([image])), "blocks[0]"),
         (
             PageType::Blocks,
             blocks(json!([text_block(), group(input("choice"))])),
@@ -4266,6 +4279,14 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
             blocks(json!([group(group(input("multi")))])),
             "blocks[0].blocks[0].blocks[0].options[1]",
         ),
+    ]
+}
+
+/// An `image` block with `images`, alone and in a group.
+fn image_block_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let image = json!({"type": "image", "images": images});
+    vec![
+        (PageType::Blocks, blocks(json!([image])), "blocks[0]"),
         (
             PageType::Blocks,
             blocks(json!([group(image)])),
@@ -4318,6 +4339,49 @@ fn publishes_images_on_options_asks_and_block_inputs() {
             }
         }
     }
+}
+
+#[test]
+fn publishes_a_cover_on_options_and_asks() {
+    let home = Home::new();
+    let [x, y] = [1, 2].map(|side| home.add_image(side));
+    let uncovered = |asset: &str, label: &str| {
+        let mut f = labelled(asset, label);
+        f["cover"] = json!(false);
+        f
+    };
+    for (case, images) in [
+        json!([labelled(&x, "Before"), covered(&y, "After")]),
+        json!([uncovered(&x, "Before"), uncovered(&y, "After")]),
+        json!([covered(&x, "Now")]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (n, (page_type, data, at)) in card_places(images).into_iter().enumerate() {
+            let page = format!("p-{case}-{n}");
+            home.store
+                .publish(input(&page, page_type, data.clone(), None))
+                .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+            assert_eq!(home.store.page(&id(&page)).unwrap().data, data, "{at}");
+        }
+    }
+}
+
+#[test]
+fn rejects_a_second_cover() {
+    let home = Home::new();
+    let x = home.add_image(1);
+    let images = json!([
+        covered(&x, "Before"),
+        labelled(&x, "Hover"),
+        covered(&x, "After")
+    ]);
+    for (page_type, data, at) in card_places(&images) {
+        let path = format!("{at}.images[2].cover");
+        home.assert_publish_writes_nothing(input("p", page_type, data, None), &path);
+    }
+    home.assert_empty();
 }
 
 #[test]
@@ -4378,6 +4442,9 @@ fn rejects_bad_image_frames() {
             ]),
             "images[2].label",
         ),
+        (with("cover", json!("yes")), "images[0].cover"),
+        (with("cover", json!(1)), "images[0].cover"),
+        (with("cover", json!(null)), "images[0].cover"),
         (with("src", json!("mock.png")), "images[0].src"),
     ];
     assert!(x.bytes().any(|b| b.is_ascii_lowercase()), "{x}");
@@ -4418,14 +4485,32 @@ fn rejects_bad_image_blocks() {
             image(json!({"showIf": {"input": "later", "answered": true}})),
             "blocks[0].showIf.input",
         ),
+        // Its frame buttons are on the page, so a cover would do nothing.
+        (
+            image(json!({"images": [labelled(&x, "Before"), covered(&x, "After")]})),
+            "blocks[0].images[1].cover",
+        ),
+        (
+            image(json!({"images": [covered(&x, "Now")]})),
+            "blocks[0].images[0].cover",
+        ),
+        (
+            image(json!({"images": [covered(&x, "Before"), covered(&x, "After")]})),
+            "blocks[0].images[1].cover",
+        ),
     ] {
         let list = blocks(json!([block, toggle("later")]));
         home.assert_publish_writes_nothing(input("b", PageType::Blocks, list, None), path);
     }
     home.assert_empty();
+    let mut uncovered = frame(&x);
+    uncovered["cover"] = json!(false);
     publish_blocks(
         &home,
-        json!([image(json!({"caption": "é".repeat(200), "id": "shot"}))]),
+        json!([
+            image(json!({"caption": "é".repeat(200), "id": "shot"})),
+            image(json!({"images": [uncovered]}))
+        ]),
     )
     .unwrap();
 }
@@ -4641,7 +4726,6 @@ fn option_places(option: &Value) -> Vec<(PageType, Value, &'static str)> {
     let options = json!([{"id": "a", "name": "A"}, option]);
     let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
     let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
-    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
     vec![
         (
             PageType::Options,

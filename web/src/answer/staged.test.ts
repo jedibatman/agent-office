@@ -12,6 +12,7 @@ import {
   clearStagedOf,
   clientIdFor,
   fingerprints,
+  fingerprintsAsListed,
   forgetLateText,
   fresh,
   hasChoices,
@@ -192,6 +193,51 @@ describe('kept staged work', () => {
     const view = mount(PageView)
     await flushPromises()
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    view.unmount()
+  })
+
+  it('stored_prints_are_refreshed_only_for_work_known_to_be_this_pages', async () => {
+    const data = optionsData(QUESTIONS)
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const older = { 'q:db': '00000000' }
+    // Work with no creation time may be from a deleted page with this id, so its prints stay its own.
+    for (const [created, prints] of [[200, fingerprints(data)], [undefined, older]] as const) {
+      saveStaged('p1', { ...pick(fresh('options', data, 1, undefined, created), 'q:db', 'pg'), prints: older })
+      page.value = undefined
+      const view = mount(PageView)
+      // The page always comes after the view: what it starts with is then saved.
+      page.value = optionsPage(1, {}, 200)
+      await flushPromises()
+      expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ created: 200, values: { 'q:db': 'pg' }, prints })
+      view.unmount()
+    }
+  })
+
+  it('stored_work_from_an_older_version_keeps_its_prints_to_compare', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    saveStaged('p1', pick(fresh('options', optionsData(QUESTIONS), 1, undefined, 200), 'q:db', 'pg'))
+    page.value = undefined
+    const view = mount(PageView)
+    // With version 2's prints in place of its own, the pick would stay on a question that changed.
+    page.value = { ...optionsPage(2, {}, 200), data: { questions: [{ ...QUESTIONS.questions[0], title: 'Another question' }] } }
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('restored_plan_approval_outlives_an_unchanged_version', async () => {
+    // A plan's header print covers its title: without it, the refreshed print would no longer match.
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const data = { sections: [{ heading: 'Steps', body: 'Do it.' }], questions: [] }
+    const plan = (version: number): PageWithAnswers => ({ ...optionsPage(version, {}, 200), page_type: 'plan', data })
+    saveStaged('p1', setVerdict(fresh('plan', planData(data), 1, 'Pick', 200), 'page', 'approve'))
+    page.value = undefined
+    const view = mount(PageView)
+    page.value = plan(1)
+    await flushPromises()
+    page.value = plan(2)
+    await flushPromises()
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ version: 2, verdicts: { page: 'approve' } })
     view.unmount()
   })
 
@@ -856,6 +902,14 @@ describe('staged work and its type', () => {
       draft: { 'd:pr': '6edf41f5' },
       blocks: { 'c:root/0': '36993059', 'i:f': 'feb120c7' },
     })
+  })
+
+  it('frames_are_sorted_by_code_unit', () => {
+    // The same in every browser and language: a capital first, and `é` after `z`.
+    const labels = ['é', 'a', 'z', 'B']
+    const of = (list: string[]) => optionsData({ questions: [{ id: 'q', title: 'Q', options: [{ id: 'o', name: 'O', images: list.map((label) => ({ asset: 'a', alt: label, label })) }] }] })
+    expect(fingerprints(of(labels))).toEqual(fingerprintsAsListed(of(['B', 'a', 'z', 'é'])))
+    expect(fingerprintsAsListed(of(labels))).not.toEqual(fingerprints(of(labels)))
   })
 })
 

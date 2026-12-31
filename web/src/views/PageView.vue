@@ -44,6 +44,7 @@ import {
   clearStaged,
   clearStagedOf,
   clientIdFor,
+  fingerprints,
   forgetLateText,
   fresh,
   hasChoices,
@@ -523,6 +524,10 @@ function start(p: PageWithAnswers): void {
   // Work saved before staged work knew its page is this page's from now on.
   let work = own ? { ...own, created: p.created_ms } : emptyWork(p)
   const d = data.value
+  // Its prints may be from before frames were sorted (add-cover-frame D5). A version never changes,
+  // so today's say what it was made on, and once they are stored a later new order is no change. Work
+  // that didn't say which page it was made on could be a deleted one's: its prints stay on this opening.
+  if (own?.created === p.created_ms && d && own.version === p.version) work.prints = fingerprints(d, p.title)
   // Work that is just your answer, or a copy whose client id is listed (saved by a tab that
   // reloaded or closed before its reply), is nothing staged.
   if (own && d && work.version === p.version && (unchangedOn(p, d, work) || usedUp(p, work))) {

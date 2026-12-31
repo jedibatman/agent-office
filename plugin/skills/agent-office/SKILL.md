@@ -110,7 +110,7 @@ Every block has `type`, and may have `id` and `showIf`. Labels, titles, text and
 | `table` | `columns` (1–20), `rows` (0–500 arrays of cells: text, a number or `null`), `caption` | none |
 | `code` | `language` (1 to 40 characters, such as `rust` or `sh`), `source`, `title` (up to 200 characters); `source` at most 256 KiB and 5,000 lines | none |
 | `diff` | `patch` (`git diff` output, at most 256 KiB and 5,000 lines), `title` (up to 200 characters) | none |
-| `image` | `images` (1 to 4 frames; see Mock-Ups), `caption` (1 to 200 characters) | none |
+| `image` | `images` (1 to 4 frames, with no `cover`; see Mock-Ups), `caption` (1 to 200 characters) | none |
 | `group` | `title`, `blocks`, `folded` (default off); groups nest 3 deep | none |
 | `choice` | `options` (1–50, the options-page shape), `other` (default off) | an option id (Other text comes in `other` instead) |
 | `multi` | `options`, `min` (default 1), `max` (default all) | distinct option ids |
@@ -224,8 +224,8 @@ First add each file:
 
 ```bash
 agent-office asset add side-nav.png
-agent-office asset add top-bar-after.png
 agent-office asset add top-bar-before.png
+agent-office asset add top-bar-after.png
 ```
 
 Each prints `{"asset", "media_type", "width", "height", "bytes", "existing"}`, where `asset` is the image's id, 64 hex characters (`-` in place of the file reads stdin). Then publish with those ids in `images`, in place of each `<id of …>` here:
@@ -237,17 +237,18 @@ agent-office publish --id nav-layout --type options --title "Where Should the Na
     "why": "You have nine sections, and a top bar fits six before it needs a menu. It costs some page width. With six sections or fewer I would pick the top bar.",
     "images": [{"asset": "<id of side-nav.png>", "alt": "The page list with its sections in a bar down the left"}]},
    {"id": "top", "name": "Top Bar", "summary": "Leaves the page its full width.",
-    "images": [{"asset": "<id of top-bar-after.png>", "label": "After", "alt": "The page list with its sections in a row across the top"},
-               {"asset": "<id of top-bar-before.png>", "label": "Before", "alt": "Today's page list, with no navigation"}]}]}]}
+    "images": [{"asset": "<id of top-bar-before.png>", "label": "Before", "alt": "Today's page list, with no navigation"},
+               {"asset": "<id of top-bar-after.png>", "label": "After", "cover": true, "alt": "The page list with its sections in a row across the top"}]}]}]}
 JSON
 ```
 
 - **Where:** `images` goes on any option (options pages, plan and draft questions, `choice` and `multi` inputs) and on any decisions ask. An `image` block shows an image on its own on a block page. Reports can't show these images, in Markdown or HTML; use a block page.
-- **Frames:** `images` holds 1 to 4 of `{"asset", "alt", "label"?}`. Use labelled frames for a change or a state of the same thing (Before and After, Hover), not for different options. `alt` (1 to 500 characters) says what the picture shows; the owner reads it under the full-size picture. `label` (1 to 40 characters) is required with two or more frames, each different; a single frame's label isn't shown. An animated image shows only its first frame. An option or ask shows its first frame small on the page, so put the one to compare first (After, not Before) and crop to the part that differs.
+- **Frames:** `images` holds 1 to 4 of `{"asset", "alt", "label"?, "cover"?}`. Use labelled frames for a change or a state of the same thing (Before and After, Hover), not for different options. `alt` (1 to 500 characters) says what the picture shows; the owner reads it under the full-size picture. `label` (1 to 40 characters) is required with two or more frames, each different; a single frame's label isn't shown. An animated image shows only its first frame. Crop to the part that differs.
+- **Order and cover:** List frames in the order they happened or are read (Before, then After), because the full-size view always opens on the first frame listed. An option or ask shows one frame small on its card. Mark the one the owner should judge by, usually After, with `"cover": true`; with none marked, the card shows the first. Mark one frame at most, and never in an `image` block, whose frame buttons are already on the page: a second mark, or one there, is refused with `invalid_data`.
 - **Limits:** PNG, JPEG or WebP, whatever the file is called; at most 2 MiB and 4,096 px a side per image, and 16 MiB per page, counting each different image once across its kept versions (the last 10). Another type is refused with `invalid_data`, and anything too big with `too_large`: use smaller images. If the detail names `page_assets`, the page's kept versions are full: publish under a new id, then delete the old page.
 - **How long images last:** an image no page uses goes after 24 hours, so add the files when you are ready to publish. One in use goes at once when the last page or kept version using it goes.
 - **Refused for an unknown `asset`:** a publish refused with `invalid_data` and a path such as `questions[0].options[1].images[0].asset` names an image that isn't stored: the id is mistyped, or the image has gone, often because a page that used it was just deleted. Add the file again and publish again.
-- **Next rounds:** reuse the id of a picture that hasn't changed, with the same `alt` and `label`. A new picture has a new id. Any of these changes clears the owner's unsent pick on that question, ask or input (on a plan, the verdict too); in an `image` block, it clears the inputs after it in its group.
+- **Next rounds:** reuse the id of a picture that hasn't changed, with the same `alt` and `label`. A new picture has a new id. Adding, removing or changing a picture, or changing its `alt` or `label`, clears the owner's unsent pick on that question, ask or input (on a plan, the verdict too); in an `image` block, it clears the inputs after it in its group. A new order or cover alone keeps the pick, and those inputs.
 - **Pixels count as page text:** the owner sees them and the service stores them, so no secrets or local paths in a mock-up (see Page Rules); check the address bar, terminal and sample data in a screenshot.
 
 ## Rounds, Links and Replies

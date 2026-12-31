@@ -117,6 +117,24 @@ button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
   pointer-events: none;
 }
 
+/* The cover's name and place, on one line: a long name is cut short, its place never is. */
+.mockup-cover {
+  display: flex;
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--ao-spacing-xs));
+  white-space: nowrap;
+}
+
+.mockup-cover-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mockup-cover-label + span {
+  flex: none;
+}
+
 /* Over the thumbnail, a press on the words falls through to it. */
 .mockup-status {
   display: flex;

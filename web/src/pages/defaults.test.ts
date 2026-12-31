@@ -161,6 +161,18 @@ describe('it-pages defaults', () => {
     expect(fingerprints(optionsOf(images))).not.toEqual(fingerprints(optionsOf(one)))
   })
 
+  it('defaults_keep_the_cover_on_options_and_asks', () => {
+    const frame = (label: string, more: Record<string, unknown> = {}) => ({ asset: 'a'.repeat(64), alt: `${label} the change`, label, ...more })
+    const optionsOf = (images: unknown[]) => optionsData({ questions: [{ id: 'q', title: 'Q', options: [{ id: 'o', name: 'O', images }] }] }).questions[0]?.options[0]?.images
+    const asksOf = (images: unknown[]) => decisionsData({ asks: [{ id: 'a', name: 'A', change: 'x', images }] }).asks[0]?.images
+    for (const read of [optionsOf, asksOf]) {
+      expect(read([frame('Before'), frame('After', { cover: true })])?.map((f) => f.cover)).toEqual([undefined, true])
+      // `false` says nothing, as leaving it out does, and nor does anything else.
+      for (const cover of [false, null, 'true', 1]) expect(read([frame('Before', { cover })])?.[0]?.cover).toBeUndefined()
+      expect(read([frame('Before', { cover: false })])).toEqual(read([frame('Before')]))
+    }
+  })
+
   it('defaults_read_an_image_block', () => {
     const images = [{ asset: 'a'.repeat(64), alt: 'Before the change', label: 'Before' }, { asset: 'b'.repeat(64), alt: 'After it', label: 'After' }]
     const [full, bare] = blocksData({

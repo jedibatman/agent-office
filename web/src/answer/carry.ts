@@ -7,7 +7,7 @@ import { carryBlocks } from '../blocks/carry'
 import { HEADER, PAGE } from '../pages/stage'
 import type { Ask, Draft, Question } from '../pages/shapes'
 import type { EarlierEdits } from './earlier'
-import { fingerprints, itemsOf } from './staged'
+import { fingerprints, fingerprintsAsListed, itemsOf } from './staged'
 import type { Marks, PageData, Staged } from './types'
 
 export interface Carried {
@@ -30,12 +30,14 @@ export interface Carried {
  */
 export function carryOver(s: Staged, to: PageData, toVersion: number, title?: string): Carried {
   const prints = fingerprints(to, title)
+  // Work saved before frames were sorted has these: it is unchanged if either matches.
+  const listed = fingerprintsAsListed(to, title)
   const items = itemsOf(to, title)
   const marks: Marks = {}
   for (const [key, print] of Object.entries(prints)) {
     // A plan always had a header: work saved before it had a print sees it as changed.
     if (!Object.hasOwn(s.prints, key)) marks[key] = key === HEADER ? 'changed' : 'new'
-    else if (s.prints[key] !== print) marks[key] = 'changed'
+    else if (s.prints[key] !== print && s.prints[key] !== listed[key]) marks[key] = 'changed'
   }
   const removed = Object.keys(s.prints).some((key) => !Object.hasOwn(prints, key))
   /** The item is there and unchanged, so a pick on it still means what it meant. */
