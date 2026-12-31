@@ -38,7 +38,7 @@ The service stops having one agent host and starts having a list. Each session's
 ## Global Constraints
 
 - **Host id.** 1 to 32 characters of `a-z0-9-`, first one a letter. Claude Code is `claude-code`. The next change uses `codex`.
-- **Migration.** `crates/ao-core/src/migrations/0012_session_host.sql`, `rebuild: false`, `SCHEMA_VERSION` 12. Take the number again from `origin/main` just before merging ([Migration Numbers](../../../AGENTS.md)). Exactly:
+- **Migration.** `crates/ao-core/src/migrations/0012_session_host.sql`, `rebuild: false`, `SCHEMA_VERSION` 12. Take the number again from `origin/main` just before merging ([Migration Numbers](../../../../AGENTS.md)). Exactly:
 
   ```sql
   ALTER TABLE sessions ADD COLUMN host TEXT NOT NULL DEFAULT 'claude-code';
@@ -168,7 +168,7 @@ Consumes everything above.
 
 ## Upgrade and Way Back
 
-- **Upgrade.** The first start of this build adds the four columns. That takes milliseconds and rebuilds nothing. Self-update writes `<home>/backups/agent-office-pre-<version>.sqlite` before it swaps the app; a by-hand `service install` doesn't, so back up first ([Back Up](../../../docs/operations.md#back-up)).
+- **Upgrade.** The first start of this build adds the four columns. That takes milliseconds and rebuilds nothing. Self-update writes `<home>/backups/agent-office-pre-<version>.sqlite` before it swaps the app; a by-hand `service install` doesn't, so back up first ([Back Up](../../../../docs/operations.md#back-up)).
 - **If the new build fails to start** after migrating, the start guard can't put the old app back, by its own rule. It posts one notice and keeps trying. The fix is a newer build. The release notes say so before the owner installs it (task 5.4).
 - **Way back.** There is no supported one, and this change adds none. In an emergency, and with the owner's yes: `agent-office service stop`, move `agent-office.sqlite` and its `-wal` and `-shm` files aside, copy the record backup in as `agent-office.sqlite`, and run the old release's `service install`. Every page, answer and setting changed since the backup is lost.
 
@@ -258,7 +258,7 @@ Chromium build 1255, which this Playwright wants, isn't installed here, so the s
 | `take` on this build | Hands over the message held since 0.3.0 |
 | 0.3.0's `service check` and `service run` on the upgraded database | Both refuse: "database schema is newer than this build" |
 
-**The migration number (6.3).** `origin/main` holds no 0012. `feat/change-page-type` still does, unmerged. This check has to be made again right before the merge, so its box stays open.
+**The migration number (6.3).** `origin/main` holds no 0012. `feat/change-page-type` still does, unmerged. The top-level session makes this check again right before the merge.
 
 ## Review Record
 
@@ -273,3 +273,4 @@ Chromium build 1255, which this Playwright wants, isn't installed here, so the s
 | 7, the code of groups 2 and 3, 12/31/2026 | A fresh reviewer | No material findings in either. Two of 13 deliberate mistakes in group 3 went uncaught: `agent-office update` with no host list, and a lead answer that goes alone asked from another host. `runs` stores no host | A test for each mistake; D15 and the roadmap's step for reopening Codex |
 | 8, the code of group 4, 12/31/2026 | A fresh reviewer | None. "No further material findings". Minor: nothing tested the warning when a write fails at start; `needs_write` stated Claude Code's rule as every host's; the plugin spec and the binding page named functions that are gone. A limit to record | The log is tested; the rule moved to Claude Code's binding; a `claude-code-plugin` delta names `HostTools::integration_version`; the limit is under Edge Cases |
 | 9, the whole branch, 12/31/2026 | Tier T3: six reviewers, on `96b54162` | 1 material: the release notes covered only this change, and a stable tag publishes them in place of GitHub's list. No code defect. Minor: a test passed with writes and refreshes interleaved; `Codex` in a string passed the seam test; one macOS test wasn't listed on Linux; the `live-updates` spec left out a changed host; the run-limit gap stood only on the binding page; a few stale lines in the docs and records; `tools_for` had no caller | `0.4.0.md` covers everything since 0.3.0, and Releasing has a step to compare the notes with the merges; each test catches its mistake; a `live-updates` delta; the gap is in Known Gaps and planned with the Codex reopen step; `tools_for` is gone, since the Codex plan doesn't name it; the plans the owner approved are merged in |
+| 10, confirmation, 12/31/2026 | A confirmation pass over the fixes | None. "No further material findings"; all nine items closed. Minor: the seam test's string rule missed an escaped quote and the second line of a continued string | A bare `Codex` is judged by the characters beside it, and both lines are in the refused list |

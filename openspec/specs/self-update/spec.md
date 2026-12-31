@@ -236,7 +236,7 @@ On the store thread, after open runs are closed and before any request or the sw
 - **THEN** the first request reads `installing: null`, one "Agent Office updated" notice is posted, and the integration is rewritten without delaying the first request
 
 ### Requirement: Integration Brought to Version at Start
-At every start, when the running executable is the installed binary (`service-lifecycle`, "Paths and Overrides") and the agent host's integration installed in that home carries a version other than the binary's, the service SHALL write its own integration and ask the agent host to refresh it, logging any warnings and without delaying serving. A service run from anywhere else SHALL leave the integration alone.
+At every start, when the running executable is the installed binary (`service-lifecycle`, "Paths and Overrides"), the service SHALL bring to version the integration of each built-in agent host whose binding says it needs writing: write its own and ask that host to refresh it, logging any warnings and without delaying serving. A service run from anywhere else SHALL leave the integrations alone.
 
 #### Scenario: Installed binary rewrites it (`start_rewrites_plugin_when_version_differs`)
 - **WHEN** a copy of the built binary in a test app's `Contents/MacOS/` starts as the installed binary, the home's integration carries another version, and a fake host program is on `PATH`
@@ -566,3 +566,14 @@ When an armed start fails and `user_version` differs from `from_schema`, it SHAL
 #### Scenario: Hooks off (`start_guard_overrides_need_test_hooks`)
 - **WHEN** a build with test hooks off starts with `AGENT_OFFICE_TEST_FAIL_START=before_open`
 - **THEN** it starts normally
+
+### Requirement: Integrations Are Independent
+One host's failed write SHALL skip that host's refresh and no other host's work, in `service install` and at start alike. Claude Code's integration SHALL need writing at start when the installed version differs from the binary's, and never when none is installed.
+
+#### Scenario: One host fails (`integrations_are_written_host_by_host`)
+- **WHEN** two fake hosts need their integration written and the first one's write fails
+- **THEN** a warning names the first, its refresh doesn't run, and the second is written and refreshed; `service install` reports the same warning and goes on
+
+#### Scenario: Nothing installed (`missing_integration_is_left_alone`)
+- **WHEN** the installed binary starts and the home holds no Claude Code integration
+- **THEN** none is written and no host program runs
