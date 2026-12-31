@@ -356,7 +356,7 @@ fn help_text_is_unchanged() {
                 "Usage: agent-office hook [EVENT]...",
                 "",
                 "Arguments:",
-                "  [EVENT]...  The Claude Code hook this runs for: session-start, user-prompt-submit, post-tool-use or stop. Checked by the hook itself, so a wrong or missing name still exits 0 (Claude Code reads exit 2 as \"block\")",
+                "  [EVENT]...  The Claude Code hook this runs for: session-start, user-prompt-submit, pre-tool-use, post-tool-use or stop. Checked by the hook itself, so a wrong or missing name still exits 0 (Claude Code reads exit 2 as \"block\")",
                 "",
                 "Options:",
                 "  -h, --help  Print help",

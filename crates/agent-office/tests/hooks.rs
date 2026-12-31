@@ -858,7 +858,7 @@ fn hook_unknown_event_exits_0() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
     let id = svc.message("p1", "c1");
-    for args in [&["hook", "pre-tool-use"][..], &["hook"][..]] {
+    for args in [&["hook", "pre-compact"][..], &["hook"][..]] {
         let mut cmd = Command::new(BIN);
         cmd.current_dir(svc.tmp())
             .env("AGENT_OFFICE_HOME", &svc.home)
@@ -867,7 +867,7 @@ fn hook_unknown_event_exits_0() {
             .env_remove("CLAUDE_PROJECT_DIR")
             .env_remove(DESKTOP_ID)
             .args(args);
-        let r = run_with(cmd, &input(&svc, "PreToolUse", json!({})).to_string());
+        let r = run_with(cmd, &input(&svc, "PreCompact", json!({})).to_string());
         assert_quiet(&r);
         assert_eq!(r.err.lines().count(), 1, "{args:?}: {}", r.err);
     }
@@ -1159,8 +1159,9 @@ fn stop_delivers_without_wait_line_when_status_fails() {
 }
 
 /// A stand-in for the service on a temporary home's socket: it keeps the
-/// body of every `POST /signals`, answers a claim with no answers, and
-/// answers anything else 404 `not_found`.
+/// body of every `POST /signals`, answers a claim with no answers, a `GET`
+/// it was given a reply for with that reply, and anything else 404
+/// `not_found`.
 struct FakeService {
     tmp: tempfile::TempDir,
     signals: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
@@ -1168,6 +1169,11 @@ struct FakeService {
 
 impl FakeService {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    /// `gets`: the 200 body for each `GET` path.
+    fn start_with(gets: &[(&str, &str)]) -> Self {
         use std::os::unix::net::UnixListener;
         let tmp = common::short_tmp();
         let home = tmp.path().join("h");
@@ -1177,6 +1183,10 @@ impl FakeService {
             UnixListener::bind(agent_office::paths::socket_path(&home).unwrap()).unwrap();
         let signals = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let kept = signals.clone();
+        let gets: HashMap<String, String> = gets
+            .iter()
+            .map(|(path, body)| (format!("GET {path} "), (*body).to_owned()))
+            .collect();
         // Left blocked on `accept` when the test ends.
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -1190,6 +1200,10 @@ impl FakeService {
                 } else {
                     let (status, body) = if head.starts_with("POST /answers/claim ") {
                         ("200 OK", r#"{"answers":[]}"#)
+                    } else if let Some((_, body)) =
+                        gets.iter().find(|(get, _)| head.starts_with(*get))
+                    {
+                        ("200 OK", body.as_str())
                     } else {
                         (
                             "404 Not Found",
@@ -1211,6 +1225,13 @@ impl FakeService {
     /// Runs `hook <event>` against this stand-in with `stdin`, and returns
     /// the signal bodies it sent.
     fn run(&self, event: &str, stdin: &Value) -> Vec<Value> {
+        let r = self.run_hook(event, stdin);
+        assert_eq!(r.code, 0, "{event}: {}", r.err);
+        self.signals.lock().unwrap().clone()
+    }
+
+    /// Runs `hook <event>` against this stand-in with `stdin`.
+    fn run_hook(&self, event: &str, stdin: &Value) -> Run {
         self.signals.lock().unwrap().clear();
         let mut cmd = Command::new(BIN);
         cmd.current_dir(self.tmp.path())
@@ -1221,9 +1242,7 @@ impl FakeService {
             .env_remove(DESKTOP_ID)
             .env_remove(ATTENDED)
             .args(["hook", event]);
-        let r = run_with(cmd, &stdin.to_string());
-        assert_eq!(r.code, 0, "{event}: {}", r.err);
-        self.signals.lock().unwrap().clone()
+        run_with(cmd, &stdin.to_string())
     }
 }
 
@@ -1452,4 +1471,345 @@ fn session_start_names_the_installed_skill() {
     open_run(&svc, SESSION);
     let r = run(&svc, "session-start", &start);
     assert_eq!(context(&r, "SessionStart"), SKILL_LINE);
+}
+
+/// The reason a refused question is given, and what the one for `wrap_up`
+/// adds.
+const REFUSAL: &str = "agent-office: the owner keeps questions on pages (Keep Questions on \
+     Pages is on). Publish this as an agent-office page, a single yes or no included, and \
+     give its link. Ask in plain words in chat only if agent-office can't be reached or the \
+     owner asked to be asked there. A subagent hands the question back to the agent that \
+     started it.";
+const RECAP_ALONE: &str = " Then call wrap_up again with the recap alone.";
+const CARD: &str = "AskUserQuestion";
+const TURN_BOX: &str = "mcp__ccd_turn__wrap_up";
+
+/// Turns Keep Questions on Pages on or off, as the owner's menu does.
+fn keep_questions(svc: &Service, on: bool) {
+    let cookie = svc.pair_browser();
+    let reply = svc.browser(
+        "POST",
+        "/api/settings/ask-on-pages",
+        Some(&cookie),
+        &json!({"on": on}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json(), json!({"on": on}));
+}
+
+/// The stdin of a PreToolUse hook for `tool` with `tool_input`.
+fn call(svc: &Service, tool: &str, tool_input: Value) -> Value {
+    input(
+        svc,
+        "PreToolUse",
+        json!({"tool_name": tool, "tool_input": tool_input}),
+    )
+}
+
+/// A question card, as Claude Code sends one.
+fn card(svc: &Service) -> Value {
+    call(
+        svc,
+        CARD,
+        json!({"questions": [{"question": "Ship the zebra build?", "header": "Ship",
+                              "options": [{"label": "Yes"}, {"label": "No"}]}]}),
+    )
+}
+
+fn pre(svc: &Service, stdin: &Value) -> Run {
+    run(svc, "pre-tool-use", stdin)
+}
+
+/// The reason a refusal gives, checking its whole shape.
+fn refusal(run: &Run) -> String {
+    let v = printed(run);
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(
+        v,
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }})
+    );
+    assert_eq!(run.err, "");
+    reason
+}
+
+#[test]
+fn pre_tool_use_refuses_a_question_card() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    assert_eq!(refusal(&pre(&svc, &card(&svc))), REFUSAL);
+    // Whatever its input, even one that isn't valid text.
+    for odd in [json!(null), json!("x"), json!({})] {
+        assert_eq!(refusal(&pre(&svc, &call(&svc, CARD, odd))), REFUSAL);
+    }
+    let lone = call(&svc, CARD, json!("LONE"))
+        .to_string()
+        .replace("LONE", "\\ud800");
+    let r = run_with(hook_cmd(&svc, "pre-tool-use"), &lone);
+    assert_eq!(refusal(&r), REFUSAL);
+}
+
+#[test]
+fn pre_tool_use_refuses_a_question_in_the_turn_box() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    for asks in [
+        json!({"recap": "Done.", "ask": "Merge it?"}),
+        json!({"recap": "Done.", "actions": ["commit"]}),
+        json!({"recap": "Done.", "actions": [{"label": "Create PR"}], "ask": ""}),
+        json!({"recap": "Done.", "ask": "Merge it?", "blocked": true}),
+    ] {
+        let r = pre(&svc, &call(&svc, TURN_BOX, asks.clone()));
+        assert_eq!(refusal(&r), format!("{REFUSAL}{RECAP_ALONE}"), "{asks}");
+    }
+    for quiet in [
+        json!({"recap": "Done."}),
+        json!({"recap": "Done.", "blocked": true}),
+        json!({"recap": "Done.", "ask": "", "actions": []}),
+        json!({"recap": "Done.", "ask": " \n\t", "actions": []}),
+        json!({"recap": "Done.", "ask": null, "actions": null}),
+        json!({}),
+    ] {
+        let r = pre(&svc, &call(&svc, TURN_BOX, quiet.clone()));
+        assert_quiet(&r);
+        assert_eq!(r.err, "", "{quiet}");
+    }
+    // Any other tool, should the matcher ever let one through.
+    let other = call(&svc, "Bash", json!({"ask": "Merge it?"}));
+    assert_quiet(&pre(&svc, &other));
+}
+
+#[test]
+fn pre_tool_use_is_quiet_while_off() {
+    let svc = Service::start();
+    let asks = call(
+        &svc,
+        TURN_BOX,
+        json!({"recap": "Done.", "ask": "Merge it?"}),
+    );
+    let quiet = || {
+        for stdin in [&card(&svc), &asks] {
+            let r = pre(&svc, stdin);
+            assert_quiet(&r);
+            assert_eq!(r.err, "");
+        }
+    };
+    // It starts off.
+    quiet();
+    keep_questions(&svc, true);
+    refusal(&pre(&svc, &asks));
+    keep_questions(&svc, false);
+    quiet();
+}
+
+#[test]
+fn refused_question_names_the_page_route() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let from_card = refusal(&pre(&svc, &card(&svc)));
+    let asks = call(
+        &svc,
+        TURN_BOX,
+        json!({"recap": "Done.", "ask": "Merge it?"}),
+    );
+    let from_box = refusal(&pre(&svc, &asks));
+    for reason in [&from_card, &from_box] {
+        for phrase in [
+            "agent-office page, a single yes or no included",
+            "give its link",
+            "agent-office can't be reached",
+            "the owner asked to be asked there",
+            "A subagent hands the question back to the agent that started it.",
+        ] {
+            assert!(reason.contains(phrase), "{phrase}: {reason}");
+        }
+    }
+    assert!(!from_card.contains("recap"), "{from_card}");
+    assert!(from_box.contains("with the recap alone"), "{from_box}");
+}
+
+#[test]
+fn pre_tool_use_only_ever_denies() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let v = printed(&pre(&svc, &card(&svc)));
+    assert_eq!(v.as_object().unwrap().len(), 1, "{v}");
+    let output = v["hookSpecificOutput"].as_object().unwrap();
+    let mut fields: Vec<&str> = output.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "hookEventName",
+            "permissionDecision",
+            "permissionDecisionReason"
+        ]
+    );
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert_eq!(output["permissionDecision"], "deny");
+    // Let through: no decision at all, not an `allow`.
+    let recap = call(&svc, TURN_BOX, json!({"recap": "Done."}));
+    assert_quiet(&pre(&svc, &recap));
+}
+
+#[test]
+fn post_tool_use_sends_step_and_pre_tool_use_sends_none() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let last = || session(&svc, SESSION)["last_hook_ms"].as_i64().unwrap();
+    refusal(&pre(&svc, &card(&svc)));
+    assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+    // A tool input the check can't read never costs a step its signal.
+    let step = input(
+        &svc,
+        "PostToolUse",
+        json!({"tool_name": 1, "tool_input": "LONE"}),
+    )
+    .to_string()
+    .replace("LONE", "\\ud800");
+    let r = run_with(hook_cmd(&svc, "post-tool-use"), &step);
+    assert_quiet(&r);
+    assert_eq!(r.err, "");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+    let first = last();
+    thread::sleep(Duration::from_millis(5));
+    refusal(&pre(&svc, &card(&svc)));
+    assert_eq!(last(), first);
+    assert_quiet(&run_with(hook_cmd(&svc, "post-tool-use"), &step));
+    assert!(last() > first);
+}
+
+#[test]
+fn pre_tool_use_fails_open_when_service_down() {
+    let mut svc = Service::start();
+    keep_questions(&svc, true);
+    svc.stop();
+    let r = pre(&svc, &card(&svc));
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(!r.err.contains("zebra"), "{}", r.err);
+}
+
+/// An older service has no such route; one that answers anything but a
+/// plain `true` hasn't said the setting is on.
+#[test]
+fn pre_tool_use_fails_open_without_the_route() {
+    let stdin = json!({"session_id": SESSION, "hook_event_name": "PreToolUse",
+                       "tool_name": CARD, "tool_input": {"questions": []}});
+    let on = r#"{"ask_on_pages":{"on":true}}"#;
+    let fake = FakeService::start_with(&[("/settings", on)]);
+    assert_eq!(refusal(&fake.run_hook("pre-tool-use", &stdin)), REFUSAL);
+
+    let mut fakes = vec![FakeService::start()];
+    for odd in [
+        "",
+        "on",
+        "{}",
+        "[true]",
+        r#"{"ask_on_pages":true}"#,
+        r#"{"ask_on_pages":{"on":"true"}}"#,
+        r#"{"ask_on_pages":{"on":1}}"#,
+        r#"{"ask_on_pages":{"on":null}}"#,
+    ] {
+        fakes.push(FakeService::start_with(&[("/settings", odd)]));
+    }
+    for fake in &fakes {
+        let r = fake.run_hook("pre-tool-use", &stdin);
+        assert_quiet(&r);
+        assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn pre_tool_use_gives_up_on_a_slow_service() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    keep_questions(&svc, true);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 20_000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let r = pre(&svc, &card(&svc));
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(r.elapsed < Duration::from_secs(4), "took {:?}", r.elapsed);
+}
+
+#[test]
+fn pre_tool_use_ignores_input_it_cannot_read() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let mut no_input = call(&svc, TURN_BOX, json!(null));
+    no_input.as_object_mut().unwrap().remove("tool_input");
+    for odd in [
+        input(&svc, "PreToolUse", json!({})),
+        input(&svc, "PreToolUse", json!({"tool_name": null})),
+        input(&svc, "PreToolUse", json!({"tool_name": ["zebra"]})),
+        no_input,
+        call(&svc, TURN_BOX, json!(null)),
+        call(&svc, TURN_BOX, json!("ask: zebra?")),
+        call(&svc, TURN_BOX, json!([{"ask": "zebra?"}])),
+    ] {
+        let r = pre(&svc, &odd);
+        assert_quiet(&r);
+        assert!(!r.err.contains("zebra"), "{odd}: {}", r.err);
+    }
+    // A `wrap_up` whose text can't be decoded.
+    let lone = call(&svc, TURN_BOX, json!({"ask": "zebra LONE"}))
+        .to_string()
+        .replace("LONE", "\\ud800");
+    let r = run_with(hook_cmd(&svc, "pre-tool-use"), &lone);
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(!r.err.contains("zebra"), "{}", r.err);
+}
+
+#[test]
+fn pre_tool_use_refuses_a_subagents_question() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    record(&svc, SESSION, "start");
+    let before = session(&svc, SESSION);
+    let mut stdin = card(&svc);
+    stdin["agent_id"] = json!("agent-1");
+    stdin["agent_type"] = json!("Explore");
+    thread::sleep(Duration::from_millis(5));
+    assert_eq!(refusal(&pre(&svc, &stdin)), REFUSAL);
+    let after = session(&svc, SESSION);
+    assert_eq!(after["turn"], before["turn"]);
+    assert_eq!(after["last_hook_ms"], before["last_hook_ms"]);
+}
+
+#[test]
+fn pre_tool_use_records_and_takes_nothing() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "start");
+    let id = svc.message("p1", "c1");
+    let before = session(&svc, SESSION);
+    assert!(before["last_hook_ms"].is_i64(), "{before}");
+    thread::sleep(Duration::from_millis(5));
+    refusal(&pre(&svc, &card(&svc)));
+    assert_eq!(status_of(&svc, &id), "held");
+    let after = session(&svc, SESSION);
+    assert_eq!(after["turn"], before["turn"]);
+    assert_eq!(after["last_hook_ms"], before["last_hook_ms"]);
+    // The service's log never holds a tool's input.
+    assert!(!svc.log().contains("zebra"));
+}
+
+#[test]
+fn pre_tool_use_is_quiet_in_print_mode() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let r = run_attended(&svc, "pre-tool-use", &card(&svc), "0");
+    assert_quiet(&r);
+    assert_eq!(r.err, "");
+    let r = run_attended(&svc, "pre-tool-use", &card(&svc), "1");
+    assert_eq!(refusal(&r), REFUSAL);
 }
