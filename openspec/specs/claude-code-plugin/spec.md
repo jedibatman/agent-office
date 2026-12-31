@@ -287,7 +287,7 @@ The binary SHALL carry the plugin. `service install` SHALL write it, with a one-
 
 #### Scenario: Installed version read (`installed_version_reads_plugin_json`)
 - **WHEN** `<home>/claude-plugin/plugin/.claude-plugin/plugin.json` carries version `0.1.0-pre.9`, and then the folder is missing
-- **THEN** `host::integration_version` returns `Some("0.1.0-pre.9")`, then `None`
+- **THEN** `HostTools::integration_version` returns `Some("0.1.0-pre.9")`, then `None`
 
 #### Scenario: Brought to version at start (`start_rewrites_plugin_when_version_differs`)
 - **WHEN** the installed binary starts and `<home>/claude-plugin/` holds a plugin of another version

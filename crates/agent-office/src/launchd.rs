@@ -770,8 +770,9 @@ const NOT_IN_APP: &str = "service install runs only from the agent-office inside
 /// 5. Moves the older layout ([`remove_legacy`]): `<home>/bin/agent-office`
 ///    and `<home>/AgentOfficeNotifier.app`, which LaunchServices is told to
 ///    forget first. A failure warns.
-/// 6. Writes the agent host's integration ([`host::write_integration`]);
-///    a failure warns.
+/// 6. Writes the integration of each agent host built in
+///    ([`host::write_all`]); a failure warns, and the others are still
+///    written.
 /// 7. Writes the plist (temp file and rename), carrying `path_var` as its
 ///    `PATH` ([`plist_path`]), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
@@ -781,9 +782,9 @@ const NOT_IN_APP: &str = "service install runs only from the agent-office inside
 ///    plist, boots out a loaded menu (errors ignored), waits for it to be
 ///    gone, and bootstraps it. Any failure here, or an app without its main
 ///    executable, warns, since the service is what agents need.
-/// 9. Once the service has started, and only if step 6 wrote the
-///    integration, has the agent host refresh it
-///    ([`host::refresh_integration`], with `path_var`); a failure warns.
+/// 9. Once the service has started, has each agent host whose integration
+///    step 6 wrote refresh it ([`host::HostTools::refresh_integration`], with
+///    `path_var`); a failure warns.
 pub fn install(
     t: &Targets,
     source: &Path,
@@ -871,17 +872,12 @@ pub fn install(
         ));
     }
 
-    // The integration the agent host runs is the one this binary carries.
+    // The integration each agent host runs is the one this binary carries.
     // A failure is a warning, so install never stops halfway over it. The
-    // host is asked to refresh it only once the service has started, so a
-    // failed start isn't held up by the host.
-    let integration_written = match host::write_integration(&t.home) {
-        Ok(()) => true,
-        Err(warning) => {
-            warnings.push(warning);
-            false
-        }
-    };
+    // hosts are asked to refresh theirs only once the service has started,
+    // so a failed start isn't held up by a host.
+    let (integrations_written, failed) = host::write_all(host::tools(), &t.home);
+    warnings.extend(failed);
 
     fs::create_dir_all(&t.logs)?;
     fs::create_dir_all(&t.launch_agents)?;
@@ -895,8 +891,8 @@ pub fn install(
     if let Err(warning) = install_menu(t, launchctl) {
         warnings.push(warning);
     }
-    if integration_written {
-        warnings.extend(host::refresh_integration(path_var));
+    for host in integrations_written {
+        warnings.extend(host.refresh_integration(path_var));
     }
     Ok(InstallReport {
         app: t.app(),
@@ -1260,11 +1256,11 @@ fn quarantined(_path: &Path) -> bool {
 /// forget it (errors ignored), and any temp copies of it in
 /// `~/Applications`; the older layout ([`remove_legacy`]); the app an
 /// update kept, `<home>/updates/previous/`; and the work
-/// folders a cut-short write of the agent host's integration left
-/// ([`host::remove_integration_leftovers`]; the integration itself is
-/// kept). Nothing else, in `~/Applications` or the home (the database
-/// included), is ever removed. Refused, with nothing run or removed, when
-/// the service's plist names another home ([`not_another_homes_service`]).
+/// folders a cut-short write of any agent host's integration left
+/// ([`host::sweep_all`]; the integrations themselves are kept). Nothing
+/// else, in `~/Applications` or the home (the database included), is ever
+/// removed. Refused, with nothing run or removed, when the service's plist
+/// names another home ([`not_another_homes_service`]).
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
     not_another_homes_service(t)?;
     let mut report = UninstallReport::default();
@@ -1325,9 +1321,9 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         report.removed.push(previous);
     }
     // Work folders a cut-short integration write left.
-    report
-        .removed
-        .extend(host::remove_integration_leftovers(&t.home)?);
+    let (swept, outcome) = host::sweep_all(host::tools(), &t.home);
+    report.removed.extend(swept);
+    outcome?;
     Ok(report)
 }
 

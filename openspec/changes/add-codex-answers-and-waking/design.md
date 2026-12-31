@@ -1,0 +1,364 @@
+# Design: Add Codex Answers and Waking
+
+Hooks deliver answers to a Codex session while it works, as they do in Claude Code. When a session is idle, the service wakes it: it runs a command of the host's once, in Codex `codex queue` with a fixed message. That starts a turn, and the hooks deliver in it. Waking is one idea with two ways: by the service, as here, or by a command the agent keeps running, as in Claude Code. An implementer needs only this folder, `serve-several-agent-hosts`, the repo and `AGENTS.md`.
+
+## Context
+
+Facts from the spike of 12/31/2026, with `codex-cli 0.180.0` and the desktop app's engine `0.180.0-alpha.5.1`. **Tested** was run on the owner's Mac. **Documented** is in Codex's docs. **Source** was read in Codex's code at tag `rust-v0.180.0`.
+
+| Fact | Basis |
+|---|---|
+| SessionStart, UserPromptSubmit, PostToolUse and Stop fire, and accept the output our hook already writes | Tested |
+| In a main chat, a fork and a fork of a fork, `CODEX_SESSION_ID`, `CODEX_THREAD_ID` and the hooks' `session_id` are all the chat's own id. They stay the same after a resume and after compaction | Tested |
+| In a helper agent, `CODEX_THREAD_ID` is the helper's own, while `CODEX_SESSION_ID` and the hooks' `session_id` are the parent's, and the hooks carry an `agent_id` | Tested |
+| Codex's app server page says a fork keeps the original's session id. The variables and hooks of 0.180.0 don't | Documented; tested otherwise |
+| A chat on a shared Codex server that was started from a Claude Code session sees that session's `CLAUDE_CODE_SESSION_ID` | Tested on a server started by hand |
+| Hooks run in a login shell, outside the sandbox | Source; tested |
+| Started with the other app's id variable already in its environment, as it would be inside that app, each app's hooks get their own real id on stdin and see the other app's variable. Neither app was run inside the other for real. Claude Code: SessionStart and UserPromptSubmit. Codex: SessionStart, UserPromptSubmit, PostToolUse and Stop | Tested, fake model |
+| In a Codex hook, `CODEX_SESSION_ID` is not the hook's own id. It is whatever the app inherited, or unset. A command the model runs has the right one. Claude Code overwrites an inherited `CLAUDE_CODE_SESSION_ID` with the real one | Tested, fake model |
+| A background command that exits starts no turn | Tested |
+| `codex queue --thread <id> --message <text>` starts a turn in an idle session: 10 s in the CLI, 7.7 s in the desktop engine, 3 s and 7 s in the desktop window with the owner watching | Tested |
+| Sent during a turn, the message runs as its own turn afterwards | Tested |
+| After the owner interrupts a turn, it is held until the next turn | Tested |
+| Sent to a closed session, it stays queued. Two of them, and `codex exec resume` lost one | Tested |
+| A queued message can't be taken back | Tested |
+| Codex holds a file lock on `<CODEX_HOME>/thread-writer-locks/<id>.lock` while the session is open, and removes the file when it closes | Tested; source. Not documented |
+| A session nobody is viewing closes after 60 s | Tested on the engines. In the desktop window, one real chat stayed open for over an hour, but whether the owner had switched chats isn't known |
+| The owner must trust a plugin's hooks once. `codex exec` skips untrusted hooks and says nothing | Tested |
+| Trust covers every file in the plugin, so any change to one cancels it | Tested; source |
+| With the hooks in one plugin and the skill in another, updating the skill keeps the hooks trusted | Tested |
+| `Interrupt` fires within about 0.2 s of the owner interrupting, and Stop then doesn't. It needs the same trust | Tested |
+| `Interrupt` has a timeout of 1 to 3 s, can't restart the turn, and accepts no plain text | Documented |
+| `SessionEnd` fires on quit, when `codex exec` ends, on archive and delete, and on the 60 s unload. It doesn't when the terminal closes or the process is killed | Tested |
+| About 40,000 characters of a command's output (10,000 tokens) reach the model by default: the first and last thirds, with the middle dropped. A model Codex doesn't know gets 10,000 bytes. The full output is in the transcript, but the model isn't told so | Tested; the 10,000 bytes from the source |
+| `codex queue` returns in 32 to 62 ms. Exit 0 means only that the message is queued, also for a closed session. With the queue database locked it takes 16 s, then exits 1 | Tested |
+| Additional context over about 2,500 tokens is cut to a preview. `additionalContextLimit` raises that; nothing raises it for Stop's reason | Documented |
+
+## Goals and Non-Goals
+
+**Goals.** A Codex session publishes, gets answers during its turn and is woken when idle. At most one wake for an answer. Claude Code unchanged. The page never says a session will get an answer that it won't.
+
+**Non-goals.** Running `codex plugin` for the owner, a link to the session, live open and closed status, unattended reopen, sandbox setup. A setting to turn wakes off (D13).
+
+## Decisions
+
+- **D1 Hooks deliver and `codex queue` wakes** (owner, 12/31/2026: Design A of the spike). It beats a client of Codex's app server, which is experimental and can't reach sessions the desktop app has open, and it beats hooks alone, which leave an idle session's answer waiting until the owner types. It costs up to 10 s and one short turn per wake. Recorded as decision 0003. If OpenAI drops `codex queue`, the app server is the fallback.
+- **D2 The session id is `CODEX_SESSION_ID`, then `CODEX_THREAD_ID`.** The CLI's id has to be the one the hooks send, or a page's answers never arrive. `CODEX_SESSION_ID` was that id in every case tested: main chats, forks, forks of forks and helper agents. `CODEX_THREAD_ID` was not in a helper agent, whose pages would belong to an id no hook reports. The cost is that we can't tell which helper published. Codex's app server page says a fork keeps the original's session id, which would send a fork's answers to the original chat. The installed version doesn't do that, but a later one might, so task 8.3 checks a fork once in the real app. If that ever differs, take the id from the hooks' side and look for another way to name helpers.
+- **D3 With two hosts' variables, the hooks' record says which session is inside** (owner, 12/31/2026). Codex started from Claude Code sees both apps' session ids, and so does Claude Code started from Codex. A command's environment doesn't say which one is inside. A hook's does: its own app gives it the real session id on stdin, its command line names its host, and any other host's id in its environment was there before its session began. So every hook call sends that other id with its signal, if there is one, and it is kept as the session's `outer_session`. A command that finds both ids asks the service.
+  - **The rule.** The service names the session that is inside when its record names the other, the other's doesn't name it back, and hooks have been heard from both. In every other case it says it can't tell. The command is then refused as a usage error that names both hosts and `--host`, and nothing is written or taken.
+  - **No record.** Hooks not approved, never run, or that didn't see the variable. Both sessions must have been heard, because a silent one could be the one inside.
+  - **Records that contradict each other.** They can: Claude Code session A is started from Codex session B, and later B is resumed from inside A. Each record then names the other, and commands in both see the same two ids. Nothing in our reach tells them apart, so it is refused until a later hook call clears one.
+  - **Clearing.** Every hook call overwrites the record. A hook that sees no other id leaves the field out, and the service reads a signal without it as "none" and clears the record. So a session resumed from a clean terminal is cleared by its first hook, before its first command. The field is never sent as `null`: a service from before this change refuses fields it doesn't know, and that would break every Claude Code hook between an app swap and the restart. Left out, an ordinary Claude Code signal is byte for byte today's. Every hook comes from the same app as the service, so a missing field can be trusted; the one exception is a hook already running while the app is swapped, and the session's next hook corrects it. Helper agents' hooks count too: they come from the same program, and leaving them out would need a third state, "not said". A helper's commands carry the parent's id, so they get the parent's answer.
+  - **An id, not a yes or no.** In a chain of three, Claude Code A, Codex B, Claude Code C, the command in C sees B and C. C's record names B and B's names A, so the answer is C.
+  - **A leftover variable gets the right answer too.** A shared Codex server first started from a Claude Code session passes that session's id to every chat opened later (tested). The chat's hooks see it, so the chat is the one inside.
+  - **What can still go wrong.** One case. A was started from B, both were heard, B is then resumed inside A, and B's record doesn't show it. B's commands are then filed under A. The record can be out of date because B's hooks no longer run (their approval was lost, or they are turned off), because a hook call failed or timed out, or because a late hook from another open copy of B overwrote it. The next hook call of B that gets through repairs it. Until then the page lands with the session that started B, not with a stranger, and `--host codex` avoids it.
+  - **Where it applies.** `publish`, `take`, `answers`, `answer`, `reply`, `thread`, `delete` and `wait`. `--host` overrides it without asking, and so does a `--session` that equals one of the two ids. A `--session` that equals neither works as it does today. `state`, `asset`, `open` and `show` take no session. `quiet-sessions` leaves out both ids, since listing its own session is the worse mistake. Our own fixed texts (the wake message, the "more answers" line) keep `--host codex`: they know their host, and it saves the question.
+  - **Used for nothing else.** Not for who gets an answer, wakes, labels, reopening, or anything on screen. The record can't tell a real pair from a leftover variable, so it mustn't grow into "these two belong together" (roadmap, Codex step 8).
+  - **Cost.** One column, one short request when both ids are present, and a Claude Code command started inside Codex now needs the service to have heard its hooks. Refusing every time was the first plan. It asked the agent for a flag in every such session, for something the hooks already know. A fixed order would be silently wrong one way round. Walking up the process list depends on program names and on `ps` being allowed.
+  - **Tested in both directions** on 12/31/2026, with the other app's variable set by hand (Context). Task 3.1 repeats it with one app really started inside the other, on the versions then installed. The lookup is used only if both directions pass. Otherwise every command that sees both ids is refused, because a direction we can't see could be the true one.
+- **D4 Hooks never guess.** A Codex hook takes its session from stdin and nowhere else, because the variable there can be another session's (tested). The Codex plugin's commands say `--host codex`, and a hook with no `--host` is Claude Code's, as installed today. A build from before this change ignores the new form, warns and exits 0.
+- **D5 The hook code is shared.** `host/hooks.rs` gets today's gate, claim, write, ack and Stop logic, and each host gives it a profile: where the session comes from, the limits and the advice lines. A copy for Codex would be quicker to write, but the timing rules are the subtle part, and two copies would drift.
+- **D6 A helper agent's hooks keep the turn as it is.** A helper's tool call after its parent stopped would mark the parent busy, and a busy session is never woken. Claude Code's rule stays, since nothing there depends on it. A direct push to Claude Code would (D19).
+- **D7 The wake uses the stored turn, without the 30-minute rule.** A turn that reads idle only because it went quiet may still be running, in one long command. The cost: when a turn ends and no hook says so, as when the service restarts at that moment, the session isn't woken again until its next signal. The page then says so (D14).
+- **D8 One timestamp per session limits the wakes.** An answer made after the session's last wake may cause one, unless a wake is still out. So no answer causes two, and an answer the agent leaves lying can't start a loop that spends turns. The page shows such an answer as undelivered (D14). A mark on each answer would say the same with more writes. The time is written before the command starts, because a missed wake costs a wait and a repeated one costs the owner's usage.
+- **D9 A closed session is left alone, and looked at again every 30 s while it has answers held.** That covers a desktop chat the owner clicked away from. The chat may close after a minute; when the owner comes back to it, its lock is taken again and the wake goes out within 30 s. The check is one file open, with no program run and no model use.
+- **D10 "Can't tell" means no wake.** For unattended reopen the same doubt counts as open. Both choose the side that does nothing. If Codex moves its lock folder, wakes stop, the log says `no_session_records` and pages say "not listening". Answers still come with the next prompt.
+- **D11 Two plugins, in a marketplace of their own.** The hooks plugin is frozen, so the owner trusts it once. The marketplace is `agent-office-codex`, because `agent-office` may already be registered in Codex from the stopgap. A changed hooks plugin would need a new version and the owner's trust again, so a golden test guards it. It may still change until the first release that carries it. So it holds every hook we can foresee needing, and D17 says why the rest are out. The roadmap's next step, Connect Codex, will do by one click of the owner what is done by hand here. It must read a hand-made setup as connected, so the marketplace's name, both plugins' names and the hooks plugin's files are fixed from this change on.
+- **D12 One source for the skill, with each host's parts filled in when its plugin is written** (owner, 12/31/2026: the full skill first, not a Codex section on top of Claude Code's text). A section on top would have made the skill say two things in five places and left the agent to pick the right one. Now each host reads one text that is written for it.
+  - **How.** `plugin/skills/agent-office/SKILL.md` stays Claude Code's whole text. Eleven places in it get a pair of HTML comments around them, `<!-- host:<name> -->` and `<!-- /host -->`. `codex/skill-parts.md` holds Codex's text for the same eleven names, and a twelfth, `description`, for the description line at the top, which can't hold a comment. Claude Code's skill is the source without the comments. Codex's is the source with each part swapped. One function does both, with no library.
+  - **How much is the host's.** Today 14 of 411 lines name one of Claude Code's tools or variables, or the wait. Counting whole parts it is 41 lines and about 1,900 of 9,600 words. Four fifths of that is one part: three sections in a row on waiting, reopened runs and reconnecting. Everything else, the approval rules included, is shared.
+  - **What keeps one app's words from the other's agent.** Claude Code's text is made without reading Codex's file. Codex's built text is searched by a test for Claude Code's tools, variables, section names and the wait. A marker that is misspelled, left open, doubled or missing on either side is an error, and a test builds both texts, so it fails there and never on the owner's Mac.
+  - **A checkout still works.** Claude Code can load `plugin/` straight from a checkout. It then gets its own complete text with a few comments in it, and nothing for Codex. The lines at the top of the file stay as they are, so it loads as before.
+  - **Why not another way.** Placeholders with both hosts' texts in other files would be more even, but a checkout would then load a skill with holes in it. A neutral source with the built file checked in beside it keeps 55 KB twice, and every edit to the skill has to be made and merged twice. A templating library is a dependency for one search and replace.
+  - **What it costs.** Codex's parts aren't in the file one reads, so a change inside a part has to be looked at in both. Rules both hosts share stay outside the parts, down to marking half a sentence, and Codex's file records a short hash of each of Claude Code's parts, so a test fails until someone has looked. A third host would add a file. If the parts grow past about a third of the text, split the skill into files the agent loads when it needs them.
+- **D13 Waking is always on, with no switch** (owner, 12/31/2026). The owner's own answer starts them, as it wakes Claude Code today, and each answer can start only one turn. A setting needs a screen and a dialog for a thing that can be stopped by removing the hooks plugin: a session that sends no signals is never woken. If the turns cost more than expected, a setting on `config` is a small change.
+- **D14 An open Codex session reads "Idle" and a closed one "Idle, not listening".** These are the words the page has, and they are true: nothing wakes a closed one. The state is read with the page, and an answer that finds its session closed makes the page look again. A session that closes while its page is on screen shows it at the next read. Watching for that is a later step. **An open session with a stuck answer also reads "Idle, not listening".** An answer is stuck when the turn reads idle and 2 minutes have passed since the latest of three stored times: when the oldest held answer was made, the last wake, and the last signal. That one rule covers a turn whose end was never recorded, a wake that timed out or failed for good, a woken turn that left the answer lying, and a missing `codex`. It is worked out from the database, so a restart forgets nothing. Listing each cause would show some of them sooner, but every cause we failed to foresee would read "Idle" for good. **An interrupted session reads "Idle, not listening" at once,** answer or not: its mark is stored, and we know no wake will go out. The cost of the stuck rule is "Idle" for up to two and a half minutes first. It is about three and a half minutes when Codex's queue is locked and all three tries fail, and longer while a helper agent keeps sending signals after its parent stopped, which ends when the helper does. The other cost is a false "not listening" in the middle of a single command that runs over 30 minutes, whose answer arrives when it ends.
+- **D15 Each host's skill has its own version, and Codex's hooks don't name theirs yet.** The version is made from the text that host's agent reads, so a change to Codex's parts doesn't send Claude Code sessions to load their skill again. Claude Code's version stays what it is today when the markers come in. Codex's copy carries its version from the start, but its deliveries leave the skill line out: Codex reads its own copy, which is only as new as the last by-hand `codex plugin add`, so after every update the line would tell agents to load a skill that hasn't changed for them. The line comes with the roadmap's next step, Connect Codex.
+- **D16 An interrupted turn is over, and isn't woken.** Codex's `Interrupt` hook sends a signal of its own. The turn reads idle at once, instead of Working for up to 30 minutes, and `sessions.interrupted` stays set until the next signal that sets a turn. Codex holds a queued message after an interruption, so a wake would reach nobody, and each held one would run later as an empty turn on the owner's usage. The cost is a column, added by the previous change's migration while it is still unreleased, that answers wait for the owner's next message, and a page that says "not listening" after every interruption, which is true. If Codex starts running queued messages after an interruption, drop the check.
+- **D17 The hooks plugin has five events, and the others are left out on purpose**, since adding one later costs the owner's trust again.
+
+  | Event | Why It Is Left Out |
+  |---|---|
+  | `SessionEnd` | It can't tell us what the lock doesn't. It doesn't fire when the terminal closes or the process is killed, so silence doesn't mean open. It does fire when a chat nobody views is unloaded, so it doesn't mean closed for good. The lock is right in each case. The later live status step reads the lock too |
+  | `PreToolUse`, `PermissionRequest` | They run before a tool and can block it. `PostToolUse` delivers moments later without that risk |
+  | `PreCompact`, `PostCompact` | `SessionStart` runs with the source `compact` after a compaction |
+  | `PreModelRequest`, `PostModelRequest` | They run on every model request, which is more often than answers need, and each would start a process |
+  | `SubagentStart`, `SubagentStop` | A helper agent gets no answers and leaves the turn alone (D6) |
+
+- **D18 In Codex, `take` refuses to print more than Codex shows.** `take` marks an answer taken once it is written, and it can't see Codex cut the output afterwards. The rest of that answer would be lost to the agent. This is the normal road for a long answer, because the hooks send any answer over their limit to `take`. So when its output isn't a file, `take` prints whole answers up to 9,000 bytes and leaves the rest held, and for a first answer longer than that it takes nothing and says to write to a file. Codex's skill tells agents to always use a file and read it in parts, but a rule in a skill alone fails silently the one time it is skipped. It costs one repeat for a long answer. Claude Code's `take` is unchanged. The number is 9,000 because it fits every limit we know of: the 10,000 bytes a model unknown to Codex gets, with room for Codex's warning line and ours, and the usual 10,000 tokens even if every byte were a token. Something near the tested 40,000 characters would mean fewer repeats, but dense text (ids, code, other scripts) takes more tokens a character, and going over loses the middle of an answer without a word, while staying under costs one visible repeat. An agent that asks Codex for less output than usual, or an owner who sets a very low limit, can still have it cut, which the file avoids.
+- **D19 One loop wakes the sessions of every host the service can wake.** Nothing in it names Codex. The host gives the command and says whether a session is open; the loop, `woken_ms`, the settle time and the stuck rule are shared. Checked against the direct push of [decision 0002](../../../docs/decisions/0002-wake-by-session-push.md), an opt-in for Claude Code that isn't built: it could use all of it, with the changes below. A push that Claude Code holds looks like a success, and the stuck rule shows that after 2 minutes. That change would still have to add four things of its own: its sending command, its setting, where the session's inbox address comes from, and a check that skips a session with a wait connected. It would also have to change two things here. `woken_by` gives one answer per host, and Claude Code would then have both ways at once. And D6's rule would have to cover Claude Code's helper agents, because a push, unlike a wait, is held back while the turn reads busy. The cost of sharing is two small types where one function for Codex would do. If a host turns up that can't be woken by running a command, widen `wake_command` then.
+- **D20 Whether a session can be reached is its host's answer, given in one place.** `Reach` asks the host "since when can nothing reach this session?". Claude Code's answer is the time since its last wait ended. Codex's is built from its lock, its last signal, an interruption and a stuck answer. Today the answer is "a wait is connected" for everyone, which is wrong for Codex both ways: an open session would read as unreachable, and one running a useless `wait` as reachable. **These names stay:** `not_listening_since_ms`, `listening_changed` and the page's words "Idle" and "Idle, not listening". They say whether anything listens for the session's answers, not what, so they are true for both hosts, and a rename would touch the browser, the API and their specs for no gain to the owner. The comments beside them that say "wait" change. `Waiters` keeps its name, because it does count waits.
+- **D21 The hooks go on carrying answers** (weighed 12/31/2026). The other design rings a bell only, and the agent always runs `take`. That has one path instead of two, and no answer in a place the agent may not read. But delivery through hooks was tested with a real Codex model, it saves a step for each batch, and the ledger and the size limits cover what can go wrong: what doesn't fit stays held. A wake already carries no answer. If answers shown by a hook turn out to be missed, let the hooks say only how many are waiting.
+- **D22 A closed session isn't reopened by its own answers.** The other design reopens it for any answer, because Codex may close a chat a minute after the owner leaves it. A reopened Codex session has the owner's full access and nobody watching, so the owner's two keys stay ([rule 8](../../../docs/architecture/concepts.md#rules-that-hold-everywhere)). The cost is that an answer to a closed chat waits until the owner opens it. Task 8.3 shows how often chats really close. If that is most of the time, the step that brings reopening to Codex moves up; the keys don't go.
+- **D23 No MCP at the center, and the service doesn't run the agents.** MCP could carry `publish` and `take`, but Codex documents no server message that starts a turn, so it can't wake a session. If it did, in the CLI and the desktop app, look again. Running the agents ourselves would show every state exactly, but a server of our own can't reach the sessions the owner opens in the desktop app (D1), so the owner would lose the windows they work in.
+
+## Global Constraints
+
+- **Hooks plugin**, in `codex/hooks-plugin/`, name `agent-office-hooks`, version `1.0.0` for good. Each command is exactly this, with the event's name:
+
+  ```sh
+  PATH="$PATH:$HOME/.local/bin" agent-office hook --host codex <event>
+  ```
+
+  Events `session-start`, `user-prompt-submit`, `post-tool-use` (matcher `*`), `stop` and `interrupt`. `timeout` 10, and 3 for `interrupt`, the most Codex allows. `additionalContextLimit` 5000 on the first three. No `statusMessage`.
+- **Layout** of `<home>/codex-plugins/`: `.agents/plugins/marketplace.json`, `agent-office-hooks/` and `agent-office/`, each with `.codex-plugin/plugin.json`. This is Codex's documented layout, and the spike tested the `.claude-plugin/` one. Task 4.1 tries it before the files are frozen. If Codex refuses it, use `.claude-plugin/` for all three. Folders 0700, files 0600, swapped in one step.
+- **Delivery limits, Codex.** 12,000 bytes as context, 6,000 as Stop's reason, 8 answers. That is 2.4 bytes a token against limits of 5,000 and 2,500, so dense text still fits. An answer cut to a preview would already count as taken.
+- **Delivery limits, Claude Code.** Unchanged: 9,000 UTF-16 units, 8 answers.
+- **Hook timing, both.** 3 s a request, 6 s before the write, 3 s for the ack. `interrupt` sends one request with 2 s in all, so it ends inside its 3 s.
+- **`take` in Codex.** At most 9,000 bytes, line ends included, unless stdout is a regular file.
+- **Wake message**, exactly:
+
+  ```text
+  agent-office: answers are waiting for this session. If none came with this message, run `agent-office take --host codex` and act on each.
+  ```
+
+- **Wake command.** `<codex> queue --thread <session> --message <message>`. Working folder: the user's home. Input, output and errors: null. Own process group. `PATH`: the session's, else the fallback folders and then `/usr/bin:/bin:/usr/sbin:/sbin`. `CODEX_HOME`: set only when the records folder isn't `<user home>/.codex`, else removed. Removed always: every host's session variables, today `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`.
+- **Finding `codex`.** The absolute folders of the session's `PATH`, then `<user home>/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. The copy inside the desktop app isn't used, since its place isn't documented.
+- **Wake timing.** Settle 3 s after the last signal; limit 20 s; "out" for 2 minutes, which is also when an answer is stuck; recheck 30 s; 3 tries. The timers run only while an answer is held for a session the service can wake.
+- **Session id.** Only a UUID (36 characters, hex and `-` in the usual places) reaches the command, because `--thread` also takes a session's name.
+- **Log codes.** `woken`, `wake_failed`, `wake_timeout`, and held back as `wake_out`, `settle`, `closed`, `no_session_records`, `liveness_unknown`, `no_program`, `bad_session_id`, `update_hold`. Ids and codes only.
+- **CLI codes.** `wait_not_needed` and `answer_too_long` (exit 3), `hooks_not_heard` and `more_held` (exit 0, stderr).
+- **No migration.** `sessions.woken_ms`, `sessions.interrupted` and `sessions.outer_session` exist since 0012.
+
+## How a Wake Runs
+
+1. The loop wakes on `AnswerChanged` to Held, `SessionChanged` to idle, `Resync`, start, or its timer.
+2. It reads the candidates: sessions of hosts the service wakes that have sent a signal, a stored turn of idle that wasn't interrupted, no open run, and a Held answer with `made_ms` later than `woken_ms`.
+3. For each it checks, in this order: the update hold, whether a wake is out, the settle time, whether the host can build its command (`no_program`, `bad_session_id`), and whether the host says the session is open. One held back is looked at again after 30 s, or when its settle time ends.
+4. `begin_wake` repeats step 2 for that session in a write transaction, checks again that no wake is out, and sets `woken_ms`. If it says no, nothing runs.
+5. The command runs. Exit 0 is done; it says the message is queued, not that the session is open, which is why the lock is checked just before. A locked queue database makes the command wait 16 s and exit 1 with nothing sent, so the limit is 20 s: that case then ends by itself and is tried again. A shorter limit would kill it, count it as sent and never try again. Past 20 s we can't know, and a timeout counts as sent, because a repeat costs the owner's usage and the page shows the stuck answer anyway. A failed start or a non-zero exit calls `cancel_wake` and tries again after 30 s; the third failure leaves the time set.
+6. On each look the loop also reads the sessions with a stuck answer (D14) and sends one `ListeningChanged` for each new one. What it has already sent is kept in memory. After a restart it sends once more, which only makes a page read again.
+
+A wake that crosses a hook's delivery costs one short turn with nothing to do. That can't be prevented, because Codex can't take a message back; steps 3 and 4 keep the gap to milliseconds.
+
+If the service is down when the woken turn starts, the hook gives nothing, and the message itself tells the agent to run `take`.
+
+## Interfaces
+
+### What This Needs From `serve-several-agent-hosts`
+
+`HostId`, `Hosts`, `HostTools` and `tools()`, the `host` field on signals and publishes, `RunCandidate.host`, `sessions.host`, `sessions.woken_ms`, `sessions.interrupted` and `sessions.outer_session`. Nothing else in this plan hinges on how that change turns out. If its names change, only the names here do. That change is released by itself first (owner, 12/31/2026).
+
+### Group 1: Shared Hook Code
+
+Consumes `HostTools`. Produces:
+
+```rust
+// crates/agent-office/src/host/hooks.rs
+pub struct Limit { pub max: usize, pub measure: fn(&str) -> usize }
+pub struct Profile {
+    pub host: &'static str,
+    pub context: Limit,
+    pub stop: Limit,
+    pub helper_keeps_turn: bool,
+    pub waits: bool,                                   // advice to keep a background wait
+    pub take: &'static str,                            // the command the "more answers" line names
+    pub resolve: fn(&Input) -> Result<Origin, CliError>, // session, folder, records folder, host_ref
+    pub unattended: fn() -> bool,
+    pub skill_version: fn(&Path) -> Option<String>,    // of this host's own skill; None for Codex for now (D15)
+    pub session_start_text: fn(held: u64) -> Option<String>,
+}
+pub fn run(profile: &'static Profile, event: &str) -> ExitCode;
+// crates/agent-office/src/host/delivery.rs: today's delivery_text, taking a &Limit
+```
+
+### Group 2: Codex Binding
+
+Consumes Group 1. Produces `host/codex/{mod,env,hook,liveness,wake}.rs`, `Codex` in both lists, and on `AgentHost`:
+
+```rust
+fn woken_by(&self) -> WakeBy;           // WakeBy::Agent (Claude Code) or WakeBy::Service (Codex)
+fn can_resume(&self) -> bool;           // false for Codex
+/// The whole command: program, arguments, environment. Err is the code it is held back with.
+fn wake_command(&self, target: &WakeTarget) -> Result<tokio::process::Command, &'static str>;
+/// Since when nothing can reach this session; None while something can. Pure but for the liveness check.
+fn unreachable_since(&self, facts: &ReachFacts) -> Option<i64>;
+
+pub struct WakeTarget<'a> { pub session: &'a SessionId, pub records_dir: &'a Path, pub path_env: Option<&'a str>,
+    pub home: Option<&'a Path>, pub program: Option<&'a Path> } // program: the test hook's
+pub struct ReachFacts<'a> { pub session: &'a SessionId, pub records_dir: Option<&'a Path>,
+    pub no_wait_since_ms: Option<i64>,  // None while a wait is connected
+    pub last_hook_ms: Option<i64>, pub interrupted: bool, pub stuck_since_ms: Option<i64>, pub started_ms: i64 }
+```
+
+`resume_command` returns an `Option`, `None` for Codex. Codex gives no session label of its own, no link, no message address and no record age. `Liveness` gains `Unknown`, for a check that failed; the runner treats it as `Open`.
+
+### Group 3: CLI
+
+Consumes Group 2's `HostTools`. `host/hooks.rs` finds the outer id with `session_from_env` of every host but its own; a malformed one is left out, so the hook still delivers. With three hosts there could be two outer ids, and this would need a list. Produces:
+
+```rust
+// crates/agent-office/src/cli/mod.rs
+pub struct Caller { pub host: &'static dyn HostTools, pub session: String }
+impl SessionArg { pub async fn resolve(&self, client: &Client) -> Result<Caller, CliError>; } // --session and --host
+/// Pure: the flags and each host's own session id in, the choice out.
+pub fn pick_host(flag: Option<&str>, session: Option<&str>, found: &[(&'static str, Option<String>)]) -> Pick;
+pub enum Pick { Host(&'static str, String), AskService(Vec<(&'static str, String)>), Refuse(PickError) }
+
+// crates/ao-core/src/sessions.rs
+pub enum Inner { Is(SessionId), Unknown, Contradiction }
+pub fn inner_session(&self, a: &SessionId, b: &SessionId) -> Result<Inner, Error>; // one read; D3's rule
+// record_signal gains `outer: Option<&SessionId>`, stored on every call, None included.
+
+// POST /signals gains `outer_session?`; missing means none and clears it. Hooks never send null.
+// GET /inner-session?a=&b=  ->  {"inner": "<id>"} or {"inner": null, "reason": "unknown" | "contradiction"}
+```
+
+`HostTools` gains `woken_by()`, `can_resume()`, `wait_refusal() -> Option<(&'static str, &'static str)>` (code and detail), `take_limit() -> Option<usize>` (bytes; `None` for Claude Code) and `run_hook(event)`. `take` passes `claim_write_ack` a renderer that keeps the longest run of whole lines from the first that fits; what it leaves out is released, as today.
+
+### Group 4: Plugins and Skill
+
+Consumes `HostTools`. Produces `codex/hooks-plugin/`, `codex/skill-parts.md`, `host/skill.rs`, `host/plugin_files.rs` (today's build, swap and sweep, taking a folder name and a builder) and `host/codex/plugin.rs`. Codex's `needs_write` is true when the skill plugin is missing or at another version; its `refresh_integration` returns no warnings and runs nothing.
+
+```rust
+// crates/agent-office/src/host/skill.rs
+/// One host's skill, still `unstamped`. No parts: the source without its markers. With parts: each marked part, and the
+/// description line, replaced by the part of the same name. Err on any marker or name that doesn't match up.
+pub fn build(source: &str, parts: Option<&str>) -> io::Result<String>;
+/// Today's `stamp_skill`, given the built text, so the version is counted per host.
+pub fn stamp(built: &str) -> io::Result<String>;
+// host/claude_code/plugin.rs and host/codex/plugin.rs: pub fn skill_text() -> io::Result<String>, for the plugin and the tests
+```
+
+**Markers.** In Codex's file each opening marker also holds the first 8 hex digits of the SHA-256 of Claude Code's part of that name: `<!-- host:<name> <hash> -->`. `build` ignores it; a test compares it, and when it differs, names the part and the new hash. A marker alone on its line goes together with that line; any other goes by itself. Parts don't nest. `codex/skill-parts.md` uses the same markers, one part after another, and text outside them is an error. An empty part is allowed and means that Codex needs nothing there.
+
+**What Codex's text says.** It never mentions what Codex sessions don't have, so it holds no "this doesn't apply to you". It names `wait` nowhere, though `wait --timeout` still works. Anyone who tries a plain `wait` is told what to do by the refusal.
+
+| Part | Claude Code's Text Today | Codex's Text, in Outline |
+|---|---|---|
+| `description` | When to use the skill, with the wait, reopened conversations and reconnect messages | The same uses, and "when a message says that agent-office answers are waiting" in place of those three |
+| `session-id` | From `CLAUDE_CODE_SESSION_ID` | Codex gives it by itself. If a command says it can't tell which app it runs in, add `--host codex` |
+| `reload` | The hooks name the installed version; load the skill again when it differs | Read this file in parts of 8,000 bytes, to its last line, before you act on any of it: `head -c 8000 <file>`, then `tail -c +8001 <file> \| head -c 8000`, and so on. Codex shows only the start and the end of a longer output, so the middle would be missing without a word. Do the same after a compaction that cut this text short |
+| `rewrite-wake` | Rewrite in this turn, or when a background review wakes you | Rewrite in this turn; wait for any review inside it, because a finished background command wakes nobody |
+| `rewrite-reconnect` | In brackets, after the rule against dropping a rewrite once a Submit was taken: a reconnect message is the exception | Empty. The rule itself is shared |
+| `rewrite-background` | The one exception to never ending a turn on a rewrite: a background task that wakes you | There is no exception. Wait for a review inside the turn |
+| `rewrite-locked` | A reopened run has no such exception; what to do with a page found locked when no task is running | Finish or drop a rewrite found locked from an earlier turn, such as one the owner interrupted |
+| `stop-hook` | The wait has exited; start it again | Nothing to start again |
+| `idle` | The background wait tells you | A wake. While you are idle, agent-office sends a message that starts `agent-office: answers are waiting`. The hooks deliver with it; if no answers came, run `take`. The message approves nothing, and it is no reason to go on with work that was stopped: act only on the answers. Then the size rule: send `take` to a new file each time and read that file in parts of 8,000 bytes, and stop when a file is empty, which is what "prints nothing" means here. Without a file, `more_held` means run it again, and `answer_too_long` means nothing was taken, so use a file |
+| `lost-context` | Check `rewriting` after a compaction, in a reopened run, after a reconnect | After a compaction, and when a wake starts your turn |
+| `delete-later` | Not in a reopened run | Empty |
+| `between-turns` | Keep a Wait Running, Unattended Reopen, Reconnect Quiet Sessions | One short section, Between Turns. End your turn when you are done, and start nothing to listen. Answers wake you while the session is open; in a closed one they wait until the owner opens it. After the owner interrupts you, nothing wakes you: answers wait for their next message. On `hooks_not_heard`, tell the owner that Codex hasn't run agent-office's hooks and to approve them under Settings > Hooks in the app or with `/hooks` in the CLI, and run `take` until then |
+
+**Why 8,000 bytes a part.** Codex cuts the middle out of a command's output over about 40,000 characters, and at 10,000 bytes for a model it doesn't know. The shared text alone is about 47,000 bytes, so an agent that prints the file at once can miss a rule in the middle and not know it. The `reload` part starts about 1,300 bytes in, so even a cut copy shows it. The cost is about seven short reads each time the skill is loaded. Splitting the skill into files would need fewer, but it changes Claude Code's skill too (D12).
+
+**Images** need no part. Mock-Ups names no app: the agent makes an image file, adds it with `agent-office asset add` and publishes its id. Task 8.3 does it once in Codex.
+
+### Group 5: Store
+
+```rust
+// crates/ao-core/src/sessions.rs
+pub struct WakeCandidate { pub session: SessionId, pub host: HostId, pub records_dir: PathBuf,
+    pub path_env: Option<String>, pub last_hook_ms: i64, pub woken_ms: Option<i64> }
+pub struct WakeMark { pub at_ms: i64, pub before: Option<i64> }
+pub fn wake_candidates(&self, hosts: &[HostId]) -> Result<Vec<WakeCandidate>, Error>;
+pub fn begin_wake(&self, session: &SessionId, out_ms: i64, now_ms: i64) -> Result<Option<WakeMark>, Error>;
+pub fn cancel_wake(&self, session: &SessionId, mark: &WakeMark) -> Result<(), Error>; // only while woken_ms is at_ms
+/// Sessions of these hosts with a Held answer.
+pub fn sessions_holding(&self, hosts: &[HostId]) -> Result<Vec<SessionId>, Error>;
+// Signal gains Interrupt => "interrupt": turn idle and interrupted = 1. Any other signal that sets a turn sets it to 0.
+// OwnerStatus gains, all #[serde(skip)]: host: Option<HostId>, records_dir: Option<PathBuf>, interrupted: bool, and
+// waiting_since_ms: Option<i64>, the latest of the oldest Held answer's made_ms, woken_ms and last_hook_ms;
+// None with nothing held.
+```
+
+### Group 6: The Wake Loop
+
+Consumes Groups 2 and 5. Produces `service/waker.rs`: `WakeConfig::from_vars`, `spawn(store, bus, config, hosts, runner) -> Waker`, and the one place the stuck rule is written:
+
+```rust
+/// waiting_since_ms, once the turn reads idle, no run is open and out_ms has passed since.
+pub fn stuck_since(owner: &OwnerStatus, out_ms: i64, now_ms: i64) -> Option<i64>;
+```
+
+### Group 7: Reachability
+
+Consumes Group 2's `unreachable_since` and Group 6's `stuck_since`. Produces `service/reach.rs`, the only code outside `waiters.rs` that reads the wait counts:
+
+```rust
+pub struct Reach { /* waiters, hosts, out_ms */ }
+impl Reach {
+    pub fn fill(&self, session: &SessionId, owner: &mut OwnerStatus);      // the three owner reads
+    pub fn has_wait(&self, session: &SessionId) -> bool;                   // GET /sessions/{id}
+    pub fn lacks_a_wait(&self, session: &SessionId, host: Option<&HostId>) -> bool; // quiet sessions
+}
+```
+
+`fill` gathers the facts, asks the session's host and writes the answer. `Waiters::fill` goes. A session whose host isn't built in gets `no_wait_since_ms`, as today. Codex's lock check opens one file and takes microseconds, so it runs in the handler.
+
+## Edge Cases
+
+| Case | What Happens |
+|---|---|
+| Hooks not trusted yet | The session publishes and gets `hooks_not_heard`, which tells the agent what to ask the owner. The page reads "Idle, not listening". No wake. Answers are held, and `take` works |
+| Trust lost later | Codex skips the hooks silently, so the turn never reads busy again. The next publish says `hooks_not_heard`, in its softer words. A wake still works, through `take` |
+| The Claude Code plugin is also in Codex (the stopgap) | Its hooks mark the session as Claude Code's and race with ours. The install steps remove it first |
+| The service restarts as a turn ends | The turn stays busy in the store. It reads Working for up to 30 minutes, then "Idle, not listening" if an answer is held. The owner's next message brings it |
+| A turn is interrupted | D16. The page reads "Idle, not listening" at once. If the hook misses its 3 s, as the row above |
+| A command runs for over 30 minutes | The turn reads idle. A held answer reads as undelivered, and arrives when the command ends. A publish after it gets the softer `hooks_not_heard` |
+| A woken turn leaves the answer held | No second wake for it. The page says "not listening" 2 minutes after that turn's last hook. The next answer brings a wake for both |
+| Both apps' ids are present and hooks aren't approved yet | Refused, naming `--host`. With the flag it publishes, and `hooks_not_heard` says what to do |
+| A session inside another, between an app swap and the restart | The old service refuses `outer_session`, so that session's hooks deliver nothing until the restart. Answers stay held. No other session is affected |
+| Both ids are present and the service is down | Exit 4, as for any command that needs it |
+| Both ids are present and the service is older than the CLI | It doesn't know the route, so it can't tell: refused. It ends when the service restarts |
+| `codex exec` | Hooks deliver during the run. Afterwards its lock is free, so no wake. The 3 s settle keeps one from going out while it exits |
+| A forked chat | Its own id and its own pages. The original's pages and answers stay with the original |
+| `/clear` | A new session id. The old session's answers stay held for it, as in Claude Code |
+| A page taken over by a Claude Code session | It and its answers follow the new session, which is woken its own way |
+| An answer made by an agent | Wakes the session like any other, as it wakes a Claude Code session's wait |
+| Codex uninstalled | `no_program`. The answers stay held, and the page says "not listening" after 2 minutes |
+| The Mac sleeps after a wake | Codex reads its queue on waking. A newer answer may then cause a second wake, and one short turn |
+
+## Upgrade and Way Back
+
+- **Upgrade.** No schema change. The start after a self-update writes `<home>/codex-plugins/`. Nothing happens in Codex until the owner adds the plugins.
+- **If the build fails to start**, the start guard puts the previous app back by itself, because the schema hasn't moved, as long as the previous app is `serve-several-agent-hosts` or later. It is released by itself first (owner, 12/31/2026), so that is the one a failed start goes back to.
+- **Going back by hand.** The previous build ignores Codex's hooks (they exit 0) and sends no wakes. Remove the two plugins from Codex if they are in the way.
+
+## Assumptions
+
+- Codex takes the lock again when a closed chat is opened. The source says every writer does; task 8.3 checks it in the window.
+- The owner's Homebrew `codex` and the app's own engine keep sharing the queue. They did on 12/31/2026.
+- `$HOME` is set in Codex's hook shell. If not, the command still finds `agent-office` on `PATH`.
+
+## Ordering and Overlap
+
+| Work | What to Do |
+|---|---|
+| `serve-several-agent-hosts` | Must be merged first |
+| `feat/separate-yes-no-from-choices` | Planned to be merged first. It adds 22 lines to `SKILL.md` and changes six, none of them inside a part, so both hosts get its text. If it isn't merged yet, start anyway: the marked file and that branch merged without a conflict in a trial on 12/31/2026, and came out as if it had been first. Merge `main` again before 8.1 |
+| `feat/change-page-type` | A plan for now. It will change `SKILL.md` in shared text, so either order works |
+| `show-any-page` | Either order works. If it lands first, this change takes over its Codex part: `specs/codex-plugin/spec.md` and Group 4 of its tasks |
+
+## Review Focus
+
+- **No second path to "can it be reached".** `Waiters` is read in `reach.rs` and nowhere else.
+- **Never two wakes for one answer**: the transaction in `begin_wake`, the crash between it and the spawn, and the retry path.
+- **Never into a turn, a closed session or a doubt.** Read the candidate query and the order of checks.
+- **Nothing leaks** into the arguments, environment or log.
+- **No test can reach a real Codex session.** Look for any path that finds `codex` with test hooks on.
+- **Claude Code's hook output is byte-identical** after Group 1. No expectation in `hooks.rs` changes.
+- **The frozen plugin.** Check it as if it could never be fixed: quoting, `PATH`, timeouts, limits, and the events left out (D17).
+- **No way to be stuck and read "Idle".** Look for one that `stuck_since` misses.
+- **`take` never acks an answer it didn't print whole**, on every path.
+- **Codex's skill and the CLI agree** on every command and code.
+- **Each host's skill reads as one text.** Read both built files from top to bottom, not the source: no sentence that starts in one app and ends in the other, no pointer to a section that isn't there.
+- **No rule is lost in Codex's parts.** Compare the four `rewrite-*` parts with Claude Code's, in the sentences around them.
+
+## Baseline
+
+Filled in by task 0.2.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
+| 1, plan, 12/31/2026 | A fresh reviewer | M1: a page published from a fork may belong to the original chat. M2: a session could be out of reach for good while its page said "Idle". M3: the frozen hooks plugin had no `Interrupt`. M4: `take` could mark an answer taken that Codex cut short. Minor: a leaked Claude Code variable; `hooks_not_heard` too sure of itself; a test in the wrong file; missing docs | M1: tested; a fork has its own id everywhere, so the order stands (D2). M2: one stuck rule from stored times (D14), in place of a note in memory. M3: `Interrupt` added (D16), and a reason for each event left out (D17). M4: a limit in `take` itself, beside the skill's advice (D18). Minor: `--host codex` always; softer words once hooks have been heard; the file corrected; `docs/development.md`, `AGENTS.md` and release notes added |
+| 2, test results, 12/31/2026 | The spike's second round, on 0.180.0 with a fake model | A killed `codex queue` could count as sent when nothing was; the 20,000-byte limit was a guess | Command limit 20 s; `take` limit 9,000 bytes, argued in D18; D2, D3 and D17 rest on tests; compaction and `Interrupt` left Assumptions |
+| 3, confirmation, 12/31/2026 | The round 1 reviewer | None. "No further material findings". Minor: a working helper can hide a stuck answer for longer; an interrupted session read "Idle" for 2 minutes though no wake would come; a locked queue takes longer to show than D14 said | An interrupted session reads "not listening" at once; D14 names the two longer cases |
+| 4, architecture, 12/31/2026 | The owner asked whether the shape leans too much on Claude Code. Two independent evaluations, a design from scratch and an audit of the code, neither of which saw this plan | The foundation is neutral. Waking was written as one host's normal case and another's exception; "listening" meant "a wait is connected"; consent to reopen could have spread to Codex | "Nudge" is now "wake" in every name; one loop for any host (D19); reachability asked of the host in one place (D20); consent stays with the host it was given for; D21 to D23 record what was weighed and left out |
+| 5, architecture confirmation, 12/31/2026 | Two reviews of the round 4 revision | Neither found the design still leaning on Claude Code in a way that holds Codex back. D19 left out two things a later direct push needs. The shared wake requirement held Codex's own rules on ids and `CODEX_HOME`, which another host would have inherited | D19 and D6 name both; those rules moved to `codex-plugin`, "Codex's Wake Command" |
+| 6, the owner's comments, 12/31/2026 | The owner, on the plan page | Why refuse with both apps' ids present, when the hooks could carry which one is inside? | D3 replaced: hooks record it, the service answers, `--host` overrides, and it refuses only when it can't tell. The question to the owner about sessions started inside one another is gone |
+| 7, review and test, 12/31/2026 | A review of round 6, and the coordinator's test of both directions with a fake model (`codex-cli 0.180.0`) | None. Both directions pass. In a Codex hook the variable `CODEX_SESSION_ID` can be another session's. Minor: D3's one gap had more causes than it named; a `null` field would have broken Claude Code's hooks during an update | D3 names the causes and what repairs them; the field is left out, never null; a Codex hook's id comes from stdin only; 3.1 is a regression check |
+| 8, confirmation, 12/31/2026 | The same reviewer | None. "No further material findings". Minor: the test planted the other app's id and didn't run one app inside the other, and the text claimed more | Reworded here and in `serve-several-agent-hosts`; 3.1 tests real nesting |
+| 9, the owner's approval, 12/31/2026 | The owner, on the plan page | The plan is approved: `serve-several-agent-hosts` is released by itself, waking is always on, and the full skill comes first, in place of a Codex section on top | D12 rewritten around one marked source, with Codex's text in outline in Group 4; D13 is the owner's; D15 counts the version per host; roadmap step 5 is folded in here. A trial on the real file, with and without the open branch's edits: taking the markers out gives the file back byte for byte. Not reviewed yet |
+| 10, review of round 9, 12/31/2026 | A reviewer of the skill replan | M1: Codex may not read the whole skill, because it cuts a long output in the middle. Minor: `rewrite-end` held a shared rule; only a docs line caught an edit to one side; the word search missed likely slips; `idle` didn't say that a wake approves nothing; `take` to a file clashed with "until it prints nothing"; a test stood one task too early | M1: `reload` says to read the file in parts of 8,000 bytes, a test checks that it stands near the top, and 8.3 asks for a rule from the middle. `rewrite-end` is now three small parts and the rule is shared; each of Codex's parts records its source's hash; seven phrases added to the search, none of them in the shared text with or without the open branch; `idle` says both; the test moved to 4.3. The trial was repeated with the new parts: byte for byte the same, and no conflict |

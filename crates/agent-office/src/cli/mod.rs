@@ -31,7 +31,7 @@ use ao_core::model::SessionId;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
-use crate::host;
+use crate::host::{self, HostTools};
 use crate::paths::{self, ServiceInfo};
 use crate::update::error::UpdateError;
 use client::Client;
@@ -141,7 +141,7 @@ impl SessionArg {
             .session
             .clone()
             .filter(|s| !s.is_empty())
-            .or_else(host::session_from_env)
+            .or_else(|| own_host().session_from_env())
             .ok_or_else(|| CliError::Usage("no session id".into()))?;
         SessionId::parse(&session).map_err(|_| {
             CliError::Usage(
@@ -239,10 +239,15 @@ pub fn read_json(source: &str, option: &str) -> Result<Value, CliError> {
     serde_json::from_str(&text).map_err(|e| CliError::Usage(format!("{option}: not JSON: {e}")))
 }
 
+/// The agent host this process runs in: the first one built in.
+fn own_host() -> &'static dyn HostTools {
+    host::tools()[0]
+}
+
 /// Whether the agent host runs this session with nobody attending it (see
-/// [`host::unattended`]).
+/// [`HostTools::unattended`]).
 pub fn unattended() -> bool {
-    host::unattended()
+    own_host().unattended()
 }
 
 /// The folder the agent works in: the current directory.
@@ -252,9 +257,9 @@ pub fn folder() -> Result<PathBuf, CliError> {
 }
 
 /// The folder where the agent host keeps the session's records (see
-/// [`host::records_dir`]).
+/// [`HostTools::records_dir`]).
 pub fn records_dir() -> Result<PathBuf, CliError> {
-    host::records_dir()
+    own_host().records_dir()
 }
 
 /// Writes one JSON line to stdout and flushes it.

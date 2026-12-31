@@ -1,0 +1,148 @@
+## ADDED Requirements
+
+### Requirement: Codex Session Identity
+In Codex the session id SHALL be `CODEX_SESSION_ID`, else `CODEX_THREAD_ID`, and the records folder `CODEX_HOME`, else `~/.codex`, made absolute from the current directory. The host id SHALL be `codex`.
+
+#### Scenario: A helper agent publishes for its parent (`codex_session_id_wins_over_thread_id`)
+- **WHEN** a command runs with `CODEX_SESSION_ID` and `CODEX_THREAD_ID` set to different ids, then with only the second set
+- **THEN** it acts for the first id, then for the second
+
+#### Scenario: Records folder (`codex_records_dir_follows_codex_home`)
+- **WHEN** `publish` runs in Codex with `CODEX_HOME` unset, absolute, and relative
+- **THEN** the recorded folder is `~/.codex`, that folder, and that path under the current directory
+
+### Requirement: Codex Hooks Deliver Answers
+`agent-office hook --host codex <event>` SHALL behave as Claude Code's hook does for the same event (`claude-code-plugin`: failing open, time limits, claim, write, ack) with the host `codex`, the session from stdin `session_id` and the folder from stdin `cwd`, except as the requirements below say. It SHALL read Claude Code's session id only to send it as `outer_session`, no other Claude Code variable, and send no host reference.
+
+#### Scenario: Each delivery point (`codex_hooks_deliver_held_answers`)
+- **WHEN** an answer is held and each of `user-prompt-submit`, `post-tool-use` and `stop` runs with `--host codex`
+- **THEN** the first two return it as `additionalContext` and `stop` as a block's `reason`, the answer is Taken, and the session's host is `codex`
+
+#### Scenario: Started from Claude Code (`codex_hook_ignores_claude_variables`)
+- **WHEN** a Codex hook runs with Claude Code's session id, desktop id, project folder and attended variables all set
+- **THEN** the signal carries the stdin session and folder, Codex's records folder, Claude Code's session id as `outer_session` and no `host_ref`; without those variables, or with a malformed id, it carries no `outer_session`
+
+#### Scenario: Service down (`codex_hook_fails_open`)
+- **WHEN** a Codex hook runs with no service listening, with stdin that isn't JSON, or with an unknown event or host
+- **THEN** it exits 0 with empty stdout and one stderr line
+
+### Requirement: Codex Hooks Take Their Id From Stdin Only
+A Codex hook SHALL take its session from stdin `session_id` and never from `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, which in a hook can name another session. Without a usable one on stdin it SHALL send nothing and exit 0.
+
+#### Scenario: An inherited id (`codex_hook_takes_its_id_from_stdin_only`)
+- **WHEN** `stop --host codex` runs with both variables naming another session that has an answer held, once with its own id on stdin and once with none
+- **THEN** the first signals for its own id only, the second sends nothing, both exit 0, and the other session's answer is still Held
+
+### Requirement: Codex Hooks Never Ask for a Wait
+No Codex hook SHALL mention `agent-office wait` as something to start. SessionStart SHALL say how many answers are held, and that they come with the next message, only when some are. Stop with nothing held SHALL record `stop_idle` and print nothing.
+
+#### Scenario: Stop with pages and no wait (`codex_stop_is_quiet_without_a_wait`)
+- **WHEN** a Codex session owns a page, nothing is held, no wait is connected, and `stop` runs
+- **THEN** it prints nothing and the turn is idle; with an answer held it blocks with the answer and no line about a wait
+
+#### Scenario: Session start (`codex_session_start_counts_held_answers`)
+- **WHEN** a Codex session with two answers held starts, and one that owns a page with none held
+- **THEN** the first is told two are held and nothing is taken, and the second prints nothing
+
+### Requirement: An Interrupted Codex Turn Ends
+`hook --host codex interrupt` SHALL send the signal `interrupt`, taking at most 2 s in all. It SHALL claim nothing and print nothing, since Codex accepts no plain text there and the turn is over.
+
+#### Scenario: The owner interrupts (`codex_interrupt_ends_the_turn_quietly`)
+- **WHEN** a Codex session's turn is busy with an answer held and `interrupt` runs, and it runs again with a service that never replies
+- **THEN** the turn is idle, the answer is still Held and stdout is empty, and the second run exits 0 within 2.5 s
+
+### Requirement: Codex Helper Agents Leave the Turn Alone
+A Codex hook whose stdin carries a non-empty `agent_id` SHALL send its signal with `keep_turn: true` and deliver nothing, since it carries the parent's session id and may run after the parent's turn has ended.
+
+#### Scenario: A helper after the parent's stop (`codex_helper_hook_keeps_the_turn`)
+- **WHEN** a session's turn is idle and `post-tool-use` runs with `agent_id` set, and later its turn is busy and `stop` runs with `agent_id` set
+- **THEN** the turn stays idle, then busy, `last_hook_ms` moves both times, and no answer is taken
+
+### Requirement: Codex Delivery Fits Its Limits
+A Codex delivery SHALL be at most 12,000 bytes of UTF-8 as additional context and 6,000 as Stop's reason, with today's rules for answers that don't fit. The hooks plugin SHALL raise Codex's additional context limit to 5,000 tokens for the three hooks that send context.
+
+#### Scenario: Bytes, not characters (`codex_budget_counts_bytes`)
+- **WHEN** held answers of three-byte characters add up to more than each limit, and `post-tool-use` and then `stop` run
+- **THEN** each text is within its limit in bytes, the answers shown are Taken, the rest are Held, and the last line says more are held
+
+### Requirement: Codex Session Is Open While Its Lock Is Held
+A Codex session SHALL count as open while a process holds the lock on `<records folder>/thread-writer-locks/<session>.lock`, and closed when the file is missing or unlocked. With no such folder, or on a read error, the check SHALL say it can't tell. It SHALL never create, change or lock a file there.
+
+#### Scenario: Lock states (`codex_liveness_reads_the_writer_lock`)
+- **WHEN** the check runs with the lock held by another process, with the file there but unlocked, with no file, with no folder, and with a folder that can't be read
+- **THEN** it says open, closed, closed, no records and can't tell, and the folder's contents are unchanged
+
+### Requirement: Codex's Wake Command
+Codex's wake command SHALL be `codex queue --thread <session> --message <fixed text>`. `CODEX_HOME` SHALL be set for it only when the session's records folder isn't the default one, and removed otherwise. A session id that isn't a UUID SHALL be refused, since `--thread` also takes a session's name.
+
+#### Scenario: Exact command (`wake_uses_exact_argv_and_env`)
+- **WHEN** the command is built for a session with the default records folder and one with another
+- **THEN** the arguments are as above, and `CODEX_HOME` is set only for the second
+
+#### Scenario: Not a UUID (`wake_refuses_an_id_that_is_not_a_uuid`)
+- **WHEN** the session id is `my-session`
+- **THEN** no command runs and the log names `bad_session_id`
+
+### Requirement: The Hooks Plugin Never Changes
+The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/hooks.json`, with a fixed version, and every build SHALL write them byte for byte the same. Its commands SHALL name the host and find `agent-office` in `~/.local/bin` when `PATH` doesn't have it.
+
+#### Scenario: Golden copy (`codex_hooks_plugin_never_changes`)
+- **WHEN** a test hashes every path and byte the build writes for the plugin
+- **THEN** the hash equals the one in the test, whose failure message says that a change stops delivery until the owner trusts the hooks again
+
+#### Scenario: The five hooks (`codex_hooks_file_names_host_and_limits`)
+- **WHEN** a test reads its `hooks.json`
+- **THEN** it holds SessionStart, UserPromptSubmit, PostToolUse, Stop and Interrupt and no other event, each with one command ending `agent-office hook --host codex <event>`; the timeout is 3 for Interrupt and 10 for the rest; and only the first three set `additionalContextLimit`, to 5000
+
+### Requirement: Codex Plugins Written From the Binary
+`service install` and the installed service's start SHALL write both plugins, with a marketplace named `agent-office-codex`, to `<home>/codex-plugins/` in one step whenever the skill plugin there is missing or isn't at the binary's version. Neither SHALL run `codex` or touch Codex's own folder.
+
+#### Scenario: Written (`install_writes_codex_plugins`)
+- **WHEN** `service install` runs on a new home with a fake `codex` on `PATH`
+- **THEN** the marketplace lists `agent-office-hooks` and `agent-office`, the second at the binary's version, and the fake never ran
+
+#### Scenario: First start after an update (`start_writes_missing_codex_plugins`)
+- **WHEN** the installed binary starts on a home that has Claude Code's plugin at its version and no `codex-plugins` folder
+- **THEN** the folder is written and Claude Code's is untouched
+
+### Requirement: Codex Skill
+The Codex skill SHALL be `plugin/skills/agent-office/SKILL.md` with its description line and each marked part replaced by the part of the same name in `codex/skill-parts.md`, and with no marker left. Everything outside the parts SHALL be the source's text exactly. Its version line SHALL hold the first 8 hex digits of the SHA-256 of that built text.
+
+#### Scenario: Shared outside the parts (`codex_skill_differs_only_in_its_parts`)
+- **WHEN** a test builds the skill and compares it with the source
+- **THEN** the text between the parts is the same, no `<!--` is left, the examples are the same files, and the version line holds 8 hex digits
+
+### Requirement: Codex Skill Names Nothing of Claude Code
+The Codex skill SHALL name no tool, variable or section that only Claude Code has, and no `agent-office wait`.
+
+#### Scenario: Searched (`codex_skill_names_nothing_of_claude_code`)
+- **WHEN** a test searches the built skill and its examples, ignoring case
+- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` `` and `--request-unattended`
+
+### Requirement: Codex Skill Covers Waiting and Waking
+The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`.
+
+#### Scenario: What it covers (`codex_skill_covers_waiting_and_waking`)
+- **WHEN** a test reads the built skill
+- **THEN** it has a section `Between Turns`, holds the start of the wake message, says that the message approves nothing and is no reason to go on with stopped work, and names `hooks_not_heard`, `more_held`, `answer_too_long`, `/hooks`, `--host codex` and a `take` with its output sent to a file
+
+### Requirement: Codex Skill Is Read Whole
+The Codex skill SHALL say, near its top, to read the file in parts of 8,000 bytes to its last line before acting on it, because Codex leaves out the middle of a long output without a word.
+
+#### Scenario: Seen even in a cut copy (`codex_skill_says_early_to_read_it_in_parts`)
+- **WHEN** a test reads the first 4,000 bytes of the built skill
+- **THEN** they hold the whole instruction, with `8,000 bytes` and "to its last line"
+
+### Requirement: Codex's Parts Follow Their Source
+Each part in `codex/skill-parts.md` SHALL record the first 8 hex digits of the SHA-256 of Claude Code's part of the same name, or of its description line, so an edit to one side is not missed on the other.
+
+#### Scenario: One side edited (`codex_parts_follow_their_source`)
+- **WHEN** a test compares each recorded hash with the source's part, and then with one word of a part changed
+- **THEN** all match at first, and the second time the check fails and names that part and its new hash
+
+### Requirement: Codex Install Is Documented
+`docs/operations.md` SHALL give the commands that add the marketplace and both plugins, say how to trust the hooks in the app and in the CLI, give the one command to run after an update, and say to remove the Claude Code plugin from Codex if it was added there.
+
+#### Scenario: Operations steps (`operations_gives_codex_install`)
+- **WHEN** a test reads `docs/operations.md`
+- **THEN** it contains `codex plugin marketplace add`, `codex plugin add agent-office-hooks@agent-office-codex`, `codex plugin add agent-office@agent-office-codex`, `codex plugin remove agent-office@agent-office` and `/hooks`

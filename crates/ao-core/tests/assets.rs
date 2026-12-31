@@ -6,7 +6,7 @@ use ao_core::assets::{
     Added, AssetId, MAX_ASSET_BYTES, MAX_ASSET_SIDE, MAX_PAGE_ASSET_BYTES, MediaType,
     UNUSED_ASSET_TTL_MS,
 };
-use ao_core::model::{PageId, PageType, SessionId};
+use ao_core::model::{HostId, PageId, PageType, SessionId};
 use ao_core::{Error, PublishInput, Published, Store};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -91,6 +91,7 @@ impl Home {
             session: SessionId("s1".into()),
             folder: PathBuf::from("/work/project"),
             records_dir: PathBuf::from("/work/config"),
+            host: HostId::parse("host-a").unwrap(),
         })
     }
 

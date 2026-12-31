@@ -192,6 +192,8 @@ mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
 
 A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup, the record backups and the `.pre-vN` copy are a record, not a way back. How migrations and the schema version work is in [architecture/storage.md](architecture/storage.md).
 
+**Schema version 12** is such a change. The first start of a build that has it adds four columns to the sessions table, which takes milliseconds. If that build then fails to start, the start guard can't put the old app back, because the old build would refuse the database. You get one "Update couldn't start" notice, and the fix is a newer release ([When an Update Doesn't Start](#when-an-update-doesnt-start)). Self-update copies the database before it installs. A by-hand `service install` doesn't, so [back up](#back-up) first.
+
 ## Service Commands
 
 Each command except `run` prints one JSON line on stdout and exits 0, or prints `{code, detail}` on stderr and exits 1; `service start` also exits 4 (see [`cli/service.rs`](../crates/agent-office/src/cli/service.rs)).
@@ -315,7 +317,7 @@ A conversation that loaded the skill before an update keeps the old text. The ne
 Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change the certificate and the two `.req` files in `macos/signing/` together; `cargo test` checks that they match. Every installed build checks a new release against the requirements built into it, so after a certificate change each one refuses updates (`signature_mismatch`) until a release with the new certificate is installed on it by hand ([Upgrading by Hand](#upgrading-by-hand)).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
-- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` runs every test suite on that commit ([`test.yml`](../.github/workflows/test.yml)) and, when all pass, publishes a stable release with exactly that number. The tag is the only way to make one. The version stays right if `main` moves on while the run waits, but hold merges all the same (step 5 below).
+- **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` runs every test suite on that commit ([`test.yml`](../.github/workflows/test.yml)) and, when all pass, publishes a stable release with exactly that number. The tag is the only way to make one. The version stays right if `main` moves on while the run waits, but hold merges all the same (step 6 below).
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`, or plain `0.0.0-dev` when git gives no commit.
 - **Pruning.** The workflow keeps the newest 20 prereleases, deleting older ones with their tags, and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
@@ -324,19 +326,25 @@ Releases are signed with a self-signed certificate. Its public half is committed
 To make a stable release:
 
 1. Write its notes in `docs/releases/<version>.md` and merge them. Use full `https://` links, since GitHub shows the text away from the repo. When that file is missing or blank on the tagged commit, the release gets GitHub's generated list of pull requests, which you can edit there afterwards.
-2. Pick the commit, and check that it carries the notes. Fetch first, or you may tag an older `main`:
+2. Compare the notes with what has merged since the last stable tag, and add what is missing. The file takes the place of GitHub's list, so what it leaves out is told nowhere. Look at each pull request's changes, not only its title, above all for input that is now refused:
+
+   ```bash
+   git fetch origin --tags && git log --first-parent --format='%h %s: %b' v<last stable>..origin/main
+   ```
+
+3. Pick the commit, and check that it carries the notes. Fetch first, or you may tag an older `main`:
 
    ```bash
    git fetch origin && git rev-parse origin/main && git show origin/main:docs/releases/<version>.md
    ```
 
-3. Run the tests on GitHub, and fix what fails. A tag can't be moved, so find problems before it exists. The run's page names the commit it tested:
+4. Run the tests on GitHub, and fix what fails. A tag can't be moved, so find problems before it exists. The run's page names the commit it tested:
 
    ```bash
    gh workflow run test.yml --ref main
    ```
 
-4. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over that. Then tag the tested commit by its full SHA, and push the tag:
+5. Fetch again, and check that only docs have merged since the commit you tested. If code has, go back to step 2: a prerelease of it may be out, and the guard refuses to publish an older commit over that. Then tag the tested commit by its full SHA, and push the tag:
 
    ```bash
    git fetch origin && git diff --name-only <sha> origin/main
@@ -344,7 +352,7 @@ To make a stable release:
    git push origin v<version>
    ```
 
-5. Hold merges until the release is out. For `v0.1.0`, a merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
+6. Hold merges until the release is out. For `v0.1.0`, a merge publishes `0.1.1-pre.<n>`, and a Mac that gets it first never sees `0.1.0`.
 
 **When a tag's run fails,** nothing is published, unless only its `feed` job failed: then the release is out, but installed copies aren't offered it yet. Re-run that job. If its code was at fault, fix it on `main`: the merge's own `feed` job rebuilds the feed. Leave the tag alone. For any other failure, nothing is out: if a runner was at fault, such as a job that never got a Mac (GitHub gives up after 15 minutes and marks it cancelled), re-run the failed jobs with `gh run rerun <run-id> --failed`. If the code was, fix it on `main` and tag the next patch number, with the notes file renamed to that number and the version inside it changed. To reuse the number instead, delete the tag (an admin can) before the fix merges. While a failed `v0.1.0` stands, a merge publishes `0.1.1-pre.<n>`, which sorts above `0.1.0`, so Macs on it would never be offered a later `0.1.0`.
 

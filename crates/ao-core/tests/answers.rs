@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::{BatchResult, KEEP_FINISHED_MS, LEASE_MS, SubmitInput};
 use ao_core::model::{
-    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, Deleted, PageId, PageType, SessionId,
+    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, Deleted, HostId, PageId, PageType,
+    SessionId,
 };
 use ao_core::replies::ReplyInput;
 use ao_core::{Error, PublishInput, Store};
@@ -67,6 +68,7 @@ impl Home {
                 session: SessionId(session.into()),
                 folder: PathBuf::from("/work/project"),
                 records_dir: PathBuf::from("/work/config"),
+                host: HostId::parse("host-a").unwrap(),
             })
             .unwrap()
             .version
@@ -220,6 +222,7 @@ impl Home {
                 session: SessionId(session.into()),
                 folder: PathBuf::from("/work/project"),
                 records_dir: PathBuf::from("/work/config"),
+                host: HostId::parse("host-a").unwrap(),
             })
             .unwrap()
             .version

@@ -3,7 +3,7 @@ use std::thread;
 
 use ao_core::answers::SubmitInput;
 use ao_core::events::{Envelope, Event};
-use ao_core::model::{AnswerKind, PageId, PageType, SessionId};
+use ao_core::model::{AnswerKind, HostId, PageId, PageType, SessionId};
 use ao_core::updates::{
     CheckOutcome, Installing, LastError, LastInstall, LatestRelease, UpdateChannel, UpdateMode,
 };
@@ -372,6 +372,7 @@ fn last_person_answer_ms_ignores_agent_answers() {
             session: SessionId("session-a".into()),
             folder: PathBuf::from("/work/project"),
             records_dir: PathBuf::from("/work/config"),
+            host: HostId::parse("host-a").unwrap(),
         })
         .unwrap();
     let submit = |client: &str, person: bool| {
@@ -421,6 +422,7 @@ fn vacuum_into_writes_a_consistent_copy() {
             session: SessionId("session-a".into()),
             folder: PathBuf::from("/work/project"),
             records_dir: PathBuf::from("/work/config"),
+            host: HostId::parse("host-a").unwrap(),
         })
         .unwrap();
 

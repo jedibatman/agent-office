@@ -98,6 +98,7 @@ mod tests {
     fn resume_command_drops_the_desktop_session_id() {
         let run = RunCandidate {
             session: SessionId::parse("s1").unwrap(),
+            host: crate::host::default_id(),
             folder: "/work".into(),
             records_dir: "/config".into(),
             path_env: None,
