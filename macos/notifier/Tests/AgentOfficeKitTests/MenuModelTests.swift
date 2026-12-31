@@ -58,9 +58,11 @@ enum Fixture {
         ] as [String: Any])
     }
 
-    /// `GET /api/settings`.
-    static func settings(unattended on: Bool) -> Data {
-        json(["unattended": ["on": on, "on_ms": on ? ms(ago: 3600) as Any : NSNull()]])
+    /// `GET /api/settings`; an older service's when `askOnPages` is nil.
+    static func settings(unattended on: Bool, askOnPages: Bool? = false) -> Data {
+        var settings: [String: Any] = ["unattended": ["on": on, "on_ms": on ? ms(ago: 3600) as Any : NSNull()]]
+        if let askOnPages { settings["ask_on_pages"] = ["on": askOnPages] }
+        return json(settings)
     }
 
     /// `GET /api/updates` (`UpdatesView`), with each field overridable.
@@ -97,10 +99,12 @@ enum Fixture {
         service: ServiceState = .running,
         pages: Data = Fixture.pages([("p-1", "Pick a name", 60)]),
         unattended: Bool = false,
+        askOnPages: Bool? = false,
         updates: Data = Fixture.updates()
     ) -> MenuState {
         var state = MenuState(service: service, bundleVersion: "0.0.9")
-        let read = state.absorb(Snapshot(pages: pages, settings: settings(unattended: unattended), updates: updates))
+        let settings = settings(unattended: unattended, askOnPages: askOnPages)
+        let read = state.absorb(Snapshot(pages: pages, settings: settings, updates: updates))
         XCTAssertTrue(read)
         return state
     }
@@ -150,6 +154,7 @@ final class MenuModelTests: XCTestCase {
             "Last Install: None Yet",
             "Updates",
             "Channel",
+            "Keep Questions on Pages",
             "Unattended Reopen",
             "Quit Agent Office",
         ])
@@ -157,11 +162,15 @@ final class MenuModelTests: XCTestCase {
         XCTAssertFalse(entries[0].isEnabled)
         XCTAssertEqual(entries.first { $0.title == "Waiting on You (1)" }?.role, .heading)
         XCTAssertEqual(entries.first { $0.title == "Updates" }?.role, .heading)
+        let questions = entries.entry("Keep Questions on Pages")
+        XCTAssertEqual(questions?.isChecked, false)
+        XCTAssertEqual(questions?.isEnabled, true)
+        XCTAssertEqual(questions?.action, .setAskOnPages(true))
         let unattended = entries.entry("Unattended Reopen")
         XCTAssertEqual(unattended?.isChecked, false)
         XCTAssertEqual(unattended?.isEnabled, true)
         XCTAssertEqual(unattended?.action, .setUnattended(true))
-        // Sections are set apart; nothing starts or ends with a separator.
+        // Sections are set apart, the two settings sharing one; nothing starts or ends with a separator.
         XCTAssertEqual(entries.filter { $0.role == .separator }.count, 4)
         XCTAssertNotEqual(entries.first?.role, .separator)
         XCTAssertNotEqual(entries.last?.role, .separator)
@@ -179,6 +188,27 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(Array(idle.titles[1...3]), ["Waiting on You (0)", "Nothing Waiting", "Open All Pages…"])
         XCTAssertEqual(idle.entry("Nothing Waiting")?.role, .text)
         XCTAssertFalse(idle.titles.contains("Open Waiting on You…"))
+    }
+
+    /// An older service's settings hold only `unattended`.
+    func testMenuLeavesOutQuestionsWithoutTheSetting() {
+        var state = Fixture.state(askOnPages: nil)
+        XCTAssertNil(state.askOnPages)
+        let titles = MenuModel.build(state, now: now).titles
+        XCTAssertTrue(titles.contains("Unattended Reopen"))
+        XCTAssertFalse(titles.contains("Keep Questions on Pages"))
+
+        // A service that names it brings the item in, and an older one after it takes the item out again.
+        func read(_ askOnPages: Bool?) -> [String] {
+            state.absorb(Snapshot(
+                pages: Fixture.pages([]), settings: Fixture.settings(unattended: false, askOnPages: askOnPages),
+                updates: Fixture.updates()))
+            return MenuModel.build(state, now: now).titles
+        }
+        XCTAssertTrue(read(true).contains("Keep Questions on Pages"))
+        let older = read(nil)
+        XCTAssertFalse(older.contains("Keep Questions on Pages"))
+        XCTAssertTrue(older.contains("Unattended Reopen"))
     }
 
     func testRelativeTimeLabels() {
@@ -835,7 +865,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(MenuModel.build(Fixture.state(updates: Fixture.updates(plistOutdated: true)), now: now).map(\.id), [
             "header", "before:waiting", "waiting", "page:p-1", "waiting.open", "pages.open",
             "before:updates", "updates", "check", "outcome", "last-install", "plist", "mode", "channel",
-            "before:unattended", "unattended", "before:quit", "quit",
+            "before:ask-on-pages", "ask-on-pages", "unattended", "before:quit", "quit",
         ])
         XCTAssertEqual(
             MenuModel.build(Fixture.state(service: .notRunning), now: now).map(\.id),
