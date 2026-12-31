@@ -25,7 +25,7 @@ export interface Leaf {
   token: Token
   /** The elements around it, outermost first. */
   path: readonly Wrap[]
-  /** The address of a link or an image it is drawn without, since we don't open it. */
+  /** The addresses it is drawn without, since we don't open them: its link's, then its image's. */
   to?: string
   br?: true
 }
@@ -51,7 +51,7 @@ function linked(path: readonly Wrap[], href: string, title: string | null | unde
 }
 
 /** What is inside a link or an image, with its address when we don't open it. */
-const pointing = (inside: Leaf[], href: string): Leaf[] => (safeHref(href) === null ? inside.map((leaf) => ({ ...leaf, to: href })) : inside)
+const pointing = (inside: Leaf[], href: string): Leaf[] => (safeHref(href) === null ? inside.map((leaf) => ({ ...leaf, to: `${href} ${leaf.to ?? ''}` })) : inside)
 
 /** Inline tokens as runs of text, each with its formatting. */
 export function leaves(tokens: Token[] | undefined, strike: Draw['strike'], path: readonly Wrap[] = []): Leaf[] {

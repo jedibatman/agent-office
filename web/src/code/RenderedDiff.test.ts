@@ -224,7 +224,7 @@ describe('RenderedDiff', () => {
   })
 
   it('marks a changed address that is not opened', () => {
-    for (const [a, b] of [['[here](docs/a.md)', '[here](docs/b.md)'], ['[here](#one)', '[here](#two)'], ['![here](img/a.png)', '![here](img/b.png)']]) {
+    for (const [a, b] of [['[here](docs/a.md)', '[here](docs/b.md)'], ['[here](#one)', '[here](#two)'], ['![here](img/a.png)', '![here](img/b.png)'], ['[![here](a.png)](b.md)', '[![here](c.png)](b.md)']]) {
       const w = draw(patchOf([`-Read ${a} first.`, `+Read ${b} first.`]))
       expect(w.find('.diff-note').exists(), a).toBe(false)
       expect([w.find('del').text(), w.find('ins').text()], a).toEqual(['here', 'here'])
