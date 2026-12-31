@@ -319,6 +319,8 @@ mod tests {
         }
     }
 
+    /// Every write comes before any refresh, and one that fails or isn't due
+    /// holds up no other.
     #[test]
     fn integrations_are_written_host_by_host() {
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -326,6 +328,7 @@ mod tests {
         first.fails = true;
         let mut current = FakeTools::new("current", &calls);
         current.due = false;
+        let next = FakeTools::new("next", &calls);
         let last = FakeTools::new("last", &calls);
         let log = Log::default();
         let writer = log.clone();
@@ -334,11 +337,18 @@ mod tests {
             .with_ansi(false)
             .finish();
         tracing::subscriber::with_default(logging, || {
-            refresh_integrations(&[&first, &current, &last], Path::new("/home"), None);
+            let tools: [&dyn HostTools; 4] = [&first, &current, &next, &last];
+            refresh_integrations(&tools, Path::new("/home"), None);
         });
         assert_eq!(
             *calls.lock().unwrap(),
-            ["first write", "last write", "last refresh"]
+            [
+                "first write",
+                "next write",
+                "last write",
+                "next refresh",
+                "last refresh"
+            ]
         );
         let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
         assert!(log.contains("first failed"), "{log}");

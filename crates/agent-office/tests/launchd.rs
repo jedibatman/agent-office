@@ -1009,13 +1009,7 @@ fn install_removes_its_copy_when_the_app_cannot_be_swapped() {
     s.install(&mut FakeLaunchctl::default());
     build_app(&s.source_app, b"binary v2", b"menu v2");
     // An immutable app can't be swapped.
-    let unlock = Unlock(t.app());
-    let locked = StdCommand::new("/usr/bin/chflags")
-        .arg("uchg")
-        .arg(t.app())
-        .status()
-        .unwrap();
-    assert!(locked.success());
+    let unlock = lock(t.app());
     let mut lc = FakeLaunchctl::default();
     let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
     drop(unlock);
@@ -1089,6 +1083,17 @@ fn uninstall_leaves_an_app_that_is_not_ours() {
 /// Clears the immutable flag when dropped, so the temp dir can be removed
 /// even if the test fails.
 struct Unlock(PathBuf);
+
+/// Keeps `path` from being changed or replaced until the guard is dropped.
+fn lock(path: PathBuf) -> Unlock {
+    let locked = StdCommand::new("/usr/bin/chflags")
+        .arg("uchg")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    Unlock(path)
+}
 
 impl Drop for Unlock {
     fn drop(&mut self) {
@@ -1526,28 +1531,18 @@ fn install_warns_when_plugin_write_fails() {
     assert!(s.claude_calls().is_empty(), "refresh was skipped");
 }
 
-/// Sets or clears the flag that keeps `path` from being changed or replaced.
-#[cfg(target_os = "macos")]
-fn set_immutable(path: &Path, on: bool) {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    let flags = if on { libc::UF_IMMUTABLE } else { 0 };
-    // SAFETY: `path` is a C string that lives through the call.
-    assert_eq!(unsafe { libc::chflags(path.as_ptr(), flags) }, 0);
-}
-
-#[cfg(target_os = "macos")]
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "needs macOS's chflags")]
 fn install_goes_on_when_one_integration_fails() {
     // A file that can't be replaced is where the plugin folder goes.
     let s = Setup::new();
     let plugin = s.targets.home.join("claude-plugin");
     fs::create_dir_all(&s.targets.home).unwrap();
     fs::write(&plugin, b"in the way").unwrap();
-    set_immutable(&plugin, true);
+    let unlock = lock(plugin.clone());
     let mut lc = FakeLaunchctl::default();
     let report = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc);
-    set_immutable(&plugin, false);
+    drop(unlock);
 
     let report = report.expect("install went on");
     assert_eq!(lc.bootstraps(), 1);

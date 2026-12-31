@@ -185,11 +185,6 @@ pub fn tools() -> &'static [&'static dyn HostTools] {
     &[&claude_code::ClaudeCode]
 }
 
-/// The built-in host with this id, if there is one.
-pub fn tools_for(id: &HostId) -> Option<&'static dyn HostTools> {
-    find_tools(tools(), id)
-}
-
 /// The host with this id among `tools`.
 pub(crate) fn find_tools<'a>(
     tools: &[&'a dyn HostTools],
@@ -315,9 +310,9 @@ mod tests {
         let tools: Vec<_> = tools().iter().map(|t| t.id()).collect();
         assert_eq!(hosts, tools);
         for host in hosts {
-            assert_eq!(tools_for(&id(host)).unwrap().id(), host);
+            assert_eq!(find_tools(super::tools(), &id(host)).unwrap().id(), host);
         }
-        assert!(tools_for(&id("gone")).is_none());
+        assert!(find_tools(super::tools(), &id("gone")).is_none());
     }
 
     #[test]

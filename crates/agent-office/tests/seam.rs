@@ -64,8 +64,12 @@ fn no_host_terms_outside_the_binding() {
 /// Whether a line names a host other than through its binding's module
 /// (`claude_code`; `codex::` and `mod codex`) or its type (`ClaudeCode`,
 /// `Codex`). The type `Codex` is also the product's name, so in a comment
-/// it counts only as part of a path.
+/// it counts only as part of a path. In a string any name counts.
 fn names_host_outside_binding_paths(line: &str) -> bool {
+    let mut quoted = line.split('"').skip(1).step_by(2);
+    if quoted.any(names_a_host) {
+        return true;
+    }
     let line = line
         .replace("claude_code", "")
         .replace("ClaudeCode", "")
@@ -97,6 +101,7 @@ fn host_mod_names_the_binding_only_through_its_module() {
         "/// Runs `codex exec`.",
         "// Codex's hooks",
         "let id = \"codex\";",
+        "    label: \"Open in Codex\",",
     ] {
         assert!(names_host_outside_binding_paths(refused), "{refused}");
     }
