@@ -1878,6 +1878,25 @@ fn quiet_sessions_route_counts_waits_after_the_read() {
 }
 
 #[test]
+fn quiet_sessions_route_leaves_out_hosts_the_service_wakes() {
+    let svc = Service::start();
+    let publish = |page: &str, session: &str, host: &str| {
+        let reply = svc.post(
+            "/pages",
+            &json!({"id": page, "page_type": "report", "title": "A Page",
+                    "data": {"format": "markdown", "body": "B"}, "session": session,
+                    "host": host, "folder": "/work/project", "records_dir": "/work/config"}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    };
+    publish("p1", "session-codex", "codex");
+    publish("p2", SESSION, "claude-code");
+    // One of a host this build doesn't have needs a wait for all it knows.
+    publish("p3", "session-gone", "gone");
+    assert_eq!(quiet_ids(&svc), [SESSION, "session-gone"]);
+}
+
+#[test]
 fn quiet_sessions_route_is_socket_only() {
     let svc = Service::start();
     open_report(&svc, "p1", "session-nobody-shows", "Title Nobody Shows");

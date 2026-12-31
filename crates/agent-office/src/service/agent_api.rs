@@ -43,7 +43,7 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
-use crate::host::{self, Hosts};
+use crate::host::{self, Hosts, WakeBy};
 use crate::update::Updates;
 use crate::update::install::{self, Caller, Request};
 
@@ -943,10 +943,11 @@ struct QuietReply {
     sessions: Vec<QuietSession>,
 }
 
-/// The sessions that need a wait and have none connected: `{sessions}`.
-/// Reads only. The waits are counted after the store read, so one that
-/// connects in between takes its session off the list. Logs how many there
-/// are, and nothing about them.
+/// The sessions that need a wait and have none connected: `{sessions}`. One
+/// of a host whose sessions the service wakes needs none. Reads only. The
+/// waits are counted after the store read, so one that connects in between
+/// takes its session off the list. Logs how many there are, and nothing
+/// about them.
 async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
     const ROUTE: &str = "quiet_sessions";
     let mut sessions = app
@@ -954,7 +955,11 @@ async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
         .call(|s| s.quiet_candidates(now_ms()))
         .await
         .map_err(|e| ApiError::new(ROUTE, e))?;
-    sessions.retain(|s| app.waiters.count(s.id.as_str()) == 0);
+    let own_wait = |s: &QuietSession| {
+        let host = s.host.as_ref().and_then(|id| app.hosts.get(id));
+        host.is_none_or(|host| host.woken_by() == WakeBy::Agent)
+    };
+    sessions.retain(|s| own_wait(s) && app.waiters.count(s.id.as_str()) == 0);
     tracing::info!(
         route = ROUTE,
         sessions = sessions.len(),
