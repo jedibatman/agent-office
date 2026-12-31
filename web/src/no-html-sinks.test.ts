@@ -28,7 +28,7 @@ const SINKS: [string, RegExp][] = [
 ]
 
 /** The only files that may set a link or source attribute, by path under `web/src`. */
-const LINK_DRAWERS = [join('text', 'SafeLink.ts'), join('text', 'Markdown.ts')]
+const LINK_DRAWERS = [join('text', 'SafeLink.ts'), join('text', 'tokens.ts')]
 
 /**
  * The report sanitiser names the link attribute in DOMPurify's allow-list,
@@ -51,7 +51,7 @@ function linkAttributes(path: string, text: string): string[] {
     if (SANITISER_LINK_USES.some((use) => rest.split(use).length !== 2)) return ['href use in sanitize.ts not exactly once']
     rest = SANITISER_LINK_USES.reduce((t, use) => t.split(use).join(''), rest)
   }
-  return /\b(?:href|src)\b/i.test(rest) ? ['href or src outside SafeLink.ts and Markdown.ts'] : []
+  return /\b(?:href|src)\b/i.test(rest) ? ['href or src outside SafeLink.ts and tokens.ts'] : []
 }
 
 /** `web/src/**\/*.{ts,vue}`, without tests (which name the sinks). */
@@ -73,7 +73,7 @@ describe('HTML sinks', () => {
     const files = sources(SRC)
     const names = files.map((f) => relative(SRC, f))
     // The scan reaches the code that draws agent data.
-    expect(names).toEqual(expect.arrayContaining(['main.ts', 'App.vue', join('text', 'Markdown.ts'), join('pages', 'Options.vue')]))
+    expect(names).toEqual(expect.arrayContaining(['main.ts', 'App.vue', join('text', 'tokens.ts'), join('pages', 'Options.vue')]))
     expect(names.some((n) => n.includes('.test.'))).toBe(false)
     const found = files.flatMap((f) => {
       const text = readFileSync(f, 'utf8')
@@ -109,9 +109,9 @@ describe('HTML sinks', () => {
     for (const bad of ["h('a', { href: x })", "el.setAttribute('src', x)", 'el.href = x']) {
       expect(linkAttributes('x.ts', bad)).toHaveLength(1)
     }
-    expect(linkAttributes(join('text', 'Markdown.ts'), "h('a', { href })")).toEqual([])
+    expect(linkAttributes(join('text', 'tokens.ts'), "h('a', { href })")).toEqual([])
     // Only those two files are exempt: a file of the same name elsewhere is not.
-    for (const stray of ['Markdown.ts', join('pages', 'Markdown.ts'), join('report', 'SafeLink.ts')]) {
+    for (const stray of ['tokens.ts', join('pages', 'tokens.ts'), join('text', 'Markdown.ts'), join('report', 'SafeLink.ts')]) {
       expect(linkAttributes(stray, "h('a', { href })")).toHaveLength(1)
     }
     // The sanitiser's three uses pass there, and nothing else does.

@@ -1,6 +1,6 @@
 // The one rule for every link drawn from agent data: absolute http, https
 // and mailto only. Vue binds link attributes as given and filters nothing, so
-// SafeLink.ts and Markdown.ts, the only places that set them, use this.
+// SafeLink.ts and tokens.ts, the only places that set them, use this.
 
 /** `http:` and `https:` need `//`: without it the browser reads the rest as a path on this site. */
 const ALLOWED = /^(?:https?:\/\/|mailto:)/i

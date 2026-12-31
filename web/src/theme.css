@@ -26,6 +26,8 @@
   --ao-on-alert: #0D1626;
   --ao-diff-added: #FBFFFB;
   --ao-diff-removed: #FFFEFE;
+  --ao-change-added: #CDF2D8;
+  --ao-change-removed: #FBD5D5;
   --ao-bar: #16204A;
   --ao-on-bar: #EDF1F7;
   --ao-bar-waiting: #FBBE4E;
@@ -90,6 +92,8 @@
     --ao-on-alert: #0D1626;
     --ao-diff-added: #122C21;
     --ao-diff-removed: #3A1820;
+    --ao-change-added: #17452E;
+    --ao-change-removed: #57202B;
     --ao-bar: #070B14;
     --ao-on-bar: #E7EDF8;
     --ao-bar-waiting: #FBBE4E;

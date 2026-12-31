@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import ItemMarker from './ItemMarker.vue'
-import { type Box, type ItemMark, type Lines, type Painted, type Scrollers, type Spot, hitTest, lineBoxes, placeItemMarker, spreadMarkers } from './layer'
+import { type Box, type ItemMark, type Lines, type Painted, type Scrollers, type Spot, boxesOf, hitTest, placeItemMarker, spreadMarkers } from './layer'
 import type { Root } from './roots'
 import { TOOLS } from './roving'
 import { type CommentThread, threadWord } from './threads'
@@ -154,7 +154,7 @@ function measure(): void {
   // One scroller cache serves every comment: no element is in two roots.
   const scrollers: Scrollers = new Map()
   const next = new Map(
-    props.painted.map((p) => [p.thread.clientId, lineBoxes(p.text.root.node, p.range, origin, p.text.nodes, scrollers)] as const),
+    props.painted.map((p) => [p.thread.clientId, boxesOf(p, origin, scrollers)] as const),
   )
   if (!sameLines(next, lines.value)) lines.value = next
   limits.value = new Map(
