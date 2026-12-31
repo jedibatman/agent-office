@@ -838,7 +838,7 @@ struct SignalRequest {
     #[serde(default)]
     path: Option<String>,
     /// The agent host's own reference for the session; without one the
-    /// stored reference stays.
+    /// stored reference stays, unless the signal changes the host.
     #[serde(default)]
     host_ref: Option<String>,
 }

@@ -179,17 +179,17 @@ Checked 12/31/2026 against `origin/main` at `0667ba98`, which this branch has me
 | Branch | Overlap | What to Do |
 |---|---|---|
 | `feat/change-page-type` | **It claims migration 0012 too** (`0012_version_types.sql`: columns on `page_versions` and `answers`, none on `sessions`), since `660c8acd`. Also `publish` in `pages.rs`, `agent_api.rs`, `browser_api.rs`, `model.rs`, `db.rs` and the tests beside them | In either order. Whichever merges second merges `main` and takes the next migration number (below) |
-| `feat/ask-on-pages` | A plan only. It adds a migration, `00NN_settings.sql`, with its `service-lifecycle` delta written for version 12; also `agent_api.rs`, `browser_api.rs`, `runner.rs`, `hook.rs` and `plugin/` | It takes its number from `origin/main` just before it merges. Whichever merges second follows the rule below |
+| `feat/ask-on-pages` | A plan only. It adds a migration, `00NN_settings.sql`, with its `service-lifecycle` delta written for version 12; also `agent_api.rs`, `browser_api.rs`, `runner.rs`, `hook.rs`, `host/mod.rs`, the agent-host contract page and `plugin/` | It takes its number from `origin/main` just before it merges. Whichever merges second follows the rule below |
 | `docs/codex-full-skill`, `docs/connect-agent-apps` | Plans only, `docs/roadmap.md` included | Whichever lands second merges `main` |
 
-`feat/separate-yes-no-from-choices` and `fix/comment-gaps` have merged and added no migration. "Resolve a comment" on the roadmap will want the number after these three.
+`feat/separate-yes-no-from-choices` and `fix/comment-gaps` have merged and added no migration. "Resolve a comment" on the roadmap will want a number too.
 
 **Two branches hold a migration 0012, and a third plans one.** Whichever merges second takes the next number; the other two plans say the same. If that is this change, 0012 becomes the next free number in:
 
 - the file name `0012_session_host.sql` and the version in its first line;
 - its entry in `crates/ao-core/src/db.rs`, which goes after the other one. `SCHEMA_VERSION` is the count, so it follows;
 - `crates/ao-core/tests/db.rs`: every `user_version` check, `migration_0012_adds_session_host_and_wake`, `.pre-v12`, and the helpers and comments that say version 11 or migration 12. The new test's starting database must hold the other migration too;
-- the specs: every "version 12", "version-11", "Migration 12", `.pre-v12` and the scenario name in `specs/service-lifecycle/spec.md`. Copy each MODIFIED requirement there again from `openspec/specs/service-lifecycle/spec.md` first, since it replaces the whole text and would drop what the other change added;
+- the specs: every "version 12", "version-11", "Migration 12", `.pre-v12` and the scenario name in `specs/service-lifecycle/spec.md`. First copy each MODIFIED requirement, in every spec file of this change, again from `openspec/specs/` and reapply this change's edits: archiving replaces a MODIFIED requirement whole, so an old copy would drop what the other change added;
 - `docs/architecture/storage.md`: the migration's row and the "today" count (task 5.2);
 - the number in this file, `proposal.md`, `tasks.md`, the roadmap row, and `add-codex-answers-and-waking/design.md`.
 
