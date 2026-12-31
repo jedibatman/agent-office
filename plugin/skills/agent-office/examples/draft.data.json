@@ -18,7 +18,7 @@
       "name": "Heads-Up to the Team",
       "text": "Heads up: from today's merge the export job keeps one export in ten. Say if that breaks a report you use.",
       "recommend": "approve",
-      "why": "It names the one thing that changes for other people, so they can object before their numbers move. Approving sends nothing by itself: the question below says who posts it."
+      "why": "It names the one thing that changes for other people, so they can object before their numbers move. Approving sends nothing by itself: the Team Chat Message question says who posts it."
     },
     {
       "id": "retry",
