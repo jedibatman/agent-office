@@ -66,19 +66,19 @@ An options, decisions, plan, draft, report or blocks page can become any other o
 
 - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers, and names the installed skill's version, as a delivery does, so an agent whose conversation holds an older copy loads it again. While Keep Questions on Pages is on, it also says that questions go on pages ([The Question Check](#the-question-check)).
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
-- **PreToolUse** delivers nothing. It runs only for the two tools that can ask the owner something ([The Question Check](#the-question-check)).
+- **PreToolUse** delivers nothing. It runs only for the tools that can ask the owner something ([The Question Check](#the-question-check)).
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
 - A subagent's other hooks send their signal and deliver nothing; answers go to the main agent.
 - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout. If only SessionStart's settings read runs out of that time, the lines it has are still written.
 
 ### The Question Check
 
-While Keep Questions on Pages is on, Claude Code's own ways to ask the owner something are refused, and the agent is sent to a page ([contract](bindings/agent-host/README.md#question-check-optional)).
+While Keep Questions on Pages is on, the agent apps' own ways to ask the owner something are refused, and the agent is sent to a page ([contract](bindings/agent-host/README.md#question-check-optional)).
 
 1. **Switch.** The status menu's item posts `{on}` to `POST /api/settings/ask-on-pages` on the Owner Channel, with no dialog. A change is stored and sends `ask_on_pages_changed`; asking for the state it is already in does neither (`set_ask_on_pages` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs) and [settings.rs](../../crates/ao-core/src/settings.rs)). The browser's Settings shows it read-only ([Settings.vue](../../web/src/views/Settings.vue)).
-2. **Match.** Claude Code runs `agent-office hook pre-tool-use` before `AskUserQuestion` and `mcp__ccd_turn__wrap_up`, and before no other tool ([hooks.json](../../plugin/hooks/hooks.json)).
-3. **Judge.** In a session nobody attends the hook stops here. Every `AskUserQuestion` asks. A `wrap_up` asks when it has an `ask` that isn't blank or `actions` that aren't empty; a recap alone, `blocked` or not, doesn't (`refusal`, `turn_box_asks` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)). A subagent's call is judged the same way.
-4. **Refuse, or stay quiet.** For a call that asks, the hook reads `GET /settings` on the socket, within 3 s. If the setting is on, it prints `permissionDecision: deny` with a reason that tells the agent to publish a page and give its link; a subagent is told to hand the question back. If it is off or can't be read, it prints nothing and Claude Code goes on as it would have. It never prints another decision.
+2. **Match.** Claude Code runs `agent-office hook pre-tool-use` before `AskUserQuestion` and `mcp__ccd_turn__wrap_up`, and before no other tool ([hooks.json](../../plugin/hooks/hooks.json)). Codex runs `agent-office hook --host codex pre-tool-use` before a tool whose name starts with `request_user_input` ([hooks.json](../../codex/hooks-plugin/hooks/hooks.json)).
+3. **Judge.** In a session nobody attends the hook stops here. Every `AskUserQuestion` asks. A `wrap_up` asks when it has an `ask` that isn't blank or `actions` that aren't empty; a recap alone, `blocked` or not, doesn't (`refusal`, `turn_box_asks` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)). In Codex, `request_user_input` and `request_user_input_async` ask, and no other tool does (`refusal` in [hook.rs](../../crates/agent-office/src/host/codex/hook.rs)). A subagent's call is judged the same way.
+4. **Refuse, or stay quiet.** For a call that asks, the hook reads `GET /settings` on the socket, within 3 s. If the setting is on, it prints `permissionDecision: deny` with a reason that tells the agent to publish a page and give its link; a subagent is told to hand the question back. If it is off or can't be read, it prints nothing and the app goes on as it would have. It never prints another decision (`keep_on_pages` in [hooks.rs](../../crates/agent-office/src/host/hooks.rs)).
 
 SessionStart reads the same setting last, within 1 s, and adds its line in every attended session with no open run, whether or not it owns pages. If that read fails, only that line is missing.
 

@@ -34,6 +34,7 @@ use ao_core::model::SessionId;
 use ao_core::sessions::{MAX_PATH_ENV_BYTES, Signal};
 use clap::ValueEnum;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -204,6 +205,25 @@ impl Input {
     fn is_helper(&self) -> bool {
         self.agent_id.as_deref().is_some_and(|a| !a.is_empty())
     }
+}
+
+/// The tool a PreToolUse hook runs for. Read apart from [`Input`], so an
+/// odd tool call never costs another hook its signal.
+#[derive(Deserialize)]
+struct ToolName {
+    #[serde(default)]
+    tool_name: Option<String>,
+}
+
+/// The name of the tool in a PreToolUse hook's stdin, if it has one.
+pub fn tool_name(stdin: &[u8]) -> Result<Option<String>, CliError> {
+    tool_call::<ToolName>(stdin).map(|call| call.tool_name)
+}
+
+/// What `T` reads of the tool call in a PreToolUse hook's stdin.
+pub fn tool_call<T: DeserializeOwned>(stdin: &[u8]) -> Result<T, CliError> {
+    // The parser's own message may quote the call, so it isn't passed on.
+    serde_json::from_slice(stdin).map_err(|_| CliError::Usage("can't read the tool call".into()))
 }
 
 /// Runs the hook for `event` and exits 0 whatever happens.

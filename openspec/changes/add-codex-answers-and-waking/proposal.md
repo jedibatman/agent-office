@@ -12,6 +12,7 @@ After this change a Codex session can publish a page, get the answer during its 
 
 - **A Codex binding** beside Claude Code's: its session id, its records folder, its hooks, and a check for whether a session is open.
 - **Hooks in Codex** deliver held answers with a prompt, after a tool call and at the end of a turn. They never mention a background wait. An interrupted turn is recorded as over.
+- **Keep Questions on Pages in Codex.** While the setting is on, Codex's own question tools are refused and the agent is sent to a page, as in Claude Code. Permission requests are never touched.
 - **Waking by the service.** When an answer is held for a session that is idle and open, and its host is one the service can wake, the service runs the host's command once. For Codex that is `codex queue` with a fixed message. Claude Code sessions go on waking themselves with a background `wait`. The message never holds an answer. The turn it starts gets the answers from the hooks.
 - **Two Codex plugins**, written to `<home>/codex-plugins/`: `agent-office-hooks`, whose files never change, so the owner trusts it once; and `agent-office`, the skill. They are added to Codex by hand in this change.
 - **A skill written for Codex**, from the same source as Claude Code's: the few parts that differ are marked and filled in for each host. Claude Code's text doesn't change.

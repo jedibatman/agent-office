@@ -209,11 +209,11 @@ If the app's own session tools are missing, nothing is sent and every session is
 
 ## Keep Questions on Pages
 
-Off by default. While it's on, an agent in Claude Code can't ask you something through Claude Code's question cards or the desktop app's end-of-turn box. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
+Off by default. While it's on, an agent can't ask you something through its app's own question cards: Claude Code's cards and its desktop app's end-of-turn box, and Codex's questions. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
 
 **Switching it.** Choose Keep Questions on Pages in the Agent Office menu in the menu bar. It is checked while it's on, and nothing asks you to confirm. Settings, linked from the header, shows On or Off but doesn't change it. Agents have no command that changes it. After you switch it off nothing is refused, but a session that started while it was on may keep asking on pages. Tell it to stop, or start a new session.
 
-**What it refuses.** Every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
+**What it refuses.** In Claude Code, every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. In Codex, every question the agent asks with its question tool, whether it waits for your answer or not; Codex shows "Blocked by hook" with the reason. It works once you have approved agent-office's hooks in Codex. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
 
 **What still gets through.**
 
@@ -221,7 +221,7 @@ Off by default. While it's on, an agent in Claude Code can't ask you something t
 - **Plan approvals and permission prompts.** They are left alone, because refusing one would block the work.
 - **Sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there.
 - **Any question while Agent Office can't be reached,** or takes more than 3 seconds to answer. The card or box then shows as usual, so an agent always has a way to ask you.
-- **Other agent apps.** It covers Claude Code only.
+- **A question from an MCP server,** which the server asks and not the agent.
 
 **Sessions already open.** A session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing.
 

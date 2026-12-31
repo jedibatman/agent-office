@@ -10,9 +10,10 @@ use sha2::{Digest, Sha256};
 
 /// Each hook the plugin runs: Codex's event name, the `agent-office hook`
 /// event, its timeout in seconds, and its limit on added context in tokens.
-const HOOKS: [(&str, &str, u64, Option<u64>); 5] = [
+const HOOKS: [(&str, &str, u64, Option<u64>); 6] = [
     ("SessionStart", "session-start", 10, Some(5000)),
     ("UserPromptSubmit", "user-prompt-submit", 10, Some(5000)),
+    ("PreToolUse", "pre-tool-use", 10, None),
     ("PostToolUse", "post-tool-use", 10, Some(5000)),
     ("Stop", "stop", 10, None),
     ("Interrupt", "interrupt", 3, None),
@@ -20,7 +21,7 @@ const HOOKS: [(&str, &str, u64, Option<u64>); 5] = [
 
 /// Of every path and byte in the hooks plugin; see [`tree_hash`].
 const HOOKS_PLUGIN_SHA256: &str =
-    "afbd9ad5d9b7e0520454da6618be7af7c10dcd05d500e8e22ef718068fe8dc11";
+    "15d987c40dd1b6ed602c5a63b2eb1202c2450370e6f07db51a3962a3eda3f0f8";
 
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -81,8 +82,13 @@ fn codex_hooks_file_names_host_and_limits() {
             hook["additionalContextLimit"] = limit.into();
         }
         let mut group = serde_json::json!({ "hooks": [hook] });
-        if event == "PostToolUse" {
-            group["matcher"] = "*".into();
+        match event {
+            // Codex's question tools, and any it adds that begins the same;
+            // the hook refuses only the ones it knows. Never a tool that
+            // asks for a permission.
+            "PreToolUse" => group["matcher"] = "^request_user_input".into(),
+            "PostToolUse" => group["matcher"] = "*".into(),
+            _ => {}
         }
         assert_eq!(events[event], serde_json::json!([group]), "{event}");
     }
@@ -276,7 +282,6 @@ fn codex_skill_names_nothing_of_claude_code() {
             "`wait`",
             "--request-unattended",
             "scratch folder",
-            "Keep Questions on Pages",
             "question card",
             "wrap_up",
         ] {
@@ -306,8 +311,12 @@ fn codex_skill_covers_waiting_and_waking() {
         "`more_held`",
         "`answer_too_long`",
         "`--host codex`",
-        // Nothing refuses a question in Codex, or says that they go on pages.
-        "**When the owner asks for your questions on pages, put every question to them on a page,**",
+        // Keep Questions on Pages: what is refused, and what isn't checked.
+        "**While Keep Questions on Pages is on, put every question to the owner on a page,**",
+        "refuses `request_user_input` and `request_user_input_async`",
+        "don't try the tool again",
+        "**Not checked:**",
+        "never change this setting",
     ] {
         assert!(built.contains(words), "{words}");
     }

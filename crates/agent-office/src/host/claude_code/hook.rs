@@ -13,7 +13,9 @@ use super::ID;
 use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
 use super::plugin::installed_skill_version;
 use crate::cli::{CliError, folder};
-use crate::host::hooks::{HookName, Input, Limit, Origin, Profile, QuestionCheck, WaitAdvice};
+use crate::host::hooks::{
+    HookName, Input, Limit, Origin, Profile, QuestionCheck, WaitAdvice, tool_call, tool_name,
+};
 
 /// `agent-office hook`'s one-line help.
 pub const ABOUT: &str = "Run a Claude Code hook: record it and deliver held answers, or refuse a question kept on pages. Always exits 0";
@@ -140,15 +142,7 @@ fn absolute(path: PathBuf) -> Result<PathBuf, CliError> {
     Ok(path)
 }
 
-/// The tool a PreToolUse hook runs for. Read apart from [`Input`], so an
-/// odd tool call never costs another hook its signal.
-#[derive(Deserialize)]
-struct ToolName {
-    #[serde(default)]
-    tool_name: Option<String>,
-}
-
-/// That tool's input, read only for the end-of-turn box.
+/// A PreToolUse hook's tool input, read only for the end-of-turn box.
 #[derive(Deserialize)]
 struct ToolInput {
     #[serde(default)]
@@ -158,13 +152,10 @@ struct ToolInput {
 /// The reason to refuse the tool call in a PreToolUse hook's stdin while
 /// questions are kept on pages, or `None` when it asks the owner nothing.
 fn refusal(stdin: &[u8]) -> Result<Option<String>, CliError> {
-    // The parser's own message may quote the call, so it isn't passed on.
-    let unreadable = |_| CliError::Usage("can't read the tool call".into());
-    let call: ToolName = serde_json::from_slice(stdin).map_err(unreadable)?;
-    Ok(match call.tool_name.as_deref() {
+    Ok(match tool_name(stdin)?.as_deref() {
         Some(CARD_TOOL) => Some(REFUSAL.to_owned()),
         Some(TURN_BOX_TOOL) => {
-            let input: ToolInput = serde_json::from_slice(stdin).map_err(unreadable)?;
+            let input: ToolInput = tool_call(stdin)?;
             turn_box_asks(&input.tool_input).then(|| format!("{REFUSAL}{RECAP_ALONE}"))
         }
         _ => None,

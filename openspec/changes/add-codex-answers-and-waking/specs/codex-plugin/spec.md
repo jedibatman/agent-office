@@ -34,7 +34,7 @@ A Codex hook SHALL take its session from stdin `session_id` and never from `CODE
 - **THEN** the first signals for its own id only, the second sends nothing, both exit 0, and the other session's answer is still Held
 
 ### Requirement: Codex Hooks Never Ask for a Wait
-No Codex hook SHALL mention `agent-office wait` as something to start. SessionStart SHALL say how many answers are held, and that they come with the next message, only when some are. Stop with nothing held SHALL record `stop_idle` and print nothing.
+No Codex hook SHALL mention `agent-office wait` as something to start. SessionStart SHALL say how many answers are held, and that they come with the next message, only when some are. Its one other line is about questions ("Codex SessionStart Says Questions Go on Pages"). Stop with nothing held SHALL record `stop_idle` and print nothing.
 
 #### Scenario: Stop with pages and no wait (`codex_stop_is_quiet_without_a_wait`)
 - **WHEN** a Codex session owns a page, nothing is held, no wait is connected, and `stop` runs
@@ -44,12 +44,41 @@ No Codex hook SHALL mention `agent-office wait` as something to start. SessionSt
 - **WHEN** a Codex session with two answers held starts, and one that owns a page with none held
 - **THEN** the first is told two are held and nothing is taken, and the second prints nothing
 
-### Requirement: Codex Hooks Have No Question Check
-Codex's hooks SHALL refuse no question and SHALL NOT read Keep Questions on Pages. `pre-tool-use` SHALL be an unknown event there.
+### Requirement: Questions Kept on Pages in Codex
+While Keep Questions on Pages is on, `hook --host codex pre-tool-use` SHALL refuse a call to `request_user_input` or `request_user_input_async`, a helper agent's included. For any other tool, a permission request above all, it SHALL print nothing. It SHALL send no signal and take no answer.
 
-#### Scenario: Setting on (`codex_has_no_question_check`)
-- **WHEN** Keep Questions on Pages is on, and `session-start` and then `pre-tool-use` for a question tool run with `--host codex`
-- **THEN** the first says nothing about questions, and the second exits 0 with empty stdout and one stderr line
+#### Scenario: On and off (`codex_question_tools_are_refused_while_on`)
+- **WHEN** the hook gets a call to each of the two tools, from the main agent and from a helper, with the setting on and then off
+- **THEN** each is refused while it is on, no signal is recorded, and stdout is empty while it is off
+
+#### Scenario: Other tools (`codex_question_check_touches_no_other_call`)
+- **WHEN** the setting is on and the hook gets `request_permissions`, `exec_command`, an MCP tool with a like name, or a name that only begins like the two
+- **THEN** it exits 0 with nothing on stdout or stderr
+
+### Requirement: How a Question Is Refused in Codex
+A refusal SHALL be `hookSpecificOutput` with `hookEventName` `PreToolUse`, `permissionDecision` `deny` and the reason as `permissionDecisionReason`, and the hook SHALL never print another decision. The reason SHALL say to put the question on an agent-office page, that the skill says how, and that the answer comes to the session.
+
+#### Scenario: Shape and words (`codex_question_tools_are_refused_while_on`)
+- **WHEN** a question is refused
+- **THEN** the output has exactly those fields and the whole reason
+
+### Requirement: Codex's Question Check Fails Open
+Whenever it can't read the call or the setting, `hook --host codex pre-tool-use` SHALL exit 0 with empty stdout and one line on stderr that quotes nothing of the call, so Codex shows the question as usual. It SHALL give up on the setting after 3 s.
+
+#### Scenario: Not readable (`codex_question_check_fails_open`)
+- **WHEN** the call's tool name isn't text, the service has no `/settings` or doesn't say on or off, or no service is listening
+- **THEN** stdout is empty and there is one stderr line
+
+#### Scenario: Slow service (`codex_question_check_gives_up_on_a_slow_service`)
+- **WHEN** the service holds the request
+- **THEN** the hook ends within 4 s with empty stdout
+
+### Requirement: Codex SessionStart Says Questions Go on Pages
+While Keep Questions on Pages is on, `hook --host codex session-start` SHALL say so as its last line, whether or not the session owns pages.
+
+#### Scenario: The line (`codex_session_start_says_questions_go_on_pages`)
+- **WHEN** a session starts with the setting off, then on, then on with an answer held
+- **THEN** it says nothing, then the line, then the held count and the line
 
 ### Requirement: An Interrupted Codex Turn Ends
 `hook --host codex interrupt` SHALL send the signal `interrupt`, taking at most 2 s in all. It SHALL claim nothing and print nothing, since Codex accepts no plain text there and the turn is over.
@@ -101,9 +130,9 @@ The Codex plugin `agent-office-hooks` SHALL hold only `hooks/hooks.json` and its
 - **WHEN** the release script's tests read the release workflow
 - **THEN** the job that publishes runs the tests of Codex's plugins and skill before it builds, for a prerelease as for a tag
 
-#### Scenario: The five hooks (`codex_hooks_file_names_host_and_limits`)
+#### Scenario: The six hooks (`codex_hooks_file_names_host_and_limits`)
 - **WHEN** a test reads its `hooks.json`
-- **THEN** it holds SessionStart, UserPromptSubmit, PostToolUse, Stop and Interrupt and no other event, each with one command ending `agent-office hook --host codex <event>`; the timeout is 3 for Interrupt and 10 for the rest; and only the first three set `additionalContextLimit`, to 5000
+- **THEN** it holds SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop and Interrupt and no other event, PreToolUse with the matcher `^request_user_input`, each with one command ending `agent-office hook --host codex <event>`; the timeout is 3 for Interrupt and 10 for the rest; and only SessionStart, UserPromptSubmit and PostToolUse set `additionalContextLimit`, to 5000
 
 ### Requirement: Codex Plugins Written From the Binary
 `service install` and the installed service's start SHALL write both plugins, with a marketplace named `agent-office-codex`, to `<home>/codex-plugins/` in one step whenever the skill plugin there is missing or isn't at the binary's version. Neither SHALL run `codex` or touch Codex's own folder.
@@ -128,10 +157,10 @@ The Codex skill SHALL name no tool, variable or section that only Claude Code ha
 
 #### Scenario: Searched (`codex_skill_names_nothing_of_claude_code`)
 - **WHEN** a test searches the built skill and its examples, ignoring case
-- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` ``, `--request-unattended`, `scratch folder`, `Keep Questions on Pages`, `question card` and `wrap_up`
+- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` ``, `--request-unattended`, `scratch folder`, `question card` and `wrap_up`
 
 ### Requirement: Codex Skill Covers Waiting and Waking
-The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`. It SHALL say that questions go on pages when the owner asks for that, and SHALL NOT say that anything refuses one asked elsewhere.
+The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`. It SHALL say that every question goes on a page while Keep Questions on Pages is on, which two tools are refused then, and what isn't checked.
 
 #### Scenario: What it covers (`codex_skill_covers_waiting_and_waking`)
 - **WHEN** a test reads the built skill

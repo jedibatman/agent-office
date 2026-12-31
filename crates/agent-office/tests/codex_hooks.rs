@@ -176,7 +176,7 @@ fn codex_hook_fails_open() {
     let no_folder = json!({"session_id": SESSION}).to_string();
     refused(&["--host", "codex", "stop"], &no_folder, "folder");
     for args in [
-        &["--host", "codex", "pre-tool-use"][..],
+        &["--host", "codex", "pre-compact"][..],
         &["--host", "codex", "stop", "extra"][..],
         &["--host", "codex"][..],
     ] {
@@ -272,30 +272,158 @@ fn codex_session_start_counts_held_answers() {
     }
 }
 
-/// Keep Questions on Pages reaches no Codex session: Codex's hooks have no
-/// question check, and its start says nothing about it.
-#[test]
-fn codex_has_no_question_check() {
-    let svc = Service::start();
+/// Switches Keep Questions on Pages.
+fn keep_questions(svc: &Service, on: bool) {
     let cookie = svc.pair_browser();
-    let on = json!({"on": true});
     let path = "/api/settings/ask-on-pages";
-    assert_eq!(svc.browser("POST", path, Some(&cookie), &on).status, 200);
+    let reply = svc.browser("POST", path, Some(&cookie), &json!({"on": on}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+}
+
+/// Codex's own tools that ask the owner something.
+const ASKING: [&str; 2] = ["request_user_input", "request_user_input_async"];
+const REFUSAL: &str = "agent-office: the owner keeps questions on pages (Keep Questions on Pages \
+is on), so this question wasn't shown. Publish it as an agent-office page instead, a single yes \
+or no included, and give the owner its link: the `agent-office` skill says how, so read it first \
+if you haven't. Then go on with what doesn't need the answer, or end your turn: the answer comes \
+to this session. Ask in plain words in chat only if agent-office can't be reached or the owner \
+asked to be asked there. A subagent hands the question back to the agent that started it.";
+const QUESTION_LINE: &str = "agent-office: the owner keeps questions on pages. Put every question \
+to them on an agent-office page, a single yes or no included, not in chat.";
+
+/// The stdin Codex sends before a tool runs.
+fn call(svc: &Service, tool: &str) -> Value {
+    let tool_input = json!({"questions": [{"title": "zebra?", "options": ["A", "B"]}]});
+    input(
+        svc,
+        json!({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "call_1",
+               "tool_input": tool_input}),
+    )
+}
+
+#[test]
+fn codex_question_tools_are_refused_while_on() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    let denied = json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": REFUSAL,
+    }});
+    for tool in ASKING {
+        let main = call(&svc, tool);
+        let mut helper = main.clone();
+        helper["agent_id"] = json!("a1");
+        for stdin in [main, helper] {
+            let r = run(&svc, "pre-tool-use", &stdin);
+            assert_eq!(printed(&r), denied, "{stdin}");
+            assert!(r.err.is_empty(), "{}", r.err);
+        }
+    }
+    // Neither a signal nor a claim.
+    let sessions = "SELECT COUNT(*) FROM sessions WHERE last_hook_ms IS NOT NULL";
+    let heard: i64 = common::db(&svc.home)
+        .query_row(sessions, [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(heard, 0);
+
+    keep_questions(&svc, false);
+    for tool in ASKING {
+        let r = run(&svc, "pre-tool-use", &call(&svc, tool));
+        assert_quiet(&r);
+        assert!(r.err.is_empty(), "{}", r.err);
+    }
+}
+
+/// The plugin's matcher starts the hook for any name that begins like the
+/// two tools', so the hook itself lets the others through.
+#[test]
+fn codex_question_check_touches_no_other_call() {
+    let svc = Service::start();
+    keep_questions(&svc, true);
+    for tool in [
+        "request_user_input_later",
+        "message_user__request_user_input",
+        "mcp__t__request_user_input",
+        "request_permissions",
+        "exec_command",
+        "Bash",
+        "apply_patch",
+        "AskUserQuestion",
+        "mcp__ccd_turn__wrap_up",
+        "",
+    ] {
+        let r = run(&svc, "pre-tool-use", &call(&svc, tool));
+        assert_quiet(&r);
+        assert!(r.err.is_empty(), "{tool}: {}", r.err);
+    }
+}
+
+#[test]
+fn codex_question_check_fails_open() {
+    let mut svc = Service::start();
+    keep_questions(&svc, true);
+    let fails_open = |r: Run| {
+        assert_quiet(&r);
+        assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+        assert!(!r.err.contains("zebra"), "{}", r.err);
+    };
+    // A call it can't read.
+    let mut odd = call(&svc, ASKING[0]);
+    odd["tool_name"] = json!(["zebra"]);
+    fails_open(run(&svc, "pre-tool-use", &odd));
+    // An older service without the route, and one that doesn't say.
+    let good = call(&svc, ASKING[0]);
+    let unclear = r#"{"ask_on_pages":{"on":"true"}}"#;
+    for gets in [&[][..], &[("/settings", unclear)][..]] {
+        let fake = FakeService::start_with(gets);
+        let mut cmd = fake.cmd();
+        cmd.args(["hook", "--host", "codex", "pre-tool-use"]);
+        fails_open(run_with(cmd, &good.to_string()));
+    }
+    svc.stop();
+    fails_open(run(&svc, "pre-tool-use", &good));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn codex_question_check_gives_up_on_a_slow_service() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    keep_questions(&svc, true);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 20_000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let r = run(&svc, "pre-tool-use", &call(&svc, ASKING[1]));
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(r.elapsed < Duration::from_secs(4), "took {:?}", r.elapsed);
+}
+
+#[test]
+fn codex_session_start_says_questions_go_on_pages() {
+    let svc = Service::start();
+    let start = || {
+        let r = run(
+            &svc,
+            "session-start",
+            &input(&svc, json!({"source": "startup"})),
+        );
+        assert!(r.err.is_empty(), "{}", r.err);
+        r
+    };
+    assert_quiet(&start());
+    keep_questions(&svc, true);
+    assert_eq!(context(&start(), "SessionStart"), QUESTION_LINE);
+    // After the note on held answers.
     svc.publish("p1", SESSION);
     svc.message("p1", "c1");
-    let start = run(&svc, "session-start", &input(&svc, json!({})));
-    let text = context(&start, "SessionStart");
+    let text = context(&start(), "SessionStart");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].contains("1 answer(s) held"), "{text}");
+    assert_eq!(lines[1], QUESTION_LINE);
+    keep_questions(&svc, false);
+    let text = context(&start(), "SessionStart");
     assert!(!text.contains("questions"), "{text}");
-    for tool in [
-        "request_user_input",
-        "request_user_input_async",
-        "AskUserQuestion",
-    ] {
-        let call = input(&svc, json!({"tool_name": tool, "tool_input": {}}));
-        let r = run(&svc, "pre-tool-use", &call);
-        assert_quiet(&r);
-        assert!(r.err.contains("the hook event must be one of"), "{}", r.err);
-    }
 }
 
 /// A helper agent's hook carries its parent's id, and may run after the
