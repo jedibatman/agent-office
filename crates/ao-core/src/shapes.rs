@@ -787,7 +787,8 @@ fn check_confirming_ask(at: &str, ask: &Ask) -> Result<(), Error> {
     };
     let mut seen = HashSet::new();
     for (k, name) in names.iter().enumerate() {
-        let refused = matches!(folded(name).as_str(), "" | "approve" | "reject" | "defer");
+        let name = folded(name);
+        let refused = matches!(name.as_str(), "" | "approve" | "reject" | "defer");
         if refused || !seen.insert(name) {
             return Err(unclear(format!("{at}.choices[{k}]")));
         }

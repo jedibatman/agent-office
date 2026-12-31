@@ -4678,6 +4678,7 @@ fn rejects_plain_choices_without_confirm_only() {
         ),
         (json!({"choices": ["defer", "Hold"]}), "asks[1].choices[0]"),
         (json!({"choices": ["Hold", "Hold"]}), "asks[1].choices[1]"),
+        (json!({"choices": ["Hold", " hold "]}), "asks[1].choices[1]"),
         (json!({"choices": ["Hold", " "]}), "asks[1].choices[1]"),
         (
             json!({"choices": ["Ship", "Hold"], "ifRejected": "N."}),

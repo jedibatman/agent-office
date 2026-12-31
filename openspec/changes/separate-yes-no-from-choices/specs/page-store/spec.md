@@ -41,7 +41,7 @@ An ask's `choices` that aren't all strings or all objects of the named fields, o
 - **THEN** each publish fails with `UnclearChoice` at its path, such as `asks[0].choices` for the mix and `asks[0].choices[1].id`, and nothing is written
 
 ### Requirement: Plain Choices Only to Confirm Facts
-A decisions page MAY set `confirmOnly` to true. Each of its asks SHALL then have `choices` as 2 or more different strings that aren't blank, none of them Approve, Reject or Defer in any case, and no `ifRejected`. A publish SHALL fail with `UnclearChoice` at its path otherwise, and when an ask on any other page has `choices` as strings.
+A decisions page MAY set `confirmOnly` to true. Each of its asks SHALL then have `choices` as 2 or more different strings, leaving out case and white space at the ends, that aren't blank, none of them Approve, Reject or Defer in any case, and no `ifRejected`. A publish SHALL fail with `UnclearChoice` at its path otherwise, and when an ask on any other page has `choices` as strings.
 
 #### Scenario: Confirming facts (`publishes_plain_choices_on_a_confirm_only_page`)
 - **WHEN** a page with `confirmOnly` has asks with the choices Looks Right, Question and Change Needed

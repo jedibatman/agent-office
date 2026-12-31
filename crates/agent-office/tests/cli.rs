@@ -2254,6 +2254,28 @@ fn publish_refusals_about_a_why_say_what_to_do() {
     }
 }
 
+/// A choice of an ask has no `summary` to move a stray `why` to.
+#[test]
+fn stray_why_on_a_named_choice_names_its_effect() {
+    let svc = Service::start();
+    let ask = json!({"id": "a", "name": "Move the Cache", "change": "Move it to disk.", "choices": [
+        {"name": "Move It", "effect": "The cache is cold for an hour.", "why": "It is quicker."},
+        {"name": "Leave It", "effect": "It stays in memory."}]});
+    let out = publish_data(&svc, "decisions", &json!({"asks": [ask]}));
+    assert_eq!(out.status.code(), Some(3));
+    let refused = refusal(&out);
+    assert_eq!(refused["code"], "stray_why");
+    let detail = refused["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("stray_why: asks[0].choices[0].why: "),
+        "{detail}"
+    );
+    assert!(
+        detail.ends_with("move the text to its `summary`, or to `effect` on an ask's choice"),
+        "{detail}"
+    );
+}
+
 /// Publishes `data` as page `p1`, as an agent does.
 fn publish_data(svc: &Service, page_type: &str, data: &Value) -> std::process::Output {
     cli(svc)
@@ -2281,6 +2303,9 @@ fn publish_refusals_about_unclear_buttons_say_what_to_do() {
         "`why`",
         "`confirmOnly`",
         "never to skip writing effects",
+        "a different `name` and `effect` for each",
+        "two or more different ones",
+        "Defer, no `ifRejected`",
         "only for a change you recommend",
         "never Approve, Reject, Defer, Yes or No, nor ending in \"(Recommended)\"",
         "put background and what the choice turns on in `change`",

@@ -123,7 +123,8 @@ const MISSING_WHY_HELP: &str = "every recommended option needs a `why` (Markdown
 
 /// What a refused agent does about [`Error::StrayWhy`].
 const STRAY_WHY_HELP: &str = "only a recommended option takes a `why`. If this is your pick, \
-     set its `recommended` to true; if not, move the text to its `summary`";
+     set its `recommended` to true; if not, move the text to its `summary`, or to `effect` on an \
+     ask's choice";
 
 /// What a refused agent does about [`Error::UnclearChoice`] on an ask. Its
 /// skill text may know neither kind of card, so this says all it needs.
@@ -132,10 +133,11 @@ const UNCLEAR_ASK_HELP: &str = "a card is a yes or no, or a choice. Yes or no, o
      `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds \
      2 to 4 of {`name`, `effect`, `recommended`?, `why`?}, at most one `recommended`, each `name` \
      up to 80 characters and named after what it does, never Approve, Reject, Defer, Yes or No, \
-     nor ending in \"(Recommended)\", with a different `effect` for each saying what happens; no \
-     `reason` or `ifRejected`, so put background and what the choice turns on in `change`. Only a \
-     page that just confirms facts keeps plain text choices, with `confirmOnly` true: two or \
-     more, never Approve, Reject or Defer, and never to skip writing effects";
+     nor ending in \"(Recommended)\", with a different `name` and `effect` for each, the effect \
+     saying what happens; no `reason` or `ifRejected`, so put background and what the choice \
+     turns on in `change`. Only a page that just confirms facts keeps plain text choices, with \
+     `confirmOnly` true: two or more different ones, never Approve, Reject or Defer, no \
+     `ifRejected`, and never to skip writing effects";
 
 /// The same on a draft.
 const UNCLEAR_DRAFT_HELP: &str = "`recommend` says which button you recommend, \"approve\" or \

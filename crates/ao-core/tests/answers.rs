@@ -3723,6 +3723,16 @@ fn decisions_stored_before_named_choices_still_work() {
     for id in ids {
         assert_eq!(h.status(id), AnswerStatus::Held);
     }
+    // Neither has the part: a draft without a `why`, and plain choices.
+    for (page, item, part) in [
+        ("dr", item("draft", "a"), "why"),
+        ("d", item("ask", "plain"), "choices"),
+    ] {
+        assert_invalid(
+            h.comment(page, 1, part_anchor(&item, part, "w")),
+            "anchor.part",
+        );
+    }
     let claimed = h.claim_ids(SESSION_A, 10, NOW);
     assert_eq!(claimed, ids, "all go to their session");
 }
