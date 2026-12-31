@@ -127,6 +127,7 @@
 - **An old tab.** A tab still running the web app from before this change may show errors when a page switches type, until it is reloaded. Nothing wrong can be submitted from it: the service refuses an answer whose version isn't current.
 - **Work stored before the update** has no type. If its page changes type between the update and the tab's next load, that work is taken as the new type's, and the carry-over rule of today applies to it once.
 - **Kept text shows no picks,** so you pick again from memory. The owner chose this.
+- **Browser storage that is full:** while a page's typed text can't be stored, the old work it came from stays in storage, so text you dismissed or sent can be listed again until there is room. It is only listed, never sent.
 - **An agent can change type needlessly,** and each time costs the owner their unsent picks. Only the skill speaks to that.
 
 ## Migration Plan
