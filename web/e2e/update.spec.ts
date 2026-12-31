@@ -171,6 +171,8 @@ test('update_bar_stays_until_reload', async ({ page }) => {
   const problems = await watchForScript(page)
   await page.clock.install()
   await openReport(page)
+  // It loads at idle, and says so in the console when the restart cuts it off.
+  await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready')
   await update(page)
   await page.clock.fastForward(30_000)
   await page.evaluate(() => window.scrollTo(0, 100_000))
