@@ -1922,7 +1922,7 @@ fn settings_route_reports_a_failed_read() {
     db(&svc.home).execute("DELETE FROM settings", []).unwrap();
     let reply = svc.get("/settings");
     assert_eq!(reply.status, 500, "{}", reply.body);
-    assert_eq!(reply.body["code"], "io");
+    assert_eq!(reply.body["code"], "db");
 }
 
 // ---- Replies and threads ----
