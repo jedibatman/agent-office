@@ -606,6 +606,30 @@ test('refused_answer_still_says_so_after_a_type_change', async ({ page, context 
   await shows(page, 'Three.')
   await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
 
+  // The same when that answer is first read together with its result, or with a close.
+  for (const id of ['resulted', 'closed-since']) {
+    await become(id, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await pickOn(page, 'options')
+    await page.route(`**/api/pages/${id}/answers`, async (route) => {
+      await become(id, 'plan', 'Two.')
+      await route.continue()
+    })
+    await submitButton(page).click()
+    await expect(main(page).getByText(/changed to another type first/)).toBeVisible()
+    const read = await holdReads(page, id)
+    await other.goto(`${svc.origin}/pages/${id}`)
+    await pickOn(other, 'plan')
+    await radio(other, 'Approve Plan').check()
+    await submitButton(other).click()
+    await expect(saved(other)).toBeVisible()
+    await patchState(svc, id, { result: { heading: 'Moved', text: 'It is on GCP.', rows: [] }, ...(id === 'resulted' ? {} : { closed: true }) })
+    await expect(main(other).getByText('It is on GCP.')).toBeVisible()
+    read()
+    await expect(main(page).getByText('It is on GCP.')).toBeVisible()
+    await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
+  }
+
   // The words about a rewrite end with the version they were about, and a later change of type doesn't bring them back.
   await become('past', 'options', 'One.')
   await page.goto(`${svc.origin}/pages/past`)

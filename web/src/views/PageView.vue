@@ -286,10 +286,14 @@ const TYPE_CHANGED_FIRST = "Your answer wasn't saved: the page changed to anothe
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
 /** Whether `line` says that the service refused your last answer. */
 const saysRefused = (line: string) => line.startsWith(REFUSED_FOR) || [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(line)
-// Answered since, from another tab say, the page has nothing refused left to speak of.
-watch(locked, (on) => {
-  if (on && saysRefused(banner.value)) banner.value = ''
-})
+// Answered since, from another tab say, the page has nothing refused left to speak of. Not `locked`:
+// that answer can be read for the first time with its result, or with a close.
+watch(
+  () => mine.value !== undefined && mine.value.status !== 'set_aside' && !changing.value,
+  (answered) => {
+    if (answered && saysRefused(banner.value)) banner.value = ''
+  },
+)
 // Nothing on screen asks you to submit, or to finish the form, while the page is being rewritten.
 const problemShown = computed(() => (rewriting.value && problem.value === unfinished.value ? '' : problem.value))
 const bannerShown = computed(() => {
