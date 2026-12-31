@@ -11,11 +11,12 @@ use ao_core::shapes::{
 };
 use serde_json::Value;
 
-/// The four hooks the plugin runs, by Claude Code event name and the
+/// The five hooks the plugin runs, by Claude Code event name and the
 /// `agent-office hook` event name.
-const HOOKS: [(&str, &str); 4] = [
+const HOOKS: [(&str, &str); 5] = [
     ("SessionStart", "session-start"),
     ("UserPromptSubmit", "user-prompt-submit"),
+    ("PreToolUse", "pre-tool-use"),
     ("PostToolUse", "post-tool-use"),
     ("Stop", "stop"),
 ];
@@ -44,7 +45,7 @@ fn plugin_hooks_run_the_hook_command() {
     names.sort_unstable();
     let mut expected: Vec<&str> = HOOKS.iter().map(|(name, _)| *name).collect();
     expected.sort_unstable();
-    assert_eq!(names, expected, "exactly the four hook events");
+    assert_eq!(names, expected, "exactly the five hook events");
 
     for (event, arg) in HOOKS {
         let groups = events[event].as_array().expect("a list of matcher groups");
@@ -61,9 +62,13 @@ fn plugin_hooks_run_the_hook_command() {
             "{event}"
         );
         assert_eq!(hook["timeout"], 10, "{event}");
-        if event == "PostToolUse" {
-            assert_eq!(groups[0]["matcher"], "*", "PostToolUse matches every tool");
-        }
+        // PreToolUse runs only for the two tools that ask the owner.
+        let matcher = match event {
+            "PostToolUse" => Value::from("*"),
+            "PreToolUse" => Value::from("AskUserQuestion|mcp__ccd_turn__wrap_up"),
+            _ => Value::Null,
+        };
+        assert_eq!(groups[0]["matcher"], matcher, "{event}");
     }
 }
 
@@ -751,6 +756,22 @@ fn skill_says_when_to_use_a_page() {
         description.contains("stay in chat unless the owner's instructions say to use a page"),
         "the description makes the same exception"
     );
+}
+
+#[test]
+fn skill_covers_keep_questions_on_pages() {
+    let section = skill_section("When to Use a Page");
+    for phrase in [
+        "Keep Questions on Pages",
+        "a single yes or no included",
+        "counts as their instruction wherever this skill says to stay in chat",
+        "don't try the tool again",
+        "the recap alone",
+        "hand the question back to the agent that started you",
+        "never change this setting",
+    ] {
+        assert!(section.contains(phrase), "When to Use a Page: `{phrase}`");
+    }
 }
 
 #[test]
