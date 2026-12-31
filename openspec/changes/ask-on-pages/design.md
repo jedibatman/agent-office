@@ -88,7 +88,7 @@ Checked 12/31/2026.
 | Branch | Overlap | What to Do |
 |---|---|---|
 | `feat/support-codex` | Migration 0012; `hook.rs`, `host/mod.rs`, the agent-host contract page | Whichever lands second merges `main` and follows Migration above, so neither archive undoes the other's text in `service-lifecycle`. Codex gets no question check here |
-| `feat/change-page-type` | `agent_api.rs`, `SKILL.md` | Different sections |
+| `feat/change-page-type` | A migration too; `agent_api.rs`, `browser_api.rs`, `SKILL.md` | Different sections. Whichever lands later takes the next number, as Migration above says |
 
 ## Review Focus
 
