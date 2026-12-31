@@ -8,7 +8,7 @@ import AnswerEntry from './AnswerEntry.vue'
 import CommentIndex from './CommentIndex.vue'
 import { groupThreads, splitComments, threadDomId, threadQuote } from './threads'
 import type { PageData } from './types'
-import type { VersionReads } from './versions'
+import type { VersionData, VersionReads } from './versions'
 
 // Every answer and message on the page, oldest first, with where each one is
 // on its way to the agent. The page view reads its answers and replies again
@@ -25,8 +25,8 @@ import type { VersionReads } from './versions'
 //
 // An answer made on another type than the page's is named from the version it
 // answered, read once for this view, and by ids until then or where that
-// version has gone (change-page-type D14). The others are named from the
-// version shown.
+// version has gone (change-page-type D14); a read that failed is tried again
+// when the page is next read. The others are named from the version shown.
 const props = defineProps<{
   page: Pick<PageWithAnswers, 'id' | 'created_ms'>
   answers: AnswerView[]
@@ -59,8 +59,8 @@ const noneUnseen: ReadonlySet<string> = new Set()
 const rows = computed(() => splitComments(groupThreads(props.answers, props.replies)).messages)
 const comments = computed(() => props.comments ?? [])
 
-/** What names the answers made on another type: their versions' data by page and version, undefined until read. */
-const earlier = shallowReactive(new Map<string, PageData | undefined>())
+/** What names the answers made on another type: their versions as read, by page and version. */
+const earlier = shallowReactive(new Map<string, VersionData>())
 const keyOf = (version: number) => `${props.page.id}:${props.page.created_ms}:${version}`
 watch(
   () => [props.answers, props.type],
@@ -69,13 +69,13 @@ watch(
       const key = keyOf(a.version)
       if (a.kind !== 'answer' || a.page_type === props.type || earlier.has(key)) continue
       const known = props.versions.peek(props.page, a.version)
-      earlier.set(key, known?.data)
-      if (!known) void props.versions.read(props.page, a.version).then((got) => earlier.set(key, got?.data))
+      if (known) earlier.set(key, known)
+      else void props.versions.read(props.page, a.version).then((got) => got && earlier.set(key, got))
     }
   },
   { immediate: true },
 )
-const namesFor = (a: AnswerView) => (a.page_type === props.type ? props.data : earlier.get(keyOf(a.version)))
+const namesFor = (a: AnswerView) => (a.page_type === props.type ? props.data : earlier.get(keyOf(a.version))?.data)
 </script>
 
 <template>

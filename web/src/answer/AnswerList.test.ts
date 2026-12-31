@@ -1,9 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api'
 import { answerData } from '../pages/defaults'
 import type { AnswerView, PageType } from '../types'
 import AnswerList from './AnswerList.vue'
-import type { VersionData, VersionReads } from './versions'
+import { type VersionData, type VersionReads, createVersionReads } from './versions'
+
+const fetchVersion = vi.hoisted(() => vi.fn<(pageId: string, version: number) => Promise<unknown>>())
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), fetchVersion }))
 
 const OPTIONS = [{ id: 'gcp', name: 'GCP' }]
 const QUESTIONS = [{ id: 'host', title: 'Host', options: OPTIONS }]
@@ -67,6 +71,8 @@ const readsOf = (of: (version: number) => VersionData | undefined, kept?: Versio
 })
 
 describe('answers from another type', () => {
+  beforeEach(() => fetchVersion.mockReset())
+
   it('answer_is_read_as_its_own_type_for_every_pair', async () => {
     for (const made of FORMS) {
       for (const shown of [...FORMS, 'report'] as PageType[]) {
@@ -86,7 +92,12 @@ describe('answers from another type', () => {
   })
 
   it('answers_of_another_type_cost_one_read_a_version', async () => {
-    const versions = readsOf((version) => (version === 1 ? { type: 'options', data: dataFor('options') } : undefined))
+    fetchVersion.mockImplementation((_, version) =>
+      version === 2
+        ? Promise.reject(new ApiError(409, 'version_gone', 'version_gone'))
+        : Promise.resolve({ version, page_type: version === 3 ? 'plan' : 'options', data: TYPES[version === 3 ? 'plan' : 'options']!.data }),
+    )
+    const asked = () => fetchVersion.mock.calls.map((c) => c[1])
     const answers = [
       answerOf('a', 'options', 1),
       answerOf('b', 'options', 1),
@@ -94,17 +105,35 @@ describe('answers from another type', () => {
       answerOf('d', 'plan', 3),
       answerOf('e', 'options', 4, 'message'),
     ]
-    const view = list('plan', answers, versions)
+    const view = list('plan', answers, createVersionReads())
     await flushPromises()
     await view.setProps({ answers: [...answers] })
     await flushPromises()
     // Not the plan's own, nor a message's; and the one that has gone isn't asked for again.
-    expect(versions.read.mock.calls.map((c) => c[1])).toEqual([1, 2])
+    expect(asked()).toEqual([1, 2])
     expect(lines(view)).toEqual(['Host: GCP', 'Host: GCP', 'host: gcp', TYPES.plan!.named, 'A message'])
     // As the page becomes a report, the plan's answer needs its version too.
     await view.setProps({ type: 'report', data: undefined })
     await flushPromises()
-    expect(versions.read.mock.calls.map((c) => c[1])).toEqual([1, 2, 3])
+    expect(asked()).toEqual([1, 2, 3])
+    view.unmount()
+  })
+
+  it('failed_read_is_tried_again_at_the_next_read_of_the_page', async () => {
+    const answers = [answerOf('a', 'options', 1)]
+    fetchVersion.mockRejectedValueOnce(new ApiError(0, 'network', 'network'))
+    fetchVersion.mockResolvedValue({ version: 1, page_type: 'options', data: TYPES.options!.data })
+    const view = list('plan', answers, createVersionReads())
+    await flushPromises()
+    // By ids, and not asked again by itself.
+    expect(lines(view)).toEqual(['host: gcp'])
+    expect(fetchVersion).toHaveBeenCalledTimes(1)
+    for (const _ of [1, 2]) {
+      await view.setProps({ answers: [...answers] })
+      await flushPromises()
+      expect(lines(view)).toEqual(['Host: GCP'])
+      expect(fetchVersion).toHaveBeenCalledTimes(2)
+    }
     view.unmount()
   })
 

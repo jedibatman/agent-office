@@ -53,13 +53,22 @@ describe('earlier versions', () => {
   })
 
   it('a_failed_read_is_tried_again', async () => {
-    fetchVersion.mockRejectedValueOnce(new ApiError(409, 'version_gone', 'version_gone'))
+    fetchVersion.mockRejectedValueOnce(new ApiError(0, 'network', 'network'))
     const reads = createVersionReads()
     expect(await reads.read(PAGE, 1)).toBeUndefined()
     expect(reads.peek(PAGE, 1)).toBeUndefined()
     fetchVersion.mockResolvedValue(reply(1))
     expect((await reads.read(PAGE, 1))?.type).toBe('options')
     expect(fetchVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('a_version_that_has_gone_is_asked_for_once', async () => {
+    fetchVersion.mockRejectedValue(new ApiError(409, 'version_gone', 'version_gone'))
+    const reads = createVersionReads()
+    expect(await reads.read(PAGE, 1)).toBeUndefined()
+    expect(await reads.read(PAGE, 1)).toBeUndefined()
+    expect(reads.peek(PAGE, 1)).toBeUndefined()
+    expect(fetchVersion).toHaveBeenCalledTimes(1)
   })
 
   it('a_page_published_again_under_the_id_has_its_own_versions', async () => {
