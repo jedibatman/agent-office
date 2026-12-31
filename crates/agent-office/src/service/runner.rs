@@ -1415,6 +1415,7 @@ mod tests {
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
+            host: crate::host::default_id(),
             folder: dir.path().to_path_buf(),
             records_dir: dir.path().to_path_buf(),
             path_env: None,
@@ -1518,6 +1519,7 @@ mod tests {
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
+            host: crate::host::default_id(),
             folder: dir.path().to_path_buf(),
             records_dir: dir.path().to_path_buf(),
             path_env: None,

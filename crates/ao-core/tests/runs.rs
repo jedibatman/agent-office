@@ -34,6 +34,7 @@ const SEVEN_DAYS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
 /// The agent host the tests' sessions run in, unless one says otherwise.
 const HOST_A: &str = "host-a";
+const HOST_B: &str = "host-b";
 
 fn host(id: &str) -> HostId {
     HostId::parse(id).unwrap()
@@ -361,6 +362,51 @@ fn page_is_eligible_while_requested_version_is_current() {
     assert_eq!(ids(&opened), [answer]);
     assert!(!opened.cut_off);
     assert_eq!(h.status(answer), AnswerStatus::Claimed);
+}
+
+#[test]
+fn run_candidates_and_open_runs_carry_the_host() {
+    let h = Home::new();
+    h.ready(SESSION_A, "p");
+    h.ready(SESSION_B, "q");
+    h.store
+        .record_signal(
+            &sid(SESSION_B),
+            &host(HOST_B),
+            Path::new(FOLDER),
+            Path::new(CONFIG),
+            Signal::StopIdle,
+            false,
+            None,
+            None,
+            2,
+        )
+        .unwrap();
+    let hosts: Vec<_> = h
+        .store
+        .run_candidates()
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.session.0, c.host))
+        .collect();
+    assert_eq!(
+        hosts,
+        [
+            (SESSION_A.to_owned(), host(HOST_A)),
+            (SESSION_B.to_owned(), host(HOST_B)),
+        ]
+    );
+
+    h.open(SESSION_A, NOW).unwrap();
+    h.open(SESSION_B, NOW + 1).unwrap();
+    // A run whose session has no row, so no host.
+    h.store.open_bare_run(&sid(SESSION_C), NOW + 2).unwrap();
+    let open = h.store.open_runs().unwrap();
+    let hosts: Vec<_> = open.iter().map(|r| r.host.clone()).collect();
+    assert_eq!(hosts, [Some(host(HOST_A)), Some(host(HOST_B)), None]);
+    for run in open {
+        assert_eq!(h.store.open_run_for(&run.session).unwrap(), Some(run));
+    }
 }
 
 #[test]
