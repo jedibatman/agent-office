@@ -140,7 +140,19 @@ The approval covers building the change and archiving it on its branch once revi
 
 ## Acceptance Record
 
-To be filled in as the work lands.
+Run on 12/31/2026 at `ec8acd8b`, on a Mac.
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` | Clean |
+| `cargo test` | 1,106 passed, 0 failed |
+| `pnpm --dir web typecheck`, `pnpm --dir web build` then `cargo build` | Clean |
+| `pnpm --dir web test` | 699 passed |
+| `pnpm --dir web e2e`, with the older Chromium that Assumptions names, in four shards | 714 of 717 passed. `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` failed, and fail the same way on `main` (`fe2f19ac`) with that browser |
+| `pnpm --dir web design:lint` | 0 errors |
+| `sh scripts/docs/check-links.sh`, `openspec validate add-cover-frame --strict` | Clean |
+
+**The skill's own example**, read from `SKILL.md` and published by the built CLI to a service on a scratch home, with real pictures: the card shows After and says "After, 2 of 2", its button is described by the picture's `alt` and those words, and the full-size view opens on Before. A second version with the two frames swapped kept the pick, also after a reload, and the card said "After, 1 of 2". A second `cover` was refused (exit 3) at `questions[0].options[1].images[1].cover`. The old example on `main` shows "2 frames" and opens on After.
 
 ## Review Record
 

@@ -22,6 +22,6 @@ Start from `main` with the page-type change merged. Test first: each test fails 
 
 ## 4. Acceptance
 
-- [ ] 4.1 Run and record in `design.md`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `pnpm --dir web build` then `cargo build`, `pnpm --dir web test`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate add-cover-frame --strict`.
-- [ ] 4.2 With the built binary on a scratch home: publish the skill's own example with two real pictures, and see the card, the view and a round that only swaps the order. Before and after screenshots go on the pull request's approval page.
+- [x] 4.1 Run and record in `design.md`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `pnpm --dir web build` then `cargo build`, `pnpm --dir web test`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate add-cover-frame --strict`.
+- [x] 4.2 With the built binary on a scratch home: publish the skill's own example with two real pictures, and see the card, the view and a round that only swaps the order. Before and after screenshots go on the pull request's approval page.
 - [ ] 4.3 An independent review of the branch ends with no material findings.
