@@ -367,8 +367,8 @@ impl Store {
         let id = AnswerId(ulid::Ulid::generate());
         tx.execute(
             "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, anchor_json,
-                                  made_ms, made_by_person, status, on_requested)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held', ?10)",
+                                  made_ms, made_by_person, status, on_requested, page_type)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held', ?10, ?11)",
             params![
                 id.to_string(),
                 input.page.as_str(),
@@ -380,6 +380,7 @@ impl Store {
                 now_ms(),
                 input.made_by_person,
                 on_requested,
+                page_type.as_str(),
             ],
         )?;
         tx.emit(Event::AnswerChanged {

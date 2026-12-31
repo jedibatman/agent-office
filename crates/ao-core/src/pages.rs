@@ -179,9 +179,15 @@ impl Store {
         };
 
         tx.execute(
-            "INSERT INTO page_versions (page_id, version, data_json, created_ms)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![id.as_str(), version, data_json, now],
+            "INSERT INTO page_versions (page_id, version, type, data_json, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id.as_str(),
+                version,
+                input.page_type.as_str(),
+                data_json,
+                now
+            ],
         )?;
         let used: BTreeSet<&str> = images.iter().map(|(_, asset)| *asset).collect();
         for asset in used {
