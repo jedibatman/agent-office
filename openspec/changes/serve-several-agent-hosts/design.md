@@ -177,3 +177,4 @@ Filled in by task 0.2.
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1, plan, 12/31/2026 | A fresh reviewer | None. Minor: group 3 edits `update/` and was T2; a test was named in the wrong file; no release notes; too much for an unknown host | Group 3 is T3; the test's file corrected; task 5.3 added; an unknown host has one rule and at most one test per layer. From the review of the next change: migration 0012 also adds `interrupted` |
+| 2, confirmation, 12/31/2026 | The same reviewer | None. "No further material findings" | None |
