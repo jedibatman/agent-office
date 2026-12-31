@@ -1155,7 +1155,7 @@ workflow_feed_job_alone_holds_signing_secret() {
     [ -n "$job" ] || { echo "no feed job"; return 1; }
     for line in '    needs: release' \
         "    if: \${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true' }}" \
-        '    runs-on: macos-15' \
+        '    runs-on: ubuntu-24.04' \
         '    environment: release' \
         '      group: update-feed' \
         '      cancel-in-progress: false'; do
@@ -1193,10 +1193,10 @@ workflow_feed_job_pins_minisign() {
     # Download, then the checksum (failing closed), then unpack, then run.
     at() { echo "$step" | grep -n -F -m 1 -- "$1" | cut -d: -f1; }
     fetch=$(at 'curl ')
-    sum=$(at 'got=$(shasum -a 256 "$zip"')
+    sum=$(at 'got=$(shasum -a 256 "$archive"')
     cmp=$(at 'if [ "$got" != "$MINISIGN_SHA256" ]; then')
     fail=$(at 'exit 1')
-    unpack=$(at 'unzip ')
+    unpack=$(at 'tar -xzf "$archive"')
     use=$(at '"$dir/bin/minisign"')
     for n in "$fetch" "$sum" "$cmp" "$fail" "$unpack" "$use"; do
         [ -n "$n" ] || { echo "install step lacks a part"; return 1; }
