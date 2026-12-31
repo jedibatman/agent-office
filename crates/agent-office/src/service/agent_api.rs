@@ -14,7 +14,7 @@ use ao_core::answers::BatchResult;
 use ao_core::assets::{Added, AssetId, MAX_ASSET_BYTES};
 use ao_core::hash_secret;
 use ao_core::model::{
-    AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, QuietSession, SessionId,
+    AnswerId, AnswerKind, ClaimToken, DeleteBy, HostId, PageId, PageType, QuietSession, SessionId,
 };
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
@@ -363,6 +363,10 @@ struct PublishRequest {
     #[serde(default)]
     unattended_requested: bool,
     session: SessionId,
+    /// The agent host the session runs in; [`host::default_id`] when
+    /// missing or null.
+    #[serde(default)]
+    host: Option<HostId>,
     folder: PathBuf,
     records_dir: PathBuf,
 }
@@ -383,7 +387,7 @@ async fn publish(
         create_only: req.create_only,
         unattended_requested: req.unattended_requested,
         session: req.session,
-        host: host::default_id(),
+        host: req.host.unwrap_or_else(host::default_id),
         folder: req.folder,
         records_dir: req.records_dir,
     };
@@ -819,6 +823,10 @@ async fn held(
 #[serde(deny_unknown_fields)]
 struct SignalRequest {
     session: String,
+    /// The agent host the session runs in; [`host::default_id`] when
+    /// missing or null.
+    #[serde(default)]
+    host: Option<HostId>,
     folder: PathBuf,
     records_dir: PathBuf,
     signal: Signal,
@@ -844,11 +852,12 @@ async fn record_signal(
     let req: SignalRequest = parse_body(ROUTE, body)?;
     let fail = |e| ApiError::new(ROUTE, e);
     let session = SessionId::parse(&req.session).map_err(fail)?;
+    let host = req.host.unwrap_or_else(host::default_id);
     app.store
         .call(move |s| {
             s.record_signal(
                 &session,
-                &host::default_id(),
+                &host,
                 &req.folder,
                 &req.records_dir,
                 req.signal,

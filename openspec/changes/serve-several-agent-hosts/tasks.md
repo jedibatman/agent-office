@@ -27,8 +27,8 @@ Review tier: T3 (a migration).
 
 Review tier: T2 (a wire field).
 
-- [ ] 2.1 `crates/agent-office/src/service/agent_api.rs`: the optional `host` on `PublishRequest` and `SignalRequest`; missing or null is `host::default_id()`. Tests in `crates/agent-office/tests/service.rs`: `host_defaults_to_the_first_host_over_socket`, `malformed_host_is_422_over_socket`; `session_routes_over_socket` and `old_hook_route_and_fields_are_refused` pass unchanged
-- [ ] 2.2 `crates/agent-office/tests/service.rs`: the quiet sessions route carries each session's `host`, and its log line still holds a count only. Tests: `quiet_sessions_route_leaves_out_connected_waits` also reads `host`; `quiet_sessions_route_logs_a_count_only` passes unchanged
+- [x] 2.1 `crates/agent-office/src/service/agent_api.rs`: the optional `host` on `PublishRequest` and `SignalRequest`; missing or null is `host::default_id()`. Tests in `crates/agent-office/tests/service.rs`: `host_defaults_to_the_first_host_over_socket`, `malformed_host_is_422_over_socket`; `session_routes_over_socket` and `old_hook_route_and_fields_are_refused` pass unchanged
+- [x] 2.2 `crates/agent-office/tests/service.rs`: the quiet sessions route carries each session's `host`, and its log line still holds a count only. Tests: `quiet_sessions_route_leaves_out_connected_waits` also reads `host`; `quiet_sessions_route_logs_a_count_only` passes unchanged
 
 ## 3. Service: The Session's Own Host
 

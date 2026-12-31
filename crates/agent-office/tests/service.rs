@@ -1464,6 +1464,138 @@ fn signal_route_takes_host_ref() {
     assert_eq!(stored().as_deref(), Some("ref_1"));
 }
 
+/// A signal's body from `session`, with `host` when one is given.
+fn signal_with_host(session: &str, host: Option<Value>) -> Value {
+    let mut body = json!({"session": session, "folder": "/work/project",
+                          "records_dir": "/work/config", "signal": "start"});
+    if let Some(host) = host {
+        body["host"] = host;
+    }
+    body
+}
+
+/// A publish's body for `page` from `session`, with `host` when one is given.
+fn publish_with_host(page: &str, session: &str, host: Option<Value>) -> Value {
+    let mut body = json!({"id": page, "page_type": "checks", "title": "A Page", "data": {},
+                          "session": session, "folder": "/work/project",
+                          "records_dir": "/work/config"});
+    if let Some(host) = host {
+        body["host"] = host;
+    }
+    body
+}
+
+#[test]
+fn host_defaults_to_the_first_host_over_socket() {
+    let svc = Service::start();
+    let other = || Some(json!("other-host"));
+    for (route, session, body, want) in [
+        (
+            "/signals",
+            "s-signal",
+            signal_with_host("s-signal", None),
+            "claude-code",
+        ),
+        (
+            "/pages",
+            "s-page",
+            publish_with_host("p1", "s-page", None),
+            "claude-code",
+        ),
+        (
+            "/signals",
+            "s-null",
+            signal_with_host("s-null", Some(Value::Null)),
+            "claude-code",
+        ),
+        (
+            "/pages",
+            "s-page-null",
+            publish_with_host("p2", "s-page-null", Some(Value::Null)),
+            "claude-code",
+        ),
+        (
+            "/signals",
+            "s-other",
+            signal_with_host("s-other", other()),
+            "other-host",
+        ),
+        (
+            "/pages",
+            "s-page-other",
+            publish_with_host("p3", "s-page-other", other()),
+            "other-host",
+        ),
+    ] {
+        let reply = svc.post(route, &body);
+        assert!(
+            matches!(reply.status, 200 | 204),
+            "{session}: {}",
+            reply.body
+        );
+        let stored: String = db(&svc.home)
+            .query_row("SELECT host FROM sessions WHERE id = ?1", [session], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(stored, want, "{session}");
+    }
+}
+
+#[test]
+fn malformed_host_is_422_over_socket() {
+    let svc = Service::start();
+    // Every session and page row, and nothing else a refused request could
+    // have written: a publish that got further would add to all of these.
+    let written = || -> Vec<(String, String)> {
+        let conn = db(&svc.home);
+        let mut stmt = conn
+            .prepare(
+                "SELECT 'session', concat_ws('|', id, folder, records_dir, first_seen_ms,
+                                             last_seen_ms, turn, last_hook_ms, host)
+                   FROM sessions
+                 UNION ALL
+                 SELECT 'page', concat_ws('|', id, session_id, current_version) FROM pages
+                 UNION ALL
+                 SELECT 'version', concat_ws('|', page_id, version) FROM page_versions
+                 ORDER BY 1, 2",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    let refuse_all = |session: &str, page: &str| {
+        let before = written();
+        let too_long = "x".repeat(33);
+        for bad in ["Bad Host", "", &too_long, "Host", "a/b", "1host"] {
+            for (route, body) in [
+                ("/signals", signal_with_host(session, Some(json!(bad)))),
+                ("/pages", publish_with_host(page, session, Some(json!(bad)))),
+            ] {
+                let reply = svc.post(route, &body);
+                assert_eq!(reply.status, 422, "{route} {bad:?}: {}", reply.body);
+                assert_eq!(
+                    reply.body,
+                    json!({"code": "invalid_data", "detail": "invalid_data: host"}),
+                    "{route} {bad:?}"
+                );
+                assert_eq!(written(), before, "{route} {bad:?}");
+            }
+        }
+        before.len()
+    };
+    assert_eq!(refuse_all(SESSION, "p"), 0, "an empty database");
+
+    // Nor is a session or page that is there changed. Both routes take a
+    // good host, so it is the value that was refused above, not the field.
+    let good = || Some(json!("other-host"));
+    let reply = svc.post("/pages", &publish_with_host("p", SESSION, good()));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = svc.post("/signals", &signal_with_host(SESSION, good()));
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(refuse_all(SESSION, "p"), 3, "a session, a page, a version");
+}
+
 #[test]
 fn old_hook_route_and_fields_are_refused() {
     let svc = Service::start();
