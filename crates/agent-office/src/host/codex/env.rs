@@ -1,8 +1,38 @@
-//! What the CLI reads from Codex's environment.
+//! What the CLI reads from Codex's environment, and what it tells an agent
+//! that runs there.
 
 use std::path::PathBuf;
 
 use crate::cli::{CliError, folder};
+
+/// The variable that holds the session id.
+pub const SESSION_VAR: &str = "CODEX_SESSION_ID";
+
+/// The `detail` of `wait`'s `wait_not_needed` refusal.
+pub const WAIT_NOT_NEEDED_DETAIL: &str = "this session needs no background wait, and the end of \
+    one wouldn't wake it: agent-office wakes it when an answer comes. Don't start one; when you \
+    are done, end your turn.";
+
+/// The `detail` of `hooks_not_heard` after a publish from a session none of
+/// whose hooks was ever heard.
+pub const HOOKS_NEVER_HEARD_DETAIL: &str = "Codex hasn't run agent-office's hooks in this \
+    session, so answers can't reach it. Ask the owner to trust the hooks: under Settings > Hooks \
+    in the app, or with /hooks in the CLI. Until then, run agent-office take --host codex to get \
+    answers.";
+
+/// The same where hooks were heard before, but not in this turn. Two
+/// harmless cases look alike, so it says no more than that.
+pub const HOOKS_QUIET_DETAIL: &str = "agent-office heard this session's hooks before, but not in \
+    this turn, so they may have stopped. Two harmless causes: a command that ran for over 30 \
+    minutes, or a helper agent whose parent has stopped. If it is neither, ask the owner to look \
+    at the hooks, under Settings > Hooks in the app or with /hooks in the CLI, and run \
+    agent-office take --host codex to get answers.";
+
+/// The most `take` prints, in bytes, line ends included. A model Codex
+/// doesn't know gets 10,000 bytes of a command's output, and one it knows
+/// 10,000 tokens, which 9,000 bytes can't pass even at a token a byte
+/// (add-codex-answers-and-waking D18).
+pub const TAKE_LIMIT: usize = 9_000;
 
 /// The session id Codex gives a command's process (see [`session_from`]).
 /// Not for a hook, where the variables can only be another session's
@@ -16,7 +46,7 @@ pub fn session_from_env() -> Option<String> {
 /// second is the helper's own, which no hook reports
 /// (add-codex-answers-and-waking D2).
 fn session_from(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    ["CODEX_SESSION_ID", "CODEX_THREAD_ID"]
+    [SESSION_VAR, "CODEX_THREAD_ID"]
         .into_iter()
         .find_map(|name| get(name).filter(|id| !id.is_empty()))
 }

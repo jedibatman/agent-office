@@ -113,6 +113,10 @@ In a host that cuts long command output, `take` SHALL print at most 9,000 bytes 
 - **WHEN** three answers whose lines are 4,000 bytes each are held and `take --host codex` writes to a pipe, twice
 - **THEN** the first prints two whole lines and writes `more_held`, the third answer is Held, and the second prints it
 
+#### Scenario: The reader goes away (`take_in_codex_releases_when_stdout_closes_halfway`)
+- **WHEN** three answers whose lines are 4,450 bytes each are held, and stdout closes after some of the output of `take --host codex`
+- **THEN** it exits 1 and all three are Held
+
 #### Scenario: One long answer (`take_in_codex_sends_a_long_answer_to_a_file`)
 - **WHEN** an answer whose line is 30,000 bytes is held and `take --host codex` writes to a pipe, then to a file
 - **THEN** the first prints nothing, exits 3 with `answer_too_long` and leaves it Held, and the second writes it whole and it is Taken

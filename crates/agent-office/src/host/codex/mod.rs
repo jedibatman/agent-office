@@ -16,7 +16,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy};
 use crate::cli::CliError;
 
 /// This host's id: what `sessions.host` holds for its sessions.
@@ -42,6 +42,10 @@ impl AgentHost for Codex {
 
     fn quiet_age_ms(&self, _: &Path, _: &SessionId, _: SystemTime) -> Option<i64> {
         None
+    }
+
+    fn woken_by(&self) -> WakeBy {
+        WakeBy::Service
     }
 
     fn can_resume(&self) -> bool {
@@ -98,8 +102,25 @@ impl HostTools for Codex {
         env::records_dir()
     }
 
-    fn unattended(&self) -> bool {
-        false
+    fn can_resume(&self) -> bool {
+        AgentHost::can_resume(self)
+    }
+
+    /// Always: the service wakes the session, and the end of a background
+    /// command doesn't.
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)> {
+        Some(("wait_not_needed", env::WAIT_NOT_NEEDED_DETAIL))
+    }
+
+    fn hooks_not_heard(&self, heard: bool) -> Option<&'static str> {
+        Some(match heard {
+            false => env::HOOKS_NEVER_HEARD_DETAIL,
+            true => env::HOOKS_QUIET_DETAIL,
+        })
+    }
+
+    fn take_limit(&self) -> Option<usize> {
+        Some(env::TAKE_LIMIT)
     }
 
     fn message_address(&self, _: &str) -> Option<String> {

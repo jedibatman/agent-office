@@ -30,8 +30,16 @@ fn envs(svc: &Service) -> Vec<(String, String)> {
             "CLAUDE_CONFIG_DIR".into(),
             svc.tmp().join("config").to_string_lossy().into(),
         ),
+        (
+            "CODEX_HOME".into(),
+            svc.tmp().join("codex").to_string_lossy().into(),
+        ),
     ]
 }
+
+/// The variables with Codex's session id. Tests run from Codex inherit them,
+/// so every command drops them, and a test sets the ones it means.
+const CODEX_IDS: [&str; 2] = ["CODEX_SESSION_ID", "CODEX_THREAD_ID"];
 
 /// A CLI command for `svc`, run from its temporary folder.
 fn cli(svc: &Service) -> Command {
@@ -39,6 +47,8 @@ fn cli(svc: &Service) -> Command {
     cmd.current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
         .env_remove("AGENT_OFFICE_RECHECK_MS")
+        .env_remove(CODEX_IDS[0])
+        .env_remove(CODEX_IDS[1])
         .envs(envs(svc));
     cmd
 }
@@ -49,6 +59,8 @@ fn spawn(svc: &Service, args: &[&str], extra: &[(&str, &str)]) -> Child {
     cmd.current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
         .env_remove("AGENT_OFFICE_RECHECK_MS")
+        .env_remove(CODEX_IDS[0])
+        .env_remove(CODEX_IDS[1])
         .envs(envs(svc))
         .args(args)
         .stdin(Stdio::null())
@@ -331,7 +343,8 @@ fn help_text_is_unchanged() {
                 "      --state <FILE|->      The initial state as JSON, used only when the page is created",
                 "      --create-only         Refuse with `exists` if the page already exists",
                 "      --request-unattended  Ask for this version to be reopened unattended once it's answered; a publish without it withdraws the request",
-                "      --session <SESSION>   The session id; defaults to `CLAUDE_CODE_SESSION_ID`",
+                "      --session <SESSION>   The session id; defaults to `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`",
+                "      --host <HOST>         The agent host the session runs in: claude-code or codex. Needed only when agent-office can't tell",
                 "  -h, --help                Print help",
             ],
         ),
@@ -344,7 +357,8 @@ fn help_text_is_unchanged() {
                 "",
                 "Options:",
                 "      --timeout <SECS>     Give up after this many seconds; without it, wait forever (refused without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`)",
-                "      --session <SESSION>  The session id; defaults to `CLAUDE_CODE_SESSION_ID`",
+                "      --session <SESSION>  The session id; defaults to `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`",
+                "      --host <HOST>        The agent host the session runs in: claude-code or codex. Needed only when agent-office can't tell",
                 "  -h, --help               Print help",
             ],
         ),
@@ -2413,6 +2427,8 @@ fn run_example(svc: &Service, script: &str) -> Vec<u8> {
         .current_dir(svc.tmp())
         .env_remove("AGENT_OFFICE_RECONNECT_MS")
         .env_remove("AGENT_OFFICE_RECHECK_MS")
+        .env_remove(CODEX_IDS[0])
+        .env_remove(CODEX_IDS[1])
         .envs(envs(svc))
         .env("PATH", format!("{bin}:/usr/bin:/bin"))
         .output()
@@ -4216,4 +4232,875 @@ fn menu_command_tolerates_a_concurrent_bootstrap() {
             ),
         ]
     );
+}
+
+// ---- The caller's host ----
+
+/// The Codex session the tests below run in.
+const CODEX_SESSION: &str = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
+const CLAUDE_ID: &str = "CLAUDE_CODE_SESSION_ID";
+const CODEX_ID: &str = CODEX_IDS[0];
+
+/// Makes `cmd` run in a Codex session alone.
+fn in_codex(cmd: &mut Command) -> &mut Command {
+    cmd.env_remove(CLAUDE_ID).env(CODEX_ID, CODEX_SESSION)
+}
+
+/// Runs the hook `event` of `session`, a session of `host`. `outer` is the
+/// other app's variable and its session, when that one is outside.
+fn run_hook(svc: &Service, host: &str, event: &str, session: &str, outer: Option<(&str, &str)>) {
+    let output = cli(svc)
+        .env_remove(CLAUDE_ID)
+        .envs(outer)
+        .args(["hook", "--host", host, event])
+        .write_stdin(json!({"session_id": session, "cwd": svc.tmp()}).to_string())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+/// The arguments that publish an empty checks page, with `{}` on stdin.
+fn publish_args<'a>(page: &'a str, more: &[&'a str]) -> Vec<&'a str> {
+    let args = ["publish", "--id", page, "--type", "checks", "--title", "T"];
+    [&args[..], &["--data", "-"], more].concat()
+}
+
+/// The session that owns the page, its host and its records folder's name.
+fn owner(svc: &Service, page: &str) -> (String, String, String) {
+    let (id, host, records): (_, _, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT s.id, s.host, s.records_dir
+               FROM pages p JOIN sessions s ON s.id = p.session_id WHERE p.id = ?1",
+            [page],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    let records = Path::new(&records).strip_prefix(svc.tmp()).unwrap();
+    (id, host, records.to_string_lossy().into_owned())
+}
+
+fn owned(session: &str, host: &str, records: &str) -> (String, String, String) {
+    (session.into(), host.into(), records.into())
+}
+
+/// One request a stand-in got: its method and path, and its JSON body.
+type Seen = (String, Value);
+
+/// Runs a command against a stand-in for the service, which answers with
+/// `replies` in turn and then 404 `not_found`, as a service that lacks the
+/// route does. Returns what was asked and what the command did.
+fn with_stand_in(
+    replies: &[(u16, Value)],
+    set_up: impl FnOnce(&mut Command),
+) -> (Vec<Seen>, std::process::Output) {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    let tmp = common::short_tmp();
+    let home = tmp.path().join("h");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(agent_office::paths::token_path(&home), "fake-token").unwrap();
+    let socket = agent_office::paths::socket_path(&home).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&seen);
+    let mut replies = std::collections::VecDeque::from(replies.to_vec());
+    // Left blocked on `accept` when the test ends.
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let (head, body) = common::hooks::read_request(&mut stream);
+            let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
+            let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            kept.lock().unwrap().push((line.to_owned(), body));
+            let gone = (404, json!({"code": "not_found", "detail": "not_found"}));
+            let (status, reply) = replies.pop_front().unwrap_or(gone);
+            let reply = reply.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+    let mut cmd = Command::from_std(common::hooks::cmd_in(tmp.path(), &home));
+    cmd.write_stdin("{}").timeout(Duration::from_secs(20));
+    set_up(&mut cmd);
+    let output = cmd.output().unwrap();
+    let seen = seen.lock().unwrap().clone();
+    (seen, output)
+}
+
+/// What the service says to a publish.
+fn published() -> (u16, Value) {
+    let reply = json!({"id": "p1", "version": 1, "took_over_from": null});
+    (200, reply)
+}
+
+fn stderr_json(output: &std::process::Output) -> Value {
+    let err = String::from_utf8_lossy(&output.stderr);
+    serde_json::from_str(err.trim()).unwrap_or_else(|_| panic!("not JSON: {err}"))
+}
+
+#[test]
+fn caller_is_the_only_host_present() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .args(publish_args("p1", &[]))
+        .write_stdin("{}")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(owner(&svc, "p1"), owned(SESSION, "claude-code", "config"));
+    // Codex's second variable, as good as the first when it is alone.
+    for (page, name) in [("p2", CODEX_ID), ("p3", CODEX_IDS[1])] {
+        cli(&svc)
+            .env_remove(CLAUDE_ID)
+            .env(name, CODEX_SESSION)
+            .args(publish_args(page, &[]))
+            .write_stdin("{}")
+            .assert()
+            .success();
+        assert_eq!(owner(&svc, page), owned(CODEX_SESSION, "codex", "codex"));
+    }
+
+    // The request names a host only when it isn't Claude Code, and nothing
+    // is asked before it.
+    for (name, session, host) in [
+        (CLAUDE_ID, SESSION, None),
+        (CODEX_ID, CODEX_SESSION, Some("codex")),
+    ] {
+        let (seen, _) = with_stand_in(&[published()], |cmd| {
+            cmd.env(name, session).args(publish_args("p1", &[]));
+        });
+        assert_eq!(seen[0].0, "POST /pages");
+        assert_eq!(seen[0].1["session"], session);
+        assert_eq!(seen[0].1.get("host"), host.map(|h| json!(h)).as_ref());
+    }
+}
+
+/// The commands that need a session, run where both apps' ids are present.
+/// `inner` and `outer` each own a page, `in` and `out`, with one message
+/// from the owner on it.
+struct TwoSessions {
+    svc: Service,
+    in_message: String,
+    out_message: String,
+}
+
+impl TwoSessions {
+    fn start(inner: &str, outer: &str) -> Self {
+        let svc = Service::start();
+        svc.publish("in", inner);
+        svc.publish("out", outer);
+        let cookie = svc.pair_browser();
+        let in_message = svc.person_message(&cookie, "in", 1, "m1");
+        let out_message = svc.person_message(&cookie, "out", 1, "m2");
+        Self {
+            svc,
+            in_message,
+            out_message,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> std::process::Output {
+        cli(&self.svc)
+            .env(CODEX_ID, CODEX_SESSION)
+            .args(args)
+            .write_stdin("{}")
+            .timeout(Duration::from_secs(20))
+            .output()
+            .unwrap()
+    }
+
+    /// Each command, naming the page and the message of `whose` session.
+    fn commands<'a>(&'a self, whose: &'a str) -> Vec<Vec<&'a str>> {
+        let message = match whose {
+            "in" => &self.in_message,
+            _ => &self.out_message,
+        };
+        vec![
+            publish_args("new", &[]),
+            vec!["answers"],
+            vec!["wait", "--timeout", "1"],
+            vec!["thread", whose, message],
+            vec!["reply", whose, "--to", message, "--text", "-"],
+            vec!["take"],
+            vec!["delete", whose],
+        ]
+    }
+
+    /// Every command runs as the inner session.
+    fn acts_for(&self, session: &str) {
+        let not_owner = |args: &[&str]| {
+            let output = self.run(args);
+            assert_eq!(refusal(&output)["code"], "not_owner", "{args:?}");
+        };
+        let theirs = self.commands("out");
+        not_owner(&theirs[3]);
+        not_owner(&theirs[4]);
+        not_owner(&theirs[6]);
+        let done: Vec<Value> = self
+            .commands("in")
+            .iter()
+            .map(|args| {
+                let output = self.run(args);
+                assert!(output.status.success(), "{args:?}: {output:?}");
+                one_line(&output.stdout)
+            })
+            .collect();
+        assert_eq!(owner(&self.svc, "new").0, session);
+        assert_eq!(done[1]["pages"], json!(["in"]));
+        assert_eq!(done[2], json!({"held": 1}));
+        assert_eq!(done[3]["id"], self.in_message.as_str());
+        assert_eq!(done[4]["thread"], self.in_message.as_str());
+        assert_eq!(done[5]["id"], self.in_message.as_str());
+        assert_eq!(done[6]["id"], "in");
+        assert_eq!(status_of(&self.svc, &self.out_message), "held");
+    }
+
+    /// Every command is refused, and nothing changes.
+    fn refused(&self) {
+        for args in self.commands("in").iter().chain(&self.commands("out")) {
+            let output = self.run(args);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+            assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+            let err = String::from_utf8_lossy(&output.stderr);
+            for says in ["claude-code", "codex", "--host"] {
+                assert!(err.contains(says), "{args:?}: {err}");
+            }
+        }
+        assert_eq!(self.svc.get("/pages/new").status, 404);
+        for page in ["in", "out"] {
+            assert_eq!(self.svc.get(&format!("/pages/{page}")).status, 200);
+        }
+        for message in [&self.in_message, &self.out_message] {
+            assert_eq!(status_of(&self.svc, message), "held");
+        }
+        assert!(reply_texts(&self.svc).is_empty());
+    }
+}
+
+#[test]
+fn both_hosts_present_picks_the_inner_session() {
+    let two = TwoSessions::start(CODEX_SESSION, SESSION);
+    run_hook(&two.svc, "claude-code", "session-start", SESSION, None);
+    let outer = Some((CLAUDE_ID, SESSION));
+    run_hook(&two.svc, "codex", "session-start", CODEX_SESSION, outer);
+    two.acts_for(CODEX_SESSION);
+    assert_eq!(owner(&two.svc, "new").1, "codex");
+
+    let two = TwoSessions::start(SESSION, CODEX_SESSION);
+    run_hook(&two.svc, "codex", "session-start", CODEX_SESSION, None);
+    let outer = Some((CODEX_ID, CODEX_SESSION));
+    run_hook(&two.svc, "claude-code", "session-start", SESSION, outer);
+    two.acts_for(SESSION);
+    assert_eq!(owner(&two.svc, "new").1, "claude-code");
+}
+
+#[test]
+fn both_hosts_present_is_refused_without_a_record() {
+    // Neither was ever heard, then the one that says it is inside alone.
+    let two = TwoSessions::start(CODEX_SESSION, SESSION);
+    two.refused();
+    let outer = Some((CLAUDE_ID, SESSION));
+    run_hook(&two.svc, "codex", "session-start", CODEX_SESSION, outer);
+    two.refused();
+    // Both were, and neither names the other.
+    run_hook(&two.svc, "claude-code", "session-start", SESSION, None);
+    run_hook(&two.svc, "codex", "session-start", CODEX_SESSION, None);
+    two.refused();
+}
+
+#[test]
+fn both_hosts_present_is_refused_when_records_contradict() {
+    let two = TwoSessions::start(CODEX_SESSION, SESSION);
+    let codex_hook = |outer| run_hook(&two.svc, "codex", "session-start", CODEX_SESSION, outer);
+    codex_hook(Some((CLAUDE_ID, SESSION)));
+    let outer = Some((CODEX_ID, CODEX_SESSION));
+    run_hook(&two.svc, "claude-code", "session-start", SESSION, outer);
+    two.refused();
+    // The Codex session goes on outside: its next hook sees no other id.
+    codex_hook(None);
+    let output = two.run(&publish_args("new", &[]));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(owner(&two.svc, "new").0, SESSION);
+}
+
+/// What the question's own failures do to a command.
+#[test]
+fn both_hosts_present_and_no_answer_from_the_service() {
+    let ask = |replies: &[(u16, Value)], ids: [&str; 2]| {
+        with_stand_in(replies, |cmd| {
+            cmd.envs([(CLAUDE_ID, ids[0]), (CODEX_ID, ids[1])]);
+            cmd.args(publish_args("p1", &[]));
+        })
+    };
+    let both = [SESSION, CODEX_SESSION];
+    // A service from before the route can't tell.
+    let (seen, output) = ask(&[], both);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--host"));
+    let question = format!("GET /inner-session?a={SESSION}&b={CODEX_SESSION}");
+    assert_eq!(seen, [(question, Value::Null)]);
+    // A failure isn't an answer, and neither is a third session.
+    for reply in [
+        (500, json!({"code": "store"})),
+        (200, json!({"inner": "session-other"})),
+        (200, json!({})),
+    ] {
+        let (seen, output) = ask(std::slice::from_ref(&reply), both);
+        assert_eq!(output.status.code(), Some(1), "{reply:?}: {output:?}");
+        assert_eq!(seen.len(), 1, "{reply:?}");
+    }
+    // A malformed id is never sent.
+    for ids in [[SESSION, "a b"], ["-x", CODEX_SESSION]] {
+        let (seen, output) = ask(&[], ids);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("invalid session id"));
+        assert_eq!(seen, []);
+    }
+
+    let mut svc = Service::start();
+    svc.stop();
+    cli(&svc)
+        .env(CODEX_ID, CODEX_SESSION)
+        .arg("take")
+        .assert()
+        .code(4);
+}
+
+#[test]
+fn host_flag_picks_that_hosts_session() {
+    let svc = Service::start();
+    for (host, want) in [
+        ("codex", owned(CODEX_SESSION, "codex", "codex")),
+        ("claude-code", owned(SESSION, "claude-code", "config")),
+    ] {
+        cli(&svc)
+            .env(CODEX_ID, CODEX_SESSION)
+            .args(publish_args(host, &["--host", host]))
+            .write_stdin("{}")
+            .assert()
+            .success();
+        assert_eq!(owner(&svc, host), want);
+        let (seen, _) = with_stand_in(&[published()], |cmd| {
+            cmd.envs([(CLAUDE_ID, SESSION), (CODEX_ID, CODEX_SESSION)]);
+            cmd.args(publish_args("p1", &["--host", host]));
+        });
+        assert_eq!(seen[0].0, "POST /pages", "{host}");
+    }
+    // A host without a session here has none to give, whatever else is set.
+    let output = cli(&svc)
+        .args(["take", "--host", "codex"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no session id"));
+    for unknown in ["gone", "", "Codex"] {
+        let output = cli(&svc)
+            .args(["take", "--host", unknown])
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("claude-code and codex"), "{unknown:?}: {err}");
+    }
+}
+
+#[test]
+fn session_flag_matches_its_host() {
+    let svc = Service::start();
+    for (page, session, host) in [
+        ("p1", CODEX_SESSION, "codex"),
+        ("p2", "session-other", "claude-code"),
+        ("p3", SESSION, "claude-code"),
+    ] {
+        let run = |args: &[&str]| {
+            cli(&svc)
+                .env(CODEX_ID, CODEX_SESSION)
+                .args(args)
+                .write_stdin("{}")
+                .assert()
+                .success();
+        };
+        run(&publish_args(page, &["--session", session]));
+        let (id, stored, _) = owner(&svc, page);
+        assert_eq!((id.as_str(), stored.as_str()), (session, host));
+        let answer = svc.message(page, "c1");
+        run(&["take", "--session", session]);
+        assert_eq!(status_of(&svc, &answer), "taken");
+    }
+}
+
+/// A second host's variable holds a session of the caller's own too.
+#[test]
+fn quiet_sessions_leaves_out_each_hosts_own_session() {
+    let svc = Service::start();
+    for session in [SESSION, CODEX_SESSION, "session-other"] {
+        quiet_session(&svc, session, Some("local_a-1"));
+    }
+    let output = quiet_cli(&svc)
+        .env(CODEX_ID, CODEX_SESSION)
+        .assert()
+        .code(0)
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout)["id"], "session-other");
+}
+
+/// The same rule as the hook's, for the page's own request.
+#[test]
+fn codex_records_dir_follows_codex_home() {
+    for (codex_home, records) in [
+        (None, "/u/someone/.codex"),
+        (Some("/work/codex"), "/work/codex"),
+        (Some("some/codex"), "some/codex"),
+    ] {
+        let (seen, _) = with_stand_in(&[published()], |cmd| {
+            in_codex(cmd)
+                .env("HOME", "/u/someone")
+                .env_remove("CODEX_HOME");
+            cmd.envs(codex_home.map(|dir| ("CODEX_HOME", dir)));
+            cmd.args(publish_args("p1", &[]));
+        });
+        let sent = Path::new(seen[0].1["records_dir"].as_str().unwrap());
+        let folder = Path::new(seen[0].1["folder"].as_str().unwrap());
+        assert_eq!(sent, folder.join(records), "{codex_home:?}");
+    }
+}
+
+// ---- Where the service wakes the session ----
+
+#[test]
+fn wait_refuses_without_timeout_in_codex() {
+    let mut svc = Service::start();
+    svc.publish("p1", CODEX_SESSION);
+    let refuse = |svc: &Service| {
+        let output = in_codex(&mut cli(svc))
+            // Another app's sign, which says nothing here.
+            .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
+            .arg("wait")
+            .timeout(Duration::from_secs(20))
+            .output()
+            .unwrap();
+        let err = refusal(&output);
+        assert_eq!(err["code"], "wait_not_needed");
+        let detail = err["detail"].as_str().unwrap();
+        assert!(detail.contains("end your turn"), "{detail}");
+        assert!(detail.contains("wakes"), "{detail}");
+    };
+    refuse(&svc);
+    let session = format!("/sessions/{CODEX_SESSION}");
+    assert_eq!(svc.get(&session).body["waiting"], false);
+    let output = in_codex(&mut cli(&svc))
+        .args(["wait", "--timeout", "1"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(
+        one_line(&output.stdout),
+        json!({"held": 0, "timed_out": true})
+    );
+    svc.stop();
+    refuse(&svc);
+}
+
+/// Publishes from the Codex session, and returns the `hooks_not_heard`
+/// detail it wrote, if any.
+fn hooks_note(svc: &Service) -> Option<String> {
+    let output = in_codex(&mut cli(svc))
+        .args(publish_args("p1", &[]))
+        .write_stdin("{}")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout)["id"], "p1");
+    if output.stderr.is_empty() {
+        return None;
+    }
+    let err = stderr_json(&output);
+    assert_eq!(err["code"], "hooks_not_heard");
+    Some(err["detail"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn publish_warns_when_codex_hooks_are_not_heard() {
+    let svc = Service::start();
+    let note = hooks_note(&svc).unwrap();
+    for says in [
+        "trust",
+        "Settings > Hooks",
+        "/hooks",
+        "can't reach",
+        "agent-office take --host codex",
+    ] {
+        assert!(note.contains(says), "{says}: {note}");
+    }
+    run_hook(&svc, "codex", "user-prompt-submit", CODEX_SESSION, None);
+    assert_eq!(hooks_note(&svc), None);
+
+    // A read that fails says nothing: the page is published all the same.
+    let (seen, output) = with_stand_in(&[published()], |cmd| {
+        in_codex(cmd).args(publish_args("p1", &[]));
+    });
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].0, format!("GET /sessions/{CODEX_SESSION}"));
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn publish_is_softer_once_hooks_were_heard() {
+    let svc = Service::start();
+    let softer = || {
+        let note = hooks_note(&svc).unwrap();
+        for says in [
+            "may have stopped",
+            "30 minutes",
+            "helper agent",
+            "agent-office take --host codex",
+        ] {
+            assert!(note.contains(says), "{says}: {note}");
+        }
+        assert!(!note.contains("trust"), "{note}");
+    };
+    run_hook(&svc, "codex", "stop", CODEX_SESSION, None);
+    softer();
+    run_hook(&svc, "codex", "user-prompt-submit", CODEX_SESSION, None);
+    assert_eq!(hooks_note(&svc), None);
+    let changed = common::db(&svc.home)
+        .execute(
+            "UPDATE sessions SET last_hook_ms = last_hook_ms - 31 * 60000 WHERE id = ?1",
+            [CODEX_SESSION],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    softer();
+}
+
+#[test]
+fn publish_never_warns_in_claude_code() {
+    let (seen, output) = with_stand_in(&[published()], |cmd| {
+        cmd.env(CLAUDE_ID, SESSION).args(publish_args("p1", &[]));
+    });
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(seen.len(), 1, "{seen:?}");
+}
+
+#[test]
+fn request_unattended_is_refused_in_codex() {
+    let (seen, output) = with_stand_in(&[published()], |cmd| {
+        in_codex(cmd).args(publish_args("p1", &["--request-unattended"]));
+    });
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("--request-unattended"), "{err}");
+    assert_eq!(seen, [], "nothing is sent");
+}
+
+// ---- Take where the host cuts long output ----
+
+/// Holds an answer whose line is `len` bytes with its end, in characters of
+/// three bytes where it can: the limit counts bytes. Returns its id.
+fn answer_of(svc: &Service, client_id: &str, len: usize) -> String {
+    let questions: Vec<Value> = (0..8)
+        .map(
+            |n| json!({"id": format!("q{n}"), "title": "T", "options": [{"id": "a", "name": "A"}]}),
+        )
+        .collect();
+    let page = json!({ "questions": questions });
+    svc.publish_page("long", "options", page, CODEX_SESSION);
+    let line = |other: &[String]| {
+        let other: serde_json::Map<_, _> =
+            (0..8).map(|n| (format!("q{n}"), json!(other[n]))).collect();
+        let data = json!({"answers": {}, "other": other});
+        let line = json!({"id": "0".repeat(26), "page": "long", "version": 1, "kind": "answer",
+                          "data": data, "anchor": null, "made_ms": 1_000_000_000_000_i64,
+                          "by_person": false});
+        (data, line.to_string().len() + 1)
+    };
+    let mut other = vec!["x".to_owned(); 8];
+    let mut left = len - line(&other).1;
+    for text in &mut other {
+        let wide = (left / 3).min(3_990);
+        text.push_str(&"\u{20ac}".repeat(wide));
+        left -= wide * 3;
+        if left < 3 {
+            text.push_str(&"y".repeat(left));
+            left = 0;
+        }
+    }
+    let (data, made) = line(&other);
+    assert_eq!(made, len);
+    let version = svc.get("/pages/long").body["version"].clone();
+    let reply = svc.post(
+        "/answers",
+        &json!({"page": "long", "version": version, "kind": "answer",
+                "client_id": client_id, "data": data}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    // Later pages have a two-digit version or more; the tests stay below.
+    assert!(version.as_u64().unwrap() < 10);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// `take --host codex` with its output on a pipe.
+fn take_in_codex(svc: &Service) -> std::process::Output {
+    in_codex(&mut cli(svc))
+        .args(["take", "--host", "codex"])
+        .output()
+        .unwrap()
+}
+
+fn ids(out: &[u8]) -> Vec<String> {
+    lines(out)
+        .iter()
+        .map(|l| l["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn take_in_codex_stops_before_its_limit() {
+    let svc = Service::start();
+    let answers: Vec<String> = (0..3)
+        .map(|n| answer_of(&svc, &format!("c{n}"), 4_000))
+        .collect();
+    let first = take_in_codex(&svc);
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(first.stdout.len(), 8_000);
+    assert_eq!(ids(&first.stdout), answers[..2]);
+    let err = stderr_json(&first);
+    assert_eq!(err["code"], "more_held");
+    let detail = err["detail"].as_str().unwrap();
+    assert!(detail.contains("1 "), "{detail}");
+    assert!(detail.contains("still held"), "{detail}");
+    let statuses = || {
+        let status = |id: &String| status_of(&svc, id);
+        answers.iter().map(status).collect::<Vec<_>>()
+    };
+    assert_eq!(statuses(), ["taken", "taken", "held"]);
+    let second = take_in_codex(&svc);
+    assert!(second.stderr.is_empty(), "{second:?}");
+    assert_eq!(ids(&second.stdout), answers[2..]);
+    assert_eq!(statuses(), ["taken"; 3]);
+}
+
+/// The limit is 9,000 bytes, line ends included, and an answer after one
+/// that doesn't fit waits its turn even when it would fit.
+#[test]
+fn take_in_codex_counts_every_byte() {
+    for (lens, printed) in [
+        (&[4_500, 4_500][..], 2),
+        (&[4_500, 4_501], 1),
+        (&[9_000], 1),
+        (&[4_000, 6_000, 600], 1),
+    ] {
+        let svc = Service::start();
+        let answers: Vec<String> = lens
+            .iter()
+            .enumerate()
+            .map(|(n, len)| answer_of(&svc, &format!("c{n}"), *len))
+            .collect();
+        let output = take_in_codex(&svc);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(ids(&output.stdout), answers[..printed], "{lens:?}");
+        assert_eq!(output.stderr.is_empty(), printed == lens.len(), "{lens:?}");
+        for id in &answers[printed..] {
+            assert_eq!(status_of(&svc, id), "held", "{lens:?}");
+        }
+    }
+}
+
+#[test]
+fn take_in_codex_sends_a_long_answer_to_a_file() {
+    for len in [30_000, 9_001] {
+        let svc = Service::start();
+        let long = answer_of(&svc, "c1", len);
+        let short = answer_of(&svc, "c2", 600);
+        let output = take_in_codex(&svc);
+        let err = refusal(&output);
+        assert_eq!(err["code"], "answer_too_long");
+        for id in [&long, &short] {
+            assert_eq!(status_of(&svc, id), "held", "{len}");
+        }
+        // The command it gives runs as written.
+        let detail = err["detail"].as_str().unwrap();
+        let command = detail.split('`').nth(1).unwrap();
+        let out = in_sh(&svc, command);
+        assert!(out.status.success(), "{command}: {out:?}");
+        assert!(out.stderr.is_empty(), "{command}: {out:?}");
+        let file = String::from_utf8(out.stdout).unwrap();
+        let written = std::fs::read(file.trim()).unwrap();
+        assert_eq!(written.len(), len + 600);
+        assert_eq!(ids(&written), [long.clone(), short.clone()]);
+        for id in [&long, &short] {
+            assert_eq!(status_of(&svc, id), "taken", "{len}");
+        }
+    }
+}
+
+/// Runs `command` in a shell of the Codex session, in the service's
+/// temporary folder.
+fn in_sh(svc: &Service, command: &str) -> std::process::Output {
+    let bin = Path::new(BIN).parent().unwrap().display();
+    let mut sh = StdCommand::new("/bin/sh");
+    sh.args(["-c", command])
+        .current_dir(svc.tmp())
+        .envs(envs(svc))
+        .env("TMPDIR", svc.tmp())
+        .env("PATH", format!("{bin}:/usr/bin:/bin"))
+        .env_remove(CLAUDE_ID)
+        .env(CODEX_ID, CODEX_SESSION)
+        .env_remove(CODEX_IDS[1]);
+    sh.output().unwrap()
+}
+
+/// The command a hook's text names for the answers it left out.
+#[test]
+fn take_command_a_codex_hook_prints_runs() {
+    let svc = Service::start();
+    let answers: Vec<String> = (0..2)
+        .map(|n| answer_of(&svc, &format!("c{n}"), 8_000))
+        .collect();
+    let output = in_codex(&mut cli(&svc))
+        .args(["hook", "--host", "codex", "user-prompt-submit"])
+        .write_stdin(json!({"session_id": CODEX_SESSION, "cwd": svc.tmp()}).to_string())
+        .output()
+        .unwrap();
+    let text = one_line(&output.stdout)["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(status_of(&svc, &answers[1]), "held");
+    let last = text.lines().last().unwrap();
+    let at = last.find("agent-office take").unwrap();
+    let command = last[at..].trim_end_matches(['.', '`']);
+    let command = command.split('`').next().unwrap();
+    assert_eq!(command, "agent-office take --host codex");
+    let out = in_sh(&svc, command);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(ids(&out.stdout), answers[1..]);
+    assert_eq!(status_of(&svc, &answers[1]), "taken");
+}
+
+/// Whoever reads the output goes away with half of it: nothing counts as
+/// taken, what was left out for the limit included.
+#[test]
+fn take_in_codex_releases_when_stdout_closes_halfway() {
+    use std::io::{ErrorKind, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let svc = Service::start();
+    let answers: Vec<String> = (0..3)
+        .map(|n| answer_of(&svc, &format!("c{n}"), 4_450))
+        .collect();
+    // A socket that is already full.
+    let (mut reader, mut writer) = UnixStream::pair().unwrap();
+    writer.set_nonblocking(true).unwrap();
+    let mut filled = 0;
+    loop {
+        match writer.write(&[b'\n'; 512]) {
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    writer.set_nonblocking(false).unwrap();
+    let mut child = StdCommand::new(BIN)
+        .current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .env_remove(CLAUDE_ID)
+        .env(CODEX_ID, CODEX_SESSION)
+        .env_remove(CODEX_IDS[1])
+        .args(["take", "--host", "codex"])
+        .stdin(Stdio::null())
+        .stdout(OwnedFd::from(writer))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The buffer holds less than the 8,900 bytes, so past its own filling
+    // there is some of the output, and never all of it.
+    assert!(filled < 8_800, "{filled}");
+    let mut read = vec![0; filled + 90];
+    reader.read_exact(&mut read).unwrap();
+    assert_eq!(read[filled], b'{');
+    assert!(child.try_wait().unwrap().is_none(), "it wrote everything");
+    assert_eq!(status_of(&svc, &answers[0]), "claimed");
+    assert_eq!(status_of(&svc, &answers[2]), "held");
+    drop(reader);
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert_eq!(status.code(), Some(1));
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("\"output\""), "{err}");
+    for id in &answers {
+        assert_eq!(status_of(&svc, id), "held");
+    }
+    // They come whole the next time.
+    assert_eq!(ids(&take_in_codex(&svc).stdout), answers[..2]);
+}
+
+/// What the limit leaves out is given back before the output is written.
+/// When that fails, it is back only once its lease ends, and `more_held`
+/// says so.
+#[test]
+fn take_in_codex_says_when_the_rest_comes_back_later() {
+    let claimed = |n: u8, text: &str| {
+        json!({"id": format!("01HZZZZZZZZZZZZZZZZZZZZZZ{n}"), "token": format!("t{n}"),
+               "page": "p1", "version": 1, "kind": "message", "data": {"text": text},
+               "anchor": null, "made_ms": 1, "made_by_person": true})
+    };
+    let long = "x".repeat(5_000);
+    let replies = [
+        (
+            200,
+            json!({"answers": [claimed(1, &long), claimed(2, &long)]}),
+        ),
+        (500, json!({"code": "store"})),
+        (200, json!({"done": 1, "lost": []})),
+    ];
+    let (seen, output) = with_stand_in(&replies, |cmd| {
+        in_codex(cmd).arg("take");
+    });
+    let paths: Vec<&str> = seen.iter().map(|(line, _)| line.as_str()).collect();
+    let posts = ["claim", "release", "ack"].map(|what| format!("POST /answers/{what}"));
+    assert_eq!(paths, posts);
+    // The one left out is released and never acked.
+    assert_eq!(seen[1].1["items"][0]["token"], "t2");
+    let taken = json!({"items": [{"id": claimed(1, "")["id"], "token": "t1"}]});
+    assert_eq!(seen[2].1, taken);
+    assert!(output.status.success(), "{output:?}");
+    let err = stderr_json(&output);
+    assert_eq!(err["code"], "more_held");
+    let detail = err["detail"].as_str().unwrap();
+    assert!(detail.contains("30 s"), "{detail}");
+}
+
+#[test]
+fn take_in_claude_code_has_no_limit() {
+    let svc = Service::start();
+    let id = answer_of(&svc, "c1", 30_000);
+    let output = cli(&svc)
+        .args(["take", "--session", CODEX_SESSION])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout.len(), 30_000);
+    assert_eq!(status_of(&svc, &id), "taken");
 }

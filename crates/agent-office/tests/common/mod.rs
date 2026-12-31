@@ -374,6 +374,8 @@ pub fn spawn_service_from(
         // A run the service reopens inherits its environment, and its hooks
         // must not report the desktop session the tests run in.
         .env_remove("CLAUDE_CODE_HOST_SESSION_ID")
+        .env_remove("CODEX_SESSION_ID")
+        .env_remove("CODEX_THREAD_ID")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log));

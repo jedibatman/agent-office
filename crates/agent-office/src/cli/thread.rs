@@ -28,7 +28,7 @@ pub async fn run(args: ThreadArgs, client: &Client) -> Result<(), CliError> {
     // Not echoed: it may hold anything, a line break included.
     let page = PageId::parse(&args.page)
         .map_err(|_| CliError::Usage("invalid page id: use 1 to 64 of a-z, 0-9 and '-'".into()))?;
-    let session = args.session.resolve()?;
+    let session = args.session.resolve(client).await?.session;
     let query = serde_urlencoded::to_string([("session", session.as_str())])
         .map_err(|e| CliError::Usage(e.to_string()))?;
     let path = format!(

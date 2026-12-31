@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::answer::held;
 use super::client::{Client, Events};
-use super::{CliError, SessionArg, emit, unattended};
+use super::{CliError, SessionArg, emit};
 use crate::host;
 
 /// How long to keep trying to reconnect after the stream drops.
@@ -37,15 +37,15 @@ pub struct WaitArgs {
 }
 
 pub async fn run(args: WaitArgs, client: &Client) -> Result<(), CliError> {
-    let session = args.session.resolve()?;
-    // In a session nobody attends, a wait with no end would keep it
-    // running for good; a bounded one is still allowed.
-    if args.timeout.is_none() && unattended() {
-        return Err(CliError::Refused(json!({
-            "code": "unattended",
-            "detail": host::UNATTENDED_DETAIL,
-        })));
+    let caller = args.session.resolve(client).await?;
+    // Where a wait with no end would do harm or nothing at all, the host
+    // refuses it; a bounded one is still allowed.
+    if args.timeout.is_none()
+        && let Some((code, detail)) = caller.host.wait_refusal()
+    {
+        return Err(CliError::Refused(json!({"code": code, "detail": detail})));
     }
+    let session = caller.session;
     // The held count last read on a live connection; `None` before the
     // first read and while reconnecting, when no count is current.
     let current = Cell::new(None);

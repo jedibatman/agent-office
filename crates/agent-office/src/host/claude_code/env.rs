@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use crate::cli::{CliError, folder};
 
-/// `--session` help.
-pub const SESSION_HELP: &str = "The session id; defaults to `CLAUDE_CODE_SESSION_ID`";
+/// The variable that holds the session id.
+pub const SESSION_VAR: &str = "CLAUDE_CODE_SESSION_ID";
 
 /// `wait --timeout` help.
 pub const WAIT_TIMEOUT_HELP: &str = "Give up after this many seconds; without it, wait \
@@ -17,11 +17,9 @@ pub const UNATTENDED_DETAIL: &str = "nobody attends this session (claude -p), so
     wait would keep it running for good. Don't start one, with or without --timeout: run \
     agent-office take for held answers, act on them, then end your turn.";
 
-/// `CLAUDE_CODE_SESSION_ID`, when set and not empty.
+/// [`SESSION_VAR`], when set and not empty.
 pub fn session_from_env() -> Option<String> {
-    std::env::var("CLAUDE_CODE_SESSION_ID")
-        .ok()
-        .filter(|s| !s.is_empty())
+    std::env::var(SESSION_VAR).ok().filter(|s| !s.is_empty())
 }
 
 /// `CLAUDE_CODE_HOST_SESSION_ID`, the desktop app's id for the session,

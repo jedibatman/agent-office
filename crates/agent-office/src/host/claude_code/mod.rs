@@ -19,7 +19,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy};
 use crate::cli::CliError;
 use crate::version::VERSION;
 
@@ -60,6 +60,10 @@ impl AgentHost for ClaudeCode {
         home: Option<&Path>,
     ) -> Option<tokio::process::Command> {
         Some(resume::resume_command(program, run, home))
+    }
+
+    fn woken_by(&self) -> WakeBy {
+        WakeBy::Agent
     }
 
     fn can_resume(&self) -> bool {
@@ -106,8 +110,22 @@ impl HostTools for ClaudeCode {
         env::records_dir()
     }
 
-    fn unattended(&self) -> bool {
-        env::unattended()
+    fn can_resume(&self) -> bool {
+        AgentHost::can_resume(self)
+    }
+
+    /// Only a session nobody attends: any other is woken by its own `wait`.
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)> {
+        env::unattended().then_some(("unattended", env::UNATTENDED_DETAIL))
+    }
+
+    /// Nothing: the agent's own `wait` tells it of an answer.
+    fn hooks_not_heard(&self, _: bool) -> Option<&'static str> {
+        None
+    }
+
+    fn take_limit(&self) -> Option<usize> {
+        None
     }
 
     fn message_address(&self, host_ref: &str) -> Option<String> {

@@ -184,7 +184,7 @@ Every method has to be written, but an optional item can answer that the host do
 
 Lifecycle Signals and In-Turn Delivery have no method. The Host Integration runs an Agent Client command that belongs to the binding, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)). Agent Instructions are files that the installer writes.
 
-**What isn't ready for a second host yet.** The commands take their own session, their help texts and the integration's command from the first host in the list. A second host needs a way to choose there. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
+**What isn't ready for a second host yet.** Two help texts, of `hook` and `wait --timeout`, are still the first host's. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
 
 A [test](../../../../crates/agent-office/tests/seam.rs) fails when code outside `host/` names a host. Add the new host's name to it.
 

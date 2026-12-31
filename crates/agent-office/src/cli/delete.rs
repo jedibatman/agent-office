@@ -26,7 +26,7 @@ pub async fn run(args: DeleteArgs, client: &Client) -> Result<(), CliError> {
     // Not echoed: it may hold anything, a line break included.
     let id = PageId::parse(&args.id)
         .map_err(|_| CliError::Usage("invalid page id: use 1 to 64 of a-z, 0-9 and '-'".into()))?;
-    let session = args.session.resolve()?;
+    let session = args.session.resolve(client).await?.session;
     let body = json!({"session": session, "force": args.force});
     let path = format!("/pages/{}", id.as_str());
     let reply = client.call(Method::DELETE, &path, Some(&body)).await?;

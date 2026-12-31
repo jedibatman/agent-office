@@ -752,6 +752,8 @@ fn take(svc: &Service) -> Vec<Value> {
         .env("AGENT_OFFICE_HOME", &svc.home)
         .env("CLAUDE_CODE_SESSION_ID", SESSION)
         .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+        .env_remove("CODEX_SESSION_ID")
+        .env_remove("CODEX_THREAD_ID")
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");

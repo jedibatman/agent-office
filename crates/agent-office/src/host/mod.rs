@@ -46,6 +46,15 @@ pub enum Liveness {
     Unknown,
 }
 
+/// Who starts a turn in an idle session when an answer comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeBy {
+    /// The session's own agent, by keeping a background `wait` running.
+    Agent,
+    /// The service, so the session needs no `wait`.
+    Service,
+}
+
 /// Where a session opens in its host's own app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLink {
@@ -69,6 +78,8 @@ pub trait AgentHost: Send + Sync + 'static {
     /// exists. Negative when it changed after `now`.
     fn quiet_age_ms(&self, records_dir: &Path, session: &SessionId, now: SystemTime)
     -> Option<i64>;
+    /// Who wakes the host's idle sessions.
+    fn woken_by(&self) -> WakeBy;
     /// Whether a session of the host can be reopened with nobody attending
     /// it. When not, its answers stay held until the session takes them.
     fn can_resume(&self) -> bool;
@@ -167,9 +178,19 @@ pub trait HostTools: Sync {
     /// The folder where the host keeps the session's records, as an absolute
     /// path.
     fn records_dir(&self) -> Result<PathBuf, CliError>;
-    /// Whether the host runs this session with nobody attending it, where a
-    /// background `wait` would keep the session running for good.
-    fn unattended(&self) -> bool;
+    /// Whether a page may ask for its session to be reopened unattended; the
+    /// same as [`AgentHost::can_resume`].
+    fn can_resume(&self) -> bool;
+    /// Why this session must not start a `wait` with no end: the refusal's
+    /// code and detail, or `None` when it may.
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)>;
+    /// What a publish tells the agent when the session's hooks were never
+    /// heard, or were `heard` before and not in this turn. `None` in a host
+    /// whose sessions get their answers without them.
+    fn hooks_not_heard(&self, heard: bool) -> Option<&'static str>;
+    /// The most bytes of a command's output the host is sure to show the
+    /// agent whole; `None` when it has no such limit.
+    fn take_limit(&self) -> Option<usize>;
     /// The address that a session of the host sends a message to, to reach
     /// the session `host_ref` refers to; `None` when the reference isn't in
     /// the host's form.
@@ -196,7 +217,6 @@ pub trait HostTools: Sync {
 }
 
 /// The hosts built into this binary, in the order of [`Hosts::built_in`].
-/// The first is the one the CLI runs in.
 pub fn tools() -> &'static [&'static dyn HostTools] {
     &[&claude_code::ClaudeCode, &codex::Codex]
 }
@@ -241,15 +261,29 @@ pub fn sweep_all(tools: &[&dyn HostTools], home: &Path) -> (Vec<PathBuf>, io::Re
     (removed, outcome)
 }
 
+/// `--session` help: where the session id comes from without it.
+pub fn session_help() -> String {
+    format!(
+        "The session id; defaults to `{}` or `{}`",
+        claude_code::env::SESSION_VAR,
+        codex::env::SESSION_VAR
+    )
+}
+
+/// `--host` help.
+pub fn host_help() -> String {
+    let known: Vec<_> = tools().iter().map(|host| host.id()).collect();
+    format!(
+        "The agent host the session runs in: {}. Needed only when agent-office can't tell",
+        known.join(" or ")
+    )
+}
+
 // The command line's own words and the hook command, which are still one
 // host's.
 
-/// `--session` help: where the session id comes from without it.
-pub const SESSION_HELP: &str = claude_code::env::SESSION_HELP;
 /// `wait --timeout` help.
 pub const WAIT_TIMEOUT_HELP: &str = claude_code::env::WAIT_TIMEOUT_HELP;
-/// The `detail` of `wait`'s refusal in a session nobody attends.
-pub const UNATTENDED_DETAIL: &str = claude_code::env::UNATTENDED_DETAIL;
 
 /// `agent-office hook`'s one-line help.
 pub const HOOK_ABOUT: &str = claude_code::hook::ABOUT;

@@ -215,7 +215,7 @@ pub fn inner_session(&self, a: &SessionId, b: &SessionId) -> Result<Inner, Error
 // GET /inner-session?a=&b=  ->  {"inner": "<id>"} or {"inner": null, "reason": "unknown" | "contradiction"}
 ```
 
-`HostTools` gains `woken_by()`, `can_resume()`, `wait_refusal() -> Option<(&'static str, &'static str)>` (code and detail), `take_limit() -> Option<usize>` (bytes; `None` for Claude Code) and `run_hook(event)`. `take` passes `claim_write_ack` a renderer that keeps the longest run of whole lines from the first that fits; what it leaves out is released, as today.
+`HostTools` gains `can_resume()`, `wait_refusal() -> Option<(&'static str, &'static str)>` (code and detail), `hooks_not_heard(heard: bool) -> Option<&'static str>` (the detail; `None` for Claude Code, so `publish` reads no status there) and `take_limit() -> Option<usize>` (bytes; `None` for Claude Code). `unattended()` goes: `wait_refusal` covers it. `take` passes `claim_write_ack` a renderer that keeps the longest run of whole lines from the first that fits; what it leaves out is released, as today.
 
 ### Group 4: Plugins and Skill
 

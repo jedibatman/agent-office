@@ -223,8 +223,8 @@ The other commands (`publish`, `state`, `delete`, `asset`, `answer`, `reply`, `t
 |---|---|
 | 0 | Success |
 | 1 | The service failed (a 5xx reply), or output or the browser launch failed |
-| 2 | Bad arguments or missing context |
-| 3 | The service refused the request; `{code, detail}` on stderr |
+| 2 | Bad arguments or missing context, such as no session id, or two agent hosts' ids and no way to tell which is this session's (add `--host`) |
+| 3 | The service refused the request, or the command did, as `wait` does where it can't help; `{code, detail}` on stderr |
 | 4 | The service can't be reached |
 
 `hook` always exits 0, so a hook never fails a Claude Code turn. `agent-office update` is covered in [The `update` Command](#the-update-command).

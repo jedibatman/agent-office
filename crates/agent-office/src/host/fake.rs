@@ -13,7 +13,7 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, claude_code};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, claude_code};
 use crate::cli::CliError;
 
 /// The id a request without a host means. A test of an unknown host gives
@@ -77,6 +77,10 @@ impl AgentHost for FakeHost {
         let mut cmd = tokio::process::Command::new(program);
         cmd.arg(self.id);
         Some(cmd)
+    }
+
+    fn woken_by(&self) -> WakeBy {
+        WakeBy::Agent
     }
 
     fn can_resume(&self) -> bool {
@@ -167,8 +171,20 @@ impl HostTools for FakeTools {
         Ok(PathBuf::from("/").join(self.id))
     }
 
-    fn unattended(&self) -> bool {
-        false
+    fn can_resume(&self) -> bool {
+        true
+    }
+
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)> {
+        None
+    }
+
+    fn hooks_not_heard(&self, _: bool) -> Option<&'static str> {
+        None
+    }
+
+    fn take_limit(&self) -> Option<usize> {
+        None
     }
 
     fn message_address(&self, host_ref: &str) -> Option<String> {

@@ -138,7 +138,15 @@ One service serves every agent host built into it, and each session is handled b
 
 A session whose host isn't built into this build is never run (`no_host`, looked at again every 30 s) or opened, and its leftover process is left alone. Its label is its folder's last part.
 
-The CLI and the installer have no session to look up. The installer goes through all the hosts in `tools`. A command finds its own session through the first one. `quiet-sessions` lists other sessions, and asks each one's own host for its address and message.
+The CLI and the installer have no session to look up. The installer goes through all the hosts in `tools`. `quiet-sessions` lists other sessions, and asks each one's own host for its address and message.
+
+Every other command that needs a session finds its own one, and with it the host whose records folder, refusals and output limit apply (`pick_host` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs)):
+
+1. `--host` names the host.
+2. Else the host whose session variable equals `--session`.
+3. Else the only host whose variable is set.
+4. Else, with a `--session`, `claude-code`.
+5. Else both variables are set, because one app was started from the other. The command asks `GET /inner-session`, and the service answers from the hooks: each signal carries the other app's session id, if its hook found one, as `outer_session`. The session that names the other, and isn't named back, is the one inside. If the hooks don't say, the command exits 2 and asks for `--host`.
 
 ## Live Updates
 
