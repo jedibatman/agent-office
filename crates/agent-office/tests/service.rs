@@ -10,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use agent_office::paths;
@@ -151,6 +152,22 @@ fn relative_home_is_refused() {
     assert!(err.contains("AGENT_OFFICE_HOME"), "{err}");
     assert!(err.contains("rel/home"), "{err}");
     assert!(!tmp.path().join("rel").exists());
+}
+
+/// A test that fails must not leave its service running on the machine.
+#[test]
+fn a_panicking_test_stops_its_service() {
+    let svc = Service::new(&[]);
+    let pid = AtomicI32::new(0);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let child = svc.spawn("service.log");
+        pid.store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
+        std::panic::resume_unwind(Box::new("the test failed"));
+    }));
+    assert!(failed.is_err());
+    // SAFETY: signal 0 only checks that the pid exists.
+    let gone = unsafe { libc::kill(pid.load(Ordering::SeqCst), 0) } == -1;
+    assert!(gone, "the service still runs");
 }
 
 #[test]
@@ -3756,7 +3773,7 @@ impl GuardRig {
     }
 
     /// Spawns this build on the home with the rig's variables and `more`.
-    fn spawn(&self, more: &[(&str, &str)]) -> std::process::Child {
+    fn spawn(&self, more: &[(&str, &str)]) -> ServiceProcess {
         let mut envs = self.envs.clone();
         envs.extend(more.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
         spawn_service_from(
@@ -3875,13 +3892,11 @@ fn third_unserved_start_reverts() {
     // usual: this start serves.
     let rig = GuardRig::new(Some(SCHEMA - 1), 2);
     leave_run_open(rig.home());
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     assert!(!run_still_open(rig.home()));
     assert_eq!(rig.installed_info(), "new app\n");
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Waits until the service on the rig's home answers `/ping`.
@@ -4080,7 +4095,7 @@ fn old_build_records_not_applied_after_revert() {
         "starts": 1,
         "reverted": {"reason": "io"},
     }));
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     let recorded = last_install(rig.home()).expect("an outcome");
     assert_eq!(recorded["to"], "9.9.9");
@@ -4097,8 +4112,6 @@ fn old_build_records_not_applied_after_revert() {
         serde_json::from_str::<Value>(&skipped).unwrap(),
         json!(["9.9.9"])
     );
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]
@@ -4223,7 +4236,7 @@ fn unserved_starts_open_store_when_schema_unreadable() {
     let rig = GuardRig::new(Some(SCHEMA), 2);
     leave_run_open(rig.home());
     let hold = rig.hold_database();
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     let deadline = Instant::now() + GUARD_WAIT;
     while !rig.log().contains("schema_unreadable") {
         assert!(
@@ -4239,8 +4252,6 @@ fn unserved_starts_open_store_when_schema_unreadable() {
     assert_eq!(rig.installed_info(), "new app\n");
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
     assert!(rig.notices().is_empty());
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]
@@ -4272,14 +4283,12 @@ fn revert_without_launchctl_fails_closed() {
 #[test]
 fn clean_start_removes_previous_app() {
     let rig = GuardRig::new(Some(SCHEMA), 0);
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
     assert_eq!(rig.state(), Value::Null);
     assert!(!rig.home().join("updates/previous").exists());
     assert_eq!(rig.installed_info(), "new app\n");
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]

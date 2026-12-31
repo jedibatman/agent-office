@@ -51,7 +51,7 @@ A session that is closed, or whose host can't tell, SHALL NOT be woken. Its answ
 - **THEN** no wake runs, and the log names `no_session_records` or `liveness_unknown`
 
 ### Requirement: One Wake per Waiting Batch
-An answer SHALL cause at most one wake of the session that owns it. While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
+An answer SHALL cause at most one wake of the session it was made for, and one more each time a session takes over its page. While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
 
 #### Scenario: Several answers (`answers_in_a_row_share_one_wake`)
 - **WHEN** three answers become held 1 s apart for an idle open session
