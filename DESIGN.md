@@ -714,6 +714,10 @@ The bar stays one line high and gives way in steps as the window narrows, the ra
 | Below 45 rem | Each nav link shows its icon only, with its label as a tooltip; a link that shows its label has no tooltip |
 | Below 29 rem | The brand shows its mark only (a logo, not an icon, so it has no tooltip; All Pages beside it opens the same view), and the bar's side padding and gap drop from `xl` to `md` |
 
+The bar stays at the top of the window as the page scrolls, above everything on the page, comment cards and page previews included; only a modal dialog covers it. Nothing is left behind it: whatever is placed, measured or scrolled to against the top of the window starts from `topInset()` in `web/src/top/inset.ts` (`--ao-top-inset` in CSS), never from 0.
+
+**Update bar.** In a tab whose web app has been replaced, a bar is attached under the top bar: `surface`, a 1 px `line` bottom edge, "Agent Office was updated." in bold, "Reload to use the new version.", and a primary Reload button at the right. When something typed or sent could be lost it adds "Text you typed and haven't sent may be lost." in `muted`. It stays until the tab reloads, takes no focus, and has nothing to dismiss it. At the top of a page it pushes the page down; on a scrolled page what you are reading stays where it is. Below about 30 rem the button wraps under the words.
+
 The Waiting count never gives way. Hidden words stay for assistive technology, so every link keeps its name and the status is still announced.
 
 ### Buttons

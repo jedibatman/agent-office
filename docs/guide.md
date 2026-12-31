@@ -43,6 +43,7 @@ In Cards, each page is a card in a grid, as many across as fit: a small live dra
 The table holds still while the pointer or keyboard focus is on it, and the grid while keyboard focus is in it or its delete confirm step is open: changes are counted on the line above instead of moving anything, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place. Otherwise the grid's cards slide to their new places (they jump when the system asks for reduced motion), and a click on a card that just moved does nothing.
 
 - **Page cards.** Rest the pointer on a row for half a second, or keep keyboard focus on its title as long, and a card beside or below the row shows the page's type, title, state, owner, what its agent is doing, when it changed, answers not yet delivered, whether it's pinned, and a small live drawing of the page. It closes when the pointer or focus leaves, on Escape, on a click elsewhere or when the list scrolls. A click on the type, state or agent cell opens it at once and keeps it open until you close it. Only you open a card: a row that moves under a still pointer opens nothing.
+- **Top bar.** It stays at the top of the window as you scroll, on every screen. Comment cards and previews pass behind it; only a dialog covers it.
 - **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was. On a wide enough window a Preview pane beside the results shows the highlighted page's card.
 - **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you press its Pin toggle again, in every open tab.
 - **Delete from a row.** Opens the same confirm step as the page's own Delete, as a dialog over the list, naming the page.
@@ -151,7 +152,16 @@ agent-office update --mode auto   # let updates install on their own
 
 **Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 
-An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+An install restarts the service. Agent sessions and their waits reconnect on their own; open Agent Office tabs notice too ([below](#open-tabs-after-an-update)). Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+
+### Open Tabs After an Update
+
+A tab that was open before an update still runs the old version, which may not show everything a newer agent page holds. Once the service is back, the tab checks, and if its own code was replaced it does one of two things:
+
+- **It reloads by itself when nothing of yours can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it (nothing typed, picked or clicked, not scrolled, no unseen reply). An answer still being sent holds it back. It does this once per update.
+- **Otherwise it tells you:** "Agent Office was updated. Reload to use the new version." stays under the top bar, with a Reload button, until the tab reloads. If you have typed something you haven't sent, it warns that the text may be lost, so send it or copy it first.
+
+An update that changed nothing in the browser does neither.
 
 ## Reconnecting Your Sessions
 

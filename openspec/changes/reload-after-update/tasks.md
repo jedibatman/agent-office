@@ -20,7 +20,7 @@
 
 ## 3. Docs (Review Tier T0)
 
-- [ ] 3.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Top Bar and Navigation, the update bar, and the rule to start from `topInset()`), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
+- [x] 3.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Top Bar and Navigation, the update bar, and the rule to start from `topInset()`), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
 
 ## 4. Acceptance
 
