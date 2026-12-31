@@ -77,7 +77,8 @@ export class Source {
       const next = this.text.indexOf('\n', start)
       const end = next < 0 ? this.text.length : next
       const here = this.text.slice(start, end)
-      if (blank ? /^[\s>]*$/.test(here) : here.endsWith(line)) return { from: end - line.length, end, skip: 0 }
+      if (blank && /^[\s>]*$/.test(here)) return { from: end - line.length, end, skip: Math.max(line.length - here.length, 0) }
+      if (!blank && here.endsWith(line)) return { from: end - line.length, end, skip: 0 }
       if (!blank && here.includes('\t') && here.endsWith(bare) && /^[\s>]*$/.test(here.slice(0, here.length - bare.length))) {
         return { from: end - line.length, end, skip: line.length - bare.length }
       }
@@ -423,8 +424,8 @@ function itemsOf(list: Tokens.List): Block[] {
   return list.items.map((item, i) => ({
     type: 'item',
     token: item,
-    // Its own number isn't part of it: an item added above changes that.
-    key: item.raw.replace(MARKER, '').trimEnd(),
+    // Its own number isn't part of it, since an item added above changes that, nor is the space before its text.
+    key: item.raw.replace(MARKER, '').replace(/^ {1,3}(?=\S)/, '').trimEnd(),
     ...(list.ordered && { value: first + i }),
   }))
 }

@@ -656,6 +656,11 @@
   display: contents;
 }
 
+/* What it holds is the last child of that box, but not of the block. */
+.diff-view .diff-rendered .rendered-copy:not(:last-child) > :is(p, ul, ol, blockquote, table) {
+  margin-bottom: 10px;
+}
+
 /* A changed code block's lines, marked as the diff's rows are. */
 .rendered-line {
   display: block;

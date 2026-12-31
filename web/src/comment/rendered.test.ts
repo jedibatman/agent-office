@@ -112,6 +112,17 @@ describe('sourceRange', () => {
     expect(painted(view, patch, '\t\tls -la').texts).toEqual(['ls -la'])
   })
 
+  it('a code row of only tabs holds nothing of the line above', async () => {
+    const patch = file([' - item', ' ', '+\t\tls -la', '+\t\t\t', '+\t\tcd web'])
+    const view = await draw(patch)
+    const row = view.querySelectorAll('.diff-rendered .code-row')[1]!
+    const [end, at] = drawn(view, 'cd web')
+    const range = document.createRange()
+    range.setStart(document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode()!, 0)
+    range.setEnd(end, at + 'cd web'.length)
+    expect(read(view, sourceRange(range))?.quote).toMatch(/^\t*\n\+\t\tcd web$/)
+  })
+
   it('an end outside Rendered stays where it is, and text with no place offers nothing', async () => {
     const view = await draw(WORDS)
     const before = document.createElement('p')

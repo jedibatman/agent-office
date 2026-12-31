@@ -175,6 +175,17 @@ test('rendered_split_shows_both_documents', async ({ page }) => {
   expect(await headings.evaluateAll((all) => all.map((el) => el.closest('[inert]') !== null))).toEqual([true, false])
 })
 
+test('rendered_split_keeps_unchanged_parts_level', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const body = [' - First words here.', ' ', '   One kept.', ' ', '   Two kept.', ' ', '-  Old last words.', '+  New last words.']
+  await publishDiff('level', ['--- a/a.md', '+++ b/a.md', '@@ -1,7 +1,7 @@', ...body, ''].join('\n'))
+  await pair(page, svc, '/pages/level')
+  await button(page, 'Rendered').click()
+  await button(page, 'Split').click()
+  const top = async (text: string) => (await rendered(page).locator('p').filter({ hasText: text }).boundingBox())!.y
+  expect(Math.abs((await top('Old last')) - (await top('New last')))).toBeLessThan(1)
+})
+
 for (const split of [false, true]) {
   test(`comment_in_rendered_lands_on_the_patch${split ? '_split' : ''}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })

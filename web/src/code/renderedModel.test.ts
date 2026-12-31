@@ -325,6 +325,12 @@ describe('align', () => {
     expect(wide(m + 1).some((x) => x.old !== undefined && x.now !== undefined)).toBe(false)
   })
 
+  it('items with new space after their markers are the same past the limit', () => {
+    const items = Array.from({ length: 120 }, (_, i) => `item ${i}`)
+    const { hunk } = render([...items.map((t) => `--   ${t}`), ...items.map((t) => `+- ${t}`)])
+    expect(JSON.stringify(hunk.parts)).not.toMatch(/"kind":"(new|old|words)"/)
+  })
+
   it('many alignments share one budget', () => {
     const budget = { left: HUNK_LIMIT }
     const pairs = () => align(['a', 'b', 'c'], ['x', 'b', 'y'], same, () => 0, budget).filter((m) => m.old !== undefined && m.now !== undefined)
