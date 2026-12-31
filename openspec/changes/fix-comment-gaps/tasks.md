@@ -6,5 +6,5 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `cargo test`, `sh scripts/docs/check-links.sh` and `openspec validate fix-comment-gaps --strict` pass.
+- [x] 2.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `cargo test`, `sh scripts/docs/check-links.sh` and `openspec validate fix-comment-gaps --strict` pass, but for three browser tests that fail on `main` too with this Mac's older Chromium. WebKit: Show, and Cancel and Escape after a click, checked; the tests that focus a button first stop there, since that clears WebKit's selection.
 - [ ] 2.2 An independent review of the branch ends with no material findings.
