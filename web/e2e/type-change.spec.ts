@@ -481,6 +481,37 @@ test('refused_answer_still_says_so_after_a_type_change', async ({ page }) => {
   await shows(page, 'Three.')
   await expect(main(page).getByText(/Review the marked changes/)).toHaveCount(0)
   await expect(main(page).getByText(/^Your answer wasn't saved: the page changed to another type first\./)).toBeVisible()
+
+  // Refused because the page was being rewritten, still open or closed by then.
+  for (const [id, state, said] of [
+    ['rewriting', { rewriting: true }, /because the agent was rewriting this page\. Your choices are kept/],
+    ['closed', { rewriting: true, closed: true }, /because the agent was rewriting this page\.$/],
+  ] as const) {
+    await become(id, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await pickOn(page, 'options')
+    await page.route(`**/api/pages/${id}/answers`, async (route) => {
+      await patchState(svc, id, state)
+      await route.continue()
+    })
+    await submitButton(page).click()
+    await expect(main(page).getByText(said)).toBeVisible()
+    await become(id, 'plan', 'Two.')
+    await shows(page, 'Two.')
+    await expect(main(page).getByText(said)).toHaveCount(0)
+    await expect(main(page).getByText(/^Your answer wasn't saved: the page changed to another type first\./)).toBeVisible()
+  }
+
+  // What the form itself held back was never sent: the words go with the form.
+  await become('unfinished', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/unfinished`)
+  await note(page).fill('Later.')
+  await submitButton(page).click()
+  await expect(main(page).locator('.problem')).toBeVisible()
+  await become('unfinished', 'plan', 'Two.')
+  await shows(page, 'Two.')
+  await expect(main(page).locator('.problem')).toHaveCount(0)
+  await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
 })
 
 test('clicking_kept_text_copies_it', async ({ context, page }) => {

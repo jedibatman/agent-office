@@ -418,9 +418,15 @@ function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   const d = data.value
   if (old && old.page_type !== p.page_type) {
     typeChange.value = { page: pageKey.value, from: old.page_type }
-    // A saved line is about the old type, and would stand beside "none of this is sent". An answer that
-    // wasn't saved still wasn't, but there are no marked changes to review any more.
-    banner.value = [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(banner.value) ? TYPE_CHANGED_FIRST : ''
+    // A saved line is about the old type, and would stand beside "none of this is sent". An answer the
+    // service refused still isn't saved, whichever line said so, but the rest of that line is out of date.
+    const refused =
+      [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(banner.value) ||
+      caughtOn.value !== undefined ||
+      (problem.value !== '' && problem.value !== unfinished.value)
+    banner.value = refused ? TYPE_CHANGED_FIRST : ''
+    problem.value = ''
+    caughtOn.value = undefined
   }
   // The body goes with the report: comments on it are Outdated until the page is a report again.
   if (p.page_type !== 'report') reportRoot.value = undefined

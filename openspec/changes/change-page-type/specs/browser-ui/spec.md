@@ -307,8 +307,8 @@ When an open page changes type, the line saying that an earlier answer was saved
 - **THEN** the line naming both versions goes with version 3
 
 #### Scenario: Refused, then another type (`refused_answer_still_says_so_after_a_type_change`)
-- **WHEN** an answer is refused because a new version of the same type came first, and then the page becomes another type
-- **THEN** the page says your answer wasn't saved, and no longer asks you to review the marked changes
+- **WHEN** an answer is refused because a new version of the same type came first, or because the agent was rewriting the page, closed since or not, and then the page becomes another type
+- **THEN** the page says your answer wasn't saved because the page changed type, and the line shown before is gone; words about an unfinished form go without a line in their place
 
 ### Requirement: No Type Line on a Page Newly Shown
 A page opened or reloaded after its type changed SHALL show no type line and SHALL NOT hold Submit for it; nor SHALL another page shown next in the same tab, or a page published again under a deleted page's id.
