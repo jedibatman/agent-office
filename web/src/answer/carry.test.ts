@@ -78,6 +78,11 @@ describe('carry-over', () => {
     // So is a recommendation that moved, on an ask or a draft.
     const moved = decisionsData({ asks: [yesNo, { ...named, choices: [{ name: 'Go', effect: 'It goes.' }, { ...choices[1], recommended: true, why: 'Not ready.' }] }] })
     expect(carryOver(s, moved, 2).marks).toEqual({ 'a:y': 'changed' })
+    // A card of the other kind asks again; your note stays.
+    const swapped = carryOver(setNote(s, 'a:x', 'Why now?'), decisionsData({ asks: [{ ...named, id: 'x' }, { ...yesNo, id: 'y' }] }), 2)
+    expect(swapped.marks).toEqual({ 'a:x': 'changed', 'a:y': 'changed' })
+    expect(swapped.staged.values).toEqual({})
+    expect(swapped.staged.notes).toEqual({ 'a:x': 'Why now?' })
     const draft = (recommend: string) => draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 't', why: 'w', recommend }] })
     const verdict = setVerdict(fresh(draft('approve'), 1), 'd:pr', 'approve')
     expect(carryOver(verdict, draft('approve'), 2).staged.verdicts).toEqual({ 'd:pr': 'approve' })
