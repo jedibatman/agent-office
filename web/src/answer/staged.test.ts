@@ -820,6 +820,125 @@ describe('staged work and its type', () => {
   })
 })
 
+describe('reading what typed text was for', () => {
+  const page = () => live.page as Ref<PageWithAnswers | undefined>
+  const planPage = (version: number, answers: AnswerView[] = []): PageWithAnswers => ({
+    ...optionsPage(version),
+    page_type: 'plan',
+    data: { sections: [], ...QUESTIONS },
+    answers,
+  })
+  /** What the panel lists, as `label: text`. */
+  const listed = (view: ReturnType<typeof mount>) =>
+    view.findAll('.kept-text li').map((li) => `${li.get('.kept-name').text()}: ${li.get('.kept-words').text()}`)
+  const readsOf = (version: number) => request.mock.calls.filter((c) => String(c[1]).endsWith(`/versions/${version}`)).length
+  /** Work on version 1, on its way under a client id the page doesn't list. */
+  const sent = { ...setOther(fresh('options', optionsData(QUESTIONS), 1, undefined, 0), 'q:db', 'Neither'), sending: 'X' }
+  let answer: (reply: unknown) => void = () => {}
+  let refuse: (e: unknown) => void = () => {}
+
+  beforeEach(() => {
+    localStorage.clear()
+    request.mockReset()
+    request.mockImplementation((_: string, path: string) =>
+      path.includes('/versions/')
+        ? new Promise((done, fail) => {
+            answer = done
+            refuse = fail
+          })
+        : Promise.resolve(undefined),
+    )
+    ;(live.error as Ref<ApiError | undefined>).value = undefined
+  })
+  afterEach(() => localStorage.clear())
+
+  it('held_work_waits_for_its_version_with_the_form_empty', async () => {
+    for (const read of ['answered', 'refused']) {
+      localStorage.clear()
+      saveStaged('p1', sent)
+      // You answered version 1 from another browser, so the restore waits to compare the two.
+      page().value = { ...optionsPage(2), answers: [answerOf({ answers: { db: 'pg' } }, 'other')] }
+      const view = mount(PageView)
+      await flushPromises()
+      page().value = planPage(3, [answerOf({ answers: { db: 'pg' } }, 'other')])
+      await flushPromises()
+      // Still that work, so nothing of it shows, and nothing can be sent or changed.
+      expect(listed(view)).toEqual([])
+      expect(view.get('.submit-row button.primary').attributes('disabled')).toBeDefined()
+      const radios = view.findAll('.answer-form input[type=radio]').map((r) => r.element as HTMLInputElement)
+      expect(radios.every((r) => r.matches(':disabled') && !r.checked)).toBe(true)
+      // Until it is taken apart, storage holds it.
+      expect(loadStaged('p1', 0, 'plan')).toMatchObject({ type: 'options', other: { 'q:db': 'Neither' } })
+      expect(readsOf(1)).toBe(1)
+
+      if (read === 'answered') answer({ version: 1, page_type: 'options', data: QUESTIONS })
+      else refuse(new ApiError(409, 'version_gone', 'version_gone'))
+      await flushPromises()
+      expect(listed(view)).toEqual([read === 'answered' ? 'Other text for Database: Neither' : 'Other text: Neither'])
+      expect(localStorage.getItem(KEY)).toBeNull()
+      expect(view.findAll('.answer-form input[type=radio]').every((r) => !r.element.matches(':disabled'))).toBe(true)
+      expect(view.get('.submit-row button.primary').attributes('disabled')).toBeUndefined()
+      view.unmount()
+      request.mockClear()
+    }
+  })
+
+  it('work_saved_while_its_version_is_read_leaves_no_text', async () => {
+    saveStaged('p1', sent)
+    page().value = planPage(2)
+    const view = mount(PageView)
+    await flushPromises()
+    expect(readsOf(1)).toBe(1)
+    // The answer it was sent as is listed before the read is done.
+    page().value = planPage(2, [answerOf({ other: { db: 'Neither' } }, 'X')])
+    await flushPromises()
+    answer({ version: 1, page_type: 'options', data: QUESTIONS })
+    await flushPromises()
+    expect(listed(view)).toEqual([])
+    expect(localStorage.length).toBe(0)
+    view.unmount()
+  })
+
+  it('stored_work_waits_without_holding_the_form', async () => {
+    const { sending: _, ...unsent } = sent
+    saveStaged('p1', unsent)
+    page().value = planPage(2)
+    const view = mount(PageView)
+    await flushPromises()
+    // The form is yours at once; the record stays until its text has its name.
+    expect((view.get('.answer-form input[type=radio]').element as HTMLInputElement).disabled).toBe(false)
+    expect(loadStaged('p1', 0, 'plan')?.type).toBe('options')
+    // A pick meanwhile takes its place, with its text kept first.
+    await view.get('.answer-form input[type=radio]').setValue(true)
+    await flushPromises()
+    expect(loadStaged('p1', 0, 'plan')).toMatchObject({ type: 'plan', values: { 'q:db': 'pg' } })
+    answer({ version: 1, page_type: 'options', data: QUESTIONS })
+    await flushPromises()
+    expect(listed(view)).toEqual(['Other text: Neither'])
+    expect((view.get('.answer-form input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    view.unmount()
+  })
+
+  it('pre_fill_waits_for_stored_work_to_be_named', async () => {
+    const plan = planData({ sections: [], ...QUESTIONS })
+    saveStaged('p1', setOther(fresh('plan', plan, 2, undefined, 0), 'q:db', 'Neither'))
+    const asked: Record<string, (reply: unknown) => void> = {}
+    request.mockImplementation((_: string, path: string) => new Promise((done) => (asked[path.slice(-1)] = done)))
+    page().value = { ...optionsPage(3), answers: [answerOf({ answers: { db: 'pg' } })] }
+    const view = mount(PageView)
+    await flushPromises()
+    expect(Object.keys(asked)).toEqual(['2'])
+    asked['2']!({ version: 2, page_type: 'plan', data: { sections: [], ...QUESTIONS } })
+    await flushPromises()
+    expect(listed(view)).toEqual(['Other text for Database: Neither'])
+    // Then the form starts from your last answer of its own type.
+    asked['1']!({ version: 1, page_type: 'options', data: QUESTIONS })
+    await flushPromises()
+    expect(view.find('.prefill-line').exists()).toBe(true)
+    view.unmount()
+  })
+})
+
 describe('pre-fill', () => {
   const versionOne = (_method: string, path: string) =>
     Promise.resolve(path.endsWith('/versions/1') ? { version: 1, page_type: 'options', data: QUESTIONS } : undefined)

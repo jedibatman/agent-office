@@ -20,7 +20,7 @@ import {
   withoutSent,
   withSent,
 } from '../answer/earlier'
-import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
+import { type OutItem, forget, noteTakenApart, send, useOutbox, wasTakenApart, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
 import { keptEntries, keptText, movedDrafts, splitKept, withKept } from '../answer/keptText'
 import { buildAnswer } from '../answer/payloads'
@@ -279,10 +279,16 @@ watch(rewriting, (on) => {
 /** What happened to the last answer you sent. */
 const banner = ref('')
 const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
+const TYPE_CHANGED_FIRST = "Your answer wasn't saved: the page changed to another type first."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
 // Nothing on screen asks you to submit, or to finish the form, while the page is being rewritten.
 const problemShown = computed(() => (rewriting.value && problem.value === unfinished.value ? '' : problem.value))
-const bannerShown = computed(() => (rewriting.value && banner.value === REVIEW_AGAIN ? '' : banner.value))
+const bannerShown = computed(() => {
+  if (rewriting.value && banner.value === REVIEW_AGAIN) return ''
+  // Only while it is true.
+  if (banner.value === TYPE_CHANGED_FIRST && keptList.value.length > 0) return `${banner.value} What you typed is kept above.`
+  return banner.value
+})
 /** The Delete confirm step. */
 const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
 /** The page went while the Delete confirm step was open: it says so. */
@@ -525,6 +531,7 @@ function leaveType(p: PageWithAnswers): void {
   if (held) {
     restoring.value = undefined
     if (!heldWaits) {
+      if (held.sending !== undefined) noteTakenApart(held.sending)
       keepEdits(p, textsOf(p, held))
       // From here that text is no longer this tab's to take back.
       forgetLateText(p.id)
@@ -534,7 +541,10 @@ function leaveType(p: PageWithAnswers): void {
     }
   }
   // Written over with this tab's work, or cleared if it has none: either keeps the record's text first.
-  if (stored && !storedWaits && !heldWaits) save(p, staged.value)
+  if (stored && !storedWaits && !heldWaits) {
+    if (stored.sending !== undefined) noteTakenApart(stored.sending)
+    save(p, staged.value)
+  }
   if (Object.keys(drafts).length > 0 && !draftsWait) {
     const { gone, kept: moved } = movedDrafts(drafts, (version) => known(p, version)?.data)
     // Kept before they go: a tab closed between the two loses nothing.
@@ -936,7 +946,8 @@ function follow(item: OutItem): void {
  * stale refusal reads the page again (your choices carry over) and asks you
  * to review; one because the page is being rewritten reads it again too, and
  * says so, or asks the same if the new version is already shown
- * (rewriting-state-and-sent-threads D11); any other refusal names its code.
+ * (rewriting-state-and-sent-threads D11); either says so instead if the page
+ * changed type first (change-page-type D13); any other refusal names its code.
  * Whichever view shows the page when the reply comes deals with it.
  */
 async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
@@ -969,8 +980,10 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
       await reload()
       const now = page.value
       if (disposed || pageId !== id.value || (pageCreated !== undefined && now?.created_ms !== pageCreated)) return
+      // Taken apart, whatever type the page has by now: there are no marked changes to review.
+      if ((now && type !== undefined && type !== now.page_type) || wasTakenApart(clientId)) banner.value = TYPE_CHANGED_FIRST
       // Closed since: your choices went with the close, so only that it wasn't saved is still true.
-      if (reply.code === 'page_rewriting' && closed.value) problem.value = REFUSED_THEN_CLOSED
+      else if (reply.code === 'page_rewriting' && closed.value) problem.value = REFUSED_THEN_CLOSED
       else if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
       else banner.value = REVIEW_AGAIN
     } else {

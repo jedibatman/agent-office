@@ -143,3 +143,18 @@ export const retryNow = outbox.retryNow
 export const forget = outbox.forget
 export const hasItems = outbox.hasItems
 export const useOutbox = outbox.useOutbox
+
+/**
+ * The client ids of work this tab took apart when its page changed type
+ * (change-page-type D13). The page can be back on the type it was sent on by
+ * the time a refusal comes, in this view or a later one.
+ */
+const takenApart = new Set<string>()
+
+export function noteTakenApart(clientId: string): void {
+  takenApart.add(clientId)
+}
+
+export function wasTakenApart(clientId: string): boolean {
+  return takenApart.has(clientId)
+}

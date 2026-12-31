@@ -640,3 +640,105 @@ test('closed_tabs_typed_text_survives_a_pick_here', async ({ page, context }) =>
     await expect(radio(page, 'GCP')).toBeChecked()
   }
 })
+
+const CHANGED_FIRST = "Your answer wasn't saved: the page changed to another type first."
+const KEPT_ABOVE = ' What you typed is kept above.'
+const says = (page: Page, text: string) => expect(main(page).locator('p.banner[role=status]')).toHaveText(text)
+
+/**
+ * Holds the reply to the next answer to page `id`: `asked` settles once the
+ * service has refused it, `reply` lets the refusal through.
+ */
+async function holdRefusal(page: Page, id: string, before: () => Promise<unknown>): Promise<{ asked: Promise<string>; reply: () => void }> {
+  let reply = () => {}
+  const gate = new Promise<void>((done) => (reply = done))
+  let settle: (code: string) => void = () => {}
+  const asked = new Promise<string>((done) => (settle = done))
+  await page.route(`**/api/pages/${id}/answers`, async (route) => {
+    await before()
+    const response = await route.fetch()
+    settle(((await response.json()) as { code?: string }).code ?? 'saved')
+    await gate
+    await route.fulfill({ response })
+  })
+  return { asked, reply }
+}
+
+/** Leaves the page for the list and comes back, in the same tab. */
+async function leaveAndReturn(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'All Pages' }).click()
+  await expect(main(page).locator('.answer-form')).toHaveCount(0)
+  await page.goBack()
+  await expect(main(page).locator('.answer-form')).toBeVisible()
+}
+
+test('submit_caught_by_a_type_change_keeps_the_text', async ({ page }) => {
+  await pair(page, svc)
+  for (const typed of [true, false]) {
+    const id = typed ? 'with-text' : 'picks-only'
+    await become(id, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await pickOn(page, 'options')
+    if (typed) await note(page).fill('Keep this')
+    const { asked, reply } = await holdRefusal(page, id, () => become(id, 'plan', 'Two.'))
+    await submitButton(page).click()
+    expect(await asked).toBe('stale_version')
+    reply()
+    await shows(page, 'Two.')
+    await says(page, CHANGED_FIRST + (typed ? KEPT_ABOVE : ''))
+    if (typed) {
+      await lists(page, 'Page note, Version 1: Keep this')
+      // With nothing listed any more, nothing is above.
+      await panel(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+      await says(page, CHANGED_FIRST)
+    }
+    await listsNothing(page)
+    await expect(checked(page)).toHaveCount(0)
+    await expect(marks(page)).toHaveCount(0)
+  }
+  expect(await answersHeld()).toBe(0)
+})
+
+test('submit_caught_by_a_rewrite_into_another_type_says_so', async ({ page }) => {
+  await pair(page, svc)
+  for (const view of ['same', 'returned']) {
+    await become(view, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${view}`)
+    await pickOn(page, 'options')
+    await note(page).fill('Keep this')
+    const { asked, reply } = await holdRefusal(page, view, () => patchState(svc, view, { rewriting: true }))
+    await submitButton(page).click()
+    expect(await asked).toBe('page_rewriting')
+    await become(view, 'plan', 'Two.')
+    await shows(page, 'Two.')
+    if (view === 'returned') await leaveAndReturn(page)
+    reply()
+    await says(page, CHANGED_FIRST + KEPT_ABOVE)
+    await expect(main(page).getByText(/marked changes|was rewriting/)).toHaveCount(0)
+    await lists(page, 'Page note, Version 1: Keep this')
+  }
+  expect(await answersHeld()).toBe(0)
+})
+
+test('submit_caught_by_a_change_and_back_says_so', async ({ page }) => {
+  await pair(page, svc)
+  for (const view of ['same', 'returned']) {
+    await become(view, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${view}`)
+    await pickOn(page, 'options')
+    await note(page).fill('Keep this')
+    const { asked, reply } = await holdRefusal(page, view, () => become(view, 'plan', 'Two.'))
+    await submitButton(page).click()
+    expect(await asked).toBe('stale_version')
+    await shows(page, 'Two.')
+    await become(view, 'options', 'Three.')
+    await shows(page, 'Three.')
+    if (view === 'returned') await leaveAndReturn(page)
+    reply()
+    await says(page, CHANGED_FIRST + KEPT_ABOVE)
+    await expect(main(page).getByText(/marked changes/)).toHaveCount(0)
+    await lists(page, 'Page note, Version 1: Keep this')
+    await expect(checked(page)).toHaveCount(0)
+  }
+  expect(await answersHeld()).toBe(0)
+})
