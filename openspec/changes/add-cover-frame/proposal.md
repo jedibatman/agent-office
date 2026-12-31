@@ -29,7 +29,7 @@ None.
 
 ## Impact
 
-- **Code:** `crates/ao-core/src/shapes.rs`; in `web/src/`: `pages/shapes.ts`, `pages/defaults.ts`, `mockups/MockupThumb.vue`, `mockups/mockups.css`, `answer/staged.ts`, `answer/carry.ts`.
+- **Code:** `crates/ao-core/src/shapes.rs`; in `web/src/`: `pages/shapes.ts`, `pages/defaults.ts`, `mockups/MockupThumb.vue`, `mockups/mockups.css`, `answer/staged.ts`, `answer/carry.ts`, `views/PageView.vue`.
 - **Skill:** `plugin/skills/agent-office/SKILL.md`, the Mock-Ups section and the `image` row of the Block Pages table.
 - **Docs:** `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md`, `docs/decisions/README.md`, and the notes of the release that carries it.
 - No migration, no new dependency, no route or event change, and no sensitive path.

@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Image Frame Fields
-A frame SHALL be `{asset, alt, label?, cover?}`: `asset` 64 lowercase hexadecimal characters (an uploaded image's SHA-256); `alt` 1–500 code points; `label` 1–40 code points; both holding more than white space; `cover` a boolean. In a list of two or more frames every frame SHALL have a `label`, and the labels SHALL differ. An empty list, an unknown field or a bad value SHALL fail with `InvalidData` naming the path, such as `asks[0].images[0].alt`.
+A frame SHALL be `{asset, alt, label?, cover?}`: `asset` 64 lowercase hexadecimal characters (an uploaded image's SHA-256); `alt` 1–500 code points; `label` 1–40 code points; both holding more than white space; `cover` a boolean. In a list of two or more frames every frame SHALL have a `label`, and the labels SHALL differ. An empty list, an unknown field or a bad value SHALL fail with `InvalidData` naming the path, such as `questions[0].options[1].images[0].alt`.
 
 #### Scenario: Bad frames refused (`rejects_bad_image_frames`)
 - **WHEN** an option has `images: []`, five frames, a frame without `alt`, a blank `alt`, an `alt` of 501 code points, an `asset` of 63 characters or with an upper-case letter, two frames with no `label`, two frames with the same `label`, a `label` of 41 code points, a `cover` of `"yes"`, `1` or `null`, or an unknown field `src`

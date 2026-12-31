@@ -38,18 +38,22 @@ The full-size view SHALL show each item's first frame when it opens on it or ste
 - **THEN** each card shows After, the view opens on Before with its button pressed, then shows After, and the buttons read Before, After
 
 ### Requirement: A Card Names Its Cover
-When an item has several frames and one is the cover, its card SHALL, in place of the count, name the frame shown and its place in the list ("After, 2 of 2"), on one line inside the thumbnail's box, with a long label cut short and the place kept whole. With no cover the count SHALL read as before ("2 frames").
+When an item has several frames and one is the cover, its card SHALL, in place of the count, name the frame shown and its place in the list ("After, 2 of 2"), on one line inside the thumbnail's box, with a long label cut short and the place kept whole. These words SHALL carry `data-ao-ui`. With no cover the count SHALL read as before ("2 frames").
 
 #### Scenario: Described as the cover (`thumbnail_is_described_by_its_cover`)
 - **WHEN** a card's frames are Before and After with After as the cover
 - **THEN** it reads "After, 2 of 2", and its button's description is After's `alt`, then those words
+
+#### Scenario: Marked as interface text (`mockup_interface_text_is_marked`)
+- **WHEN** a card with a cover is drawn
+- **THEN** the cover's label and place, seen and read out, carry `data-ao-ui`
 
 #### Scenario: A long label stays in the box (`long_cover_label_is_cut_short_in_the_thumbnail`)
 - **WHEN** the cover's label is 40 wide letters, in a window 320 px wide
 - **THEN** the words stay on one line inside the thumbnail's box, and "2 of 2" is whole
 
 ### Requirement: Frame Order and Cover Are No Change
-A new version that changes only the order of an item's frames, or which one is the cover, SHALL NOT mark the item changed and SHALL clear nothing for it: unsent picks, a staged plan verdict and, for an `image` block, the values after it stay. Work kept in the browser from before this rule SHALL NOT be cleared by its arrival.
+A new version that changes only the order of an item's frames, or which one is the cover, SHALL NOT mark the item changed and SHALL clear nothing for it: unsent picks, a staged plan verdict and, for an `image` block, the values after it stay. Work kept in the browser from before this rule SHALL stay too, unless the version it is first restored on also has a new order.
 
 #### Scenario: A new order or cover keeps your pick (`new_frame_order_or_cover_keeps_your_pick`)
 - **WHEN** you pick an option whose frames are After and Before, and the agent publishes a version that lists them as Before and After with After as the cover
@@ -60,5 +64,13 @@ A new version that changes only the order of an item's frames, or which one is t
 - **THEN** the first clears and marks nothing, and the second marks that item and clears as any change does
 
 #### Scenario: Work from before the rule (`work_saved_before_frame_order_was_ignored_still_carries`)
-- **WHEN** work staged before this rule, on an item whose frames are listed as Now and Later, is restored on the same version, or carried to a version that leaves that item as it was
-- **THEN** the pick stays and the item isn't marked
+- **WHEN** work staged before this rule on an item whose frames are Now and Later moves to a version that leaves the item as it was, or only marks Later as the cover, and work staged by an older tab on Before and After, with After the cover, moves to a version that leaves it as it was
+- **THEN** every pick stays and no item is marked
+
+#### Scenario: Restored, then a new order (`work_saved_before_frame_order_was_ignored_survives_a_later_order`)
+- **WHEN** a page whose frames are Now and Later is opened with work in storage from before this rule, on the same version, and the agent then publishes them as Later and Now
+- **THEN** the pick stays and nothing is marked Changed
+
+#### Scenario: The pre-fill (`prefill_keeps_a_pick_across_a_new_frame_order`)
+- **WHEN** you answered a version, and the next one changes only the order and cover of the picked question's frames
+- **THEN** the new version shows your pick pre-filled

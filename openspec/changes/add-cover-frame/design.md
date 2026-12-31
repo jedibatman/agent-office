@@ -47,7 +47,7 @@ Passed over: opening on the frame you pressed. It is what a picture button does 
 
 ### D3. The Card Names a Marked Cover
 
-"After, 2 of 2" in the corner, in place of "2 frames". It says which picture this is and that another comes before it, so D2 is no surprise. Only on a card with a mark, so other cards don't change. A long label (up to 40 characters) is cut short with an ellipsis; the place never is. The words stay part of the button's description, not its name (`add-option-mockups` D19), and carry `data-ao-ui`.
+"After, 2 of 2" in the corner, in place of "2 frames". It says which picture this is and that another comes before it, so D2 is no surprise. Only on a card with a mark, so other cards don't change. A long label (up to 40 characters) is cut short with an ellipsis; the place never is. The words stay part of the button's description, not its name (`add-option-mockups` D19), and carry `data-ao-ui`. Cutting only the label short takes two boxes, which browsers read out as "After , 2 of 2". So the button is described by one hidden copy of the whole words, and the visible ones are hidden from screen readers. A card with no cover keeps today's markup.
 
 ### D4. An `image` Block Takes No Cover
 
@@ -59,7 +59,12 @@ The hash of an item leaves out `cover` and takes the frames of each `images` lis
 
 This holds on pages that mark none too: a new order alone no longer clears a pick there. It is the one way such a page behaves differently.
 
-**Work saved before this.** A browser can hold picks whose stored hash has the frames as listed. Under the new hash, Now and Later would come out as Later and Now, and the update itself would clear the pick. So `carryOver` also accepts the hash as it was made before: an item is unchanged when either matches. What is stored from then on is the new hash. An old hash can't match a page whose frames differ, since it covers them whole.
+**Work saved before this.** A browser can hold picks whose stored hash has the frames as listed and no cover, since today's UI drops a field it doesn't know. Under the new hash, Now and Later would come out as Later and Now, and the update itself would clear the pick. Two steps prevent it:
+
+- **On the same version,** `PageView.vue`'s `start()` uses stored work as it is, without `carryOver`. There it now replaces the stored hashes with fresh ones. A version's data never changes, so they describe what was picked on.
+- **On a newer version,** `carryOver` also accepts the old form of the hash: frames as listed, `cover` left out. An item is unchanged when either matches.
+
+One case is left: work saved by the old UI, first opened after the agent has also changed the order. After and Before still carry, because that is already the sorted order; other labels may clear, once. Neither hash can match an item whose frames differ, since both cover every picture, `alt` and `label`.
 
 ### D6. The Skill Says It Once
 
@@ -70,7 +75,7 @@ The Frames bullet: list frames in the order they happened, and mark the one the 
 ### Group 1: The Store
 
 - `ImageRef` in `crates/ao-core/src/shapes.rs` gains `#[serde(default)] pub cover: bool`.
-- `check_images(at, images)`: a second `cover` fails at `{at}.images[{i}].cover`. The `Block::Image` arm then refuses any cover at `{at}.images[{i}].cover`.
+- `check_images(at, images)`: a second `cover` fails at `{at}.images[{i}].cover`. The `Block::Image` arm then refuses any cover at `{at}.images[{i}].cover`, so a block with two covers names the second, and one with one names that.
 
 ### Group 2: The UI
 
@@ -78,9 +83,10 @@ Consumes `cover` in page data as published.
 
 - `web/src/pages/shapes.ts`: `ImageRef.cover?: true`.
 - `web/src/pages/defaults.ts`: `images()` sets `cover` to `true` or leaves it undefined, never `false`, so an item without one reads as it did.
-- `web/src/mockups/MockupThumb.vue`: `frame` has no default; the frame drawn is `images[frame ?? <the cover's place, else 0>]`. The corner is two spans, the label (cut short) and the rest.
-- `web/src/answer/staged.ts`: `fingerprints(data, title?)` hashes items as D5 says; `fingerprintsAsListed(data, title?)` as before. The change to an item is its own function over `images` and `options[].images`, not a rule in `sortedJson`, which also reads values keyed by an agent's ids.
-- `web/src/answer/carry.ts`: `carryOver` compares with both.
+- `web/src/mockups/MockupThumb.vue`: `frame` has no default; the frame drawn is `images[frame ?? <the cover's place, else 0>]`. With a cover the corner is `aria-hidden` and holds two spans, the label (cut short) and the rest; an `sr-only` span with `data-ao-ui` holds the whole words for `aria-describedby`.
+- `web/src/answer/staged.ts`: `fingerprints(data, title?)` hashes items as D5 says; `fingerprintsAsListed(data, title?)` differs only in keeping the listed order. Both leave out `cover`. The change to an item is its own function over `images` and `options[].images`, not a rule in `sortedJson`, which also reads values keyed by an agent's ids.
+- `web/src/answer/carry.ts`: `carryOver` compares with both, and stores the new form.
+- `web/src/views/PageView.vue`: `start()` sets `prints: fingerprints(d, p.title)` on stored work of the version and type shown.
 - `MockupViewer.vue`, `MockupHost.vue`, `scope.ts`, `options.ts` and `ImageBlock.vue` don't change.
 
 ### Group 3: The Skill and Docs
@@ -91,7 +97,7 @@ Consumes the field name and refusals of group 1, and the words of group 2.
 
 1. **Mistakes made impossible, and what catches the rest.** One shape for every place, so the mark can't work on options and be forgotten on asks. The store refuses two covers and one where it does nothing. An agent that marks none gets today's card. Nothing can catch an agent that still lists After first with no mark: that page is valid and looks as pages do today. The skill's example and a test on its text are what there is.
 2. **Is the code it copies worth copying?** The check follows `check_images`' own loop, and the optional flag follows `recommended`. Both are sound.
-3. **Does anything take judgment to use safely?** Which picture is the most useful one, which the skill already asks agents to judge. The second hash in D5 is easy to delete as dead code, so a test holds it.
+3. **Does anything take judgment to use safely?** Which picture is the most useful one, which the skill already asks agents to judge. The two steps in D5 for older work are easy to delete as dead code, so a test holds each.
 
 ## Review Focus
 
@@ -100,11 +106,12 @@ Whether anything can lose or wrongly keep a pick: the two hashes, frames that sh
 ## Risks
 
 - **An open tab from before the update** ignores the mark and shows the first frame, which on a new page is Before. It says it is out of date and offers Reload.
+- **Work saved by the old UI and first opened after a new order** may lose its pick once (D5).
 - **An older Agent Office** can't read a page with a mark, as with any new field. Nothing installs an older version by itself except the guard that puts the last one back when a new one can't start, and then no such page exists yet.
 
 ## Ordering and Overlap
 
-- **[Let a Page Change Its Type](https://github.com/jedibatman/agent-office/pull/55), open on 12/31/2026:** ordering dependency. It changes `carry.ts`, `staged.ts`, `MockupViewer.vue`, `SKILL.md`, `DESIGN.md` and `docs/guide.md`, and none of the requirements changed here. Implementation starts from `main` once it is merged.
+- **[Let a Page Change Its Type](https://github.com/jedibatman/agent-office/pull/55), open on 12/31/2026:** ordering dependency. It changes `carry.ts`, `staged.ts`, `PageView.vue`, `MockupViewer.vue`, `SKILL.md`, `DESIGN.md` and `docs/guide.md`, and none of the requirements changed here. Implementation starts from `main` once it is merged.
 - **`ask-on-pages`, not merged:** conflict risk in `SKILL.md`, `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md` and the release notes, in other sections.
 - **Codex answers and waking:** shares `SKILL.md` later; nothing now.
 - Rechecked before the push.
@@ -127,3 +134,4 @@ To be filled in as the work lands.
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
+| 1 | Fresh plan reviewer (12/31/2026) | 3: (1) the as-listed hash would have counted `cover`, which no stored hash has, so a pick made in an out-of-date tab was cleared; (2) work restored on the same version never reaches `carryOver`, so old hashes lived on and a later new order cleared the pick; (3) a corner in two spans is read out as "After , 2 of 2". 5 minor: `data-ao-ui` on the new words, a name and scenario for the pre-fill test, which cover a block's refusal names, an example path changed for no reason, words in `DESIGN.md` that a test needs | All fixed: D5 rewritten with two steps and its one remaining case; D3 and Interfaces for the corner; the spec and tasks to match |
