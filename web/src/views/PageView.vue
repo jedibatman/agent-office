@@ -424,6 +424,8 @@ function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   // A saved answer takes out the earlier edits it was sent with, whether or not its reply came.
   dropSentEdits(p.id, answersOf(p).map((a) => a.client_id))
   if (old && old.page_type !== p.page_type) versions.keep(p, old.version, old.page_type, answerData(old.page_type, old.data))
+  // A page without a form has nothing to carry: its empty work is simply of the version shown.
+  if (!d && !ofAnotherType.value) staged.value = emptyWork(p)
   leaveType(p)
   if (!d || ofAnotherType.value) return
   if (staged.value.version !== p.version && restoring.value === undefined) {
@@ -540,10 +542,12 @@ function leaveType(p: PageWithAnswers): void {
       start(p)
     }
   }
-  // Written over with this tab's work, or cleared if it has none: either keeps the record's text first.
   if (stored && !storedWaits && !heldWaits) {
     if (stored.sending !== undefined) noteTakenApart(stored.sending)
-    save(p, staged.value)
+    keepEdits(p, textsOf(p, stored))
+    // Then written over with this tab's work, or cleared if it has none. Work still to be moved
+    // to this version is saved once it is: until then the record is the newer of the two.
+    if (staged.value.version === p.version) save(p, staged.value)
   }
   if (Object.keys(drafts).length > 0 && !draftsWait) {
     const { gone, kept: moved } = movedDrafts(drafts, (version) => known(p, version)?.data)

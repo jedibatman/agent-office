@@ -919,6 +919,55 @@ describe('reading what typed text was for', () => {
     view.unmount()
   })
 
+  it('work_carried_past_a_type_it_never_saw_is_not_listed_too', async () => {
+    const plan = fresh('plan', planData({ sections: [], ...QUESTIONS }), 2, undefined, 0)
+    // Another tab drew the page as a plan and left a note there, or a pick; this one only sees it back as options.
+    for (const [theirs, theirText] of [
+      [setNote(plan, 'page', 'On the plan'), ['Page note: On the plan']],
+      [pick(plan, 'q:db', 'pg'), []],
+    ] as const) {
+      localStorage.clear()
+      page().value = optionsPage(1)
+      const view = mount(PageView)
+      await flushPromises()
+      await view.get('#page-note').setValue('Mine')
+      await flushPromises()
+      await otherTab(theirs)
+      page().value = optionsPage(3)
+      await flushPromises()
+      answer({ version: 2, page_type: 'plan', data: { sections: [], ...QUESTIONS } })
+      await flushPromises()
+      expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('Mine')
+      expect(loadStaged('p1', 0, 'options')).toMatchObject({ type: 'options', version: 3, notes: { page: 'Mine' } })
+      expect(listed(view)).toEqual(theirText)
+      expect(Object.values(loadEarlier('p1', 0)).flat()).toHaveLength(theirText.length)
+      view.unmount()
+    }
+  })
+
+  it('a_report_takes_apart_work_it_never_saw_made', async () => {
+    // jsdom has no composed ranges, which the comments on a report's body read.
+    Object.assign(Selection.prototype, { getComposedRanges: () => [] })
+    const report = (version: number): PageWithAnswers => ({ ...optionsPage(version), page_type: 'report', data: { format: 'markdown' } as never })
+    page().value = report(1)
+    const view = mount(PageView)
+    await flushPromises()
+    // The page was a plan on version 2, in another tab.
+    await otherTab(setNote(fresh('plan', planData({ sections: [], ...QUESTIONS }), 2, undefined, 0), 'page', 'On the plan'))
+    page().value = report(3)
+    await flushPromises()
+    answer({ version: 2, page_type: 'plan', data: { sections: [], ...QUESTIONS } })
+    await flushPromises()
+    expect(listed(view)).toEqual(['Page note: On the plan'])
+    expect(localStorage.getItem(KEY)).toBeNull()
+    // So Dismiss is the end of it.
+    await view.get('.kept-dismiss').trigger('click')
+    page().value = report(4)
+    await flushPromises()
+    expect(listed(view)).toEqual([])
+    view.unmount()
+  })
+
   it('pre_fill_waits_for_stored_work_to_be_named', async () => {
     const plan = planData({ sections: [], ...QUESTIONS })
     saveStaged('p1', setOther(fresh('plan', plan, 2, undefined, 0), 'q:db', 'Neither'))
