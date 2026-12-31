@@ -182,8 +182,12 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **THEN** the pick is still there after you reload the first tab
 
 #### Scenario: Typing in a late tab (`typing_in_a_late_tab_leaves_the_other_tabs_form`)
-- **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and the first reads the page again
-- **THEN** the first tab's pick and note are still on its form and in storage, and what you typed in the other is listed
+- **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and either tab then reads the page first
+- **THEN** the first tab's pick and note are still on its form, and after a reload of it too, and what you typed last in the other is listed once
+
+#### Scenario: Clearing or submitting in a late tab (`clearing_or_submitting_in_a_late_tab_leaves_the_other_tabs_work`)
+- **WHEN** one tab shows the plan with your pick, and in another that still shows the options page you undo your only pick, or press Submit and it is refused
+- **THEN** the first tab's pick is there after a reload of it
 
 ### Requirement: Typed Text Is Kept Across a Type Change
 Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version, with Copy. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
@@ -220,11 +224,11 @@ When the service refuses a Submit, as `stale_version` or `page_rewriting`, and t
 - **THEN** the page says it changed to another type first, and nothing about marked changes
 
 #### Scenario: Changed and back (`submit_caught_by_a_change_and_back_says_so`)
-- **WHEN** you press Submit on an options page, the open tab draws it as a plan and then as an options page again, and the refusal then arrives
+- **WHEN** you press Submit on an options page, the open tab draws it as a plan and then as an options page again, and the refusal then arrives, in the same view and in one you came back to
 - **THEN** the page says it changed to another type first
 
 ### Requirement: How Long Kept Text Lasts
-Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. Kept text equal to a text in a saved answer SHALL go too. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
+Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
 
 #### Scenario: Cleared (`kept_text_goes_on_submit_dismiss_and_close`)
 - **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page, a report included
