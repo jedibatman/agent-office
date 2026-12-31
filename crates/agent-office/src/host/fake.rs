@@ -10,7 +10,11 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, Liveness, SessionLink};
+use super::{AgentHost, Liveness, SessionLink, claude_code};
+
+/// The id a request without a host means. A test of an unknown host gives
+/// this id to a host it does have, so falling back to it would show.
+pub(crate) const DEFAULT: &str = claude_code::ID;
 
 /// A host whose program, liveness verdict and record age the test sets.
 pub(crate) struct FakeHost {

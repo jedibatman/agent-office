@@ -705,6 +705,24 @@ fn missing_transcript_means_no_run() {
     assert!(rig.started().is_empty());
 }
 
+/// Everything else about the session would let the run start.
+#[test]
+fn unknown_host_means_no_run() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    db(&rig.svc.home)
+        .execute("UPDATE sessions SET host = 'gone' WHERE id = ?1", [SID])
+        .unwrap();
+    rig.answer("c1");
+    rig.wait_held_back("no_host", START);
+    assert!(rig.runs().is_empty());
+    assert!(rig.started().is_empty());
+    let status: String = db(&rig.svc.home)
+        .query_row("SELECT status FROM answers", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(status, "held");
+}
+
 #[test]
 fn run_waits_while_session_records_are_missing() {
     let rig = Rig::new(&[]);

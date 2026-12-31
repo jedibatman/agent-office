@@ -43,7 +43,7 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
-use crate::host::{self, AgentHost};
+use crate::host::{self, Hosts};
 use crate::update::Updates;
 use crate::update::install::{self, Caller, Request};
 
@@ -69,7 +69,7 @@ pub struct AppState {
     pub runner: RunnerHandle,
     /// Makes the link that opens a page's session (the browser's
     /// open-session route).
-    pub host: Arc<dyn AgentHost>,
+    pub hosts: Arc<Hosts>,
     /// The program that shows the confirm dialog; none under test hooks
     /// without a stand-in, so every confirm declines.
     pub dialog: Option<PathBuf>,

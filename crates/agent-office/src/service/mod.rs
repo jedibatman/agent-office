@@ -216,7 +216,7 @@ enum Started {
 async fn start_store(
     home: &Path,
     config: &Config,
-    host: Arc<dyn host::AgentHost>,
+    hosts: Arc<host::Hosts>,
     grace: Duration,
     armed: &guard::Slot,
 ) -> Result<Started, Error> {
@@ -233,7 +233,8 @@ async fn start_store(
     let fail = guard::fail_point();
     guard::trip(fail, guard::FailPoint::BeforeOpen)?;
     guard::trip(fail, guard::FailPoint::Panic)?;
-    let (store, bus) = store_thread::start(paths::db_path(home), config.hooks, grace, host).await?;
+    let (store, bus) =
+        store_thread::start(paths::db_path(home), config.hooks, grace, hosts).await?;
     guard::trip(fail, guard::FailPoint::AfterMigrate)?;
     let restarted = crate::update::start::before_serving(&store, home).await?;
     Ok(Started::Ready {
@@ -277,10 +278,10 @@ async fn serve(
         armed.set(guarded);
     }
     let runner_config = runner::RunnerConfig::from_env();
-    // The host exists before the store thread, whose orphan cleanup uses it.
-    let host = host::default_host();
+    // The hosts exist before the store thread, whose orphan cleanup uses them.
+    let hosts = host::Hosts::built_in();
     let started = tokio::select! {
-        started = start_store(home, &config, Arc::clone(&host), runner_config.grace, armed) => started?,
+        started = start_store(home, &config, Arc::clone(&hosts), runner_config.grace, armed) => started?,
         _ = terminate.recv() => return Ok(stopped_before_serving(armed)),
         _ = interrupt.recv() => return Ok(stopped_before_serving(armed)),
     };
@@ -327,7 +328,12 @@ async fn serve(
         });
         answers.and(browser).and(runs).and(images)
     });
-    let runner = runner::spawn(store.clone(), bus.clone(), runner_config, Arc::clone(&host));
+    let runner = runner::spawn(
+        store.clone(),
+        bus.clone(),
+        runner_config,
+        Arc::clone(&hosts),
+    );
     let notifier = notify::notifier_from_env(home);
     notify::spawn_notifier(store.clone(), bus.clone(), Arc::clone(&notifier));
     let updates = crate::update::start::after_notifier(
@@ -349,7 +355,7 @@ async fn serve(
         bus,
         waiters: waiters::Waiters::new(now_ms()),
         runner: runner.clone(),
-        host,
+        hosts,
         dialog: dialog::dialog_program_from_env(),
         updates,
     };

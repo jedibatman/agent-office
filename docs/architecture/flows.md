@@ -191,15 +191,16 @@ sequenceDiagram
 
 **Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has sent at least one lifecycle signal, it has no open run, and it holds an eligible answer that isn't only riding along.
 
-**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 5 to 7 ask the agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
+**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 6 to 8 ask the session's own agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
 
 1. The newest answer that may start a run is at least 3 s old (`settle`).
 2. The session's last run started at least 5 minutes ago (`gap`).
 3. Fewer than 2 runs are open (`slots`).
-4. The recorded folder is a directory (`no_folder`).
-5. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
-6. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
-7. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
+4. The session's agent host is built into this version (`no_host`).
+5. The recorded folder is a directory (`no_folder`).
+6. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+7. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
+8. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
 
 Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). It opens nothing unless one of them may start a run. It claims (`claim_for_run`) first the answers that aren't plain, then plain ones that may start a run, then those riding along, each group in `seq` order, so older comments can't crowd out the Submit. The first group present is the run's lead. A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 

@@ -2,8 +2,10 @@
 //! sessions it serves. Core and shared service code reach the host only
 //! through this module; the binding for each host lives in a submodule.
 //!
-//! The service builds one [`AgentHost`] at start, before the store thread,
-//! and hands it to the store thread (orphan cleanup) and the runner.
+//! The service builds its [`Hosts`] at start, before the store thread, and
+//! hands them to the store thread (label rules and orphan cleanup), the
+//! runner and the browser routes. Each asks the host a session is stored
+//! with.
 
 pub mod claude_code;
 #[cfg(test)]
@@ -137,11 +139,6 @@ impl Hosts {
     }
 }
 
-/// The host the service serves.
-pub fn default_host() -> Arc<dyn AgentHost> {
-    Arc::new(claude_code::ClaudeCode)
-}
-
 // What the CLI needs from the host. The CLI process only ever runs one
 // binding, so these are plain functions rather than a trait.
 
@@ -222,7 +219,7 @@ pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
-    use super::fake::FakeHost;
+    use super::fake::{DEFAULT, FakeHost};
     use super::*;
 
     fn id(id: &str) -> HostId {
@@ -231,7 +228,7 @@ mod tests {
 
     fn two_hosts() -> Arc<Hosts> {
         Hosts::of(vec![
-            Arc::new(FakeHost::new("first")),
+            Arc::new(FakeHost::new(DEFAULT)),
             Arc::new(FakeHost::new("second")),
         ])
     }
@@ -239,7 +236,7 @@ mod tests {
     #[test]
     fn hosts_are_found_by_id() {
         let hosts = two_hosts();
-        for want in ["first", "second"] {
+        for want in [DEFAULT, "second"] {
             assert_eq!(hosts.get(&id(want)).unwrap().id(), want);
         }
         assert!(hosts.get(&id("gone")).is_none());
@@ -269,7 +266,7 @@ mod tests {
     fn rules_follow_the_host() {
         let hosts = two_hosts();
         for rule in [hosts.label_rule(), hosts.open_label_rule()] {
-            assert_eq!(rule(&id("first"), "x").as_deref(), Some("first x"));
+            assert_eq!(rule(&id(DEFAULT), "x"), Some(format!("{DEFAULT} x")));
             assert_eq!(rule(&id("second"), "x").as_deref(), Some("second x"));
             assert_eq!(rule(&id("gone"), "x"), None);
         }

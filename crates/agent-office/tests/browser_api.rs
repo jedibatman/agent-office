@@ -2206,6 +2206,36 @@ fn api_open_session_without_link_is_409() {
     assert!(opener.never_ran());
 }
 
+/// A session of a host this build doesn't have opens nothing, though its
+/// reference is in the form of one it does have.
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_unknown_host_is_409() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let changed = db(&svc.home)
+        .execute("UPDATE sessions SET host = 'gone' WHERE id = ?1", [SESSION])
+        .unwrap();
+    assert_eq!(changed, 1);
+    let token = pair(&svc);
+
+    let opened = open_session(port, &token, "p");
+    assert_eq!(opened.status, 409, "{}", opened.text());
+    assert_eq!(opened.json()["code"], "no_session_link");
+    assert!(opener.never_ran());
+
+    let page = get(port, &token, "/api/pages/p");
+    let list = get(port, &token, "/api/pages");
+    let preview = previews(port, &token, &json!({"ids": ["p"]}));
+    assert_eq!(page.json()["owner"]["open_label"], Value::Null);
+    for reply in [&opened, &page, &list, &preview] {
+        assert!(!reply.text().contains("gone"), "{}", reply.text());
+    }
+}
+
 #[cfg(debug_assertions)]
 #[test]
 fn api_open_session_never_launches_a_malformed_reference() {
