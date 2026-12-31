@@ -4227,8 +4227,8 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
     places
 }
 
-/// The places whose `images` a card shows, one frame at a time: an option of
-/// each kind and an ask.
+/// The places where a card stands for its images, showing one frame: an
+/// option of each kind and an ask.
 fn card_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
     let options = options_with(images);
     let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
