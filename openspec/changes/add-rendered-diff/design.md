@@ -35,7 +35,7 @@ A patch holds only its hunks. Lines between them are not in the page at all.
 
 1. **Likely mistakes:** moving stored anchors is impossible, since the rows don't change (D4). Agent markup can't reach the page, since elements only come from `tokens.ts` (D15; `no-html-sinks.test.ts` covers new files). Wrong offsets are caught by tests of the exact offset of repeated text (D5), beside one that every leaf's text equals the patch text there.
 2. **Is the copied code worth copying?** Yes: the fold event and `data-ao-ui` patterns in `DiffView.vue` are used as they are.
-3. **Judgment to use safely:** only `shownRanges` and `sourceRange` know both views. Everything else asks them.
+3. **Judgment to use safely:** only `rendered.ts` (`shownRanges`, `sourceRange` and `pickedIn`) knows both views. Everything else asks them.
 
 ## Interfaces
 
@@ -74,6 +74,6 @@ Offsets (D5, D6) and highlights (D7) in lists, tables, quotes and code; reports 
 
 12/31/2026, on the branch with `main` merged in: typecheck clean; 586 unit tests and 1,035 Rust tests pass; `design:lint` has no errors; `check-links.sh` and `openspec validate --strict` pass. Of 606 browser tests in Chromium, 603 pass; the other three (`find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing`, `markdown_report_renders_table_in_shadow_root`) fail on `main` too with the Chromium on this machine, which is older than the one Playwright asks for.
 
-In WebKit, 11 of the 14 tests in `rendered.spec.ts` pass. `cancel_in_rendered_keeps_the_selection` stops at pressing Comment from the keyboard, and `leaving_rendered_opens_the_fold_of_a_comment` and `switching_views_opens_the_fold_of_a_comment_on_code` stop at closing a fold by hand, after their other steps pass. Existing tests stop at the same two steps on `main`.
+In WebKit, 12 of the 16 tests in `rendered.spec.ts` pass. `cancel_in_rendered_keeps_the_selection` and `cancel_keeps_a_selection_from_another_block` stop at pressing Comment from the keyboard, so Cancel in Rendered is unchecked there, and `leaving_rendered_opens_the_fold_of_a_comment` and `switching_views_opens_the_fold_of_a_comment_on_code` stop at closing a fold by hand, after their other steps pass. Existing tests stop at the same two steps on `main`.
 
 Offsets: in this repo's 1,243 Markdown file changes, unified and Split, every drawn character that isn't in a code view lands on itself in the patch, and so it does in 1,500 random diffs.
