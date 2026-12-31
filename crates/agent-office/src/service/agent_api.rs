@@ -92,7 +92,8 @@ pub fn status_for(e: &Error) -> StatusCode {
         | Error::NotOwner
         | Error::Protected
         | Error::AnswersPending { .. }
-        | Error::PageRewriting => StatusCode::CONFLICT,
+        | Error::PageRewriting
+        | Error::TypeChangeRefused { .. } => StatusCode::CONFLICT,
         Error::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
         Error::InvalidData { .. }
         | Error::MissingWhy { .. }

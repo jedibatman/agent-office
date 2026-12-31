@@ -3,7 +3,8 @@ mod common;
 use std::path::PathBuf;
 
 use ao_core::Error;
-use ao_core::model::AnswerStatus;
+use ao_core::error::TypeChangeRefusal;
+use ao_core::model::{AnswerStatus, PageType};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
@@ -834,6 +835,10 @@ fn sample_of_every_variant() -> Vec<Error> {
             claimed: 1,
         },
         Error::PageRewriting,
+        Error::TypeChangeRefused {
+            current: PageType::Work,
+            why: TypeChangeRefusal::LiveRows,
+        },
         Error::SocketPathTooLong { len: 120, max: 103 },
         Error::AlreadyRunning,
         Error::Io(std::io::Error::other("x")),
@@ -859,13 +864,14 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::Protected
             | Error::AnswersPending { .. }
             | Error::PageRewriting
+            | Error::TypeChangeRefused { .. }
             | Error::SocketPathTooLong { .. }
             | Error::AlreadyRunning
             | Error::Io(_)
             | Error::Db(_) => {}
         }
     }
-    assert_eq!(all.len(), 22, "one sample per Error variant");
+    assert_eq!(all.len(), 23, "one sample per Error variant");
     all
 }
 
@@ -893,6 +899,7 @@ fn error_codes_are_stable() {
             "protected",
             "answers_pending",
             "page_rewriting",
+            "type_change_refused",
             "socket_path_too_long",
             "already_running",
             "io",
@@ -919,6 +926,21 @@ fn error_codes_are_stable() {
             "protected",
             "answers_pending: held=2 claimed=1"
         ]
+    );
+
+    // Each refused type change says what to do, with the page's own type.
+    let refused = |current, why| Error::TypeChangeRefused { current, why }.to_string();
+    assert_eq!(
+        refused(PageType::Work, TypeChangeRefusal::LiveRows),
+        "type_change_refused: this page's type is `work`, and checks and work pages can't change \
+         type, nor can another page become one: their rows are live state, which a change would \
+         erase. Publish under a new id"
+    );
+    assert_eq!(
+        refused(PageType::Options, TypeChangeRefusal::NotOwner),
+        "type_change_refused: this page's type is `options` and another session owns it. Only the \
+         owner can change its type. If you meant a page of your own, use another id. If you mean \
+         to take this one over, publish it as `options` first, then change its type"
     );
 }
 
