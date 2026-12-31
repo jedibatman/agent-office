@@ -74,7 +74,7 @@ const V1 = blocksData(base())
 
 /** A value on every input of version 1 but `more` (so `hidden` is hidden), and the page note. */
 function staged(): Staged {
-  let s = fresh(V1, 1)
+  let s = fresh('blocks', V1, 1)
   s = setInput(s, 'i:first', 7)
   s = setInput(s, 'i:before', 'Early')
   s = setInput(s, 'i:after', 'b')
@@ -88,7 +88,7 @@ function staged(): Staged {
 describe('block carry-over', () => {
   it('pending_row_note_carries_with_its_rows_value', () => {
     // A note typed before its row's pick waits in the value; an unchanged version keeps both rows, unmarked.
-    let s = setInput(fresh(V1, 1), 'i:rows', { r1: { choice: 'Keep' } })
+    let s = setInput(fresh('blocks', V1, 1), 'i:rows', { r1: { choice: 'Keep' } })
     s = setRowNote(s, 'i:rows', 'r2', 'later')
     const carried = carryOver(s, blocksData(base()), 2)
     expect(carried.staged.inputs?.['i:rows']).toEqual({ r1: { choice: 'Keep' }, r2: { choice: '', note: 'later' } })
@@ -103,7 +103,7 @@ describe('block carry-over', () => {
     expect(same.marks).toEqual({})
     expect(same.staged.inputs).toEqual(s.inputs)
     expect(same.staged.notes).toEqual({ page: 'Thanks' })
-    expect(same.staged.outline).toEqual(fresh(V1, 2).outline)
+    expect(same.staged.outline).toEqual(fresh('blocks', V1, 2).outline)
     expect(same.staged.version).toBe(2)
 
     // A changed input's bounds: its value is cleared, it is marked Changed and is back at its default.
@@ -164,7 +164,7 @@ describe('block carry-over', () => {
     expect(Object.keys(bad.staged.inputs!)).not.toContain('i:first')
     // Work in progress is still valid: a required rows input with some rows picked carries.
     const required = v2((r) => (at(r, 5).optional = false))
-    const oneRow = setInput(fresh(required, 1), 'i:rows', { r1: { choice: 'Drop' } })
+    const oneRow = setInput(fresh('blocks', required, 1), 'i:rows', { r1: { choice: 'Drop' } })
     expect(carryOver(oneRow, required, 2).staged.inputs).toEqual({ 'i:rows': { r1: { choice: 'Drop' } } })
 
     // A cleared input (null) carries while its input is unchanged, so its default stays away…
@@ -187,7 +187,7 @@ describe('block carry-over', () => {
       raw.blocks[1]!.blocks.splice(2, 0, { type: 'code', id: 'cmd', language: 'sh', source } as unknown as AnyBlock)
       return blocksData(raw)
     }
-    let s = fresh(withCode('make test\n'), 1)
+    let s = fresh('blocks', withCode('make test\n'), 1)
     s = setInput(s, 'i:before', 'Early')
     s = setInput(s, 'i:after', 'b')
     s = setInput(s, 'i:elsewhere', 'Far')
@@ -207,7 +207,7 @@ describe('block carry-over', () => {
       raw.blocks[1]!.blocks.splice(2, 0, block as unknown as AnyBlock)
       return blocksData(raw)
     }
-    let s = fresh(withImage('a'), 1)
+    let s = fresh('blocks', withImage('a'), 1)
     s = setInput(s, 'i:before', 'Early')
     s = setInput(s, 'i:after', 'b')
     s = setInput(s, 'i:elsewhere', 'Far')

@@ -858,3 +858,25 @@ How one service serves several agent hosts: where a session's host is stored, wh
 | D14 | A Signal That Changes the Host Drops the Stored Host Reference |
 | D15 | A Run Doesn't Store Its Host |
 | D16 | This Change Is Released by Itself, Before the Next One (Owner) |
+
+### [`change-page-type`](../../openspec/changes/archive/2026-12-31-change-page-type/design.md)
+
+How a page becomes another type at the same address: who may do it, what stays, what starts empty, and what an open tab says.
+
+| Number | Decision |
+|---|---|
+| D1 | Same Address, New Type (Owner) |
+| D2 | Only the Owning Session Changes a Type |
+| D3 | The Type Is Stored on Each Version and Each Answer |
+| D4 | A Type Change Empties the Live State |
+| D5 | The Refusal Is `type_change_refused`, 409 |
+| D6 | `publish` Prints `changed_type_from` |
+| D7 | Staged Work Records Its Type |
+| D8 | Work of Another Type Is Taken Apart, Never Carried (Owner) |
+| D9 | Kept Text Lives With the Earlier Edits |
+| D10 | Labels Come From the Old Version's Data |
+| D11 | Kept Text Is a Panel Above the Form (Owner) |
+| D12 | An Open Tab Says So and Holds Submit |
+| D13 | What a Submit Refused Because the Page Changed Type First Says |
+| D14 | Earlier Answers Are Drawn by Their Own Type |
+| D15 | A Report's Comments Need Its Body |

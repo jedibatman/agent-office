@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
 })
 
-defineExpose({ open, close })
+defineExpose({ open, close, isOpen })
 </script>
 
 <template>

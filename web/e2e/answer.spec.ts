@@ -1550,7 +1550,8 @@ test('page_being_rewritten_locks_and_says_why', async ({ page }) => {
   await expect(main(page).locator('.page-head .status')).toHaveText('Reading your comments.')
   await expect(submit).toBeEnabled()
   // The live region is there before the lock, so a screen reader hears what comes into it.
-  const live = main(page).locator('[role="status"]:empty')
+  // The line about a change of type has one of its own.
+  const live = main(page).locator('[role="status"]:empty:not(.type-line > *)')
   await expect(live).toHaveCount(1)
   // A new reason is read alone, not the whole banner again.
   await expect(live).toHaveAttribute('aria-atomic', 'false')

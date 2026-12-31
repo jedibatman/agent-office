@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { carryOver } from '../answer/carry'
 import { buildAnswer } from '../answer/payloads'
-import { fresh, loadStaged, saveStaged } from '../answer/staged'
+import { fresh, loadStaged, stagedKey } from '../answer/staged'
 import { readAnswer } from '../answer/submitted'
 import type { Staged } from '../answer/types'
 import { blocksData } from '../pages/defaults'
@@ -32,7 +32,7 @@ const rowsData = (optional: boolean) =>
     ],
   })
 
-const blank = (optional = false): Staged => fresh(rowsData(optional), 1)
+const blank = (optional = false): Staged => fresh('blocks', rowsData(optional), 1)
 const rows = (s: Staged) => s.inputs?.['i:r'] as Record<string, unknown>
 
 afterEach(() => localStorage.clear())
@@ -77,8 +77,8 @@ describe('a __proto__ row id', () => {
     const data = rowsData(false)
     const s = setRowNote(setRowChoice(setRowChoice(blank(), 'i:r', PROTO, 'Keep'), 'i:r', 'b', 'Drop'), 'i:r', PROTO, 'Why')
     // Stored and read again.
-    saveStaged('p', s)
-    const kept = loadStaged('p', 1)
+    localStorage.setItem(stagedKey('p'), JSON.stringify(s))
+    const kept = loadStaged('p', 1, 'blocks')
     expect(Object.hasOwn(rows(kept!), PROTO)).toBe(true)
     expect(firstProblem(data.blocks, kept!)).toBeUndefined()
     // Carried to a new version with the same input.
