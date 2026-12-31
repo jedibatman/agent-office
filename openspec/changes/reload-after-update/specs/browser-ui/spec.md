@@ -163,7 +163,7 @@ A tab SHALL reload by itself at most once for the same new web app, so a shell t
 ## MODIFIED Requirements
 
 ### Requirement: Nothing an Agent Does Moves the Screen
-No event, toast, indicator, list change, store read or page card update SHALL change the route, move keyboard focus, scroll the view, or open a dialog, finder or page card. Only the person's own input MAY do those things. Two exceptions: the update bar MAY move the scroll by its own height, so that nothing moves in the window; and when its agent deletes, closes or rewrites the page you are on, the deleted notice or disabled controls apply, and the UI SHALL NOT move focus to another page or control.
+No event, toast, indicator, list change, store read or page card update SHALL change the route, move keyboard focus, scroll the view, or open a dialog, finder or page card. Only the person's own input MAY do those things. Two exceptions: the update bar MAY move the scroll by its own height, so that nothing moves in the window; and when an agent deletes, closes or starts rewriting the page you are on, its notice or disabled controls apply, with focus left where the browser leaves it.
 
 #### Scenario: Live changes while typing (`live_changes_never_move_focus_or_route`)
 - **WHEN** you are typing in a page's message box, and meanwhile another session publishes a page that starts waiting, this page's session changes its turn, another page is pinned in a second tab, and a third page is deleted
@@ -193,7 +193,7 @@ A primary click or tap that begins and ends outside the comment surfaces, moving
 - **THEN** the sheet closes
 
 ### Requirement: A Sent Thread Fits the Window
-A docked card opened by Send SHALL be wholly inside the window below the top bar, and stay so on a resize unless scrolled out of sight. With its usual top above that, it SHALL sit at that top; with under 60% of the window's height below that top, by its bottom edge, a reply growing it upward. Neither it nor its growth SHALL cover its words that show, its marker or its item's icon: it SHALL go above or below them, where there is more room, no taller than that, unless both have under 96 px.
+A docked card opened by Send SHALL be wholly inside the window below the top bar, and stay so on a resize unless scrolled out of sight. With its usual top above that, it SHALL be held by its top; with under 60% of the window's height below that top, by its bottom edge, a reply growing it upward. Neither it nor its growth SHALL cover its words that show, its marker or its item's icon: it SHALL go above or below them, where there is more room, no taller than that, unless both have under 96 px.
 
 #### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
 - **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines; and again on words halfway down it
