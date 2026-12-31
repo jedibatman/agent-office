@@ -65,7 +65,7 @@ describe('BlocksPage', () => {
   it('block_ids_are_scoped', () => {
     const data = {
       blocks: [
-        { type: 'choice', id: 'app', label: 'App', help: 'Pick one.', options: [{ id: 'a', name: 'A' }] },
+        { type: 'choice', id: 'app', label: 'App', help: 'Pick one.', options: [{ id: 'a', name: 'A', recommended: true, why: 'It is safer.' }] },
         { type: 'field', id: 'name', label: 'Name', help: 'Say it.' },
         { type: 'toggle', id: 'on', label: 'On?' },
         { type: 'group', id: 'g', title: 'Group', folded: true, blocks: [{ type: 'field', id: 'deep', label: 'Deep' }] },
@@ -96,6 +96,10 @@ describe('BlocksPage', () => {
       const refs = ['aria-describedby', 'aria-labelledby', 'aria-controls', 'for'].flatMap((a) => (el.attributes(a) ?? '').split(' '))
       for (const ref of refs.filter((r) => r !== '')) expect(document.getElementById(ref), ref).not.toBeNull()
     }
+    // The page's Recommended tag and the preview's each describe their own radio.
+    const tagged = w.findAll('input[type="radio"]').filter((r) => r.element.closest('.option'))
+    expect(tagged).toHaveLength(2)
+    for (const r of tagged) expect(r.element.closest('.option')?.querySelector('.tag.recommended')?.id).toBe(r.attributes('aria-describedby'))
   })
 
   it('slider_shows_value_unit_and_ends', async () => {

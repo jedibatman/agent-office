@@ -1,5 +1,5 @@
 {
-  "summary": "Approving the PR description pushes `feat/export-sampling` and opens a pull request into `main`. Approving the chat message approves its wording only; the question below says whether to post it.",
+  "summary": "Approving the PR description pushes `feat/export-sampling` and opens a pull request into `main`. Approving the chat message approves its wording only; the question below says whether to post it. Approving the issue comment posts it.",
   "item": { "name": "Export sampling", "url": "https://example.com/issues/39" },
   "drafts": [
     {
@@ -8,6 +8,8 @@
       "name": "Sample One Export in Ten",
       "limit": 4000,
       "markdown": true,
+      "recommend": "approve",
+      "why": "The tests pass, and the job stores ten times what anyone reads. If a report needs every export, skip it until that report is changed.",
       "text": "## Summary\n\nKeeps one export in ten instead of every export.\n\n## Before Merge\n\n- None\n\n## After Merge\n\n- Read back the job settings in staging"
     },
     {
@@ -15,7 +17,16 @@
       "target": "Team Chat",
       "name": "Heads-Up to the Team",
       "text": "Heads up: from today's merge the export job keeps one export in ten. Say if that breaks a report you use.",
-      "why": "Posted only if you pick that below."
+      "recommend": "approve",
+      "why": "It names the one thing that changes for other people, so they can object before their numbers move. Approving sends nothing by itself: the Team Chat Message question says who posts it."
+    },
+    {
+      "id": "retry",
+      "target": "Issue Comment",
+      "name": "Ask About the Old Retry Setting",
+      "text": "The export job still retries for an hour. Is that on purpose?",
+      "recommend": "skip",
+      "why": "It only matters to a job that runs over an hour, and ours takes four minutes. Skipping leaves the setting unexplained; if you expect much larger exports this year, post it."
     }
   ],
   "questions": [
