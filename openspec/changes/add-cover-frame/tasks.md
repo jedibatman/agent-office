@@ -16,8 +16,8 @@ Start from `main` with the page-type change merged. Test first: each test fails 
 
 ## 3. The Skill and Docs (Review Tier T1)
 
-- [ ] 3.1 `crates/agent-office/tests/plugin_files.rs`: `skill_covers_the_cover_frame` is new, as the spec says; `skill_covers_mockups` expects the example's frames as Before, After.
-- [ ] 3.2 `plugin/skills/agent-office/SKILL.md`: the Mock-Ups example, the Frames and Next Rounds bullets, and the `image` row (D4 to D6). 3.1 and `skill_gives_mockup_limits` pass.
+- [x] 3.1 `crates/agent-office/tests/plugin_files.rs`: `skill_covers_the_cover_frame` is new, as the spec says; `skill_covers_mockups` expects the example's frames as Before, After.
+- [x] 3.2 `plugin/skills/agent-office/SKILL.md`: the Mock-Ups example, the Frames and Next Rounds bullets, and the `image` row (D4 to D6). 3.1 and `skill_gives_mockup_limits` pass.
 - [ ] 3.3 `DESIGN.md` (Mock-Ups: Thumbnail, Frame count, Full-size view; the words "frame count" stay, since `design_md_covers_mockups` needs them), `docs/guide.md` (the mock-up paragraph and its list), `docs/roadmap.md`, and the release notes as Assumptions says. `docs/decisions/README.md` follows at the archive.
 
 ## 4. Acceptance

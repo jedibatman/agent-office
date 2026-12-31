@@ -8,6 +8,7 @@ use ao_core::model::{AnswerKind, PageType};
 use ao_core::pages::VERSIONS_KEPT;
 use ao_core::shapes::{
     MAX_ALT_CHARS, MAX_FRAME_LABEL_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, chart_blocks, check_answer,
+    parse_data,
 };
 use serde_json::Value;
 
@@ -615,8 +616,8 @@ fn skill_covers_mockups() {
     ] {
         assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
     }
-    // One option with a single frame, and one with After and Before: the
-    // first is what its card shows.
+    // One option with a single frame, and one with Before and After, in the
+    // order the full-size view shows them.
     let data = mockup_example();
     let frames: Vec<Vec<Option<&str>>> = data["questions"][0]["options"]
         .as_array()
@@ -631,7 +632,52 @@ fn skill_covers_mockups() {
             images.iter().map(|i| i["label"].as_str()).collect()
         })
         .collect();
-    assert_eq!(frames, [vec![None], vec![Some("After"), Some("Before")]]);
+    assert_eq!(frames, [vec![None], vec![Some("Before"), Some("After")]]);
+}
+
+#[test]
+fn skill_covers_the_cover_frame() {
+    // Agents copy the example: Before and After in that order, After alone
+    // marked, and the store takes it once real ids are in.
+    let mut data = mockup_example();
+    let mut covers = Vec::new();
+    for option in data["questions"][0]["options"]
+        .as_array_mut()
+        .expect("options")
+    {
+        for image in option["images"].as_array_mut().expect("images") {
+            if let Some(cover) = image.get("cover") {
+                covers.push((image["label"].clone(), cover.clone()));
+            }
+            image["asset"] = Value::from("a".repeat(64));
+        }
+    }
+    assert_eq!(covers, [(Value::from("After"), Value::from(true))]);
+    if let Err(e) = parse_data(PageType::Options, &data) {
+        panic!("the store refuses the example: {e}");
+    }
+
+    let section = skill_section("Mock-Ups");
+    for phrase in [
+        "List frames in the order they happened",
+        "`\"cover\": true`",
+        "one frame at most",
+        "never in an `image` block",
+        "the full-size view always opens on the first frame listed",
+        "A new order or cover alone keeps the pick",
+    ] {
+        assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
+    }
+    // The advice this replaced.
+    for phrase in ["After, not Before", "compare first", "After first"] {
+        assert!(!skill().contains(phrase), "the skill still says `{phrase}`");
+    }
+    let text = skill();
+    let row = text.lines().find(|l| l.starts_with("| `image` |"));
+    assert!(
+        row.expect("an `image` row").contains("no `cover`"),
+        "the `image` row refuses a cover"
+    );
 }
 
 #[test]
