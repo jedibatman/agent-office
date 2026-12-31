@@ -76,4 +76,4 @@ Offsets (D5, D6) and highlights (D7) in lists, tables, quotes and code; reports 
 
 In WebKit, 12 of the 16 tests in `rendered.spec.ts` pass. `cancel_in_rendered_keeps_the_selection` and `cancel_keeps_a_selection_from_another_block` stop at pressing Comment from the keyboard, so Cancel in Rendered is unchecked there, and `leaving_rendered_opens_the_fold_of_a_comment` and `switching_views_opens_the_fold_of_a_comment_on_code` stop at closing a fold by hand, after their other steps pass. Existing tests stop at the same two steps on `main`.
 
-Offsets: in this repo's 1,243 Markdown file changes, unified and Split, every drawn character that isn't in a code view lands on itself in the patch, and so it does in 1,500 random diffs.
+Offsets: in this repo's 1,243 Markdown file changes, unified and Split, every drawn character that isn't in a code view lands on itself in the patch, except a line break matched with a space in rewrapped text, and so it does in 1,500 random diffs.
