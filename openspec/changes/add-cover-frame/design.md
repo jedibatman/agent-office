@@ -61,7 +61,7 @@ This holds on pages that mark none too: a new order alone no longer clears a pic
 
 **Work saved before this.** A browser can hold picks whose stored hash has the frames as listed and no cover, since today's UI drops a field it doesn't know. Under the new hash, Now and Later would come out as Later and Now, and the update itself would clear the pick. Two steps prevent it:
 
-- **On the same version,** `PageView.vue`'s `start()` uses stored work as it is, without `carryOver`. There it now replaces the stored hashes with fresh ones. A version's data never changes, so they describe what was picked on.
+- **On the same version,** `PageView.vue`'s `start()` uses stored work as it is, without `carryOver`. There it now replaces the stored hashes with fresh ones. A version's data never changes, so they describe what was picked on. Only work stored with this page's own creation time is refreshed: a record without one, from builds before mock-ups existed, could come from a deleted page with the same id.
 - **On a newer version,** `carryOver` also accepts the old form of the hash: frames as listed, `cover` left out. An item is unchanged when either matches.
 
 One case is left: work saved by the old UI, first opened after the agent has also changed the order. After and Before still carry, because that is already the sorted order; other labels may clear, once. Neither hash can match an item whose frames differ, since both cover every picture, `alt` and `label`.
@@ -86,7 +86,7 @@ Consumes `cover` in page data as published.
 - `web/src/mockups/MockupThumb.vue`: `frame` has no default; the frame drawn is `images[frame ?? <the cover's place, else 0>]`. With a cover the corner is `aria-hidden` and holds two spans, the label (cut short) and the rest; an `sr-only` span with `data-ao-ui` holds the whole words for `aria-describedby`.
 - `web/src/answer/staged.ts`: `fingerprints(data, title?)` hashes items as D5 says; `fingerprintsAsListed(data, title?)` differs only in keeping the listed order. Both leave out `cover`. The change to an item is its own function over `images` and `options[].images`, not a rule in `sortedJson`, which also reads values keyed by an agent's ids.
 - `web/src/answer/carry.ts`: `carryOver` compares with both, and stores the new form.
-- `web/src/views/PageView.vue`: `start()` sets `prints: fingerprints(d, p.title)` on stored work of the version and type shown. The watcher on `staged` then saves it. Storage has to get the new hashes too: `storedElsewhere` compares the stored record with the tab's whole, hashes included, and would take this tab's own work for another tab's.
+- `web/src/views/PageView.vue`: `start()` sets `prints: fingerprints(d, p.title)` on stored work of the version and type shown whose own stored `created` equals the page's, checked before `start()` fills it in. The watcher on `staged` then saves it. Storage has to get the new hashes too: `storedElsewhere` compares the stored record with the tab's whole, hashes included, and would take this tab's own work for another tab's.
 - `MockupViewer.vue`, `MockupHost.vue`, `scope.ts`, `options.ts` and `ImageBlock.vue` don't change.
 
 ### Group 3: The Skill and Docs
@@ -135,3 +135,4 @@ To be filled in as the work lands.
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
 | 1 | Fresh plan reviewer (12/31/2026) | 3: (1) the as-listed hash would have counted `cover`, which no stored hash has, so a pick made in an out-of-date tab was cleared; (2) work restored on the same version never reaches `carryOver`, so old hashes lived on and a later new order cleared the pick; (3) a corner in two spans is read out as "After , 2 of 2". 5 minor: `data-ao-ui` on the new words, a name and scenario for the pre-fill test, which cover a block's refusal names, an example path changed for no reason, words in `DESIGN.md` that a test needs | All fixed: D5 rewritten with two steps and its one remaining case; D3 and Interfaces for the corner; the spec and tasks to match |
+| 2 | The same reviewer, over the fixes (12/31/2026) | None. 1 minor: refreshing work stored without a creation time could hide a change | Fixed: only work with this page's creation time is refreshed |
