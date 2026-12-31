@@ -128,6 +128,18 @@ From step 7 until step 9, while armed: an error or a panic goes to the guard wit
 
 On SIGTERM or SIGINT the service stops serving, sends SIGTERM to every running run's process group, sends SIGKILL to any still alive after the 5 s grace, and exits 0 (`RunnerHandle::shutdown` in [runner.rs](../../crates/agent-office/src/service/runner.rs)). After a self-update has swapped in the new app, it keeps serving 300 ms so the install's answer reaches its caller, then takes the same path and exits 75 (`Stopped::UpdateRestart`). A start the guard put back exits 75 too (`Stopped::Reverted` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs), `run_foreground` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs)).
 
+## A Session's Host
+
+One service serves every agent host built into it, and each session is handled by its own.
+
+1. **It is reported.** `POST /signals` and `POST /pages` may carry `host`, an id. A missing one means `claude-code` (`default_id` in [host/mod.rs](../../crates/agent-office/src/host/mod.rs)), since Claude Code's integration sends none.
+2. **It is stored** in `sessions.host`. A signal always replaces it. A publish sets it only while the session has had no signal ([sessions.rs](../../crates/ao-core/src/sessions.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). A signal that changes it also drops the old host's reference.
+3. **It is looked up** when needed, never remembered: `Hosts::get` gives the binding for a run's guards, command and delivery text, for ending a leftover run, and for the session's link and labels. A run doesn't store its host; it uses its session's.
+
+A session whose host isn't built into this build is never run (`no_host`, looked at again every 30 s) or opened, and its leftover process is left alone. Its label is its folder's last part.
+
+The CLI and the installer have no session to look up. The installer goes through all the hosts in `tools`. A command finds its own session through the first one.
+
 ## Live Updates
 
 **The bus.** Every store write queues its events and sends them only if the transaction commits (`WriteTx` in [store.rs](../../crates/ao-core/src/store.rs)). Each event gets the store's `boot` (new each open) and the next `seq` ([events.rs](../../crates/ao-core/src/events.rs)). The bus holds 1,024 envelopes per subscriber; one that falls further behind gets a single `resync` envelope and must read afresh. Event types: `page_changed`, `answer_changed`, `page_deleted`, `run_changed`, `setting_changed`, `session_changed`, `page_pinned`, `reply_added`, `update_changed` (no fields; a client reads `GET /api/updates` again), `listening_changed` and `resync`.

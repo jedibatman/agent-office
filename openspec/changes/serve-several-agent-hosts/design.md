@@ -160,6 +160,7 @@ Consumes everything above.
 | The host's program is gone | D6 |
 | An older client on a newer service | No `host` field, so `claude-code` |
 | A newer client on an older service | Claude Code: no field sent, works. The window closes when the service restarts |
+| The service exits while the first host refreshes its integration at a start | **A known limit, for the change that adds a second host.** All integrations are written before any is refreshed, so the next start finds every version right and refreshes none: the hosts after the first keep running the old one until the next update or `service install`. With one host it is as it was before this change. The roadmap's Connect step closes it, by asking at each start which version a host really runs |
 
 ## Upgrade and Way Back
 
@@ -233,3 +234,4 @@ The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `r
 | 5, the owner's comments, 12/31/2026 | The owner, on the plan page | None for this change. The next one records which of two sessions is inside the other, and a later step connects a host, its approval included, by one act of the owner | Migration 0012 also adds `outer_session` (D9); two lines in Contract Page. Reviewed, nothing material; the approval in Contract Page now rests on the Consent Prompt, not the Owner Channel |
 | 6, the code of groups 0 and 1, 12/31/2026 | A fresh reviewer | The code is sound. The overlap record missed that `feat/change-page-type` claims migration 0012 too. Minor: `default_id_is_the_migrations_default` would break at the next migration; a changed host kept the old host's reference | Ordering and Overlap corrected, with what a renumber touches; task 6.3; the test reads a fresh row; D14 and task 1.7 |
 | 7, the code of groups 2 and 3, 12/31/2026 | A fresh reviewer | No material findings in either. Two of 13 deliberate mistakes in group 3 went uncaught: `agent-office update` with no host list, and a lead answer that goes alone asked from another host. `runs` stores no host | A test for each mistake; D15 and the roadmap's step for reopening Codex |
+| 8, the code of group 4, 12/31/2026 | A fresh reviewer | None. "No further material findings". Minor: nothing tested the warning when a write fails at start; `needs_write` stated Claude Code's rule as every host's; the plugin spec and the binding page named functions that are gone. A limit to record | The log is tested; the rule moved to Claude Code's binding; a `claude-code-plugin` delta names `HostTools::integration_version`; the limit is under Edge Cases |
