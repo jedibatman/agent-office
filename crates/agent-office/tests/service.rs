@@ -699,8 +699,15 @@ fn socket_submit_is_never_person_made() {
     assert_eq!(claimed.status, 200);
     let answers = claimed.body["answers"].as_array().unwrap();
     assert_eq!(answers.len(), 1);
-    assert_eq!(answers[0]["id"], reply.body["id"]);
-    assert_eq!(answers[0]["made_by_person"], false);
+    // The whole answer a claim gives: no client id and no page type.
+    let (token, made_ms) = (&answers[0]["token"], &answers[0]["made_ms"]);
+    assert!(token.is_string() && made_ms.is_i64(), "{}", answers[0]);
+    assert_eq!(
+        answers[0],
+        json!({"id": reply.body["id"], "token": token, "page": "p", "version": 1,
+               "kind": "message", "data": {"text": "from a person, it says"},
+               "anchor": null, "made_ms": made_ms, "made_by_person": false})
+    );
     let stored: bool = db(&svc.home)
         .query_row("SELECT made_by_person FROM answers", [], |r| r.get(0))
         .unwrap();
