@@ -1526,6 +1526,43 @@ fn install_warns_when_plugin_write_fails() {
     assert!(s.claude_calls().is_empty(), "refresh was skipped");
 }
 
+/// Sets or clears the flag that keeps `path` from being changed or replaced.
+#[cfg(target_os = "macos")]
+fn set_immutable(path: &Path, on: bool) {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    let flags = if on { libc::UF_IMMUTABLE } else { 0 };
+    // SAFETY: `path` is a C string that lives through the call.
+    assert_eq!(unsafe { libc::chflags(path.as_ptr(), flags) }, 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn install_goes_on_when_one_integration_fails() {
+    // A file that can't be replaced is where the plugin folder goes.
+    let s = Setup::new();
+    let plugin = s.targets.home.join("claude-plugin");
+    fs::create_dir_all(&s.targets.home).unwrap();
+    fs::write(&plugin, b"in the way").unwrap();
+    set_immutable(&plugin, true);
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc);
+    set_immutable(&plugin, false);
+
+    let report = report.expect("install went on");
+    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(
+        report.warnings,
+        [format!(
+            "the plugin could not be written to {} (Operation not permitted (os error 1)); \
+             the earlier copy, if any, was kept, and install went on",
+            plugin.display()
+        )]
+    );
+    assert_eq!(fs::read(&plugin).unwrap(), b"in the way");
+    assert!(s.claude_calls().is_empty(), "refresh was skipped");
+}
+
 #[test]
 fn uninstall_sweeps_plugin_work_folders() {
     let s = Setup::new();
@@ -1535,6 +1572,28 @@ fn uninstall_sweeps_plugin_work_folders() {
     let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
     assert!(report.removed.contains(&work), "{:?}", report.removed);
     assert!(!work.exists());
+}
+
+#[test]
+fn uninstall_reports_a_work_folder_it_cannot_remove() {
+    let s = Setup::new();
+    s.install(&mut FakeLaunchctl::default());
+    let sub = s.targets.home.join("claude-plugin.tmp-4242/sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("x"), b"x").unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o500)).unwrap();
+    let outcome = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default());
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
+    match outcome {
+        Err(ao_core::Error::Io(e)) => {
+            assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+        }
+        other => panic!("the failure wasn't reported: {other:?}"),
+    }
+    // It is the last step: the rest is gone, and the integration is kept.
+    assert!(!s.targets.app().exists());
+    assert!(!s.targets.plist().exists());
+    assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
 }
 
 #[test]

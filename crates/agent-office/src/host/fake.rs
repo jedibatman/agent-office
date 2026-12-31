@@ -1,8 +1,10 @@
-//! A stand-in agent host for unit tests. Whatever it answers names its id,
+//! Stand-in agent hosts for unit tests. Whatever one answers names its id,
 //! so a test can tell which host was asked.
 
+use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use ao_core::Claimed;
@@ -10,7 +12,8 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, Liveness, SessionLink, claude_code};
+use super::{AgentHost, HostTools, Liveness, SessionLink, claude_code};
+use crate::cli::CliError;
 
 /// The id a request without a host means. A test of an unknown host gives
 /// this id to a host it does have, so falling back to it would show.
@@ -97,5 +100,92 @@ impl AgentHost for FakeHost {
     fn open_label_rule(&self) -> OpenLabelRule {
         let id = self.id;
         Box::new(move |_, host_ref| Some(format!("{id} {host_ref}")))
+    }
+}
+
+/// The CLI's and the installer's side of a stand-in host. It writes nothing:
+/// it adds what it was asked to do to `calls`, which several can share.
+pub(crate) struct FakeTools {
+    pub id: &'static str,
+    pub calls: Arc<Mutex<Vec<String>>>,
+    /// What [`HostTools::needs_write`] answers.
+    pub due: bool,
+    /// Whether its writes and its sweeps fail.
+    pub fails: bool,
+    /// Whether it gives an address for a host reference.
+    pub has_addresses: bool,
+}
+
+impl FakeTools {
+    /// A host whose integration is due, whose work all goes well, and which
+    /// gives addresses.
+    pub fn new(id: &'static str, calls: &Arc<Mutex<Vec<String>>>) -> Self {
+        Self {
+            id,
+            calls: Arc::clone(calls),
+            due: true,
+            fails: false,
+            has_addresses: true,
+        }
+    }
+
+    /// Notes the call; an error naming this host when it is one that fails.
+    fn call(&self, what: &str) -> Result<(), String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{} {what}", self.id));
+        if self.fails {
+            return Err(format!("{} failed", self.id));
+        }
+        Ok(())
+    }
+}
+
+impl HostTools for FakeTools {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn session_from_env(&self) -> Option<String> {
+        None
+    }
+
+    fn records_dir(&self) -> Result<PathBuf, CliError> {
+        Ok(PathBuf::from("/").join(self.id))
+    }
+
+    fn unattended(&self) -> bool {
+        false
+    }
+
+    fn message_address(&self, host_ref: &str) -> Option<String> {
+        self.has_addresses
+            .then(|| format!("{}:{host_ref}", self.id))
+    }
+
+    fn reconnect_message(&self, session: &str) -> String {
+        format!("{} {session}", self.id)
+    }
+
+    fn integration_version(&self, _: &Path) -> Option<String> {
+        Some("old".to_owned())
+    }
+
+    fn needs_write(&self, _: &Path) -> bool {
+        self.due
+    }
+
+    fn write_integration(&self, _: &Path) -> Result<(), String> {
+        self.call("write")
+    }
+
+    fn refresh_integration(&self, _: Option<&OsStr>) -> Vec<String> {
+        self.call("refresh").err().into_iter().collect()
+    }
+
+    fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>> {
+        self.call("sweep").map_err(io::Error::other)?;
+        Ok(vec![home.join(self.id)])
     }
 }

@@ -8,6 +8,8 @@ pub mod plugin;
 pub mod reconnect;
 pub mod resume;
 
+use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -16,7 +18,9 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, Liveness, SessionLink};
+use super::{AgentHost, HostTools, Liveness, SessionLink};
+use crate::cli::CliError;
+use crate::version::VERSION;
 
 /// This host's id: what `sessions.host` holds for its sessions, and that
 /// column's default.
@@ -77,6 +81,52 @@ impl AgentHost for ClaudeCode {
 
     fn open_label_rule(&self) -> OpenLabelRule {
         Box::new(|_, host_ref| desktop_link(host_ref).map(|link| link.label.to_owned()))
+    }
+}
+
+impl HostTools for ClaudeCode {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn session_from_env(&self) -> Option<String> {
+        env::session_from_env()
+    }
+
+    fn records_dir(&self) -> Result<PathBuf, CliError> {
+        env::records_dir()
+    }
+
+    fn unattended(&self) -> bool {
+        env::unattended()
+    }
+
+    fn message_address(&self, host_ref: &str) -> Option<String> {
+        reconnect::message_address(host_ref)
+    }
+
+    fn reconnect_message(&self, session: &str) -> String {
+        reconnect::reconnect_message(session)
+    }
+
+    fn integration_version(&self, home: &Path) -> Option<String> {
+        plugin::installed_version(home)
+    }
+
+    fn needs_write(&self, home: &Path) -> bool {
+        plugin::installed_version(home).is_some_and(|installed| installed != VERSION)
+    }
+
+    fn write_integration(&self, home: &Path) -> Result<(), String> {
+        plugin::install_write(home)
+    }
+
+    fn refresh_integration(&self, path_var: Option<&OsStr>) -> Vec<String> {
+        plugin::install_refresh(path_var)
+    }
+
+    fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>> {
+        plugin::remove_temps(home)
     }
 }
 

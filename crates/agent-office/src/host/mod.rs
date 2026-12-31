@@ -139,8 +139,99 @@ impl Hosts {
     }
 }
 
-// What the CLI needs from the host. The CLI process only ever runs one
-// binding, so these are plain functions rather than a trait.
+/// What the CLI and the installer need from an agent host: the session this
+/// process runs in, messages to its sessions, and its integration (the hooks
+/// and instructions the host runs), carried inside the binary.
+pub trait HostTools: Sync {
+    /// The id its sessions are stored with; the same as
+    /// [`AgentHost::id`].
+    fn id(&self) -> &'static str;
+    /// The session id the host gives this process, if any.
+    fn session_from_env(&self) -> Option<String>;
+    /// The folder where the host keeps the session's records, as an absolute
+    /// path.
+    fn records_dir(&self) -> Result<PathBuf, CliError>;
+    /// Whether the host runs this session with nobody attending it, where a
+    /// background `wait` would keep the session running for good.
+    fn unattended(&self) -> bool;
+    /// The address that a session of the host sends a message to, to reach
+    /// the session `host_ref` refers to; `None` when the reference isn't in
+    /// the host's form.
+    fn message_address(&self, host_ref: &str) -> Option<String>;
+    /// The message that asks `session` to start a wait, ready to send as it
+    /// is.
+    fn reconnect_message(&self, session: &str) -> String;
+    /// The version of the host's integration installed in `home`, or `None`
+    /// when none is installed there.
+    fn integration_version(&self, home: &Path) -> Option<String>;
+    /// Whether a start of the installed service should write the integration
+    /// in `home`: never when none is installed there.
+    fn needs_write(&self, home: &Path) -> bool;
+    /// Writes the host's integration into `home`, replacing any earlier copy
+    /// in one step. `Err` holds install's warning; the earlier copy is kept.
+    fn write_integration(&self, home: &Path) -> Result<(), String>;
+    /// Asks the host to pick up the integration just written, with the host's
+    /// programs looked for on `path_var`. Returns install's warnings, one per
+    /// step that failed; never an error.
+    fn refresh_integration(&self, path_var: Option<&OsStr>) -> Vec<String>;
+    /// Removes the work folders a cut-short [`Self::write_integration`] left
+    /// in `home`, and returns them; the integration itself is kept.
+    fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>>;
+}
+
+/// The hosts built into this binary, in the order of [`Hosts::built_in`].
+/// The first is the one the CLI runs in.
+pub fn tools() -> &'static [&'static dyn HostTools] {
+    &[&claude_code::ClaudeCode]
+}
+
+/// The built-in host with this id, if there is one.
+pub fn tools_for(id: &HostId) -> Option<&'static dyn HostTools> {
+    find_tools(tools(), id)
+}
+
+/// The host with this id among `tools`.
+pub(crate) fn find_tools<'a>(
+    tools: &[&'a dyn HostTools],
+    id: &HostId,
+) -> Option<&'a dyn HostTools> {
+    tools.iter().copied().find(|host| host.id() == id.as_str())
+}
+
+/// Writes each host's integration into `home`. One that fails stops no
+/// other. Returns the hosts written, to be asked to refresh, and a warning
+/// for each that failed.
+pub fn write_all<'a>(
+    tools: &[&'a dyn HostTools],
+    home: &Path,
+) -> (Vec<&'a dyn HostTools>, Vec<String>) {
+    let mut written = Vec::new();
+    let mut warnings = Vec::new();
+    for host in tools {
+        match host.write_integration(home) {
+            Ok(()) => written.push(*host),
+            Err(warning) => warnings.push(warning),
+        }
+    }
+    (written, warnings)
+}
+
+/// Removes what each host's cut-short writes left in `home`. One that fails
+/// stops no other. Returns what was removed, and the first failure.
+pub fn sweep_all(tools: &[&dyn HostTools], home: &Path) -> (Vec<PathBuf>, io::Result<()>) {
+    let mut removed = Vec::new();
+    let mut outcome = Ok(());
+    for host in tools {
+        match host.remove_integration_leftovers(home) {
+            Ok(paths) => removed.extend(paths),
+            Err(e) => outcome = outcome.and(Err(e)),
+        }
+    }
+    (removed, outcome)
+}
+
+// The command line's own words and the hook command, which are still one
+// host's.
 
 /// `--session` help: where the session id comes from without it.
 pub const SESSION_HELP: &str = claude_code::env::SESSION_HELP;
@@ -160,66 +251,11 @@ pub fn run_integration_hook(args: HookArgs) -> ExitCode {
     claude_code::hook::run(args)
 }
 
-/// The session id the host gives this process, if any.
-pub fn session_from_env() -> Option<String> {
-    claude_code::env::session_from_env()
-}
-
-/// The folder where the host keeps the session's records, as an absolute
-/// path.
-pub fn records_dir() -> Result<PathBuf, CliError> {
-    claude_code::env::records_dir()
-}
-
-/// Whether the host runs this session with nobody attending it, where a
-/// background `wait` would keep the session running for good.
-pub fn unattended() -> bool {
-    claude_code::env::unattended()
-}
-
-/// The address that a session of the host sends a message to, to reach the
-/// session `host_ref` refers to; `None` when the reference isn't in the
-/// host's form.
-pub fn message_address(host_ref: &str) -> Option<String> {
-    claude_code::reconnect::message_address(host_ref)
-}
-
-/// The message that asks `session` to start a wait, ready to send as it is.
-pub fn reconnect_message(session: &str) -> String {
-    claude_code::reconnect::reconnect_message(session)
-}
-
-// What install and uninstall need from the host: its integration (the
-// hooks and instructions the host runs), carried inside the binary.
-
-/// Writes the host's integration into `home`, replacing any earlier copy in
-/// one step. `Err` holds install's warning; the earlier copy is kept.
-pub fn write_integration(home: &Path) -> Result<(), String> {
-    claude_code::plugin::install_write(home)
-}
-
-/// Asks the host to pick up the integration just written, with the host's
-/// programs looked for on `path_var`. Returns install's warnings, one per
-/// step that failed; never an error.
-pub fn refresh_integration(path_var: Option<&OsStr>) -> Vec<String> {
-    claude_code::plugin::install_refresh(path_var)
-}
-
-/// The version of the host's integration installed in `home`, or `None`
-/// when none is installed there.
-pub fn integration_version(home: &Path) -> Option<String> {
-    claude_code::plugin::installed_version(home)
-}
-
-/// Removes the work folders a cut-short [`write_integration`] left in
-/// `home`, and returns them; the integration itself is kept.
-pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>> {
-    claude_code::plugin::remove_temps(home)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::fake::{DEFAULT, FakeHost};
+    use std::sync::Mutex;
+
+    use super::fake::{DEFAULT, FakeHost, FakeTools};
     use super::*;
 
     fn id(id: &str) -> HostId {
@@ -270,5 +306,48 @@ mod tests {
             assert_eq!(rule(&id("second"), "x").as_deref(), Some("second x"));
             assert_eq!(rule(&id("gone"), "x"), None);
         }
+    }
+
+    /// The service and the CLI must know the same hosts.
+    #[test]
+    fn both_host_lists_name_the_same_hosts() {
+        let hosts: Vec<_> = Hosts::built_in().0.iter().map(|h| h.id()).collect();
+        let tools: Vec<_> = tools().iter().map(|t| t.id()).collect();
+        assert_eq!(hosts, tools);
+        for host in hosts {
+            assert_eq!(tools_for(&id(host)).unwrap().id(), host);
+        }
+        assert!(tools_for(&id("gone")).is_none());
+    }
+
+    #[test]
+    fn write_all_goes_on_after_a_failure() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut first = FakeTools::new("first", &calls);
+        first.fails = true;
+        let second = FakeTools::new("second", &calls);
+        let (written, warnings) = write_all(&[&first, &second], Path::new("/home"));
+        assert_eq!(*calls.lock().unwrap(), ["first write", "second write"]);
+        let written: Vec<_> = written.iter().map(|t| t.id()).collect();
+        assert_eq!(written, ["second"]);
+        assert_eq!(warnings, ["first failed"]);
+    }
+
+    #[test]
+    fn sweep_all_goes_on_after_a_failure() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut first = FakeTools::new("first", &calls);
+        let second = FakeTools::new("second", &calls);
+        let home = Path::new("/home");
+        let (removed, failed) = sweep_all(&[&first, &second], home);
+        assert_eq!(removed, [home.join("first"), home.join("second")]);
+        assert!(failed.is_ok());
+
+        first.fails = true;
+        calls.lock().unwrap().clear();
+        let (removed, failed) = sweep_all(&[&first, &second], home);
+        assert_eq!(*calls.lock().unwrap(), ["first sweep", "second sweep"]);
+        assert_eq!(removed, [home.join("second")]);
+        assert_eq!(failed.unwrap_err().to_string(), "first failed");
     }
 }
