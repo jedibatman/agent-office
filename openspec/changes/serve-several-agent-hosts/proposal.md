@@ -35,6 +35,7 @@ None.
 - `service-lifecycle`: migration 12.
 - `self-update`: integrations are brought to version host by host.
 - `claude-code-plugin`: the installed version is read through `HostTools`.
+- `live-updates`: a changed host sends `SessionChanged` too.
 
 ## Impact
 

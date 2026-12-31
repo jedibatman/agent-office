@@ -134,11 +134,11 @@ One service serves every agent host built into it, and each session is handled b
 
 1. **It is reported.** `POST /signals` and `POST /pages` may carry `host`, an id. A missing one means `claude-code` (`default_id` in [host/mod.rs](../../crates/agent-office/src/host/mod.rs)), since Claude Code's integration sends none.
 2. **It is stored** in `sessions.host`. A signal always replaces it. A publish sets it only while the session has had no signal ([sessions.rs](../../crates/ao-core/src/sessions.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). A signal that changes it also drops the old host's reference.
-3. **It is looked up** when needed, never remembered: `Hosts::get` gives the binding for a run's guards, command and delivery text, for ending a leftover run, and for the session's link and labels. A run doesn't store its host; it uses its session's.
+3. **It is looked up** in `Hosts` for the session's link and labels each time they are read, and for a run once, at its guards. The run keeps that host for its command, its delivery text and its end, whatever the session's row says later. A run doesn't store its host, so only the clean-up after a restart looks at the session's row again.
 
 A session whose host isn't built into this build is never run (`no_host`, looked at again every 30 s) or opened, and its leftover process is left alone. Its label is its folder's last part.
 
-The CLI and the installer have no session to look up. The installer goes through all the hosts in `tools`. A command finds its own session through the first one.
+The CLI and the installer have no session to look up. The installer goes through all the hosts in `tools`. A command finds its own session through the first one. `quiet-sessions` lists other sessions, and asks each one's own host for its address and message.
 
 ## Live Updates
 

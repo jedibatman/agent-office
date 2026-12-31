@@ -166,7 +166,7 @@ sequenceDiagram
   B->>S: person-made answer that may start a run
   S-->>R: answer_changed, held
   R->>S: run_candidates
-  R->>R: settle 3 s, gap 5 min, free slot, folder, claude found
+  R->>R: settle 3 s, gap 5 min, free slot, session's host built in, folder, claude found
   R->>F: any live process, transcript quiet 20 s
   R->>S: open_run claims up to 8 answers
   R->>K: spawn with the note and answers on stdin

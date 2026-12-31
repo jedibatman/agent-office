@@ -133,15 +133,18 @@ pub trait HostTools: Sync {
     fn unattended(&self) -> bool;
     fn message_address(&self, host_ref: &str) -> Option<String>;
     fn reconnect_message(&self, session: &str) -> String;
+    fn integration_version(&self, home: &Path) -> Option<String>;
     fn needs_write(&self, home: &Path) -> bool;           // the start-up check
     fn write_integration(&self, home: &Path) -> Result<(), String>;
     fn refresh_integration(&self, path_var: Option<&OsStr>) -> Vec<String>;
     fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>>;
 }
 pub fn tools() -> &'static [&'static dyn HostTools];
-pub fn tools_for(id: &HostId) -> Option<&'static dyn HostTools>;
+pub(crate) fn find_tools<'a>(tools: &[&'a dyn HostTools], id: &HostId) -> Option<&'a dyn HostTools>;
 /// Writes each host's integration; returns the hosts written and the warnings.
 pub fn write_all<'a>(tools: &[&'a dyn HostTools], home: &Path) -> (Vec<&'a dyn HostTools>, Vec<String>);
+/// Removes each host's leftovers; returns what was removed and the first error.
+pub fn sweep_all(tools: &[&dyn HostTools], home: &Path) -> (Vec<PathBuf>, io::Result<()>);
 ```
 
 `install` keeps its order: write all before the plist, refresh only the written ones after the service has started. `SESSION_HELP`, `WAIT_TIMEOUT_HELP`, `UNATTENDED_DETAIL`, `HOOK_ABOUT`, `HookArgs` and `run_integration_hook` stay as they are; the next change touches them. `tools()[0]` is Claude Code; until the next change the CLI uses it for its own session.
@@ -183,7 +186,8 @@ Checked 12/31/2026 against `origin/main` at `0667ba98`, which this branch has me
 |---|---|---|
 | `feat/change-page-type` | **It claims migration 0012 too** (`0012_version_types.sql`: columns on `page_versions` and `answers`, none on `sessions`), since `660c8acd`. Also `publish` in `pages.rs`, `agent_api.rs`, `browser_api.rs`, `model.rs`, `db.rs` and the tests beside them | In either order. Whichever merges second merges `main` and takes the next migration number (below) |
 | `feat/ask-on-pages` | A plan only. It adds a migration, `00NN_settings.sql`, with its `service-lifecycle` delta written for version 12; also `agent_api.rs`, `browser_api.rs`, `runner.rs`, `hook.rs`, `host/mod.rs`, the agent-host contract page and `plugin/` | It takes its number from `origin/main` just before it merges. Whichever merges second follows the rule below |
-| `docs/codex-full-skill`, `docs/connect-agent-apps` | Plans only, `docs/roadmap.md` included | Whichever lands second merges `main` |
+| `docs/connect-agent-apps` | Plans only, `docs/roadmap.md` included | Whichever lands second merges `main` |
+| `docs/codex-full-skill` | Plans only: the two next changes as the owner approved them | Merged here at `512ddec9` |
 
 `feat/separate-yes-no-from-choices` and `fix/comment-gaps` have merged and added no migration. "Resolve a comment" on the roadmap will want a number too.
 
@@ -226,7 +230,7 @@ The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `r
 
 ## Acceptance
 
-Run 12/31/2026 on a Mac. The code is that of `9589c7f9`, with `origin/main` at `0667ba98` merged; the commits after it change only docs and this change's own files.
+Run 12/31/2026 on a Mac. The code is that of `9589c7f9`, with `origin/main` at `0667ba98` merged; the later commits change docs, plans, tests and comments, and remove `tools_for`, which nothing called. After them the Rust checks, the links and the strict validation were run again, with the same results; the web suites and 6.2 were not.
 
 | Command | Result |
 |---|---|
@@ -268,3 +272,4 @@ Chromium build 1255, which this Playwright wants, isn't installed here, so the s
 | 6, the code of groups 0 and 1, 12/31/2026 | A fresh reviewer | The code is sound. The overlap record missed that `feat/change-page-type` claims migration 0012 too. Minor: `default_id_is_the_migrations_default` would break at the next migration; a changed host kept the old host's reference | Ordering and Overlap corrected, with what a renumber touches; task 6.3; the test reads a fresh row; D14 and task 1.7 |
 | 7, the code of groups 2 and 3, 12/31/2026 | A fresh reviewer | No material findings in either. Two of 13 deliberate mistakes in group 3 went uncaught: `agent-office update` with no host list, and a lead answer that goes alone asked from another host. `runs` stores no host | A test for each mistake; D15 and the roadmap's step for reopening Codex |
 | 8, the code of group 4, 12/31/2026 | A fresh reviewer | None. "No further material findings". Minor: nothing tested the warning when a write fails at start; `needs_write` stated Claude Code's rule as every host's; the plugin spec and the binding page named functions that are gone. A limit to record | The log is tested; the rule moved to Claude Code's binding; a `claude-code-plugin` delta names `HostTools::integration_version`; the limit is under Edge Cases |
+| 9, the whole branch, 12/31/2026 | Tier T3: six reviewers, on `96b54162` | 1 material: the release notes covered only this change, and a stable tag publishes them in place of GitHub's list. No code defect. Minor: a test passed with writes and refreshes interleaved; `Codex` in a string passed the seam test; one macOS test wasn't listed on Linux; the `live-updates` spec left out a changed host; the run-limit gap stood only on the binding page; a few stale lines in the docs and records; `tools_for` had no caller | `0.4.0.md` covers everything since 0.3.0, and Releasing has a step to compare the notes with the merges; each test catches its mistake; a `live-updates` delta; the gap is in Known Gaps and planned with the Codex reopen step; `tools_for` is gone, since the Codex plan doesn't name it; the plans the owner approved are merged in |

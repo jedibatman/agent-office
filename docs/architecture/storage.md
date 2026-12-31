@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Three session-table columns, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Four session-table columns, `host`, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
