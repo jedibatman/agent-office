@@ -4,6 +4,7 @@ pub mod env;
 pub mod hook;
 pub mod liveness;
 pub mod plugin;
+pub mod wake;
 
 use std::ffi::OsStr;
 use std::io;
@@ -17,7 +18,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, WakeTarget};
 use crate::cli::CliError;
 use crate::version::VERSION;
 
@@ -52,6 +53,13 @@ impl AgentHost for Codex {
 
     fn woken_by(&self) -> WakeBy {
         WakeBy::Service
+    }
+
+    fn wake_command(
+        &self,
+        target: &WakeTarget<'_>,
+    ) -> Result<tokio::process::Command, &'static str> {
+        wake::wake_command(target)
     }
 
     fn can_resume(&self) -> bool {

@@ -19,7 +19,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, WakeTarget};
 use crate::cli::CliError;
 use crate::version::VERSION;
 
@@ -68,6 +68,11 @@ impl AgentHost for ClaudeCode {
 
     fn woken_by(&self) -> WakeBy {
         WakeBy::Agent
+    }
+
+    /// None: a session's own `wait` wakes it.
+    fn wake_command(&self, _: &WakeTarget<'_>) -> Result<tokio::process::Command, &'static str> {
+        Err("no_wake_command")
     }
 
     fn can_resume(&self) -> bool {

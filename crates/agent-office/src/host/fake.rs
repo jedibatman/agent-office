@@ -13,7 +13,7 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, claude_code};
+use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, WakeTarget, claude_code};
 use crate::cli::CliError;
 
 /// The id a request without a host means. A test of an unknown host gives
@@ -88,6 +88,10 @@ impl AgentHost for FakeHost {
 
     fn woken_by(&self) -> WakeBy {
         WakeBy::Agent
+    }
+
+    fn wake_command(&self, _: &WakeTarget<'_>) -> Result<tokio::process::Command, &'static str> {
+        Err("no_wake_command")
     }
 
     fn can_resume(&self) -> bool {

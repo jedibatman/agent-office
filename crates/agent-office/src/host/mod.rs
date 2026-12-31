@@ -14,6 +14,7 @@ pub mod delivery;
 pub(crate) mod fake;
 pub mod hooks;
 pub mod plugin_files;
+pub mod program;
 pub mod skill;
 
 use std::ffi::OsStr;
@@ -57,6 +58,19 @@ pub enum WakeBy {
     Service,
 }
 
+/// What a host needs to build the command that wakes a session.
+#[derive(Debug, Clone, Copy)]
+pub struct WakeTarget<'a> {
+    pub session: &'a SessionId,
+    pub records_dir: &'a Path,
+    /// The `PATH` the session's hooks reported.
+    pub path_env: Option<&'a str>,
+    /// The user's home.
+    pub home: Option<&'a Path>,
+    /// The program to run instead of the host's own: the test hook's.
+    pub program: Option<&'a Path>,
+}
+
 /// Where a session opens in its host's own app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLink {
@@ -86,6 +100,16 @@ pub trait AgentHost: Send + Sync + 'static {
     -> Option<i64>;
     /// Who wakes the host's idle sessions.
     fn woken_by(&self) -> WakeBy;
+    /// The command that starts a turn in an idle session: program, arguments
+    /// and environment, the same text for every session and nothing of any
+    /// answer. The caller sets the folder, the process group and the stdio,
+    /// and takes every host's [`Self::session_vars`] off it. `Err` is the
+    /// code the wake is held back with. Asked only of a host whose
+    /// [`Self::woken_by`] is [`WakeBy::Service`].
+    fn wake_command(
+        &self,
+        target: &WakeTarget<'_>,
+    ) -> Result<tokio::process::Command, &'static str>;
     /// Whether a session of the host can be reopened with nobody attending
     /// it. When not, its answers stay held until the session takes them.
     fn can_resume(&self) -> bool;
