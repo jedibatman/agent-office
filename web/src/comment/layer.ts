@@ -9,10 +9,15 @@
 
 import { type PartText, textNodes } from './anchor'
 import { topInset } from '../top/inset'
+import type { Shown } from './rendered'
 import type { CommentThread } from './threads'
 
-/** A comment drawn on its words: their range, and the text they are in. */
-export interface Painted {
+/**
+ * A comment drawn on its words: their range, the text they are in, and where
+ * they are shown, which in a file shown Rendered is on other words than the
+ * range's (add-rendered-diff D7).
+ */
+export interface Painted extends Shown {
   thread: CommentThread
   range: Range
   text: PartText
@@ -186,44 +191,46 @@ function firstAt(nodes: readonly Text[], live: Range): number {
 }
 
 /**
- * Per text node of `nodes`, the node's part of the range (a
- * StaticRange made live first), zero-width rects dropped, merged per line,
+ * Per text node of `nodes`, the node's part of the ranges (in document order;
+ * a StaticRange made live first), zero-width rects dropped, merged per line,
  * relative to `origin`, each clipped to the node's nearest scrolling ancestor
- * inside `root` (D17). `nodes` is the text the range is in, all of
+ * inside `root` (D17). `nodes` is the text the ranges are in, all of
  * `textNodes(root)` unless given, and `scrollers` a scroller cache for that
  * root: a caller measuring many comments passes both, read once.
- * Only the nodes from the range's start to its end are measured or have
+ * Only the nodes from a range's start to its end are measured or have
  * their ancestors' styles read.
  */
 export function lineBoxes(
   root: ShadowRoot | HTMLElement,
-  range: AbstractRange,
+  ranges: readonly AbstractRange[],
   origin: DOMRect,
   nodes: readonly Text[] = textNodes(root),
   scrollers: Scrollers = new Map(),
 ): Lines {
   const doc = root.ownerDocument
-  const live = liveRange(doc, range)
   const rects: Box[] = []
   /** The last rect measured, as drawn and after clipping. */
   let last: { raw: Box; kept?: Box } | undefined
-  for (let i = firstAt(nodes, live); i < nodes.length; i++) {
-    const node = nodes[i] as Text
-    // Past the range's end: so is every node after it.
-    if (live.comparePoint(node, 0) > 0) break
-    const part = doc.createRange()
-    part.selectNodeContents(node)
-    if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)
-    if (live.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(live.endContainer, live.endOffset)
-    if (part.collapsed) continue
-    const scroller = scrollerOf(node, root, scrollers)
-    const clip = scroller ? asBox(scroller.getBoundingClientRect()) : undefined
-    for (const r of Array.from(part.getClientRects())) {
-      if (r.width <= 0 || r.height <= 0) continue
-      const raw = asBox(r)
-      const kept = clip ? clipBox(raw, clip) : raw
-      last = { raw, kept }
-      if (kept) rects.push(kept)
+  for (const range of ranges) {
+    const live = liveRange(doc, range)
+    for (let i = firstAt(nodes, live); i < nodes.length; i++) {
+      const node = nodes[i] as Text
+      // Past the range's end: so is every node after it.
+      if (live.comparePoint(node, 0) > 0) break
+      const part = doc.createRange()
+      part.selectNodeContents(node)
+      if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)
+      if (live.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(live.endContainer, live.endOffset)
+      if (part.collapsed) continue
+      const scroller = scrollerOf(node, root, scrollers)
+      const clip = scroller ? asBox(scroller.getBoundingClientRect()) : undefined
+      for (const r of Array.from(part.getClientRects())) {
+        if (r.width <= 0 || r.height <= 0) continue
+        const raw = asBox(r)
+        const kept = clip ? clipBox(raw, clip) : raw
+        last = { raw, kept }
+        if (kept) rects.push(kept)
+      }
     }
   }
   const boxes = mergeLines(rects).map((b) => ({ ...b, left: b.left - origin.left, top: b.top - origin.top }))
@@ -232,6 +239,16 @@ export function lineBoxes(
   // Clipped short of its end: the end is scrolled out of its view.
   if (last.kept.left + last.kept.width < right - 0.5) return { boxes }
   return { boxes, end: { x: right - origin.left, y: last.raw.top - origin.top, height: last.raw.height } }
+}
+
+/**
+ * The line boxes of a painted comment's words. None once its words in a file
+ * shown Rendered are gone, as when the diff is shown again, until it is
+ * painted anew.
+ */
+export function boxesOf(p: Painted, origin: DOMRect, scrollers: Scrollers): Lines {
+  if (p.rendered && p.nodes.some((node) => !node.isConnected)) return { boxes: [] }
+  return lineBoxes(p.text.root.node, p.ranges, origin, p.nodes, scrollers)
 }
 
 /** Every range under the point, in the order given (document order), with `slop` px (default 2). */

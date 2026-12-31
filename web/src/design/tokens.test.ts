@@ -101,6 +101,8 @@ const TOKENS = [
   'caution',
   'diff-added',
   'diff-removed',
+  'change-added',
+  'change-removed',
   'alert',
   'on-alert',
 ] as const
@@ -129,6 +131,8 @@ const PAIRS: [string, string, number][] = [
   ...SERIES.map((fg): [string, string, number] => [fg, 'surface', 3]),
   // Diff rows (add-code-blocks D12).
   ...['ink', 'muted'].flatMap((fg) => ['diff-added', 'diff-removed'].map((bg): [string, string, number] => [fg, bg, 4.5])),
+  // Rendered diffs (add-rendered-diff D13).
+  ...['ink', 'muted', 'primary'].flatMap((fg) => ['change-added', 'change-removed'].map((bg): [string, string, number] => [fg, bg, 4.5])),
 ]
 
 /**
@@ -210,7 +214,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in add-visual-identity D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(57)
+    expect(PAIRS).toHaveLength(63)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
@@ -413,6 +417,29 @@ describe('design tokens', () => {
     expect(diffs, 'a Diffs heading under Components').not.toBe('')
     for (const words of ['file header', 'unchanged lines', 'split', '`diff-added`', '`diff-removed`']) {
       expect(diffs.toLowerCase(), words).toContain(words)
+    }
+  })
+
+  it('change_tints_meet_contrast', () => {
+    // add-rendered-diff D13: both tints in both modes, mirrored in theme.css, readable under text and links.
+    for (const mode of MODES) {
+      const design = designPalette(mode)
+      const theme = themePalette(mode)
+      for (const token of ['change-added', 'change-removed']) {
+        expect(design[token], `colors.${mode}.${token}`).toMatch(/^#[0-9A-F]{6}$/)
+        expect(normal(theme[token]), `--ao-${token} (${mode})`).toBe(normal(design[token]))
+        for (const fg of ['ink', 'muted', 'primary']) {
+          expect(contrast(design[fg], design[token]), `${mode}: ${fg} on ${token}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+
+  it('design_md_covers_rendered_diffs', () => {
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const diffs = /\n### Diffs\n([\s\S]*?)(?=\n### |$)/.exec(text)?.[1] ?? ''
+    for (const words of ['**Rendered:**', '`change-added`', '`change-removed`', 'underlined', 'struck through', '`+` or `−` in the margin', 'dotted line', 'No visible changes when rendered', 'Only list numbers or table alignment changed', 'This file can’t be shown rendered']) {
+      expect(diffs, words).toContain(words)
     }
   })
 

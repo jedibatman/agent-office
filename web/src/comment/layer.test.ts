@@ -90,7 +90,7 @@ describe('comment layer', () => {
     at(em.firstChild, 152, 60)
     at(p1.lastChild, 176, 60)
     at(p2.firstChild, 120, 84)
-    const lines = lineBoxes(root, range(p1.firstChild!, 1, p2.firstChild!, 4), ORIGIN)
+    const lines = lineBoxes(root, [range(p1.firstChild!, 1, p2.firstChild!, 4)], ORIGIN)
     expect(lines.boxes).toEqual([box(28, 10, 3 * CHAR + 3 * CHAR + 6 * CHAR), box(20, 34, 4 * CHAR)])
     expect(lines.end).toEqual({ x: 20 + 4 * CHAR, y: 34, height: LINE })
     expect(measured).toEqual([p1.firstChild, em.firstChild, p1.lastChild, p2.firstChild])
@@ -107,7 +107,7 @@ describe('comment layer', () => {
     at(tick.firstChild, 124, 90)
     at(cell.firstChild, 124, 300)
     at(after.firstChild, 124, 400)
-    const lines = lineBoxes(root, range(before.firstChild!, 0, after.firstChild!, 5), ORIGIN)
+    const lines = lineBoxes(root, [range(before.firstChild!, 0, after.firstChild!, 5)], ORIGIN)
     // Only the paragraphs are measured: no box from the chart's text, and none the size of its host.
     expect(measured).toEqual([before.firstChild, after.firstChild])
     expect(lines.boxes).toEqual([box(24, 10, 13 * CHAR), box(24, 350, 5 * CHAR)])
@@ -127,7 +127,7 @@ describe('comment layer', () => {
     at(copy.firstChild, 400, 90)
     at(number.firstChild, 124, 120)
     at(code.firstChild, 150, 120)
-    const lines = lineBoxes(root, range(intro.firstChild!, 0, code.firstChild!, 5), ORIGIN)
+    const lines = lineBoxes(root, [range(intro.firstChild!, 0, code.firstChild!, 5)], ORIGIN)
     expect(measured).toEqual([intro.firstChild, code.firstChild])
     expect(lines.boxes).toEqual([box(24, 10, 6 * CHAR), box(50, 70, 5 * CHAR)])
   })
@@ -142,26 +142,35 @@ describe('comment layer', () => {
     at(p2.firstChild, 124, 90)
     // Ending at offset 0 of the next paragraph, as a triple-click selection does: the white space
     // between them is measured and its zero-width rect dropped; the empty tail isn't a box.
-    const lines = lineBoxes(root, range(p1.firstChild!, 6, p2.firstChild!, 0), ORIGIN)
+    const lines = lineBoxes(root, [range(p1.firstChild!, 6, p2.firstChild!, 0)], ORIGIN)
     expect(measured).toContain(gap)
     expect(lines.boxes).toEqual([box(24 + 6 * CHAR, 10, 10 * CHAR)])
     expect(lines.end).toEqual({ x: 24 + 16 * CHAR, y: 10, height: LINE })
     // A collapsed range has no boxes and no end.
-    expect(lineBoxes(root, range(p2.firstChild!, 3, p2.firstChild!, 3), ORIGIN)).toEqual({ boxes: [] })
+    expect(lineBoxes(root, [range(p2.firstChild!, 3, p2.firstChild!, 3)], ORIGIN)).toEqual({ boxes: [] })
   })
 
   it('line_boxes_take_a_static_range', () => {
     const p = el('p', {}, 'Some words here.')
     const root = shadow(p)
     at(p.firstChild, 124, 60)
-    const live = lineBoxes(root, range(p.firstChild!, 5, p.firstChild!, 10), ORIGIN)
+    const live = lineBoxes(root, [range(p.firstChild!, 5, p.firstChild!, 10)], ORIGIN)
     const still = lineBoxes(
       root,
-      new StaticRange({ startContainer: p.firstChild!, startOffset: 5, endContainer: p.firstChild!, endOffset: 10 }),
+      [new StaticRange({ startContainer: p.firstChild!, startOffset: 5, endContainer: p.firstChild!, endOffset: 10 })],
       ORIGIN,
     )
     expect(still).toEqual(live)
     expect(still.boxes).toEqual([box(24 + 5 * CHAR, 10, 5 * CHAR)])
+  })
+
+  it('line_boxes_join_ranges_on_a_line_and_end_at_the_last', () => {
+    const p = el('p', {}, 'Some words here.')
+    const root = shadow(p)
+    at(p.firstChild, 124, 60)
+    const lines = lineBoxes(root, [range(p.firstChild!, 0, p.firstChild!, 4), range(p.firstChild!, 11, p.firstChild!, 15)], ORIGIN)
+    expect(lines).toEqual(lineBoxes(root, [range(p.firstChild!, 0, p.firstChild!, 15)], ORIGIN))
+    expect(lineBoxes(root, [], ORIGIN)).toEqual({ boxes: [] })
   })
 
   it('line_boxes_clip_to_a_scrolling_code_view', () => {
@@ -172,15 +181,15 @@ describe('comment layer', () => {
     pre.getBoundingClientRect = () => ({ left: 100, top: 50, width: 100, height: 40, right: 200, bottom: 90 }) as DOMRect
     at(line.firstChild, 50, 60)
     // The comment covers the end of the line, scrolled out to the right: clipped, and its end is hidden.
-    const scrolledAway = lineBoxes(root, range(line.firstChild!, 10, line.firstChild!, 40), ORIGIN)
+    const scrolledAway = lineBoxes(root, [range(line.firstChild!, 10, line.firstChild!, 40)], ORIGIN)
     expect(scrolledAway.boxes).toEqual([box(30, 10, 70)])
     expect(scrolledAway.end).toBeUndefined()
     // A comment wholly inside the view keeps its box and end.
-    const inside = lineBoxes(root, range(line.firstChild!, 8, line.firstChild!, 12), ORIGIN)
+    const inside = lineBoxes(root, [range(line.firstChild!, 8, line.firstChild!, 12)], ORIGIN)
     expect(inside.boxes).toEqual([box(14, 10, 4 * CHAR)])
     expect(inside.end).toEqual({ x: 14 + 4 * CHAR, y: 10, height: LINE })
     // One scrolled wholly out of the view draws nothing.
-    expect(lineBoxes(root, range(line.firstChild!, 0, line.firstChild!, 5), ORIGIN)).toEqual({ boxes: [] })
+    expect(lineBoxes(root, [range(line.firstChild!, 0, line.firstChild!, 5)], ORIGIN)).toEqual({ boxes: [] })
   })
 
   it('line_boxes_walk_only_the_range', () => {
@@ -209,7 +218,7 @@ describe('comment layer', () => {
       return realIntersects.call(this, node)
     })
     try {
-      const lines = lineBoxes(root, range(inside[0] as Text, 2, inside[2] as Text, 5), ORIGIN)
+      const lines = lineBoxes(root, [range(inside[0] as Text, 2, inside[2] as Text, 5)], ORIGIN)
       expect(lines.boxes).toHaveLength(3)
       expect(measured).toEqual(inside)
       expect(styled.every((e) => inside.some((t) => e.contains(t)))).toBe(true)
