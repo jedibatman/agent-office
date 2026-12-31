@@ -27,11 +27,18 @@ const MARKETPLACE: &str = "agent-office-codex";
 /// Each plugin's name, which is also its folder's.
 const HOOKS: &str = "agent-office-hooks";
 const SKILLS: &str = "agent-office";
+/// Where each plugin's manifest goes: at the root, the place OpenAI's guide
+/// names first, and in the folder it keeps as a fallback.
+const PORTABLE: &str = "plugin.json";
 const MANIFEST: &str = ".codex-plugin/plugin.json";
+/// The form of the manifest at the root.
+const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 
-/// The hooks plugin's two files. They are named one by one, so a stray file
-/// beside them, such as a `.DS_Store`, can't get into a plugin that must
-/// never change.
+/// The hooks plugin's three files. They are named one by one, so a stray
+/// file beside them, such as a `.DS_Store`, can't get into a plugin that must
+/// never change. The manifest at the root names the hooks file: without
+/// that, Codex lists the plugin as enabled and runs none of its hooks.
+const HOOKS_PORTABLE: &str = include_str!("../../../../../codex/hooks-plugin/plugin.json");
 const HOOKS_MANIFEST: &str =
     include_str!("../../../../../codex/hooks-plugin/.codex-plugin/plugin.json");
 const HOOKS_FILE: &str = include_str!("../../../../../codex/hooks-plugin/hooks/hooks.json");
@@ -97,6 +104,7 @@ fn build(root: &Path) -> io::Result<()> {
     for dir in ["", ".codex-plugin", "hooks"] {
         make_dir(&hooks.join(dir))?;
     }
+    put(&hooks.join(PORTABLE), HOOKS_PORTABLE.as_bytes())?;
     put(&hooks.join(MANIFEST), HOOKS_MANIFEST.as_bytes())?;
     put(&hooks.join("hooks/hooks.json"), HOOKS_FILE.as_bytes())?;
 
@@ -112,6 +120,12 @@ fn build(root: &Path) -> io::Result<()> {
         "skills": "./skills/",
     });
     put(&plugin.join(MANIFEST), &pretty(&manifest)?)?;
+    let mut portable = manifest;
+    if let Some(fields) = portable.as_object_mut() {
+        fields.remove("skills");
+    }
+    portable["$schema"] = SCHEMA.into();
+    put(&plugin.join(PORTABLE), &pretty(&portable)?)?;
     let skills = PLUGIN
         .get_dir("skills")
         .ok_or_else(|| io::Error::other("the skill is not embedded"))?;
@@ -157,7 +171,7 @@ mod tests {
         write(home.path()).unwrap();
         let root = home.path().join("codex-plugins");
         let hooks = files(&root.join("agent-office-hooks"));
-        assert_eq!(hooks.len(), 2);
+        assert_eq!(hooks.len(), 3);
         assert_eq!(installed_version(home.path()).as_deref(), Some(VERSION));
         assert!(!Codex.needs_write(home.path()));
 

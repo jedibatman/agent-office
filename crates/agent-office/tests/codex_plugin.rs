@@ -20,7 +20,7 @@ const HOOKS: [(&str, &str, u64, Option<u64>); 5] = [
 
 /// Of every path and byte in the hooks plugin; see [`tree_hash`].
 const HOOKS_PLUGIN_SHA256: &str =
-    "883a9b392cfd399283d956fc96c6afcc617b79a1c1d495de10ae2f0237a6da87";
+    "afbd9ad5d9b7e0520454da6618be7af7c10dcd05d500e8e22ef718068fe8dc11";
 
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -89,6 +89,15 @@ fn codex_hooks_file_names_host_and_limits() {
     assert_eq!(file.as_object().unwrap().len(), 1, "nothing but `hooks`");
 }
 
+/// The manifest for a plugin's root that says what `manifest`, the one in
+/// `.codex-plugin/`, says. Skills are found without being named there.
+fn as_portable(manifest: &Value) -> Value {
+    let mut portable = manifest.clone();
+    portable.as_object_mut().unwrap().remove("skills");
+    portable["$schema"] = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json".into();
+    portable
+}
+
 /// What this build writes, in a scratch home.
 fn written() -> (tempfile::TempDir, PathBuf) {
     let home = tempfile::tempdir().unwrap();
@@ -105,11 +114,20 @@ fn codex_hooks_plugin_never_changes() {
     let plugin = root.join("agent-office-hooks");
     assert_eq!(
         files(&plugin),
-        [".codex-plugin/plugin.json", "hooks/hooks.json"]
+        [
+            ".codex-plugin/plugin.json",
+            "hooks/hooks.json",
+            "plugin.json"
+        ]
     );
     let manifest = json(&plugin.join(".codex-plugin/plugin.json"));
     assert_eq!(manifest["name"], "agent-office-hooks");
     assert_eq!(manifest["version"], "1.0.0");
+    // With a manifest at the root, Codex runs only the hooks that one names,
+    // and lists the plugin as enabled when it names none.
+    let mut portable = as_portable(&manifest);
+    portable["extensions"] = serde_json::json!({"com.openai": {"hooks": "./hooks/hooks.json"}});
+    assert_eq!(json(&plugin.join("plugin.json")), portable);
     assert_eq!(
         tree_hash(&plugin),
         HOOKS_PLUGIN_SHA256,
@@ -127,6 +145,7 @@ fn codex_skill_plugin_holds_the_skill_and_examples() {
     assert_eq!(manifest["name"], "agent-office");
     assert_eq!(manifest["version"], agent_office::version::VERSION);
     assert_eq!(manifest["skills"], "./skills/");
+    assert_eq!(json(&plugin.join("plugin.json")), as_portable(&manifest));
 
     let skill = plugin.join("skills/agent-office");
     let examples = repo("plugin/skills/agent-office/examples");
@@ -137,7 +156,11 @@ fn codex_skill_plugin_holds_the_skill_and_examples() {
         expected.push(format!("examples/{file}"));
     }
     assert_eq!(files(&skill), expected);
-    assert_eq!(files(&plugin).len(), expected.len() + 1, "and the manifest");
+    assert_eq!(
+        files(&plugin).len(),
+        expected.len() + 2,
+        "and the manifests"
+    );
     assert_eq!(
         fs::read_to_string(skill.join("SKILL.md")).unwrap(),
         skill::stamp(&skill_text().unwrap()).unwrap()
@@ -252,6 +275,7 @@ fn codex_skill_names_nothing_of_claude_code() {
             "wait running",
             "`wait`",
             "--request-unattended",
+            "scratch folder",
         ] {
             assert!(!text.contains(&term.to_lowercase()), "{file}: {term}");
         }
@@ -266,8 +290,10 @@ fn codex_skill_covers_waiting_and_waking() {
         "end your turn",
         "Start nothing to listen",
         "`agent-office: answers are waiting`",
-        "It approves nothing",
-        "no reason to go on with work that was stopped",
+        "it approves nothing",
+        "Work that was waiting for these answers is part of acting on them, so carry on with it",
+        "Start nothing else",
+        "don't resume work that the owner stopped",
         "come with the owner's next message",
         "agent-office take > \"$f\"",
         "f=$(mktemp)",

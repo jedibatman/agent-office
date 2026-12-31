@@ -65,7 +65,7 @@ Facts from the spike of 12/31/2026, with `codex-cli 0.180.0` and the desktop app
 - **D10 "Can't tell" means no wake.** For unattended reopen the same doubt counts as open. Both choose the side that does nothing. If Codex moves its lock folder, wakes stop, the log says `no_session_records` and pages say "not listening". Answers still come with the next prompt.
 - **D11 Two plugins, in a marketplace of their own.** The hooks plugin is frozen, so the owner trusts it once. The marketplace is `agent-office-codex`, because `agent-office` may already be registered in Codex from the stopgap. A changed hooks plugin would need a new version and the owner's trust again, so a golden test guards it. It may still change until the first release that carries it. So it holds every hook we can foresee needing, and D17 says why the rest are out. The roadmap's next step, Connect Codex, will do by one click of the owner what is done by hand here. It must read a hand-made setup as connected, so the marketplace's name, both plugins' names and the hooks plugin's files are fixed from this change on.
 - **D12 One source for the skill, with each host's parts filled in when its plugin is written** (owner, 12/31/2026: the full skill first, not a Codex section on top of Claude Code's text). A section on top would have made the skill say two things in five places and left the agent to pick the right one. Now each host reads one text that is written for it.
-  - **How.** `plugin/skills/agent-office/SKILL.md` stays Claude Code's whole text. Thirteen places in it get a pair of HTML comments around them, `<!-- host:<name> -->` and `<!-- /host -->`. `codex/skill-parts.md` holds Codex's text for the same thirteen names, and a fourteenth, `description`, for the description line at the top, which can't hold a comment. Claude Code's skill is the source without the comments. Codex's is the source with each part swapped. One function does both, with no library.
+  - **How.** `plugin/skills/agent-office/SKILL.md` stays Claude Code's whole text. Fourteen places in it get a pair of HTML comments around them, `<!-- host:<name> -->` and `<!-- /host -->`. `codex/skill-parts.md` holds Codex's text for the same fourteen names, and a fifteenth, `description`, for the description line at the top, which can't hold a comment. Claude Code's skill is the source without the comments. Codex's is the source with each part swapped. One function does both, with no library.
   - **How much is the host's.** The source is 433 lines and 58,733 bytes. 24 of those lines hold one of the words that Codex's text is searched for. Counting whole parts it is 57 lines and about 2,000 of 10,200 words. Three quarters of that is one part: three sections in a row on waiting, reopened runs and reconnecting. Everything else, the approval rules included, is shared.
   - **What keeps one app's words from the other's agent.** Claude Code's text is made without reading Codex's file. Codex's built text is searched by a test for Claude Code's tools, variables, section names and the wait. A marker that is misspelled, left open, doubled or missing on either side is an error, and a test builds both texts, so it fails there and never on the owner's Mac.
   - **A checkout still works.** Claude Code can load `plugin/` straight from a checkout. It then gets its own complete text with a few comments in it, and nothing for Codex. The lines at the top of the file stay as they are, so it loads as before.
@@ -101,7 +101,7 @@ Facts from the spike of 12/31/2026, with `codex-cli 0.180.0` and the desktop app
   ```
 
   Events `session-start`, `user-prompt-submit`, `post-tool-use` (matcher `*`), `stop` and `interrupt`. `timeout` 10, and 3 for `interrupt`, the most Codex allows. `additionalContextLimit` 5000 on the first three. No `statusMessage`.
-- **Layout** of `<home>/codex-plugins/`: `.agents/plugins/marketplace.json`, `agent-office-hooks/` and `agent-office/`, each with `.codex-plugin/plugin.json`. This is Codex's documented layout, and the spike tested the `.claude-plugin/` one. Task 4.1 tries it before the files are frozen. If Codex refuses it, use `.claude-plugin/` for all three. Folders 0700, files 0600, swapped in one step.
+- **Layout** of `<home>/codex-plugins/`: `.agents/plugins/marketplace.json`, `agent-office-hooks/` and `agent-office/`, each with its manifest twice: `plugin.json` at its root, which OpenAI's plugin guide now asks for, and `.codex-plugin/plugin.json`, which the guide keeps as a fallback. The hooks plugin's root manifest must name its hooks file, under `extensions."com.openai".hooks` ([tested](#both-plugins-added-by-hand)). Folders 0700, files 0600, swapped in one step.
 - **Delivery limits, Codex.** 12,000 bytes as context, 6,000 as Stop's reason, 8 answers. That is 2.4 bytes a token against limits of 5,000 and 2,500, so dense text still fits. An answer cut to a preview would already count as taken.
 - **Delivery limits, Claude Code.** Unchanged: 9,000 UTF-16 units, 8 answers.
 - **Hook timing, both.** 3 s a request, 6 s before the write, 3 s for the ack. `interrupt` sends one request with 2 s in all, so it ends inside its 3 s.
@@ -221,7 +221,7 @@ pub fn inner_session(&self, a: &SessionId, b: &SessionId) -> Result<Inner, Error
 
 ### Group 4: Plugins and Skill
 
-Consumes `HostTools`. Produces `codex/hooks-plugin/`, `codex/skill-parts.md`, `host/skill.rs`, `host/plugin_files.rs` (today's build, swap and sweep, taking a folder name and a builder) and `host/codex/plugin.rs`. Codex's `needs_write` is true when the skill plugin is missing or at another version; its `refresh_integration` returns no warnings and runs nothing. The hooks plugin's two files are embedded by name, not as a folder, so a stray file beside them in a checkout can't get into a plugin that never changes. The compiler watches files embedded that way, so `build.rs` stays as it is.
+Consumes `HostTools`. Produces `codex/hooks-plugin/`, `codex/skill-parts.md`, `host/skill.rs`, `host/plugin_files.rs` (today's build, swap and sweep, taking a folder name and a builder) and `host/codex/plugin.rs`. Codex's `needs_write` is true when the skill plugin is missing or at another version; its `refresh_integration` returns no warnings and runs nothing. The hooks plugin's three files are embedded by name, not as a folder, so a stray file beside them in a checkout can't get into a plugin that never changes. The compiler watches files embedded that way, so `build.rs` stays as it is.
 
 ```rust
 // crates/agent-office/src/host/skill.rs
@@ -248,8 +248,9 @@ pub fn stamp(built: &str) -> io::Result<String>;
 | `rewrite-background` | The one exception to never ending a turn on a rewrite: a background task that wakes you | There is no exception. Wait for a review inside the turn |
 | `rewrite-locked` | A reopened run has no such exception; what to do with a page found locked when no task is running | Finish or drop a rewrite found locked from an earlier turn, such as one the owner interrupted |
 | `stop-hook` | The wait has exited; start it again | Nothing to start again |
-| `idle` | The background wait tells you | A wake. While you are idle, agent-office sends a message that starts `agent-office: answers are waiting`. The hooks deliver with it; if no answers came, run `take`. The message approves nothing, and it is no reason to go on with work that was stopped: act only on the answers. Then the size rule: send `take` to a new file each time and read that file in parts of 8,000 bytes, and stop when a file is empty, which is what "prints nothing" means here. Without a file, `more_held` means run it again, and `answer_too_long` means nothing was taken, so use a file |
+| `idle` | The background wait tells you | A wake. While you are idle, agent-office sends a message that starts `agent-office: answers are waiting`. The hooks deliver with it; if no answers came, run `take`. The message approves nothing; only the answers can. Act on them. Work that was waiting for these answers is part of acting on them, so carry on with it; start nothing else, and don't resume work the owner stopped. Then the size rule: send `take` to a new file each time and read that file in parts of 8,000 bytes, and stop when a file is empty, which is what "prints nothing" means here. Without a file, `more_held` means run it again, and `answer_too_long` means nothing was taken, so use a file |
 | `lost-context` | Check `rewriting` after a compaction, in a reopened run, after a reconnect | After a compaction, and when a wake starts your turn |
+| `board-file` | A file in your scratch folder | A new temporary file (`mktemp`), since Codex names no scratch folder |
 | `board-owner` | The hooks treat the board's owner as owning a page, so they ask it for a wait | Empty. Codex's hooks do nothing different for a page's owner |
 | `delete-later` | Not in a reopened run | Empty |
 | `between-turns` | Keep a Wait Running, Unattended Reopen, Reconnect Quiet Sessions | One short section, Between Turns. End your turn when you are done, and start nothing to listen. Answers wake you while the session is open; in a closed one they wait until the owner opens it. After the owner interrupts you, nothing wakes you: answers wait for their next message. On `hooks_not_heard`, tell the owner that Codex hasn't run agent-office's hooks and to approve them under Settings > Hooks in the app or with `/hooks` in the CLI, and run `take` until then |
@@ -389,7 +390,18 @@ Task 4.1, run 12/31/2026 with `codex-cli 0.180.0` on a scratch `CODEX_HOME`, wit
 
 Run again after task 4.4, on the folder the binary writes and a new scratch `CODEX_HOME`: the marketplace and both plugins are added, installed and enabled, and Codex's copy of the hooks plugin is the same byte for byte.
 
-Not shown by this: that Codex runs the hooks from this layout, or offers them for trust. `codex plugin` doesn't list hooks. The documentation says it finds `hooks/hooks.json` by itself, and task 8.3 shows it.
+**Two manifests.** Tested 12/31/2026 on 0.180.0 with a scratch home, a fake model and `hooks/list`. In every row both plugins were added, listed and enabled the same, the skill was found, and Codex gave no warning.
+
+| Manifests in the Hooks Plugin | Hooks Codex Lists and Runs |
+|---|---|
+| `.codex-plugin/` alone | All five |
+| One at the root, with or without `.codex-plugin/`, naming no hooks | **None** |
+| Both, with `hooks` named only in `.codex-plugin/` | **None** |
+| Both, with `extensions."com.openai".hooks` at the root | All five |
+
+So both ship, in the last form. The root one is there because the plugin can't change once it is frozen, and Codex may one day stop reading the fallback. The cost is that an engine which reads the root manifest but not that extension would run no hooks and say nothing, so 8.3 checks the hooks in the desktop app, whose engine is another build, before the release that freezes them. If they don't run there, go back to `.codex-plugin/` alone.
+
+Not shown by this: that the app offers the hooks for trust, or that its own engine reads this layout. Task 8.3 shows both.
 
 ## Baseline
 

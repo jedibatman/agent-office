@@ -84,11 +84,15 @@ Codex's wake command SHALL be `codex queue --thread <session> --message <fixed t
 - **THEN** no command runs and the log names `bad_session_id`
 
 ### Requirement: The Hooks Plugin Never Changes
-The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/hooks.json`, with a fixed version, and every build SHALL write them byte for byte the same. Its commands SHALL name the host and find `agent-office` in `~/.local/bin` when `PATH` doesn't have it.
+The Codex plugin `agent-office-hooks` SHALL hold only `hooks/hooks.json` and its manifest, once at its root and once in `.codex-plugin/`, with a fixed version. The manifest at the root SHALL name the hooks file, and every build SHALL write them byte for byte the same. Its commands SHALL name the host and find `agent-office` in `~/.local/bin` when `PATH` doesn't have it.
 
 #### Scenario: Golden copy (`codex_hooks_plugin_never_changes`)
 - **WHEN** a test hashes every path and byte the build writes for the plugin
 - **THEN** the hash equals the one in the test, whose failure message says that a change stops delivery until the owner trusts the hooks again
+
+#### Scenario: Checked before every release (`workflow_checks_codex_plugins`)
+- **WHEN** the release script's tests read the release workflow
+- **THEN** the job that publishes runs the tests of Codex's plugins and skill before it builds, for a prerelease as for a tag
 
 #### Scenario: The five hooks (`codex_hooks_file_names_host_and_limits`)
 - **WHEN** a test reads its `hooks.json`
@@ -124,7 +128,7 @@ The Codex skill SHALL say that the agent ends its turn and starts nothing to lis
 
 #### Scenario: What it covers (`codex_skill_covers_waiting_and_waking`)
 - **WHEN** a test reads the built skill
-- **THEN** it has a section `Between Turns`, holds the start of the wake message, says that the message approves nothing and is no reason to go on with stopped work, and names `hooks_not_heard`, `more_held`, `answer_too_long`, `/hooks`, `--host codex` and a `take` with its output sent to a file
+- **THEN** it has a section `Between Turns`, holds the start of the wake message, says that the message approves nothing, that work which was waiting for the answers goes on, and that nothing else starts and work the owner stopped stays stopped, and names `hooks_not_heard`, `more_held`, `answer_too_long`, `/hooks`, `--host codex` and a `take` with its output sent to a file
 
 ### Requirement: Codex Skill Is Read Whole
 The Codex skill SHALL say, near its top, to read the file in parts of 8,000 bytes to its last line before acting on it, because Codex leaves out the middle of a long output without a word.

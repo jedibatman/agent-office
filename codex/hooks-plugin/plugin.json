@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-office-hooks",
+  "version": "1.0.0",
+  "description": "Hands your agent-office answers to the Codex session that asked. Its files never change, so you trust its hooks once.",
+  "author": {
+    "name": "jedibatman"
+  },
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json"
+    }
+  }
+}

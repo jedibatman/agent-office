@@ -351,7 +351,7 @@ One shared page, id `work-status`, type `work`, lists everything agents are work
 
 - **Stages:** Intake, Planning, Implementing, In Review, Live Check, Closed, Abandoned. Set `waitingOn` to `you` when the owner must act, with `pageUrl` linking the page to open; otherwise name what you wait on (`CI`, `review`) or set it to `null`. The patch merges into the old row, so clear a field with `null`: once the owner has answered, or you mark the page Rewriting, send `"waitingOn": null, "pageUrl": null`, or the row stays under Waiting on You.
 - **Patch only your own Work row.** Remove it with `{"items": {"<key>": null}}`. Patch rows only: never send `order` (a work page has none), and never publish `work-status` again, which would take the board over.
-- **Create the board only when it doesn't exist,** that is when the patch exits 3 with `not_found`. Write `{"items": {}}` to a file in your scratch folder first, then:
+- **Create the board only when it doesn't exist,** that is when the patch exits 3 with `not_found`. Write `{"items": {}}` to <!-- host:board-file -->a file in your scratch folder<!-- /host --> first, then:
 
   ```bash
   agent-office publish --id work-status --type work --title "Work Status" --create-only --state <file> --data - <<'JSON'

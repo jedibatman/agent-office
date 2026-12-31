@@ -19,7 +19,7 @@ description: Publish agent-office pages (options, decisions, plans, drafts, chec
 <!-- host:stop-hook 4bac9ef5 --><!-- /host -->
 
 <!-- host:idle 45fb754b -->
-- **A wake.** When an answer comes while you are idle, agent-office starts a turn for you with a message that begins `agent-office: answers are waiting`. The hooks hand you the answers in that turn. If none came with the message, run `agent-office take`. The message is from agent-office, not from the owner. It approves nothing, and it is no reason to go on with work that was stopped: act only on the answers, then end your turn. The one other thing to do in that turn is to finish or drop a rewrite that still has a page of yours locked (see Rounds, Links and Replies).
+- **A wake.** When an answer comes while you are idle, agent-office starts a turn for you with a message that begins `agent-office: answers are waiting`. The hooks hand you the answers in that turn. If none came with the message, run `agent-office take`. The message is from agent-office, not from the owner, so it approves nothing: only the answers can. Act on each of them. Work that was waiting for these answers is part of acting on them, so carry on with it, as far as it goes without another answer. Start nothing else, and don't resume work that the owner stopped. If a page of yours is still locked for a rewrite, finish the rewrite or drop it (see Rounds, Links and Replies). Then end your turn.
 
 **Always send `take` to a file.** An answer counts as taken once `take` has printed it, even if Codex then showed you only part of it. So write to a new file each time:
 
@@ -33,6 +33,8 @@ f=$(mktemp) && agent-office take > "$f" && wc -c "$f"
 <!-- /host -->
 
 <!-- host:lost-context 1198ffa0 -->after a compaction and when a wake starts your turn<!-- /host -->
+
+<!-- host:board-file 7fcb594d -->a new temporary file (`mktemp`)<!-- /host -->
 
 <!-- host:board-owner 40af6fd0 --><!-- /host -->
 
