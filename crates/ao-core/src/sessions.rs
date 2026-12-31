@@ -69,13 +69,15 @@ const QUIET_PAGE_SQL: &str = "
 string_enum!(
     /// A lifecycle signal from the session's agent host. `stop_delivered`
     /// means the end of a turn handed answers to the agent (the turn goes
-    /// on); `stop_idle` means it didn't.
+    /// on); `stop_idle` means it didn't. `interrupt` means the owner cut the
+    /// turn short, which the session remembers until its turn is set again.
     Signal, "signal" {
         Start => "start",
         Prompt => "prompt",
         Step => "step",
         StopDelivered => "stop_delivered",
         StopIdle => "stop_idle",
+        Interrupt => "interrupt",
     }
 );
 
@@ -89,7 +91,7 @@ impl Signal {
     /// The turn this signal leaves.
     fn turn(self) -> Turn {
         match self {
-            Signal::Start | Signal::StopIdle => Turn::Idle,
+            Signal::Start | Signal::StopIdle | Signal::Interrupt => Turn::Idle,
             Signal::Prompt | Signal::Step | Signal::StopDelivered => Turn::Busy,
         }
     }
@@ -124,7 +126,8 @@ pub struct SessionStatus {
 impl Store {
     /// Records a lifecycle signal: inserts the session or updates its host,
     /// folder, records folder, `last_seen_ms` and `last_hook_ms`, and sets
-    /// its turn, unless `keep_turn` asks to leave the turn as it was. The
+    /// its turn and whether that turn was interrupted, unless `keep_turn`
+    /// asks to leave both as they were. The
     /// host that runs the hooks knows itself for certain, so it replaces
     /// whatever was stored (serve-several-agent-hosts D3).
     /// Sends `SessionChanged` after commit when the turn after the signal
@@ -162,6 +165,7 @@ impl Store {
         check_host_ref(host_ref)?;
         let new_turn = (!keep_turn).then(|| signal.turn());
         let turn = new_turn.map(Turn::as_str);
+        let interrupted = (!keep_turn).then_some(signal == Signal::Interrupt);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
         let before: Option<(String, Option<i64>, Option<String>, HostId)> = tx
@@ -187,15 +191,16 @@ impl Store {
         tx.execute(
             "INSERT INTO sessions
                     (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
-                     path_env, host_ref, host)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7, ?8)
+                     path_env, host_ref, host, interrupted)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7, ?8,
+                     coalesce(?9, 0))
              ON CONFLICT (id) DO UPDATE
                 SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env),
                     host_ref = CASE WHEN host = excluded.host
                                     THEN coalesce(?7, host_ref) ELSE ?7 END,
-                    host = excluded.host",
+                    host = excluded.host, interrupted = coalesce(?9, interrupted)",
             params![
                 id.as_str(),
                 folder,
@@ -204,7 +209,8 @@ impl Store {
                 turn,
                 path,
                 host_ref,
-                host.as_str()
+                host.as_str(),
+                interrupted
             ],
         )?;
         if turn_after != turn_before || refresh || ref_changed || host_changed {

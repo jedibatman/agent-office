@@ -537,6 +537,63 @@ fn hook_records_path_up_to_16_kib() {
     assert!(path_env(&home, SESSION_A).is_some());
 }
 
+/// Whether the session's last turn was interrupted, as stored.
+fn interrupted(home: &Home, session: &str) -> bool {
+    home.raw()
+        .query_row(
+            "SELECT interrupted FROM sessions WHERE id = ?1",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// An interruption ends the turn and marks it, until a signal sets the turn
+/// again. A helper agent's step, which keeps the turn, leaves both.
+#[test]
+fn interrupt_ends_the_turn_until_the_next_signal() {
+    let home = Home::new();
+    home.hook(SESSION_A, Signal::Prompt, false, NOW);
+    assert!(!interrupted(&home, SESSION_A));
+    let mut events = home.store.subscribe();
+    let mut turns = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .map(|envelope| match envelope.event {
+                Event::SessionChanged { session, turn } => {
+                    assert_eq!(session.as_str(), SESSION_A);
+                    turn
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    for (signal, keep_turn, turn, marked, sent) in [
+        (Signal::Interrupt, false, Turn::Idle, true, vec![Turn::Idle]),
+        (Signal::Step, true, Turn::Idle, true, vec![]),
+        (Signal::Prompt, false, Turn::Busy, false, vec![Turn::Busy]),
+    ] {
+        home.hook(SESSION_A, signal, keep_turn, NOW + 1);
+        assert_eq!(home.status(SESSION_A, NOW + 1).unwrap().turn, turn);
+        assert_eq!(interrupted(&home, SESSION_A), marked, "{signal:?}");
+        assert_eq!(turns(), sent, "{signal:?}");
+    }
+
+    // Every signal that sets the turn clears the mark, one that leaves the
+    // turn idle too, and a helper's interruption sets none.
+    for signal in [Signal::Start, Signal::StopIdle, Signal::StopDelivered] {
+        home.hook(SESSION_A, Signal::Interrupt, false, NOW + 2);
+        home.hook(SESSION_A, signal, false, NOW + 2);
+        assert!(!interrupted(&home, SESSION_A), "{signal:?}");
+    }
+    home.hook(SESSION_A, Signal::Interrupt, true, NOW + 3);
+    assert!(!interrupted(&home, SESSION_A));
+    assert_eq!(home.status(SESSION_A, NOW + 3).unwrap().turn, Turn::Busy);
+
+    // A session first heard of when it is interrupted.
+    home.hook(SESSION_B, Signal::Interrupt, false, NOW);
+    assert!(interrupted(&home, SESSION_B));
+}
+
 fn host_ref(home: &Home, session: &str) -> Option<String> {
     home.raw()
         .query_row(
