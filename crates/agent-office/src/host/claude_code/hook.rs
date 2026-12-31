@@ -4,6 +4,8 @@
 //! and on UserPromptSubmit, PostToolUse and Stop delivers held answers as
 //! context the model reads. It always exits 0: on any error it writes
 //! nothing to stdout and one line to stderr, so a hook never fails a turn.
+//! The one error that doesn't silence a hook is SessionStart failing to
+//! read whether questions go on pages: its other lines are still written.
 //!
 //! PreToolUse works differently: it sends no signal and delivers nothing.
 //! While the owner keeps questions on pages, it refuses a tool call that
@@ -49,6 +51,8 @@ pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 /// After the write: the time for the one ack attempt.
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
+/// The limit on SessionStart's read of Keep Questions on Pages.
+const START_SETTING_LIMIT: Duration = Duration::from_secs(1);
 /// How long Stop waits before reading the session's status again, so a
 /// `wait` started just before the stop isn't started twice.
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
@@ -71,6 +75,10 @@ its link. Ask in plain words in chat only if agent-office can't be reached or th
 asked to be asked there. A subagent hands the question back to the agent that started it.";
 /// What the refusal of an end-of-turn box adds.
 const RECAP_ALONE: &str = " Then call wrap_up again with the recap alone.";
+
+/// SessionStart's line while the owner keeps questions on pages.
+const QUESTIONS_LINE: &str = "agent-office: the owner keeps questions on pages. Put every \
+question to them on an agent-office page, a single yes or no included, not in chat.";
 
 #[derive(Args)]
 pub struct HookArgs {
@@ -255,28 +263,7 @@ async fn hook(name: HookName) -> Result<(), CliError> {
         HookName::PreToolUse => keep_on_pages(&ctx, &stdin, unattended, deadline).await,
         // Answers go to the main agent: send the signal, deliver nothing.
         _ if subagent => within(deadline, ctx.record_quiet(name, keep_turn)).await,
-        HookName::SessionStart => {
-            let text = within(deadline, async {
-                ctx.record(Signal::Start, keep_turn).await?;
-                let status = ctx.status().await?;
-                let held = status["held"].as_u64().unwrap_or(0);
-                let owns_pages = status["owns_pages"].as_bool() == Some(true);
-                if !owns_pages && held == 0 {
-                    return Ok(None);
-                }
-                // A run agent-office reopened, or any session nobody
-                // attends, gets no advice to keep a wait.
-                let quiet = unattended || run_open(&status);
-                let lines = [(!quiet).then(|| session_start_text(held)), ctx.skill_line()];
-                let text = lines.into_iter().flatten().collect::<Vec<_>>().join("\n");
-                Ok((!text.is_empty()).then_some(text))
-            })
-            .await?;
-            match text {
-                Some(text) => write_output(&name.output(&text)),
-                None => Ok(()),
-            }
-        }
+        HookName::SessionStart => session_start(&ctx, keep_turn, unattended, deadline).await,
         HookName::UserPromptSubmit | HookName::PostToolUse => {
             within(deadline, ctx.record_quiet(name, false)).await?;
             deliver(&ctx, name, None, deadline, std::future::ready(())).await?;
@@ -288,6 +275,48 @@ async fn hook(name: HookName) -> Result<(), CliError> {
         }
         HookName::Stop => stop(&ctx, unattended, deadline).await,
     }
+}
+
+/// SessionStart: record it, then say what the session needs to know: to
+/// keep a `wait` and which skill is installed, if it owns pages or has
+/// answers held, and that questions go on pages, if the owner keeps them
+/// there.
+async fn session_start(
+    ctx: &Context,
+    keep_turn: bool,
+    unattended: bool,
+    deadline: Instant,
+) -> Result<(), CliError> {
+    let (mut lines, quiet) = within(deadline, async {
+        ctx.record(Signal::Start, keep_turn).await?;
+        let status = ctx.status().await?;
+        let held = status["held"].as_u64().unwrap_or(0);
+        let owns_pages = status["owns_pages"].as_bool() == Some(true);
+        // A run agent-office reopened, or any session nobody attends, gets
+        // no advice to keep a wait or to ask on a page.
+        let quiet = unattended || run_open(&status);
+        let mut lines = Vec::new();
+        if owns_pages || held > 0 {
+            lines.extend((!quiet).then(|| session_start_text(held)));
+            lines.extend(ctx.skill_line());
+        }
+        Ok((lines, quiet))
+    })
+    .await?;
+    // Read last, and its error kept until the lines are written, so a slow
+    // or older service never costs the session the lines above.
+    let setting = if quiet {
+        Ok(false)
+    } else {
+        ctx.ask_on_pages(START_SETTING_LIMIT, deadline).await
+    };
+    if matches!(setting, Ok(true)) {
+        lines.push(QUESTIONS_LINE.to_owned());
+    }
+    if !lines.is_empty() {
+        write_output(&HookName::SessionStart.output(&lines.join("\n")))?;
+    }
+    setting.map(|_| ())
 }
 
 /// PreToolUse: refuse a question asked outside agent-office while the

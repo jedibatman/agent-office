@@ -636,6 +636,7 @@ fn session_start_prints_nothing_for_new_session() {
         &input(&svc, "SessionStart", json!({"source": "startup"})),
     );
     assert_quiet(&r);
+    assert_eq!(r.err, "");
     let status = session(&svc, SESSION);
     assert!(status["last_hook_ms"].is_i64());
     assert_eq!(status["owns_pages"], false);
@@ -1366,7 +1367,11 @@ const SKILL_LINE: &str = "agent-office skill version: 0123abcd. If the latest ag
 
 /// Puts a skill whose version line says `version` where install writes it.
 fn install_skill(svc: &Service, version: &str) {
-    let dir = svc.home.join("claude-plugin/plugin/skills/agent-office");
+    install_skill_in(&svc.home, version);
+}
+
+fn install_skill_in(home: &Path, version: &str) {
+    let dir = home.join("claude-plugin/plugin/skills/agent-office");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("SKILL.md"),
@@ -1812,4 +1817,107 @@ fn pre_tool_use_is_quiet_in_print_mode() {
     assert_eq!(r.err, "");
     let r = run_attended(&svc, "pre-tool-use", &card(&svc), "1");
     assert_eq!(refusal(&r), REFUSAL);
+}
+
+/// What SessionStart says while Keep Questions on Pages is on.
+const QUESTION_LINE: &str = "agent-office: the owner keeps questions on pages. Put every \
+     question to them on an agent-office page, a single yes or no included, not in chat.";
+
+#[test]
+fn session_start_says_questions_go_on_pages() {
+    let svc = Service::start();
+    let start = |id: &str, source: &str| {
+        let extra = json!({"session_id": id, "source": source});
+        run(&svc, "session-start", &input(&svc, "SessionStart", extra))
+    };
+    keep_questions(&svc, true);
+    for source in ["startup", "resume", "clear", "compact"] {
+        let r = start(SESSION, source);
+        assert_eq!(context(&r, "SessionStart"), QUESTION_LINE, "{source}");
+        assert_eq!(r.err, "", "{source}");
+    }
+    assert_eq!(session(&svc, SESSION)["owns_pages"], false);
+
+    // Nobody attends, or a subagent: no line.
+    let stdin = input(&svc, "SessionStart", json!({"source": "startup"}));
+    assert_quiet(&run_attended(&svc, "session-start", &stdin, "0"));
+    let subagent = input(&svc, "SessionStart", json!({"agent_id": "agent-1"}));
+    assert_quiet(&run(&svc, "session-start", &subagent));
+
+    keep_questions(&svc, false);
+    let r = start("session-b", "startup");
+    assert_quiet(&r);
+    assert_eq!(r.err, "");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn session_start_question_line_follows_the_others() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    install_skill(&svc, SKILL_VERSION);
+    svc.publish("p1", SESSION);
+    let start = input(&svc, "SessionStart", json!({"source": "resume"}));
+    let off = context(&run(&svc, "session-start", &start), "SessionStart");
+    keep_questions(&svc, true);
+    let on = context(&run(&svc, "session-start", &start), "SessionStart");
+    assert_eq!(on, format!("{off}\n{QUESTION_LINE}"));
+    let lines: Vec<&str> = on.lines().collect();
+    assert_eq!(lines.len(), 3, "{on}");
+    assert!(lines[0].contains("agent-office wait"), "{on}");
+    assert_eq!(lines[1..], [SKILL_LINE, QUESTION_LINE]);
+
+    // Nobody attends, or a run agent-office opened: only the skill line.
+    let r = run_attended(&svc, "session-start", &start, "0");
+    assert_eq!(context(&r, "SessionStart"), SKILL_LINE);
+    open_run(&svc, SESSION);
+    let r = run(&svc, "session-start", &start);
+    assert_eq!(context(&r, "SessionStart"), SKILL_LINE);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn session_start_keeps_its_advice_without_the_setting() {
+    let assert_advice = |r: &Run| {
+        let text = context(r, "SessionStart");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].contains("agent-office wait"), "{text}");
+        assert_eq!(lines[1], SKILL_LINE);
+        assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    };
+
+    // An older service has no such route; an odd reply says nothing.
+    let status_path = format!("/sessions/{SESSION}");
+    let owner = r#"{"held":0,"owns_pages":true,"waiting":false,"run_open":false}"#;
+    let start = json!({"session_id": SESSION, "hook_event_name": "SessionStart",
+                       "source": "resume"});
+    for gets in [
+        &[(status_path.as_str(), owner)][..],
+        &[(status_path.as_str(), owner), ("/settings", "{}")][..],
+    ] {
+        let fake = FakeService::start_with(gets);
+        install_skill_in(&fake.tmp.path().join("h"), SKILL_VERSION);
+        assert_advice(&fake.run_hook("session-start", &start));
+    }
+
+    // Too slow: the read gets 1 s, not a request's 3 s.
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    install_skill(&svc, SKILL_VERSION);
+    svc.publish("p1", SESSION);
+    keep_questions(&svc, true);
+    delay_requests(&svc, 5_000, Some("/settings"));
+    let start = input(&svc, "SessionStart", json!({"source": "resume"}));
+    let r = run(&svc, "session-start", &start);
+    assert_advice(&r);
+    assert!(
+        r.elapsed < Duration::from_millis(2_500),
+        "took {:?}",
+        r.elapsed
+    );
+
+    // A session that owns nothing gets nothing.
+    let other = input(&svc, "SessionStart", json!({"session_id": "session-b"}));
+    let r = run(&svc, "session-start", &other);
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
 }

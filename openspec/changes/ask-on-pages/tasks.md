@@ -21,7 +21,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 ## 3. Hook and Skill (T2)
 
 - [x] 3.1 `crates/agent-office/src/host/claude_code/hook.rs`: `pre-tool-use`. Tests in `crates/agent-office/tests/hooks.rs`: `pre_tool_use_refuses_a_question_card`, `pre_tool_use_refuses_a_question_in_the_turn_box`, `pre_tool_use_is_quiet_while_off`, `refused_question_names_the_page_route`, `pre_tool_use_only_ever_denies`, `post_tool_use_sends_step_and_pre_tool_use_sends_none`, `pre_tool_use_fails_open_when_service_down`, `pre_tool_use_fails_open_without_the_route`, `pre_tool_use_gives_up_on_a_slow_service`, `pre_tool_use_ignores_input_it_cannot_read`, `pre_tool_use_refuses_a_subagents_question`, `pre_tool_use_records_and_takes_nothing`, `pre_tool_use_is_quiet_in_print_mode`, `hook_unknown_event_exits_0`.
-- [ ] 3.2 `crates/agent-office/src/host/claude_code/hook.rs`: the SessionStart line. Tests in `hooks.rs`: `session_start_says_questions_go_on_pages`, `session_start_question_line_follows_the_others`, `session_start_keeps_its_advice_without_the_setting`, `session_start_prints_nothing_for_new_session`.
+- [x] 3.2 `crates/agent-office/src/host/claude_code/hook.rs`: the SessionStart line. Tests in `hooks.rs`: `session_start_says_questions_go_on_pages`, `session_start_question_line_follows_the_others`, `session_start_keeps_its_advice_without_the_setting`, `session_start_prints_nothing_for_new_session`.
 - [ ] 3.3 `plugin/hooks/hooks.json` and `plugin/skills/agent-office/SKILL.md`. Tests in `crates/agent-office/tests/plugin_files.rs`: `plugin_hooks_run_the_hook_command`, `skill_covers_keep_questions_on_pages`.
 
 ## 4. Settings and Menu (T1)
