@@ -9,7 +9,8 @@ The owner asked that "the frontend should auto reload or at the very least have 
 ## What Changes
 
 - **A tab notices.** Each time its event stream opens, as it does after every update, a tab compares the web app the service now serves with the one it runs.
-- **An out-of-date tab says so,** in a toast that floats above everything on the page and stays until the tab reloads, with a Reload button.
+- **The top bar stays in view** as the page scrolls, above everything but a dialog. Today it scrolls away with the page.
+- **An out-of-date tab says so,** in an update bar attached under the top bar, with a Reload button, that stays until the tab reloads.
 - **It reloads by itself when nothing can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it.
 
 ## Capabilities
@@ -20,12 +21,12 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: twelve new requirements on noticing a new web app, saying so, and reloading. Toast Lifetime now speaks of toasts for pages only, and A Click Outside Closes a Thread names the toasts as an exception among popovers. The Sheet Keeps the Page Clear allows for a window too small to hold everything.
+- `browser-ui`: thirteen new requirements on keeping the top bar in view, noticing a new web app, saying so, and reloading.
 
 ## Impact
 
-- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateToast.vue`; `web/src/main.ts`, new `web/src/toast/raise.ts` and `web/src/keyClearance.ts`; `toast/Toasts.vue`, `answer/ReplyPill.vue`, `preview/PageCard.vue`, `comment/CommentSurface.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
-- **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/toast/raise.test.ts`, `web/src/answer/outbox.test.ts`, `web/src/answer/pillHidden.test.ts`, `web/src/design/tokens.test.ts`, new `web/e2e/update.spec.ts`.
+- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts`, `web/src/update/UpdateBar.vue`, `web/src/top/raise.ts` and `web/src/top/inset.ts`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`, `preview/PageCard.vue`, and `CommentSurface.vue`, `ThreadCard.vue`, `CommentBox.vue`, `CommentControl.vue`, `ToolsTip.vue`, `layer.ts` and `sight.ts` in `comment/`.
+- **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, `web/src/answer/pillHidden.test.ts`, `web/src/top/raise.test.ts`, `web/src/top/inset.test.ts`, `web/src/design/tokens.test.ts`, new `web/e2e/top.spec.ts` and `web/e2e/update.spec.ts`.
 - **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.
 - Tabs open when this ships don't have it, so they need one last refresh by hand.

@@ -1,19 +1,24 @@
-## 1. Notice, Say So, Reload (Review Tier T2)
+## 1. The Top Bar Stays in View (Review Tier T2)
 
-- [ ] 1.1 `web/src/update/build.ts` with `web/src/update/build.test.ts`: `a_new_style_sheet_alone_counts`, `a_shell_without_assets_is_ignored`, and that the built `web/dist/index.html` yields its script and style sheet.
-- [ ] 1.2 `web/src/update/reload.ts` with `web/src/update/reload.test.ts`: `a_failed_shell_read_is_tried_again`, `reloads_once_for_the_same_web_app`, no reload without session storage, `no_reload_while_reconnecting`, a non-success reply, and each hold in both cases (D3 to D8).
-- [ ] 1.3 The holds (D5): `hasItems` in `web/src/answer/outbox.ts` with a test in `outbox.test.ts`; `web/src/list/ClearClosed.vue`; `web/src/answer/pillHidden.ts` with `a_page_with_an_ask_holds_the_reload` in `pillHidden.test.ts`; `web/src/views/PageView.vue`. `connected` exported from `web/src/live.ts`.
-- [ ] 1.4 `web/src/toast/raise.ts` with `web/src/toast/raise.test.ts`: a closing popover, the stack's own `toggle` and a dialog's don't raise it; an open modal dialog, already open or opened later, puts the raise off until none is left; focus in the stack puts it off until focus leaves; a dialog taken away without a `close` doesn't lose it after a screen change. jsdom has no `showModal`, `showPopover` or `ToggleEvent`, so these are stubbed; the real layering is 1.7's.
-- [ ] 1.5 `web/src/update/UpdateToast.vue`, drawn last by `web/src/toast/Toasts.vue`, which also draws its hidden status beside the stack and moves its live region to the list of page toasts (D2). `web/src/comment/CommentSurface.vue` leaves the stack out of its three `[popover]` tests. `web/src/main.ts` wires the check and the screen change.
-- [ ] 1.6 Room for it (D2): `web/src/keyClearance.ts`, taken from `web/src/answer/ReplyPill.vue`; `web/src/app.css` for its look, the popover reset, the foot room, the scroll padding, the cap in a small window and the print rule; `web/src/preview/PageCard.vue`; `update-inset` in `RUNTIME_PROPERTIES` in `web/src/design/tokens.test.ts`.
-- [ ] 1.7 `web/e2e/update.spec.ts`: every other scenario in the spec, by its name, with an axe check of the toast. The layering and focus cases run in WebKit once too, by hand, and VoiceOver reads the toast once. The new web app is made by routing `/` in Playwright to a shell that names a renamed copy of the script, then `restart`; the background by overriding `visibilityState`.
+- [ ] 1.1 `web/src/top/raise.ts` with `web/src/top/raise.test.ts`: a closing popover, the block's own `toggle` and a dialog's don't raise it; an open modal dialog puts the raise off until none is left; focus in the block puts it off until focus leaves; a dialog taken away without a `close` doesn't lose it after a screen change. jsdom has no `showModal`, `showPopover` or `ToggleEvent`, so these are stubbed; the real layering is 1.4's.
+- [ ] 1.2 `web/src/top/inset.ts` with `web/src/top/inset.test.ts`: the height is published, and the scroll moves with it only on a scrolled page. `web/src/App.vue` holds the pinned block; `web/src/app.css` for the popover reset, the page's top padding, `scroll-padding-top`, the bottom sheet's height and print; `top-inset` in `RUNTIME_PROPERTIES` in `web/src/design/tokens.test.ts`.
+- [ ] 1.3 Start from `topInset()` where the window's top is taken as 0: `ThreadCard.vue`, `CommentBox.vue`, `CommentControl.vue`, `ToolsTip.vue`, `CommentSurface.vue` (which also leaves the block out of its three `[popover]` tests), `layer.ts` and `sight.ts` in `web/src/comment/`; `web/src/preview/PageCard.vue`; `web/src/views/PageView.vue`. Their unit tests gain a case with a pinned top.
+- [ ] 1.4 `web/e2e/top.spec.ts`: every scenario of "The Top Bar Stays in View" and "Nothing Is Left Behind the Top Bar", by its name. The ones that name the update bar run again with it in 2.5. The layering, focus and place-keeping cases run in WebKit once too, by hand. The existing browser tests pass, and any that is changed is named here with why.
 
-## 2. Docs (Review Tier T0)
+## 2. Notice, Say So, Reload (Review Tier T2)
 
-- [ ] 2.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Toasts, and the Reply pill's line that a toast means another page needs you), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
+- [ ] 2.1 `web/src/update/build.ts` with `web/src/update/build.test.ts`: `a_new_style_sheet_alone_counts`, `a_shell_without_assets_is_ignored`, and that the built `web/dist/index.html` yields its script and style sheet.
+- [ ] 2.2 `web/src/update/reload.ts` with `web/src/update/reload.test.ts`: `a_failed_shell_read_is_tried_again`, `reloads_once_for_the_same_web_app`, no reload without session storage, `no_reload_while_reconnecting`, a non-success reply, and each hold in both cases (D3 to D8).
+- [ ] 2.3 The holds (D5): `hasItems` in `web/src/answer/outbox.ts` with a test in `outbox.test.ts`; `web/src/list/ClearClosed.vue`; `web/src/answer/pillHidden.ts` with `a_page_with_an_ask_holds_the_reload` in `pillHidden.test.ts`; `web/src/views/PageView.vue`. `connected` exported from `web/src/live.ts`.
+- [ ] 2.4 `web/src/update/UpdateBar.vue`, in the pinned block under the top bar, with its status outside the block (D2), styled in `web/src/app.css`; `web/src/main.ts` wires the check and the screen change.
+- [ ] 2.5 `web/e2e/update.spec.ts`: every other scenario in the spec, by its name, with an axe check of the bar. The new web app is made by routing `/` in Playwright to a shell that names a renamed copy of the script, then `restart`; the background by overriding `visibilityState`.
 
-## 3. Acceptance
+## 3. Docs (Review Tier T0)
 
-- [ ] 3.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate reload-after-update --strict`.
-- [ ] 3.2 With two real builds of this branch that differ in the web app, on a scratch home: swap one for the other under open tabs and see each case (reloaded in the background, reloaded on navigation, the toast with half-written text). Record it in `design.md`.
-- [ ] 3.3 An independent review of the branch ends with no material findings.
+- [ ] 3.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Top Bar and Navigation, the update bar, and the rule to start from `topInset()`), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
+
+## 4. Acceptance
+
+- [ ] 4.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate reload-after-update --strict`.
+- [ ] 4.2 With two real builds of this branch that differ in the web app, on a scratch home: swap one for the other under open tabs and see each case (reloaded in the background, reloaded on navigation, the bar with half-written text). Record it in `design.md`.
+- [ ] 4.3 An independent review of the branch ends with no material findings.
