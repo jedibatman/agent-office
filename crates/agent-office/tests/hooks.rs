@@ -1140,29 +1140,61 @@ fn helper_signal_has_no_keep_turn() {
     }
 }
 
-/// A session started from Codex inherits its variables. They change
-/// nothing, and never stand in for a missing session id.
+/// The variables a session started from Codex inherits.
+const CODEX_VARS: [(&str, &str); 3] = [
+    ("CODEX_SESSION_ID", "01a2cdd4-fc70-7993-a345-ce9c25805c5d"),
+    ("CODEX_THREAD_ID", "01a2cdd4-fe0c-7310-a9cd-4ea4a9156ae7"),
+    ("CODEX_HOME", "/elsewhere"),
+];
+
+/// Codex's variables change nothing, and never stand in for a missing
+/// session id.
 #[test]
 fn claude_hook_ignores_codex_variables() {
+    // The output, with an answer held.
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let stop = |vars: &[(&str, &str)], client_id: &str| {
+        let id = svc.message("p1", client_id);
+        let mut cmd = hook_cmd(&svc, "stop");
+        cmd.envs(vars.iter().copied());
+        let r = run_with(cmd, &input(&svc, "Stop", json!({})).to_string());
+        assert_eq!(status_of(&svc, &id), "taken");
+        let reason = printed(&r)["reason"].as_str().unwrap().to_owned();
+        let answers = answer_lines(&reason);
+        assert_eq!(answers.len(), 1, "{reason}");
+        // Only the answer's id and time may differ.
+        let made = answers[0]["made_ms"].to_string();
+        (r.err, r.out.replace(&id, "ID").replace(&made, "MS"))
+    };
+    assert_eq!(stop(&CODEX_VARS, "c1"), stop(&[], "c2"));
+    let host: String = common::db(&svc.home)
+        .query_row("SELECT host FROM sessions WHERE id = ?1", [SESSION], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(host, "claude-code");
+
+    // The signals.
     let fake = FakeService::start();
-    let send = |inside: bool, stdin: Value| {
+    let send = |vars: &[(&str, &str)], event: &str, stdin: &Value| {
         let mut cmd = fake.cmd();
-        if inside {
-            cmd.env("CODEX_SESSION_ID", "01a2cdd4-fc70-7993-a345-ce9c25805c5d")
-                .env("CODEX_THREAD_ID", "01a2cdd4-fe0c-7310-a9cd-4ea4a9156ae7")
-                .env("CODEX_HOME", "/elsewhere");
-        }
-        cmd.args(["hook", "post-tool-use"]);
-        fake.sent_by(cmd, &stdin)
+        cmd.envs(vars.iter().copied()).args(["hook", event]);
+        fake.sent_by(cmd, stdin)
     };
     let stdin = json!({"session_id": SESSION, "cwd": fake.tmp.path()});
-    let sent = send(true, stdin.clone());
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    assert_eq!(sent, send(false, stdin));
-    assert_eq!(
-        send(true, json!({"cwd": fake.tmp.path()})),
-        Vec::<Value>::new()
-    );
+    let no_id = json!({"cwd": fake.tmp.path()});
+    for event in [
+        "session-start",
+        "user-prompt-submit",
+        "post-tool-use",
+        "stop",
+    ] {
+        let sent = send(&CODEX_VARS, event, &stdin);
+        assert_eq!(sent.len(), 1, "{event}: {sent:?}");
+        assert_eq!(sent, send(&[], event, &stdin), "{event}");
+        assert_eq!(send(&CODEX_VARS, event, &no_id), Vec::<Value>::new());
+    }
 }
 
 /// The version [`install_skill`] gives, and the line hooks name it with.

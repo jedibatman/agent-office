@@ -127,14 +127,16 @@ impl Store {
     /// Records a lifecycle signal: inserts the session or updates its host,
     /// folder, records folder, `last_seen_ms` and `last_hook_ms`, and sets
     /// its turn and whether that turn was interrupted, unless `keep_turn`
-    /// asks to leave both as they were. The
-    /// host that runs the hooks knows itself for certain, so it replaces
+    /// asks to leave both as they were. The host that runs the hooks knows itself for certain, so it replaces
     /// whatever was stored (serve-several-agent-hosts D3).
     /// Sends `SessionChanged` after commit when the turn after the signal
     /// differs from the turn read just before it (stale rule applied, idle
     /// for a new session), or when it is busy and falls in a different
     /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none),
-    /// or when the signal changes the stored host or host reference.
+    /// or when the signal changes the stored turn, whether that turn was
+    /// interrupted, the stored host or the host reference. The stored turn
+    /// counts by itself, since the service decides by it whether to wake a
+    /// session, whatever a stale one reads as.
     /// A non-empty `path` (the session's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
@@ -168,21 +170,28 @@ impl Store {
         let interrupted = (!keep_turn).then_some(signal == Signal::Interrupt);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
-        let before: Option<(String, Option<i64>, Option<String>, HostId)> = tx
+        let before: Option<(String, Option<i64>, Option<String>, HostId, bool)> = tx
             .query_row(
-                "SELECT turn, last_hook_ms, host_ref, host FROM sessions WHERE id = ?1",
+                "SELECT turn, last_hook_ms, host_ref, host, interrupted
+                   FROM sessions WHERE id = ?1",
                 [id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        let (stored_turn, last_hook_ms, stored_ref, stored_host) = match before {
-            Some((turn, last_hook_ms, host_ref, host)) => {
-                (stored::<Turn>(&turn)?, last_hook_ms, host_ref, Some(host))
-            }
-            None => (Turn::Idle, None, None, None),
+        let (stored_turn, last_hook_ms, stored_ref, stored_host, was_interrupted) = match before {
+            Some((turn, last_hook_ms, host_ref, host, interrupted)) => (
+                stored::<Turn>(&turn)?,
+                last_hook_ms,
+                host_ref,
+                Some(host),
+                interrupted,
+            ),
+            None => (Turn::Idle, None, None, None, false),
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
         let turn_after = new_turn.unwrap_or(stored_turn);
+        let turn_changed = turn_after != turn_before || turn_after != stored_turn;
+        let mark_changed = interrupted.is_some_and(|now| now != was_interrupted);
         let window = |ms: i64| ms.div_euclid(TURN_REFRESH_MS);
         let refresh =
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
@@ -213,7 +222,7 @@ impl Store {
                 interrupted
             ],
         )?;
-        if turn_after != turn_before || refresh || ref_changed || host_changed {
+        if turn_changed || mark_changed || refresh || ref_changed || host_changed {
             tx.emit(Event::SessionChanged {
                 session: id.clone(),
                 turn: turn_after,
