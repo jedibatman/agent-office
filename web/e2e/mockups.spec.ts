@@ -1,5 +1,5 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, addAsset, cli, hook, pair, patchState, pngBytes, publish, startService, stopService, watchForScript } from './harness'
+import { SESSION, type Service, addAsset, cli, hook, pair, patchState, pngBytes, publish, socket, startService, stopService, watchForScript } from './harness'
 
 let svc: Service
 
@@ -104,6 +104,7 @@ async function expectDrawn(within: Locator, colour: Rgba): Promise<void> {
 
 const image = (rgba: Rgba, width = 60, height = 40) => addAsset(svc, pngBytes(width, height, rgba))
 const frame = (asset: string, alt: string, label?: string) => ({ asset, alt, ...(label === undefined ? {} : { label }) })
+const cover = (asset: string, alt: string, label: string) => ({ ...frame(asset, alt, label), cover: true })
 /** An options page's data: one question, `q`, unless given more. */
 const oneQuestion = (options: unknown[]) => ({ questions: [{ id: 'q', title: 'Which layout?', options }] })
 
@@ -856,8 +857,15 @@ test('mockup_interface_text_is_marked', async ({ page }) => {
   for (const name of ['Before', 'After']) await marked(press(anyView(page), name))
   await page.keyboard.press('Escape')
 
-  // An image block: its frame buttons and the hidden `alt` copy are marked, its caption is the agent's.
+  // A cover's label and place, seen and read out.
   const [red, gold] = [await image(RED), await image(GOLD)]
+  await publish(svc, 'covered', 'options', 'Covered', oneQuestion([{ id: 'a', name: 'Option one', images: [frame(red, 'Red', 'Before'), cover(gold, 'Gold', 'After')] }]))
+  await page.goto(`${svc.origin}/pages/covered`)
+  await expect(option(page, 'Option one').getByText('After', { exact: true })).toBeVisible()
+  await marked(option(page, 'Option one').getByText('After', { exact: true }))
+  expect(await unmarked(option(page, 'Option one').locator('.mockup-thumb'))).toEqual([])
+
+  // An image block: its frame buttons and the hidden `alt` copy are marked, its caption is the agent's.
   await publish(svc, 'captioned', 'blocks', 'Captioned', {
     blocks: [{ type: 'image', caption: 'The agent wrote this', images: [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')] }],
   })
@@ -873,6 +881,132 @@ test('mockup_interface_text_is_marked', async ({ page }) => {
   const pane = page.getByRole('dialog', { name: 'Find a page' }).locator('.preview-canvas')
   await expect(pane.getByText('Mock-up', { exact: true })).toHaveCount(3)
   for (const word of await pane.getByText('Mock-up', { exact: true }).all()) await marked(word)
+})
+
+test('card_shows_its_cover_and_the_view_opens_on_the_first_frame', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const images = [frame(red, 'A red panel', 'Before'), cover(green, 'A green panel', 'After')]
+  await publish(svc, 'cover-option', 'options', 'Options', oneQuestion([{ id: 'a', name: 'Shown', images }, { id: 'b', name: 'Also shown', images }]))
+  await publish(svc, 'cover-ask', 'decisions', 'Asks', {
+    asks: ['Shown', 'Also shown'].map((name, i) => ({ id: `a${i}`, name, change: 'As shown.', reason: 'It reads better.', ifRejected: 'It stays.', images })),
+  })
+  await pair(page, svc, '/')
+  for (const id of ['cover-option', 'cover-ask']) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await expectDrawn(thumb(page, 'Shown'), GREEN)
+    await thumb(page, 'Shown').click()
+    // Before first, whichever the card shows, on opening and on stepping.
+    for (const name of ['Shown', 'Also shown']) {
+      await expectDrawn(view(page, name), RED)
+      await expect(press(anyView(page), 'Before')).toHaveAttribute('aria-pressed', 'true')
+      await expect(anyView(page).locator('.mockup-frames').getByRole('button')).toHaveText(['Before', 'After'])
+      await page.keyboard.press('2')
+      await expectDrawn(view(page, name), GREEN)
+      await expect(press(anyView(page), 'After')).toHaveAttribute('aria-pressed', 'true')
+      await page.keyboard.press('ArrowRight')
+    }
+  }
+})
+
+test('thumbnail_is_described_by_its_cover', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  await publish(svc, 'named', 'options', 'Named', oneQuestion([
+    { id: 'a', name: 'Option one', images: [frame(red, 'A red panel', 'Before'), cover(green, 'A green panel', 'After')] },
+  ]))
+  await pair(page, svc, '/pages/named')
+  const corner = option(page, 'Option one').locator('.mockup-count')
+  await expect(corner).toHaveText('After, 2 of 2')
+  await expect(corner).toBeVisible()
+  await expect(thumb(page, 'Option one')).toHaveAccessibleDescription('A green panel After, 2 of 2')
+  // It lies over the thumbnail: a press on it is a press on the thumbnail.
+  const box = (await corner.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(view(page, 'Option one')).toBeVisible()
+})
+
+test('long_cover_label_is_cut_short_in_the_thumbnail', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  const [red, green] = [await image(RED), await image(GREEN)]
+  await publish(svc, 'long', 'options', 'Long', oneQuestion([
+    { id: 'a', name: 'Option one', images: [frame(red, 'Red', 'Before'), cover(green, 'Green', 'W'.repeat(40))] },
+    { id: 'b', name: 'Option two', images: [frame(red, 'Red', 'Before'), cover(green, 'Green', 'After')] },
+  ]))
+  await pair(page, svc, '/pages/long')
+  await expectDrawn(option(page, 'Option one'), GREEN)
+  const corner = (name: string) =>
+    option(page, name).locator('.mockup-thumb').evaluate((el) => {
+      const words = el.querySelector('.mockup-count')!
+      const [label, place] = [...words.children] as HTMLElement[]
+      const [box, outer, end] = [words, el, place!].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+      return {
+        inside: box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom,
+        height: box.height,
+        cut: label!.scrollWidth > label!.clientWidth,
+        ellipsis: getComputedStyle(label!).textOverflow,
+        place: place!.textContent,
+        placeWhole: place!.scrollWidth <= place!.offsetWidth && end.right <= box.right && end.left >= label!.getBoundingClientRect().right,
+      }
+    })
+  const short = await corner('Option two')
+  expect(short).toMatchObject({ inside: true, cut: false, placeWhole: true })
+  // As high as the short one: still on one line.
+  expect(await corner('Option one')).toEqual({ inside: true, height: short.height, cut: true, ellipsis: 'ellipsis', place: ', 2 of 2', placeWhole: true })
+})
+
+test('new_frame_order_or_cover_keeps_your_pick', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const [before, after] = [frame(red, 'A red panel', 'Before'), frame(green, 'A green panel', 'After')]
+  const data = (images: unknown[]) => oneQuestion([{ id: 'a', name: 'Option one', images }, { id: 'b', name: 'Option two' }])
+  await publish(svc, 'reorder', 'options', 'Reorder', data([after, before]))
+  await pair(page, svc, '/pages/reorder')
+  await page.getByRole('radio', { name: 'Option one' }).check()
+  const corner = option(page, 'Option one').locator('.mockup-count')
+  await expect(corner).toHaveText('2 frames')
+
+  await publish(svc, 'reorder', 'options', 'Reorder', data([before, cover(green, 'A green panel', 'After')]))
+  await expect(corner).toHaveText('After, 2 of 2')
+  await expectDrawn(option(page, 'Option one'), GREEN)
+  await expect(page.getByRole('radio', { name: 'Option one' })).toBeChecked()
+  await expect(main(page).locator('.mark, .mark-changed, .mark-new')).toHaveCount(0)
+
+  // Another word of the same frame is a change, as ever.
+  await publish(svc, 'reorder', 'options', 'Reorder', data([before, cover(green, 'Another panel', 'After')]))
+  await expect(main(page).locator('.question.mark-changed')).toHaveCount(1)
+  await expect(page.getByRole('radio', { name: 'Option one' })).not.toBeChecked()
+})
+
+/** 32-bit FNV-1a, as staged work's prints are made. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5
+  for (const byte of Buffer.from(text)) hash = Math.imul(hash ^ byte, 0x01000193)
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+test('work_saved_before_frame_order_was_ignored_survives_a_later_order', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const [now, later] = [frame(red, 'A red panel', 'Now'), frame(green, 'A green panel', 'Later')]
+  const data = (images: unknown[]) => oneQuestion([{ id: 'a', name: 'Option one', images }])
+  await publish(svc, 'older', 'options', 'Older', data([now, later]))
+  await pair(page, svc, '/')
+  // The question as the UI hashed it before the rule: keys sorted, defaults applied, frames as listed.
+  const images = [now, later].map(({ asset, alt, label }) => ({ alt, asset, label }))
+  const option1 = { cons: [], id: 'a', images, name: 'Option one', pros: [], recommended: false }
+  const print = fnv1a(JSON.stringify({ id: 'q', optional: false, options: [option1], other: true, title: 'Which layout?' }))
+  const created = ((await socket(svc, 'GET', '/pages/older')).body as { created_ms: number }).created_ms
+  const work = { type: 'options', version: 1, prints: { 'q:q': print }, values: { 'q:q': 'a' }, other: {}, notes: {}, verdicts: {}, drafts: {}, created }
+  await page.evaluate((work) => localStorage.setItem('ao:staged:older', JSON.stringify(work)), work)
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:older') ?? 'null') as { version: number; values: Record<string, string> } | null)
+
+  await page.goto(`${svc.origin}/pages/older`)
+  await expectDrawn(option(page, 'Option one'), RED)
+  await expect(page.getByRole('radio', { name: 'Option one' })).toBeChecked()
+  await publish(svc, 'older', 'options', 'Older', data([later, now]))
+  await expectDrawn(option(page, 'Option one'), GREEN)
+  await expect(page.getByRole('radio', { name: 'Option one' })).toBeChecked()
+  await expect(main(page).locator('.mark, .mark-changed, .mark-new')).toHaveCount(0)
+  await expect.poll(stored).toMatchObject({ version: 2, values: { 'q:q': 'a' } })
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Option one' })).toBeChecked()
 })
 
 /** An element's width on screen. */
