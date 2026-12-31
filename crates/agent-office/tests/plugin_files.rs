@@ -756,13 +756,47 @@ fn skill_says_when_to_use_a_page() {
 #[test]
 fn skill_covers_links_and_page_replies() {
     assert_skill_says(&[
-        r#""took_over_from", "url""#,
+        r#""took_over_from", "changed_type_from", "url""#,
         "next round",
         "the `url` that `publish` prints",
         "unless the owner asks",
         "moves the owner's screen",
         "set `closed`",
     ]);
+}
+
+#[test]
+fn skill_covers_changing_a_pages_type() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "another kind of page",
+            "the same id with the new `--type`",
+            "Never leave a page that says it moved",
+            "Checks and work pages can't change type",
+            "Only the session that owns the page",
+            "comments and earlier answers stay",
+            "live state starts empty",
+            "unsent picks",
+            "only when the kind of answer you need changes",
+            "`changed_type_from`",
+            "reused an id by mistake",
+        ],
+    );
+    // What a type change does to live state, charts included.
+    assert_section_says(
+        "Update Live State",
+        &[
+            "one of another type empties the state",
+            "A new version that is still a report keeps `charts`",
+        ],
+    );
+    assert_section_says(
+        "Charts in Reports",
+        &["**Chart state survives a new version** that is still a report"],
+    );
+    // A change of type is no reason for a new id.
+    assert_section_says("Remove Pages When Done", &["whatever its type"]);
 }
 
 #[test]
