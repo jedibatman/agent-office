@@ -1,6 +1,6 @@
 ---
 name: agent-office
-description: Publish agent-office pages (options, decisions, plans, drafts, checks, work status, reports, block pages) for the owner to answer in the browser, and act on the answers that come back. This is the page tool to use instead of It. Use it whenever the owner needs to compare options, approve or reject a set of changes, review a plan with decisions inside it, review drafts before they are posted (PR descriptions, issue or work-item text, comments, chat messages), watch a task's checks, or keep the shared Work Status board current; when agent-office answers show up in your context; when `agent-office wait` exits; when agent-office has reopened the conversation to hand over answers; or when the owner asks to "reconnect my sessions" or a message starting `agent-office reconnect` arrives. Not for a single yes or no or a short answer, which stay in chat.
+description: Publish agent-office pages (options, decisions, plans, drafts, checks, work status, reports, block pages) for the owner to answer in the browser, and act on the answers that come back. This is the page tool to use instead of It. Use it whenever the owner needs to compare options, approve or reject a set of changes, review a plan with decisions inside it, review drafts before they are posted (PR descriptions, issue or work-item text, comments, chat messages), watch a task's checks, or keep the shared Work Status board current; when agent-office answers show up in your context; when `agent-office wait` exits; when agent-office has reopened the conversation to hand over answers; or when the owner asks to "reconnect my sessions" or a message starting `agent-office reconnect` arrives. Not for a single yes or no or a short answer, which stay in chat unless the owner's instructions say to use a page.
 ---
 
 # Agent Office
@@ -12,7 +12,7 @@ Skill version: `unstamped`. A newer skill can be installed while this conversati
 ## When to Use a Page
 
 - **Use a page** when the owner has to compare, review or decide more than one thing, or read something long before saying yes.
-- **Stay in chat** for a single yes or no, a short factual question, or news that needs no answer.
+- **Stay in chat** for a single yes or no, a short factual question, or news that needs no answer, unless the owner's instructions say to use a page.
 - **One tool per page.** New pages go to agent-office, not It. Never ask the same thing in two tools, and never move a page between them: a page already open in It finishes there.
 - **When agent-office is down, ask in chat, but never re-ask a question already on an open page.** Before a task's first page, check that `agent-office service status` prints a `state` that starts with `running`. If it doesn't, or a command exits 4 before the question is on a page, say in one line that agent-office can't be reached and ask in chat instead. If the question is already on an open page (including when publishing its next round fails), tell the owner agent-office can't be reached and wait until it is back; the page and any answers made before it went down are kept.
 
