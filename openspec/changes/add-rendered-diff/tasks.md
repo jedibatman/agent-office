@@ -8,14 +8,14 @@
 
 ## 2. Comments in Rendered (Review Tier T2)
 
-- [ ] 2.1 In `web/src/comment/rendered.ts` and `anchor.ts`, `sourceRange` and `shownRanges` (D6, D7), with `rendered.test.ts`: `rendered_selection_quotes_the_new_version`, `rendered_removed_words_quote_the_old_line`, `rendered_ranges_skip_the_other_version`, `rendered_ranges_find_unchanged_words_of_the_old_line`, `rendered_range_without_words_stays_on_the_rows`.
-- [ ] 2.2 In `web/src/comment/CommentSurface.vue` and `CommentLayer.vue`, by `ranges`: paint, notice what changed, measure, scroll to a thread, unfold, place the control and the compose box, and put the selection back (`recoloured`, `backToText`) through them; open the diff from `showThread` alone; open the fold of a comment that was highlighted in Rendered (D7).
-- [ ] 2.3 In `web/e2e/code.spec.ts`: `rendered_toggle_shows_the_marked_document`, `rendered_split_shows_both_documents`, `comment_in_rendered_lands_on_the_patch` (a word, a table cell and a code line, unified and Split), `cancel_in_rendered_keeps_the_selection`, `new_version_keeps_rendered_on`, `leaving_rendered_opens_the_fold_of_a_comment`, `comment_shows_in_both_views`, `rendered_works_in_a_report`, `opening_a_comment_without_words_returns_to_the_diff`; in `web/e2e/a11y.spec.ts`: `a11y_rendered_diff_light_and_dark`.
+- [x] 2.1 In `web/src/comment/rendered.ts` and `anchor.ts`, `sourceRange` and `shownRanges` (D6, D7), with `rendered.test.ts`: `rendered_selection_quotes_the_new_version`, `rendered_removed_words_quote_the_old_line`, `rendered_ranges_skip_the_other_version`, `rendered_ranges_find_unchanged_words_of_the_old_line`, `rendered_range_without_words_stays_on_the_rows`.
+- [x] 2.2 In `web/src/comment/CommentSurface.vue` and `CommentLayer.vue`, by `ranges`: paint, notice what changed, measure, scroll to a thread, unfold, place the control and the compose box, and put the selection back (`recoloured`, `backToText`) through them; open the diff from `showThread` alone; open the fold of a comment that was highlighted in Rendered (D7).
+- [x] 2.3 In `web/e2e/rendered.spec.ts`: `rendered_toggle_shows_the_marked_document`, `rendered_split_shows_both_documents`, `comment_in_rendered_lands_on_the_patch` and `comment_in_rendered_lands_on_the_patch_split` (words, a removed word, a table cell and a code line), `cancel_in_rendered_keeps_the_selection`, `new_version_keeps_rendered_on`, `leaving_rendered_opens_the_fold_of_a_comment`, `comment_shows_in_both_views`, `rendered_works_in_a_report`, `opening_a_comment_without_words_returns_to_the_diff`; in `web/e2e/a11y.spec.ts`: `a11y_rendered_diff_light_and_dark`.
 
 ## 3. Skill and Docs (Review Tier T1)
 
-- [ ] 3.1 In `plugin/skills/agent-office/SKILL.md`, whole-file context for Markdown diffs, with `skill_covers_rendered_diffs` in `crates/agent-office/tests/plugin_files.rs`.
-- [ ] 3.2 In `docs/guide.md`, `docs/architecture/security.md` and `docs/roadmap.md`, say what Rendered does.
+- [x] 3.1 In `plugin/skills/agent-office/SKILL.md`, whole-file context for Markdown diffs, with `skill_covers_rendered_diffs` in `crates/agent-office/tests/plugin_files.rs`.
+- [x] 3.2 In `docs/guide.md`, `docs/architecture/security.md` and `docs/roadmap.md`, say what Rendered does.
 
 ## 4. Acceptance
 
