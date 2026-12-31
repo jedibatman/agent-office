@@ -88,7 +88,7 @@ The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/ho
 - **THEN** the folder is written and Claude Code's is untouched
 
 ### Requirement: Codex Skill
-The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a nudge is and what to do on one, passing `--host codex` on every command that takes a session, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
+The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a wake is and what to do on one, passing `--host codex` on every command that takes a session, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
 
 #### Scenario: Built from the shared text (`codex_skill_is_the_shared_text_with_its_section`)
 - **WHEN** a test builds the skill

@@ -12,11 +12,12 @@ After this change a Codex session can publish a page, get the answer during its 
 
 - **A Codex binding** beside Claude Code's: its session id, its records folder, its hooks, and a check for whether a session is open.
 - **Hooks in Codex** deliver held answers with a prompt, after a tool call and at the end of a turn. They never mention a background wait. An interrupted turn is recorded as over.
-- **A nudge.** When an answer is held for a Codex session that is idle and open, the service runs `codex queue` once with a fixed message. The message never holds an answer. The turn it starts gets the answers from the hooks.
+- **Waking by the service.** When an answer is held for a session that is idle and open, and its host is one the service can wake, the service runs the host's command once. For Codex that is `codex queue` with a fixed message. Claude Code sessions go on waking themselves with a background `wait`. The message never holds an answer. The turn it starts gets the answers from the hooks.
 - **Two Codex plugins**, written to `<home>/codex-plugins/`: `agent-office-hooks`, whose files never change, so the owner trusts it once; and `agent-office`, the skill. They are added to Codex by hand in this change.
 - **A first Codex edition of the skill**: a short Codex section on top of the shared text.
 - **The CLI knows its host.** With both hosts' variables present it asks for `--host` instead of guessing.
 - **`publish` says when the hooks aren't running**, which is what an agent sees while the owner hasn't trusted them.
+- **One place says whether a session can be reached**, and it asks the session's host. A connected `wait` is Claude Code's answer, no longer everyone's.
 - **The page tells the truth.** A Codex session that is open reads "Idle". One that is closed, whose hooks were never heard, or that has an answer nothing will deliver, reads "Idle, not listening", with today's warning when an answer is stuck.
 - **`take` in Codex never prints more than Codex shows**, so a long answer can't be marked taken while the agent saw only part of it.
 
@@ -32,19 +33,19 @@ Not here: installing or refreshing the Codex plugins automatically, a skill writ
 
 ### Modified Capabilities
 
-- `session-wake`: waking by a nudge.
+- `session-wake`: waking by the service, as one of two ways.
 - `cli`: which host a command runs under, `wait`, `take` and `--request-unattended` in Codex, and the note about hooks.
 - `agent-socket-api`: the quiet sessions route leaves out hosts that need no wait.
-- `browser-api`: when a nudged session counts as not listening.
-- `session-tracking`: the nudge's record, and interrupted turns.
-- `unattended-reopen`: sessions of a host that can't be reopened yet.
-- `service-lifecycle`: the nudge's test hooks.
+- `browser-api`: each host's own answer to whether a session can be reached.
+- `session-tracking`: the wake's record, and interrupted turns.
+- `unattended-reopen`: sessions of a host that can't be reopened yet, and consent that covers only the hosts it was given for.
+- `service-lifecycle`: the wake's test hooks.
 - `claude-code-plugin`: a hook that names no host is Claude Code's.
 
 ## Impact
 
-- `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `service/nudge.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
-- `crates/ao-core`: nudge reads and writes in `sessions.rs`. No migration: its two columns came with `serve-several-agent-hosts`.
+- `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
+- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: its two columns came with `serve-several-agent-hosts`.
 - New repo folder `codex/`: the hooks plugin and the skill's Codex section.
-- Docs: a decision record, a Codex binding page, the contract's Wake entry, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.
+- Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.
 - The service runs one new outside program, `codex`, found on the session's `PATH`. No new dependency.

@@ -23,6 +23,6 @@ An idle session that has not been listening (`not_listening_since_ms`) for more 
 - **WHEN** the service restarts while `agent-office wait` runs for an idle session whose page is open
 - **THEN** once `wait` has reconnected the page reads "Idle", and still does 11 seconds later
 
-#### Scenario: A session woken by a nudge (`nudged_session_reads_idle_while_open`)
+#### Scenario: A session the service wakes (`session_the_service_wakes_reads_idle_while_open`)
 - **WHEN** the page of an idle Codex session with no wait is opened while the session is open, and again 11 seconds after it closed
 - **THEN** it reads "Idle", and then "Idle, not listening"

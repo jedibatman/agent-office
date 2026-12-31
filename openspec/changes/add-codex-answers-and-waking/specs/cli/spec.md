@@ -7,6 +7,51 @@ The CLI SHALL take the session from `--session`, else from the variable of the a
 - **WHEN** a command that needs a session runs with neither `--session` nor any host's session variable
 - **THEN** it exits 2 with "no session id"
 
+### Requirement: Session Id and Config Dir Checks
+A session id that isn't 1 to 128 characters of `[A-Za-z0-9_-]`, or starts with `-`, SHALL exit 2 with "invalid session id" before any request. A relative records folder from the host's variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) SHALL be made absolute from the current directory before it is sent.
+
+#### Scenario: Bad session id (`bad_session_id_exits_2`)
+- **WHEN** a command runs with `--session=--exec=evil`, a session id holding a line break or space, or such an id in the host's session variable
+- **THEN** it exits 2 with "invalid session id" and sends nothing
+
+#### Scenario: Relative config dir (`relative_config_dir_is_made_absolute`)
+- **WHEN** `publish` runs with a relative `CLAUDE_CONFIG_DIR`
+- **THEN** the session's recorded config dir is that path under the current directory
+
+### Requirement: Wait Refuses When Nobody Attends
+When the host says nobody attends the session and no `--timeout` is given, `wait` SHALL exit 3 before connecting, writing `{"code": "unattended", "detail"}` on stderr with a detail that says to take, act and end the turn. With `--timeout`, or when the host says nothing or anything else, it SHALL wait as usual. Claude Code says so with `CLAUDE_CODE_SESSION_ATTENDED` set to exactly `0`; Codex has no such sign.
+
+#### Scenario: Unattended session (`wait_refuses_without_timeout_when_unattended`)
+- **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait` runs without `--timeout`
+- **THEN** it exits 3 with code `unattended` on stderr and nothing on stdout, and the session shows no connected wait; with the service stopped it still exits 3, not 4
+
+#### Scenario: A timed wait still runs (`wait_with_timeout_still_waits_when_unattended`)
+- **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait --timeout 1` runs
+- **THEN** it times out as usual, printing `{"held": 0, "timed_out": true}`
+
+### Requirement: Quiet Sessions Command
+`agent-office quiet-sessions` SHALL print one JSON line per quiet session, in the service's order: `{"id", "label", "turn", "last_hook_ms", "held", "pages", "send_to", "message", "reason"}`. It SHALL read the list and leave out the session it runs in; when any are left it SHALL read again after 5 s and print only the sessions in both reads, as the second gave them. With none it SHALL print nothing and exit 0. It SHALL send nothing and change nothing.
+
+#### Scenario: Quiet session printed (`quiet_sessions_prints_one_line_each`)
+- **WHEN** a session with a desktop id owns an open page and has no `wait`
+- **THEN** one line names it, its page, its address in `send_to` and its `message`, with `reason` null
+
+#### Scenario: Back within 5 s (`quiet_sessions_drops_one_that_starts_listening`)
+- **WHEN** one of two quiet sessions connects a `wait` between the two reads
+- **THEN** only the other is printed
+
+#### Scenario: Nothing quiet (`quiet_sessions_prints_nothing_when_all_listen`)
+- **WHEN** every session with an open page has a `wait` connected
+- **THEN** it prints nothing and exits 0 after one read
+
+#### Scenario: The caller (`quiet_sessions_leaves_out_the_caller`)
+- **WHEN** the only quiet session is the one named by a host's session variable
+- **THEN** it prints nothing after one read
+
+#### Scenario: No session of its own (`quiet_sessions_runs_without_a_session_id`)
+- **WHEN** it runs with no host's session variable set and one session is quiet
+- **THEN** that session is printed and the exit code is 0
+
 ## ADDED Requirements
 
 ### Requirement: Which Host a Command Runs Under
@@ -29,14 +74,14 @@ Commands that need a session SHALL take `--host <id>`. The host SHALL be the one
 - **THEN** none is refused; the first page's session is `codex` and the second's `claude-code`
 
 ### Requirement: Wait Refuses Where It Can't Wake
-In a host woken by a nudge, `wait` without `--timeout` SHALL exit 3 before connecting, writing `{"code": "wait_not_needed", "detail"}` on stderr with a detail that says to end the turn and that agent-office wakes the session. With `--timeout` it SHALL wait as usual.
+In a host the service wakes, `wait` without `--timeout` SHALL exit 3 before connecting, writing `{"code": "wait_not_needed", "detail"}` on stderr with a detail that says to end the turn and that agent-office wakes the session. With `--timeout` it SHALL wait as usual.
 
 #### Scenario: In Codex (`wait_refuses_without_timeout_in_codex`)
 - **WHEN** `wait` runs in Codex with no `--timeout`, with the service running and with it stopped, and then with `--timeout 1`
 - **THEN** the first two exit 3 with `wait_not_needed` and the third times out as usual
 
 ### Requirement: Publish Says When Hooks Aren't Heard
-After a publish from a host woken by a nudge, the CLI SHALL read the session's status. When its hooks have never been heard or its turn reads idle, it SHALL write `{"code": "hooks_not_heard", "detail"}` on stderr and still exit 0. A failed read SHALL say nothing.
+After a publish from a host the service wakes, the CLI SHALL read the session's status. When its hooks have never been heard or its turn reads idle, it SHALL write `{"code": "hooks_not_heard", "detail"}` on stderr and still exit 0. A failed read SHALL say nothing.
 
 #### Scenario: Not trusted (`publish_warns_when_codex_hooks_are_not_heard`)
 - **WHEN** a Codex session that never sent a signal publishes, and one whose turn is busy does

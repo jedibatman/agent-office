@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Owner Status Says Since When Nobody Listens
-Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews` SHALL carry `not_listening_since_ms`: for a session whose host wakes itself with a wait, null while at least one is connected, else the time in milliseconds since when none has been (for other hosts, see When a Nudged Session Is Not Listening). It SHALL be read after the reply's position. It is the raw time: the service applies no delay to it.
+Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews` SHALL carry `not_listening_since_ms`: null while something can reach the session, else the time in milliseconds since when nothing can. The session's host SHALL give the answer: for one whose agents keep a wait, whether one is connected; for one the service wakes, see When a Session Can't Be Reached. It SHALL be read after the reply's position. It is the raw time: the service applies no delay to it.
 
 #### Scenario: The three reads agree (`api_owner_reads_carry_not_listening_since`)
 - **WHEN** a session that owns a page has no wait, then one connects, then it disconnects, and the page list, the page and its preview are read each time
@@ -9,10 +9,10 @@ Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page
 
 ## ADDED Requirements
 
-### Requirement: When a Nudged Session Is Not Listening
-For a session whose host is woken by a nudge, `not_listening_since_ms` SHALL be null while the session has sent a signal, its last turn wasn't interrupted, its host says it is open and it has no stuck answer (`session-wake`, A Stuck Answer Shows). Otherwise it SHALL be the time that answer has been stuck since, else the time of the last signal, else the service's start. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
+### Requirement: When a Session Can't Be Reached
+For a session whose host the service wakes, `not_listening_since_ms` SHALL be null while the session has sent a signal, its last turn wasn't interrupted, its host says it is open and it has no stuck answer (`session-wake`, A Stuck Answer Shows). Otherwise it SHALL be the time that answer has been stuck since, else the time of the last signal, else the service's start. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
 
-#### Scenario: Open and closed (`api_owner_nudged_session_follows_its_lock`)
+#### Scenario: Open and closed (`api_owner_codex_session_follows_its_lock`)
 - **WHEN** the page of an idle Codex session is read while its lock is held, and after the lock is released
 - **THEN** `not_listening_since_ms` is null, then the time of its last signal, and no reply names `codex` or the records folder
 

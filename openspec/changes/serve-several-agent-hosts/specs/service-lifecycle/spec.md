@@ -5,7 +5,7 @@ The service SHALL own the only SQLite connection, in WAL mode with a busy timeou
 
 #### Scenario: Schema created (`open_creates_schema_v1`)
 - **WHEN** the database is opened on an empty home
-- **THEN** every table exists, including `deleted_pages`, `unattended_setting`, `replies`, `update_setting`, `update_state`, `assets` and `page_version_assets`, `sessions` has the `records_dir`, `turn`, `last_hook_ms`, `path_env`, `host_ref`, `host`, `nudged_ms` and `interrupted` columns, `runs` has `pid`, `pages` has `pinned_ms` and `updated_ms` and no `confirmed_version` or `confirmed_ms`, and the schema version is 12 (the test keeps its M1 name)
+- **THEN** every table exists, including `deleted_pages`, `unattended_setting`, `replies`, `update_setting`, `update_state`, `assets` and `page_version_assets`, `sessions` has the `records_dir`, `turn`, `last_hook_ms`, `path_env`, `host_ref`, `host`, `woken_ms` and `interrupted` columns, `runs` has `pid`, `pages` has `pinned_ms` and `updated_ms` and no `confirmed_version` or `confirmed_ms`, and the schema version is 12 (the test keeps its M1 name)
 
 #### Scenario: Upgrade from version 1 (`migration_0002_adds_turn_columns`)
 - **WHEN** a version-1 database holding a session row is opened
@@ -96,8 +96,8 @@ Migration 11 SHALL add the `assets` table (one row per stored image) and the `pa
 ## ADDED Requirements
 
 ### Requirement: Session Host Migration
-Migration 12 SHALL add three columns to `sessions`: `host`, text, never NULL, `claude-code` for every existing row; `nudged_ms`, a nullable integer; and `interrupted`, an integer, never NULL, 0 for every existing row. It SHALL be a plain migration, run with any other pending plain one, with no table rebuild and no backup file. Every existing row SHALL read back otherwise unchanged. The number is the migration's place in the list, fixed when the change merges (AGENTS.md, Migration Numbers).
+Migration 12 SHALL add three columns to `sessions`: `host`, text, never NULL, `claude-code` for every existing row; `woken_ms`, a nullable integer; and `interrupted`, an integer, never NULL, 0 for every existing row. It SHALL be a plain migration, run with any other pending plain one, with no table rebuild and no backup file. Every existing row SHALL read back otherwise unchanged. The number is the migration's place in the list, fixed when the change merges (AGENTS.md, Migration Numbers).
 
-#### Scenario: Columns added (`migration_0012_adds_session_host_and_nudge`)
+#### Scenario: Columns added (`migration_0012_adds_session_host_and_wake`)
 - **WHEN** a database at version 11, holding two sessions, a page and an answer, is opened
-- **THEN** the schema version is 12, every earlier row reads back unchanged, both sessions read `host` as `claude-code`, `nudged_ms` as NULL and `interrupted` as 0, `PRAGMA foreign_key_check` is empty, and no `.pre-v12` file exists
+- **THEN** the schema version is 12, every earlier row reads back unchanged, both sessions read `host` as `claude-code`, `woken_ms` as NULL and `interrupted` as 0, `PRAGMA foreign_key_check` is empty, and no `.pre-v12` file exists

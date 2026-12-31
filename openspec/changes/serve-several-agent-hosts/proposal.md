@@ -14,6 +14,7 @@ This change makes the service choose the host session by session. It adds no sec
 - A session whose host this build doesn't know keeps its pages and answers. It gets the default label, no link and no reopen.
 - The installer and the start-up refresh go host by host, so one host's failure doesn't stop another's.
 - The test that keeps host names out of shared code learns Codex's name.
+- The page that says what any agent host must provide is rewritten without Claude Code in mind: one need for waking with two ways to meet it, and four things it never asked.
 
 After this update a build from before it refuses the database, as after any migration. See Upgrade and Way Back in [design.md](design.md).
 
@@ -38,5 +39,5 @@ None.
 
 - `crates/ao-core`: migration 0012, `sessions.rs`, `pages.rs`, `runs.rs`, `model.rs`, `store.rs`, `db.rs`.
 - `crates/agent-office`: `host/`, `service/` (`mod.rs`, `agent_api.rs`, `browser_api.rs`, `store_thread.rs`, `runner.rs`), `cli/quiet.rs`, `cli/update.rs`, `launchd.rs`, `update/start.rs`, and the tests in `update/` that build a host.
-- Docs: `docs/architecture/` (`storage.md`, `README.md`, `runtime.md`, the contract page and `claude-code.md`), `docs/operations.md`.
+- Docs: `docs/architecture/` (`storage.md`, `README.md`, `runtime.md`, `concepts.md`, the contract page and `claude-code.md`), `docs/operations.md`.
 - No change to `plugin/`, `web/`, `macos/`, the release workflow or any dependency.
