@@ -101,7 +101,7 @@ const id = computed(() => String(route.params.id ?? ''))
 const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
 // The page's images: fetched under its id, let go of when a new version drops them or you leave it.
-provideAssetPage(id, page)
+const { viewIsOpen } = provideAssetPage(id, page)
 // The page's items and their texts are marked, so comments can be made on them.
 provideComments()
 
@@ -928,9 +928,13 @@ const submitReason = computed(() => {
 /** What describes Submit: the banner over a page being rewritten, or the line beside it. */
 const submitDescribedBy = computed(() => (rewriting.value ? 'rewriting-banner' : submitReason.value ? 'submit-reason' : undefined))
 
-/** You changed something on the form. Nothing the app puts there comes through here. */
+/**
+ * You changed something on the form. Nothing the app puts there comes through
+ * here. Pick This in the full-size view does, with the page out of sight
+ * behind it, so that pick leaves the line about a change of type.
+ */
 function stage(s: Staged): void {
-  typeChange.value = undefined
+  if (!viewIsOpen()) typeChange.value = undefined
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
   staged.value = notPrefilled(notSending(s))

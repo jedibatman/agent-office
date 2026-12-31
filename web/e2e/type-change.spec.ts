@@ -1,5 +1,5 @@
 import { type BrowserContext, type Locator, type Page, type Route, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, patchState, publish, startService, stopService } from './harness'
+import { SESSION, type Service, addAsset, cli, pair, patchState, pngBytes, publish, startService, stopService } from './harness'
 
 // A page that becomes another type at the same address (change-page-type):
 // what happens to the work you hadn't sent.
@@ -1049,6 +1049,56 @@ test('no_type_notice_on_a_fresh_page', async ({ page, context }) => {
   await expect(main(page).getByText('This page was deleted, or never existed.')).toBeVisible()
   await becomeToggle('fresh', 'Six.')
   await shows(page, 'Six.')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+})
+
+test('pick_in_the_full_size_view_keeps_the_type_line', async ({ page }) => {
+  const asset = await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255]))
+  const images = [{ asset, alt: 'A red panel' }]
+  const become = (id: string, type: FormType, summary: string) =>
+    publish(svc, id, type, 'Changing', {
+      ...(dataOf(type, summary) as object),
+      questions: [{ ...QUESTION, options: HOST.map((o) => ({ ...o, images })) }],
+    })
+  const view = page.locator('dialog.mockup-view[open]')
+  const enlarge = () => main(page).locator('.option', { has: radio(page, 'GCP') }).locator('.mockup-thumb').first().click()
+  /** Picks GCP in the view, which is open, and closes it: the line is there to be read, and the pick is kept. */
+  const pickAndClose = async (from: string, to: string) => {
+    await view.getByRole('button', { name: 'Pick This', exact: true }).click()
+    await expect(view.getByRole('button', { name: 'Pick This', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await view.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(view).toHaveCount(0)
+    await linesUp(page, from, to)
+    await isHeld(page)
+    await expect(radio(page, 'GCP')).toBeChecked()
+  }
+  await pair(page, svc)
+  for (const [from, to] of [['plan', 'options'], ['draft', 'options'], ['options', 'plan'], ['options', 'draft']] as const) {
+    const id = `${from}-${to}`
+    const names = [from, to].map((t) => `${t[0]!.toUpperCase()}${t.slice(1)}`) as [string, string]
+    await become(id, from, 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await enlarge()
+    await expect(view).toBeVisible()
+    await become(id, to, 'Two.')
+    await expect(main(page).getByText('Two.', { exact: true })).toHaveCount(1)
+    await pickAndClose(...names)
+    await gotIt(page).click()
+    await noLine(page)
+    await expect(radio(page, 'GCP')).toBeChecked()
+    await expect(submitButton(page)).toBeEnabled()
+  }
+
+  // Opened after the change, it is the same: only a pick on the page itself ends the line.
+  await become('after', 'plan', 'One.')
+  await page.goto(`${svc.origin}/pages/after`)
+  await shows(page, 'One.')
+  await become('after', 'options', 'Two.')
+  await linesUp(page, 'Plan', 'Options')
+  await enlarge()
+  await pickAndClose('Plan', 'Options')
+  await radio(page, 'AWS').check()
   await noLine(page)
   await expect(submitButton(page)).toBeEnabled()
 })

@@ -277,7 +277,7 @@ Kept text SHALL last across reloads, further versions and type changes until an 
 - **THEN** the note is listed
 
 ### Requirement: An Open Page Says Its Type Changed
-When a page you have open changes type, a line SHALL say from which type to which (the latest change, if there were several), announced politely, with a Got It button. Until you press it or change something on the form, Submit SHALL be off and say why; either SHALL take the line away. Nothing SHALL move focus or scroll until you press Got It, which SHALL move focus to the form's first control, or to the page's heading on a page without one.
+When a page you have open changes type, a line SHALL say from which type to which (the latest change, if several), announced politely, with a Got It button. Until you press it or change the form, Submit SHALL be off and say why; either SHALL take the line away, but not a pick in the full-size mock-up view, which hides the page. Nothing SHALL move focus or scroll until you press Got It, which SHALL move focus to the form's first control, or the page's heading if it has no form.
 
 #### Scenario: Submit waits (`submit_waits_after_a_type_change`)
 - **WHEN** an open options page becomes a blocks page whose only input is a toggle with a default, and you click where Submit is
@@ -286,6 +286,10 @@ When a page you have open changes type, a line SHALL say from which type to whic
 #### Scenario: Changing the form is enough (`changing_the_form_ends_the_type_notice`)
 - **WHEN** an open options page becomes a decisions page and you pick a choice
 - **THEN** the line is gone and Submit is on
+
+#### Scenario: Picked in the full-size view (`pick_in_the_full_size_view_keeps_the_type_line`)
+- **WHEN** you have a plan's mock-up open in the full-size view, the page becomes an options page with the same question, and you press Pick This and then Close
+- **THEN** the pick is there, the line shows and Submit is off, until you press Got It
 
 #### Scenario: Accessible (`type_notice_and_kept_text_pass_axe`)
 - **WHEN** axe runs on a page with the line and kept text, in light, dark and a 320 px window

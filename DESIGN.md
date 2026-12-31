@@ -859,7 +859,7 @@ A Submit the lock catches on its way says "Your answer wasn't saved, because the
 
 When a page you have open becomes another type, a banner at the top, under the page's header, says "The agent changed this page from Options to Plan.", with Got It, a plain button, at its right edge (under the text where the two don't fit on one line). After several changes it names the latest. The text is a polite status.
 
-- **Submit:** off until you press Got It or change something on the form, with "The page changed type: press Got It above, or change something, to submit" in `muted` beside it, so a click meant for the old page sends nothing. What the app puts on the form, such as picks from your last answer, doesn't count. Messages and comments aren't held.
+- **Submit:** off until you press Got It or change something on the form, with "The page changed type: press Got It above, or change something, to submit" in `muted` beside it, so a click meant for the old page sends nothing. What the app puts on the form, such as picks from your last answer, doesn't count, nor does Pick This in the full-size mock-up view, which hides the line. Messages and comments aren't held.
 - **Going away:** either one takes the line away. Got It moves focus to the form's first control, as Change Answer does, or to the page's heading where there is no form. Until then nothing moves focus or scrolls.
 - **Only where you saw it change:** a page you open or reload after the change has no line.
 
