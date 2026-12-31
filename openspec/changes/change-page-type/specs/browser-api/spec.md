@@ -20,7 +20,7 @@
 ## ADDED Requirements
 
 ### Requirement: Answers Carry the Type They Were Made On
-Each answer in a page read SHALL carry the `page_type` of the version it was made on. The `take` and hook lines and the socket API SHALL NOT change.
+Each answer in a page read SHALL carry the `page_type` of the version it was made on. The answers that `take`, the hook lines and the socket API give SHALL keep their shape.
 
 #### Scenario: Answers from before a change (`api_page_answers_carry_the_type_they_were_made_on`)
 - **WHEN** an options page with an answer has become a plan with an answer

@@ -50,6 +50,93 @@ Each page SHALL list its answers and messages with when they were made, whether 
 - **WHEN** you submit an options page with a pick, an Other text and a note
 - **THEN** its row lists the question and option names, the Other text and the note
 
+### Requirement: Submit Waits for the Current Version
+Submit SHALL be disabled while the version shown is older than the newest version the UI knows of, from the page read or any later event, and SHALL be enabled again once the newer version is drawn, or, if that has another type, as "An Open Page Says Its Type Changed" says. It SHALL also be disabled while an answer for the page is being sent or waiting to be retried. While the event stream is down, Submit SHALL stay enabled and the service's stale check is the guard.
+
+#### Scenario: Disabled until current (`submit_disabled_until_version_shown_is_current`)
+- **WHEN** a `page_changed` event for a newer version arrives and the page read for it is held back
+- **THEN** Submit is disabled until the newer version is drawn
+
+### Requirement: Staged Choices Kept Until Sent
+Staged picks, notes and edited draft text SHALL be kept in local storage under `ao:staged:<page id>` with their version, their page type and the page's creation time, restored on load with the carry-over rule only when the creation time and the type match, and removed once the answer is accepted while storage holds that send, the page is closed or gone, or the work equals your standing answer. A stored record with no creation time, or no type, SHALL be treated as matching.
+
+#### Scenario: Reload keeps staged work (`reload_keeps_staged_choices_and_draft_edits`)
+- **WHEN** you stage picks and edit a draft's text, then reload the tab
+- **THEN** the picks and the edited text are back, after a successful Submit they are gone from local storage, and after Change Answer and a change back to what you sent, storage holds nothing
+
+#### Scenario: Staged work from a deleted page is not restored (`staged_work_from_deleted_page_is_dropped_on_recreated_page`)
+- **WHEN** staged work for a page is in local storage from a tab that was closed, the page is deleted and the same id is published again with the same content, and you open it
+- **THEN** nothing is restored, and the stored record is replaced
+
+#### Scenario: Another tab's newer send survives this tab's reply (`other_tabs_newer_send_survives_this_tabs_reply`)
+- **WHEN** you submit in one tab while that answer is held, a second tab changes the work and submits it while its answers can't get through, and then the first tab's answer is saved
+- **THEN** local storage still holds the second tab's work with its client id, a reload of the second tab shows it, and its Submit sends that client id and stores a second answer
+
+#### Scenario: The type is kept with the work (`staged_work_keeps_its_type_through_a_version_and_a_reload`)
+- **WHEN** you pick an option, the agent publishes another options version, you close the tab, the page becomes a plan with the same question, and you open it
+- **THEN** nothing is picked
+
+### Requirement: Block Change Marks
+On a new version of a page that was a blocks page already, every new or changed input and content block SHALL be marked New or Changed, as items on the other question pages are.
+
+#### Scenario: Marks on blocks (`block_changes_are_marked`)
+- **WHEN** the agent publishes a version that adds an input, rewords a text block and leaves the rest
+- **THEN** the input is marked New, the text block Changed, and nothing else is marked
+
+### Requirement: Submitted Block Answers on the Form
+On a blocks page the submitted answer, the read-only state, Change Answer, Submit only for a changed answer and the pre-fill of a new version SHALL work as on options pages, each input with a value carrying a Submitted mark. The answer list SHALL show one line per value, named from the version on screen, or by "Answers From Another Type": label first, option names, Yes or No for a toggle, one line per row, the note last; an input or option that version lacks shows its id.
+
+#### Scenario: Read back after Submit (`block_answer_stays_on_the_form`)
+- **WHEN** you submit a blocks page, then reload it
+- **THEN** each value shows on the form with a Submitted mark, the form is read-only until the agent replies, and the answer row lists `Label: value` lines
+
+#### Scenario: Pre-fill from the last answer (`block_page_pre_fills_from_last_answer`)
+- **WHEN** you answered version 1 and the agent publishes version 2 changing one input's bounds
+- **THEN** version 2 shows the other values pre-filled with the pre-fill line, the changed input at its default and marked Changed
+
+### Requirement: Unsent Work Survives a Rewrite
+Setting `rewriting` SHALL keep unsent picks, notes, Other text and draft edits, stored as before. They SHALL carry over to the next version by the usual rules (to one of another type, only as kept text), or be there again if the agent sets `rewriting` to `null` or `false`. A Submit refused as `page_rewriting` SHALL leave its work staged, and say, until a new version, another Submit or a close, that it wasn't saved because the agent was rewriting the page and that the choices are kept.
+
+#### Scenario: Carried over (`unsent_work_survives_a_rewrite`)
+- **WHEN** you pick an option and edit a draft, the agent sets `rewriting: true`, you reload, and it publishes a version keeping those items
+- **THEN** your pick and your edit are on the new version
+
+#### Scenario: Another tab (`new_version_keeps_work_from_another_tab`)
+- **WHEN** you pick an option and edit a draft in one tab, with the page also open in a tab with nothing picked and in one with an older pick, and a new version comes, after a lock or without one
+- **THEN** your pick and your edit are still there after you reload the first tab
+
+#### Scenario: Another tab's pre-fill (`pre_fill_leaves_work_from_another_tab`)
+- **WHEN** you change your answer in one tab, and a new version is pre-picked from the sent answer in another
+- **THEN** the change is still there after you reload the first tab
+
+#### Scenario: Change Answer in another tab (`change_answer_leaves_work_from_another_tab`)
+- **WHEN** you change your answer in one tab, press Change Answer in another and touch nothing there, and a new version comes, drawn first by either tab
+- **THEN** the change stays stored throughout, and is still there after you reload the first tab
+
+#### Scenario: Cleared by you (`work_you_clear_leaves_the_store`)
+- **WHEN** you undo your only edit, in the tab you made it in or in one opened since
+- **THEN** nothing is kept for the page
+
+#### Scenario: Dropped (`dropped_rewrite_gives_the_form_back`)
+- **WHEN** the agent sets `rewriting: true` and then `null` on a page with your unsent pick
+- **THEN** the form is open again with the pick, and Submit is on
+
+#### Scenario: Caught in flight (`submit_caught_by_a_rewrite_keeps_your_picks`)
+- **WHEN** you press Submit and the page starts being rewritten before the service gets it
+- **THEN** nothing is stored, the page says so in words, and on the next version your picks are there and those words are gone
+
+#### Scenario: No longer true (`caught_submit_words_go_once_untrue`)
+- **WHEN** a Submit is refused that way, and the agent then closes the page, or drops the rewrite and you submit from another tab
+- **THEN** the words about your choices being kept are gone, and don't come back when the form opens again
+
+#### Scenario: Closed before the refusal (`refusal_after_a_close_says_it_was_not_saved`)
+- **WHEN** a Submit is refused that way, and the agent closes the page before the refusal arrives
+- **THEN** the page says your answer wasn't saved, and nothing about your choices, until a new version shows
+
+#### Scenario: Refused late (`refusal_after_the_new_version_asks_for_a_review`)
+- **WHEN** the new version, of the same type, is shown before the refusal of a Submit for the old one arrives
+- **THEN** the page says it changed before your answer was saved and to review it, and your picks are there
+
 ### Requirement: Earlier Edits Are Kept
 An edit of yours that a new version sets aside, because the agent's text changed, SHALL become an earlier edit of that draft, with the version it was last on. A later edit, a new version, a pre-fill or a reload SHALL NOT replace or drop it, nor a version without its draft, should the draft come back; a version of another type SHALL move it to the kept text instead. The same text SHALL be kept once per draft, and an emptied box SHALL NOT count as an edit.
 
@@ -82,12 +169,16 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **WHEN** you leave a pick and a page note on a plan, close the tab, the plan becomes an options page with the same question, and you open it
 - **THEN** nothing is picked and the note box is empty
 
+#### Scenario: Through a report (`nothing_staged_returns_after_a_report`)
+- **WHEN** you pick an option on an open options page, it becomes a report, and then an options page with the same question
+- **THEN** nothing is picked and nothing is marked
+
 #### Scenario: Answered before (`no_pre_fill_from_an_answer_of_another_type`)
 - **WHEN** you answered an options page and it becomes a plan with the same question
 - **THEN** nothing is picked and no pre-fill line shows
 
 ### Requirement: Typed Text Is Kept Across a Type Change
-Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version, with Copy. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none. A Submit refused because of the change SHALL say it wasn't saved and that what you typed is kept.
+Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version, with Copy. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
 
 #### Scenario: Listed to copy (`typed_text_is_listed_after_a_type_change`)
 - **WHEN** you type a page note and an Other text on an options page and pick an option, and it becomes a decisions page
@@ -101,27 +192,42 @@ Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits
 - **WHEN** you type a note, close the tab, the page changes type, and you open it, with the old version kept and with it pruned
 - **THEN** the note is listed both times, by its item's name while the version is kept
 
-#### Scenario: Submit caught by the change (`submit_caught_by_a_type_change_keeps_the_text`)
+#### Scenario: Only earlier edits (`earlier_edits_are_listed_when_nothing_else_is_unsent`)
+- **WHEN** a draft page's only unsent text is an earlier edit, you close the tab, the page becomes a plan, and you open it and submit
+- **THEN** the edit is listed before the Submit, and gone once it is saved
+
+#### Scenario: Saved just before (`submit_saved_before_a_type_change_keeps_no_text`)
+- **WHEN** the service saves your Submit, and the page changes type before the reply arrives, in a tab left open and in one reloaded before the reply
+- **THEN** nothing is listed once the reply is in, or once the reloaded page is drawn
+
+### Requirement: A Submit Caught by a Type Change
+When the service refuses a Submit, as `stale_version` or `page_rewriting`, and the page now has another type than the one it was sent on, the page SHALL say it wasn't saved because the page changed to another type first, and, when kept text is listed, that what you typed is kept above. It SHALL NOT ask you to review marked changes. This SHALL hold for a view opened after the Submit too.
+
+#### Scenario: Caught (`submit_caught_by_a_type_change_keeps_the_text`)
 - **WHEN** you press Submit with a note, and the page changes type before the service gets it
 - **THEN** nothing is stored, the page says so, and the note is listed
 
-#### Scenario: Saved just before (`submit_saved_before_a_type_change_keeps_no_text`)
-- **WHEN** the service saves your Submit, and the page changes type before the reply arrives
-- **THEN** once the reply is in, nothing is listed
+#### Scenario: Caught by the rewrite before it (`submit_caught_by_a_rewrite_into_another_type_says_so`)
+- **WHEN** you press Submit, the service refuses it because the page is being rewritten, and the new version, of another type, is drawn before the refusal arrives, in the same view and in one you came back to
+- **THEN** the page says it changed to another type first, and nothing about marked changes
 
 ### Requirement: How Long Kept Text Lasts
-Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it.
+Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
 
 #### Scenario: Cleared (`kept_text_goes_on_submit_dismiss_and_close`)
-- **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page
+- **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page, a report included
 - **THEN** it is there after the reload, and gone after each of the others, from local storage too
 
 #### Scenario: Two tabs (`two_tabs_keep_typed_text_once`)
 - **WHEN** a page is open in two tabs, you type a note in one, and the page changes type
-- **THEN** the note is listed once in the tab you typed in, and once in either after a reload
+- **THEN** the note is listed once in each, after a reload too
+
+#### Scenario: The other tab has gone (`closed_tabs_typed_text_survives_a_pick_here`)
+- **WHEN** you type a note in one tab and close it, the page changes type in another open tab, and you pick something there and reload
+- **THEN** the note is listed
 
 ### Requirement: An Open Page Says Its Type Changed
-When a page you have open changes type, a line SHALL say from which type to which, announced politely, with a Got It button. Until you press it or change something on the form, Submit SHALL be off and say why; either SHALL take the line away. Nothing SHALL move focus or scroll until you press Got It, which SHALL move focus to the form's first control, or to the page's heading on a page without one. A page opened or reloaded after the change SHALL show no line.
+When a page you have open changes type, a line SHALL say from which type to which (the latest change, if there were several), announced politely, with a Got It button. Until you press it or change something on the form, Submit SHALL be off and say why; either SHALL take the line away. Nothing SHALL move focus or scroll until you press Got It, which SHALL move focus to the form's first control, or to the page's heading on a page without one.
 
 #### Scenario: Submit waits (`submit_waits_after_a_type_change`)
 - **WHEN** an open options page becomes a blocks page whose only input is a toggle with a default, and you click where Submit is
@@ -131,20 +237,23 @@ When a page you have open changes type, a line SHALL say from which type to whic
 - **WHEN** an open options page becomes a decisions page and you pick a choice
 - **THEN** the line is gone and Submit is on
 
-#### Scenario: Fresh page (`no_type_notice_on_a_fresh_page`)
-- **WHEN** you reload a page that has changed type, or open it for the first time
-- **THEN** there is no line and Submit is on as usual
-
 #### Scenario: Accessible (`type_notice_and_kept_text_pass_axe`)
 - **WHEN** axe runs on a page with the line and kept text, in light, dark and a 320 px window
 - **THEN** it finds nothing, and nothing scrolls sideways
+
+### Requirement: No Type Line on a Page Newly Shown
+A page opened or reloaded after its type changed SHALL show no type line and SHALL NOT hold Submit for it; nor SHALL another page shown next in the same tab, or a page published again under a deleted page's id.
+
+#### Scenario: Fresh page (`no_type_notice_on_a_fresh_page`)
+- **WHEN** you reload a page that has changed type, open it for the first time, or go from it to a page of another type
+- **THEN** there is no line and Submit is on as usual
 
 ### Requirement: Answers From Another Type
 An answer made on another type than the page's SHALL list what it sent by its own type's rules, with items named from the version it answered while that is kept, and by their ids after.
 
 #### Scenario: Answer from another type (`answer_row_from_another_type_says_what_was_sent`)
-- **WHEN** you answer an options page and it becomes a decisions page, and later a version 12 leaves version 1 pruned
-- **THEN** the row lists the question and option names at first, and their ids once version 1 is gone, never blank
+- **WHEN** you answer an options page and it becomes a decisions page, and later a version 12 leaves version 1 pruned and you reload
+- **THEN** the row lists the question and option names at first, and their ids after the reload, never blank
 
 ### Requirement: Comments Stay Through a Type Change
 Comments SHALL stay on the page through a type change, by the rules of "Comments Carry Across Versions" and "Outdated Comments": in place where their item and words are still there, else Outdated. A report's comments SHALL be Outdated while the page is another type. A comment being written SHALL keep its text and still be sent.

@@ -27,6 +27,21 @@ Initial state SHALL seed a page's state only when the page is created. For optio
 - **WHEN** an options page with `updated` set becomes a report, the report's `charts` are patched in, and it becomes a decisions page
 - **THEN** the state is empty after each change with its revision raised, and a patch of `status` and `closed` succeeds each time
 
+### Requirement: Report Chart State
+A report's state MAY hold `charts`: an object keyed by chart id (1–64 of `[a-z0-9-]`), each value `{series}` with at most 8 series, names of 1–80 characters unique in the chart, `y` numbers or `null`, `x` all numbers or all strings (each 1–80 characters) of the same length as `y`, and at most 50,000 points per series. Errors SHALL name the path, such as `charts["loss"].series[0].x`. A new version that is still a report SHALL keep `charts`.
+
+#### Scenario: Chart state patches (`report_chart_state_patches_and_replaces_series`)
+- **WHEN** an agent patches a report's state with `{"charts": {"loss": {"series": [...]}}}` twice, the second time with a longer series
+- **THEN** both patches succeed, the stored series is the second one whole, and the revision goes up by one each time
+
+#### Scenario: Bad chart state names its path (`rejects_bad_chart_state_naming_its_path`)
+- **WHEN** a patch sets `charts["loss"].series[0].x` to a list one shorter than its `y`, or `charts["loss"].series[0].y` to a string, or uses a chart key with an upper-case letter
+- **THEN** the patch fails with `InvalidData` naming that path (bracketed, as `charts["loss"]`), and neither the state nor its revision changes
+
+#### Scenario: Chart state survives a new version (`republish_report_keeps_chart_state`)
+- **WHEN** a report with `charts` in its state and `closed: true` is published again
+- **THEN** `closed` and `status` are cleared and `charts` is unchanged
+
 ## ADDED Requirements
 
 ### Requirement: A Page's Type Can Change
