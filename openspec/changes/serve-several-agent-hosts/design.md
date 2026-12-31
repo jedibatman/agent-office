@@ -1,0 +1,178 @@
+# Design: Serve Several Agent Hosts at Once
+
+The service stops having one agent host and starts having a list. Each session's row says which host it belongs to, and every place that used "the host" looks up the session's own. Claude Code stays the only entry until the next change. An implementer needs only this folder, the repo and `AGENTS.md`.
+
+## Context
+
+- `host::default_host()` returns one `Arc<dyn AgentHost>`. The store thread, the runner, `AppState` and `agent-office update` each hold it.
+- The CLI and the installer call plain functions in `host/mod.rs` that forward to `host::claude_code`. The comment there says one binary only ever runs one binding. That stops being true.
+- `sessions` has no host column. Its rows are written in two places: `Store::record_signal` (`sessions.rs`) and the publish (`pages.rs`).
+- The store holds one label rule and one open-label rule, neither told which host it is judging for.
+- `quiet_candidates` compares host references across all sessions.
+
+## Goals and Non-Goals
+
+**Goals.** Each session served by its own host. Claude Code's behaviour, texts, files and requests byte for byte as today. A second host added by writing a binding and adding it to two lists.
+
+**Non-goals.** Any Codex code, a `--host` flag, a hook that names its host (all in the next change). A third host. Hosts loaded at run time. Per-host settings.
+
+## Decisions
+
+- **D1 The host is a column on `sessions`, and the session id stays the only key.** Both hosts use random UUIDs, so two sessions sharing an id isn't a real risk. If it did happen, the later signal would win and the row would change hosts, which loses nothing already held. The alternative, a key of host and id together, means rebuilding `sessions`, `pages`, `answers` and `runs` and changing every route and command that names a session. What would change this: a host whose ids are short or counted.
+- **D2 Existing rows become `claude-code`, in the migration.** It is true for every session but one kind: a Codex session that used the old plugin by hand. The first signal from Codex's own hooks corrects that row (D3). A NULL meaning "unknown" was the alternative. Every reader would then need a rule for it, and the rule would be "Claude Code".
+- **D3 A signal always sets the host; a publish only while no signal has been heard.** This is today's rule for the folder. Hooks know which host runs them for certain, while a publish can carry a copied session id. The host moves together with `folder` and `records_dir`, since a records folder means nothing without its host.
+- **D4 The wire field is optional and means `claude-code` when missing.** Between the moment an update swaps the app and the moment the service restarts, a client and the service can be different versions. The CLI therefore sends `host` only when it isn't `claude-code`, so Claude Code's requests stay as they are and no request fails in those seconds. Sending it always would be more uniform, but a new CLI's publish would get a 422 from the old service, because unknown fields are refused.
+- **D5 An unknown host is stored, not refused.** The database can hold one anyway after a host is removed from a build, so every reader needs an answer for it. The answer is always the plain one: default label, no link, no reopen, answers held. Refusing at the socket would add a second behaviour and lose the page.
+- **D6 A host program that isn't installed is not an error.** The binding is built in but its program is gone, as when the Claude subscription ends and `claude` is removed. `find_program` finds nothing, the run is held back as `no_program` as today, and pages and answers work as usual. Install still warns when `claude` is missing, as today; the installer change decides when to stop.
+- **D7 Two traits.** `AgentHost` is what the service asks, as now. `HostTools` replaces the plain functions the CLI and the installer call. One trait for both would make the CLI carry the runner's types. An enum with a `match` per function would be shorter, but tests couldn't put a fake second host in, and a fake is the only proof this change has.
+- **D8 The lists are fixed at build time**, in `host/mod.rs`. There is one owner and one Mac, so nothing needs to be loaded or configured.
+- **D9 Migration 0012 also adds `nudged_ms`, which the next change uses.** The start guard can put a failed update back only if the update didn't move the schema. With the column here, the next change has no migration, so the riskier release is the one that can still be put back on its own. The cost is one unused column for the time between two releases. If the next change is dropped, the column stays, NULL and harmless. Recommended over a migration 0013 for that reason alone; if the next change's design moves away from one timestamp per session before this change merges, take the column out.
+- **D10 The host id is a checked type, `HostId`.** Core knows its form and no names. `claude-code` appears in Rust only under `src/host/`, and in the SQL file, which `seam.rs` doesn't scan.
+
+## Global Constraints
+
+- **Host id.** 1 to 32 characters of `a-z0-9-`, first one a letter. Claude Code is `claude-code`. The next change uses `codex`.
+- **Migration.** `crates/ao-core/src/migrations/0012_session_host.sql`, `rebuild: false`, `SCHEMA_VERSION` 12. Take the number again from `origin/main` just before merging ([Migration Numbers](../../../AGENTS.md)). Exactly:
+
+  ```sql
+  ALTER TABLE sessions ADD COLUMN host TEXT NOT NULL DEFAULT 'claude-code';
+  ALTER TABLE sessions ADD COLUMN nudged_ms INTEGER;
+  ```
+
+- **Unchanged for Claude Code:** `plugin/` and its `hooks.json`, `<home>/claude-plugin/`, every hook output, the run's argv and environment, every `--help` text, every warning text from install, the JSON each command prints, and the body of every request the CLI sends.
+- **Held-back codes.** All of today's, plus `no_host` (`BLOCKED_RECHECK`, 30 s).
+- **Browser.** No reply carries a host id. The seam's own rule stays: links and references never reach the browser.
+- **Logs.** Ids and codes only. A host id may be logged; it is checked and holds no content.
+
+## Interfaces
+
+### Group 1: Core
+
+Consumes: nothing new. Produces:
+
+```rust
+// crates/ao-core/src/model.rs
+pub struct HostId(String);                       // parse, as_str, Display, Serialize, Deserialize
+impl HostId { pub fn parse(s: &str) -> Result<Self, Error>; } // InvalidData{path:"host"}
+pub struct PageHost { pub host: Option<HostId>, pub host_ref: Option<String> }
+// QuietSession gains `pub host: Option<HostId>`, sent on the socket.
+
+// crates/ao-core/src/sessions.rs
+pub type LabelRule = Box<dyn Fn(&HostId, &str) -> Option<String> + Send>;
+pub type OpenLabelRule = Box<dyn Fn(&HostId, &str) -> Option<String> + Send>;
+pub fn record_signal(&self, id, host: &HostId, folder, records_dir, signal, keep_turn, path, host_ref, now_ms)
+pub fn page_host(&self, id: &PageId) -> Result<PageHost, Error>;   // replaces page_host_ref
+pub fn session_label(folder: &str, id: &SessionId, host: &HostId, rule: Option<&LabelRule>) -> String;
+
+// crates/ao-core/src/pages.rs: PublishInput gains `pub host: HostId`
+// crates/ao-core/src/runs.rs:  RunCandidate gains `pub host: HostId`; OpenRun gains `pub host: Option<HostId>`
+```
+
+`host_refs` partitions by `host, host_ref`. In `crates/agent-office/src/host/mod.rs`, `pub fn default_id() -> HostId` gives `claude-code`.
+
+### Group 2: Socket
+
+Consumes Group 1. Produces `host: Option<HostId>` on `PublishRequest` and `SignalRequest`, resolved with `host::default_id()`, and `host` on each quiet session.
+
+### Group 3: Service
+
+Consumes Groups 1 and 2. Produces:
+
+```rust
+// crates/agent-office/src/host/mod.rs
+pub trait AgentHost { fn id(&self) -> &'static str; /* the rest as today */ }
+pub struct Hosts(Vec<Arc<dyn AgentHost>>);
+impl Hosts {
+    pub fn built_in() -> Arc<Self>;                       // replaces default_host()
+    pub fn of(list: Vec<Arc<dyn AgentHost>>) -> Arc<Self>; // panics on two equal ids
+    pub fn get(&self, id: &HostId) -> Option<&Arc<dyn AgentHost>>;
+    pub fn label_rule(&self) -> LabelRule;                // each host's own rule, by id
+    pub fn open_label_rule(&self) -> OpenLabelRule;
+}
+```
+
+`store_thread::start`, `start_counting`, `runner::spawn`, `end_orphan_runs` and `AppState` take `Arc<Hosts>` (or `&Hosts`) where they took a host. `HoldBack::NoHost`, code `no_host`.
+
+### Group 4: CLI and Installer
+
+Consumes Group 1's `QuietSession.host`. Produces:
+
+```rust
+// crates/agent-office/src/host/mod.rs
+pub trait HostTools: Sync {
+    fn id(&self) -> &'static str;
+    fn session_from_env(&self) -> Option<String>;
+    fn records_dir(&self) -> Result<PathBuf, CliError>;
+    fn unattended(&self) -> bool;
+    fn message_address(&self, host_ref: &str) -> Option<String>;
+    fn reconnect_message(&self, session: &str) -> String;
+    fn needs_write(&self, home: &Path) -> bool;           // the start-up check
+    fn write_integration(&self, home: &Path) -> Result<(), String>;
+    fn refresh_integration(&self, path_var: Option<&OsStr>) -> Vec<String>;
+    fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>>;
+}
+pub fn tools() -> &'static [&'static dyn HostTools];
+pub fn tools_for(id: &HostId) -> Option<&'static dyn HostTools>;
+/// Writes each host's integration; returns the hosts written and the warnings.
+pub fn write_all<'a>(tools: &[&'a dyn HostTools], home: &Path) -> (Vec<&'a dyn HostTools>, Vec<String>);
+```
+
+`install` keeps its order: write all before the plist, refresh only the written ones after the service has started. `SESSION_HELP`, `WAIT_TIMEOUT_HELP`, `UNATTENDED_DETAIL`, `HOOK_ABOUT`, `HookArgs` and `run_integration_hook` stay as they are; the next change touches them. `tools()[0]` is Claude Code; until the next change the CLI uses it for its own session.
+
+### Group 5: Seam Test and Docs
+
+Consumes everything above.
+
+## Edge Cases
+
+| Case | What Happens |
+|---|---|
+| A page whose session has no row | Label from the id, no link, as today |
+| A page taken over by a session of another host | The page follows its new session, so its host does too. Held answers move with it, as today |
+| Two sessions, one folder, two hosts | Separate, since pages belong to a session and not a folder |
+| The stored host isn't built in | D5 |
+| The host's program is gone | D6 |
+| An older client on a newer service | No `host` field, so `claude-code` |
+| A newer client on an older service | Claude Code: no field sent, works. The window closes when the service restarts |
+
+## Upgrade and Way Back
+
+- **Upgrade.** The first start of this build adds the two columns. That takes milliseconds and rebuilds nothing. Self-update writes `<home>/backups/agent-office-pre-<version>.sqlite` before it swaps the app; a by-hand `service install` doesn't, so back up first ([Back Up](../../../docs/operations.md#back-up)).
+- **If the new build fails to start** after migrating, the start guard can't put the old app back, by its own rule. It posts one notice and keeps trying. The fix is a newer build.
+- **Way back.** There is no supported one, and this change adds none. In an emergency, and with the owner's yes: `agent-office service stop`, move `agent-office.sqlite` and its `-wal` and `-shm` files aside, copy the record backup in as `agent-office.sqlite`, and run the old release's `service install`. Every page, answer and setting changed since the backup is lost.
+
+## Assumptions
+
+- Nothing outside the CLI writes `sessions`. Checked: `record_signal` and the publish are the only product code that does.
+- The menu bar app and the browser don't read a session's host. Checked by search; they never see one.
+- Codex's session ids fit the session id rule (36-character UUID; tested in the spike).
+
+## Ordering and Overlap
+
+Checked 12/31/2026 against local branches.
+
+| Branch | Overlap | What to Do |
+|---|---|---|
+| `feat/separate-yes-no-from-choices` | `agent_api.rs` (`status_for`), `pages.rs`, `error.rs`, `shapes.rs`; no migration | Different functions. Whichever lands second merges `main`. Its spec changes touch other requirements |
+| `fix/run-feed-on-linux` | `docs/roadmap.md` | The summary paragraph and the end of Done; merge by hand |
+| `feat/change-page-type` | A plan only today; it will change the publish in `pages.rs` and `agent_api.rs` | Land this change first if both are ready, since that plan's code isn't written |
+| `feat/add-rendered-diff`, `fix/reload-after-update` | Browser only | None |
+
+No branch claims migration 0012. "Resolve a comment" on the roadmap will want the next number.
+
+## Review Focus
+
+- **Claude Code untouched.** The tests in `hooks.rs`, `cli.rs`, `launchd.rs` and `runner.rs` pass with changed setup at most, never changed expectations. Any edited assertion needs a reason in the review.
+- **The host and the folder never split.** Every write that moves one moves the other.
+- **No fallback to Claude Code after the wire.** `default_id()` is called for a missing field and nowhere else. A reader that finds an unknown host must not reach for `tools()[0]`.
+- **Install order.** All writes before the plist, all refreshes after the start, and a failed write skips only that host's refresh.
+- **Migration.** Plain, second open does nothing, number still free.
+
+## Baseline
+
+Filled in by task 0.2.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
