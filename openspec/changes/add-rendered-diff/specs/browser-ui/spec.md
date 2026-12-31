@@ -91,7 +91,7 @@ Words selected in Rendered SHALL take a comment as words in the diff do, anchore
 - **THEN** its offsets over the report's text hold its quote, and it is highlighted in Rendered and in the diff
 
 ### Requirement: Comments Show in Both Views
-A comment on a diff file SHALL be highlighted in whichever view the file shows, on its own words only. One whose words aren't drawn in Rendered SHALL have no highlight there and stay in the Comments index, and opening it SHALL return its file to the diff. No other comment, late colouring or new version that leaves the diff in place SHALL turn Rendered off. Going back to the diff SHALL open the fold of a comment that was highlighted in Rendered.
+A comment on a diff file SHALL be highlighted in whichever view the file shows, on its own words only. One whose words aren't drawn in Rendered SHALL have no highlight there and stay in the Comments index, and opening it SHALL return its file to the diff. No other comment, late colouring or new version that leaves the diff in place SHALL turn Rendered off.
 
 #### Scenario: Both views (`comment_shows_in_both_views`)
 - **WHEN** a comment made in the diff is on the page and its file is switched to Rendered and back
@@ -113,10 +113,21 @@ A comment on a diff file SHALL be highlighted in whichever view the file shows, 
 - **WHEN** a file with a comment on its `|---|---|` line is shown Rendered on a block page and the page gets a new version with the same diff
 - **THEN** the file stays Rendered
 
-#### Scenario: Back past the fold (`leaving_rendered_opens_the_fold_of_a_comment`)
-- **WHEN** a comment made in Rendered is on line 60 of a file whose diff folds after line 20, and Rendered is pressed again
-- **THEN** the diff shows that line, highlighted
-
 #### Scenario: Cancel keeps the selection (`cancel_in_rendered_keeps_the_selection`)
 - **WHEN** words are selected in Rendered, Comment is pressed from the keyboard, and the box is cancelled
 - **THEN** the same words are selected in Rendered
+
+### Requirement: Comments When a File Changes View
+Showing the file another way (Rendered on or off, or Split in Rendered) SHALL open the fold of a comment that was highlighted before the switch; a fold closed by hand SHALL stay closed until then. Words selected but not commented on SHALL lose their Comment control when the switch replaces them.
+
+#### Scenario: Code past the fold (`switching_views_opens_the_fold_of_a_comment_on_code`)
+- **WHEN** a comment made in Rendered is on line 31 of a new code fence, and Split or Rendered is pressed
+- **THEN** the line shows with its highlight and marker after each switch, and stays folded after Show First is pressed
+
+#### Scenario: A selection in a view that goes (`switching_views_closes_the_comment_control`)
+- **WHEN** words are selected in Rendered, and Split or Rendered is pressed
+- **THEN** the Comment control goes
+
+#### Scenario: Back past the fold (`leaving_rendered_opens_the_fold_of_a_comment`)
+- **WHEN** a comment made in Rendered is on line 60 of a file whose diff folds after line 20, and Rendered is pressed again
+- **THEN** the diff shows that line, highlighted

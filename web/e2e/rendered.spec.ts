@@ -260,6 +260,10 @@ test('comment_shows_in_both_views', async ({ page }) => {
   const marker = page.locator('.comment-layer .comment-marker')
   const words = (await rendered(page).locator('p').filter({ hasText: 'Your' }).boundingBox())!
   await expect.poll(async () => Math.abs((await marker.boundingBox())!.y - words.y)).toBeLessThan(24)
+  // … opens from them,
+  await rendered(page).locator('p').filter({ hasText: 'Your' }).getByText('session lasts').click({ position: { x: 60, y: 8 } })
+  await expect(card(page)).toHaveAccessibleName('Thread: session lasts')
+  await rest(page)
   // … and opening it from the list keeps Rendered.
   await rows(page).getByRole('button', { name: /^Show/ }).click()
   await expect(card(page)).toHaveAccessibleName('Thread: session lasts')
@@ -312,6 +316,43 @@ test('leaving_rendered_opens_the_fold_of_a_comment', async ({ page }) => {
   await expect.poll(() => highlighted(page)).toEqual([['Paragraph 28', 'rendered']])
   await button(page, 'Rendered').click()
   await expect(row).toBeVisible()
+})
+
+test('switching_views_opens_the_fold_of_a_comment_on_code', async ({ page }) => {
+  await publishDiff('code-fold', patchOf('docs/code.md', ['+```js', ...Array.from({ length: 40 }, (_, i) => `+const v${i} = ${i}`), '+```', ' ', '-Old end.', '+New end.']))
+  await pair(page, svc, '/pages/code-fold')
+  await button(page, 'Rendered').click()
+  const row = rendered(page).locator('.code-row').filter({ hasText: 'const v30' })
+  await rendered(page).getByRole('button', { name: /^Show all/i }).click()
+  await expect(rendered(page).locator('.code-token').first()).toBeAttached({ timeout: 15_000 })
+  await select(page, row, 'v30')
+  await send(page, 'Past the fold')
+  await rest(page)
+  const marker = page.locator('.comment-layer .comment-marker')
+  // Each switch draws the code anew, folded.
+  for (const press of ['Split', 'Split', 'Rendered', 'Rendered']) {
+    await button(page, press).click()
+    if (press === 'Rendered' && (await button(page, 'Rendered').getAttribute('aria-pressed')) === 'false') continue
+    await expect(row, press).toBeVisible()
+    await expect(marker, press).toHaveCount(1)
+  }
+  // Folded by hand, it stays so.
+  await rendered(page).getByRole('button', { name: /^Show first/ }).click()
+  await frames(page)
+  await expect(row).toBeHidden()
+})
+
+test('switching_views_closes_the_comment_control', async ({ page }) => {
+  await publishDiff('control', GUIDE)
+  await pair(page, svc, '/pages/control')
+  const words = () => rendered(page).locator('p').filter({ hasText: 'then it ends' }).last()
+  for (const press of ['Split', 'Rendered']) {
+    if ((await button(page, 'Rendered').getAttribute('aria-pressed')) === 'false') await button(page, 'Rendered').click()
+    await select(page, words(), 'ends')
+    await expect(commentControl(page)).toBeVisible()
+    await button(page, press).click()
+    await expect(commentControl(page), press).toHaveCount(0)
+  }
 })
 
 test('new_version_keeps_rendered_on', async ({ page }) => {

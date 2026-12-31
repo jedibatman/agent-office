@@ -908,8 +908,17 @@ function unfoldFor(shown: readonly Painted[]): boolean {
 /** The comments painted on the version in `placedOn` so far, by client id: a repaint opens no fold for them (D20). */
 let placedBefore = new Set<string>()
 let placedOn: number | undefined
-/** Those last highlighted in a file shown Rendered: when it shows the diff again, their folds open (add-rendered-diff D7). */
-let inRendered = new Set<string>()
+/** How the words of each were last drawn, by client id: a file shown another way draws its code anew, so their folds open (add-rendered-diff D7). */
+let drawnAs = new Map<string, DrawnAs>()
+type DrawnAs = 'rows' | 'unified' | 'split'
+
+/** How a comment's words are drawn; undefined when its file is shown Rendered without them. */
+function drawnAsOf(p: Painted): DrawnAs | undefined {
+  if (!p.rendered) return 'rows'
+  const at = p.ranges[0]?.startContainer.parentElement
+  if (!at) return undefined
+  return at.closest('.rendered-split') ? 'split' : 'unified'
+}
 
 /** The changes to the page's roots that ask for a repaint. */
 let changes: MutationObserver | undefined
@@ -938,9 +947,13 @@ function repaint(): void {
   if (placedOn !== props.page.version) placedBefore = new Set()
   placedOn = props.page.version
   const shown = paint()
-  const back = (p: Painted) => !p.rendered && inRendered.has(p.thread.clientId)
-  unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId) || back(p)))
-  inRendered = new Set(shown.filter((p) => p.rendered && p.ranges.length > 0).map((p) => p.thread.clientId))
+  const drawn = new Map(shown.flatMap((p): [string, DrawnAs][] => {
+    const as = drawnAsOf(p)
+    return as ? [[p.thread.clientId, as]] : []
+  }))
+  const switched = (id: string) => drawn.has(id) && drawnAs.has(id) && drawn.get(id) !== drawnAs.get(id)
+  unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId) || switched(p.thread.clientId)))
+  drawnAs = drawn
   refilled = false
   for (const p of shown) placedBefore.add(p.thread.clientId)
   // Drawn, so what it hangs from can be measured: a page's first comment has only now its layer.
@@ -1171,6 +1184,11 @@ function onResize(): void {
 function remeasureControl(moved = false): void {
   const c = control.value
   const now: { anchor?: Anchor; range: Range; text: PartText } | undefined = c && (stillOffered() ? find(c.anchor) : readSelection())
+  // Its words are gone, as when their file is shown another way.
+  if (c && !now) {
+    control.value = undefined
+    return
+  }
   const at = now && (!now.anchor || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
   if (!c || !at || (moved && Math.hypot(at.x - c.at.x, at.y - c.at.y) < 1)) return
   control.value = { ...c, at }

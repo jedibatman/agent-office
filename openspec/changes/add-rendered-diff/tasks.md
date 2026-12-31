@@ -19,6 +19,6 @@
 
 ## 4. Acceptance
 
-- [ ] 4.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate add-rendered-diff --strict`.
-- [ ] 4.2 Check a comment made in Rendered, unified and Split, in WebKit as well as Chromium.
+- [x] 4.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate add-rendered-diff --strict`.
+- [x] 4.2 Check a comment made in Rendered, unified and Split, in WebKit as well as Chromium.
 - [ ] 4.3 An independent review of the branch ends with no material findings.
