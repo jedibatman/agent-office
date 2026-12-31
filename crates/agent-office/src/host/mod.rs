@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use ao_core::Claimed;
-use ao_core::model::{AnswerId, SessionId};
+use ao_core::model::{AnswerId, HostId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
@@ -78,6 +78,13 @@ pub trait AgentHost: Send + Sync + 'static {
     /// The label of [`Self::session_link`] by host reference, for the
     /// store.
     fn open_label_rule(&self) -> OpenLabelRule;
+}
+
+/// The host of a request that names none: the only one there was before
+/// requests could name one (serve-several-agent-hosts D4). For a missing
+/// field alone, never for a stored host this build doesn't know.
+pub fn default_id() -> HostId {
+    HostId::parse(claude_code::ID).expect("the binding's id is well formed")
 }
 
 /// The host the service serves.

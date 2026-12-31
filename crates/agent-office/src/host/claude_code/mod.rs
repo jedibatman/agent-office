@@ -18,6 +18,10 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::{AgentHost, Liveness, SessionLink};
 
+/// This host's id: what `sessions.host` holds for its sessions, and that
+/// column's default in migration 12.
+pub const ID: &str = "claude-code";
+
 /// Claude Code as the agent host.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ClaudeCode;

@@ -2529,6 +2529,36 @@ fn service_check_refuses_locked_home() {
     assert_eq!(listing(&home), names);
 }
 
+/// The sessions an earlier release recorded get the id a request without a
+/// host stands for.
+#[test]
+fn default_id_is_the_migrations_default() {
+    let tmp = short_tmp();
+    let path = tmp.path().join("agent-office.sqlite");
+    // A version-11 database: this build's, without what migration 12 adds.
+    let conn = ao_core::open(&path).unwrap();
+    for column in ["host", "woken_ms", "interrupted", "outer_session"] {
+        conn.execute_batch(&format!("ALTER TABLE sessions DROP COLUMN {column}"))
+            .unwrap();
+    }
+    conn.pragma_update(None, "user_version", 11).unwrap();
+    conn.execute(
+        "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms)
+         VALUES ('s1', '/f', '/c', 1, 2)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let host: String = ao_core::open(&path)
+        .unwrap()
+        .query_row("SELECT host FROM sessions WHERE id = 's1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(host, agent_office::host::default_id().as_str());
+}
+
 #[test]
 fn service_check_refuses_newer_schema() {
     let tmp = short_tmp();
