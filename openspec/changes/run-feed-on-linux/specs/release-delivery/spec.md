@@ -40,7 +40,7 @@ After the release job succeeds, having published or found its release already ou
 - **THEN** the first of each pair is newer
 
 #### Scenario: No Mac needed (`workflow_feed_job_alone_holds_signing_secret`)
-- **WHEN** the release is out and GitHub has no free Mac
+- **WHEN** the release job has succeeded and GitHub has no free Mac
 - **THEN** the feed job still runs, because it asks for a fixed Ubuntu version
 
 #### Scenario: Pinned signing tool (`workflow_feed_job_pins_minisign`)

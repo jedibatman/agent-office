@@ -26,7 +26,7 @@ None.
 
 - **Workflow:** `.github/workflows/release.yml`, the `feed` job.
 - **Tests:** `scripts/release/test.sh`, the two tests of that job.
-- **Docs:** `docs/operations.md`, `docs/architecture/flows.md`, `docs/architecture/bindings/platform/macos.md`; `docs/roadmap.md` at archive.
+- **Docs:** `docs/operations.md`, `docs/development.md`, `docs/architecture/flows.md`, `docs/architecture/bindings/platform/macos.md`; `docs/roadmap.md` at archive.
 - No change to the service, CLI, plugin, UI or schema.
 
 The owner chose this on 12/31/2026 over leaving the job on a Mac.

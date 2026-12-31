@@ -1190,6 +1190,11 @@ workflow_feed_job_pins_minisign() {
     echo "$step" | grep -F -q 'https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/' ||
         return 1
     echo "$step" | grep -F -q -- "--proto '=https' --proto-redir '=https'" || return 1
+    # The build for the job's runner, which is x86-64 Linux.
+    for part in '/minisign-$MINISIGN_VERSION-linux.tar.gz"' ' minisign-linux/x86_64/minisign'; do
+        [ "$(echo "$step" | grep -F -c -- "$part")" -ge 1 ] || { echo "install step lacks: $part"; return 1; }
+    done
+    ! echo "$step" | grep -q -E 'macos|aarch64' || { echo "a build for another runner"; return 1; }
     # Download, then the checksum (failing closed), then unpack, then run.
     at() { echo "$step" | grep -n -F -m 1 -- "$1" | cut -d: -f1; }
     fetch=$(at 'curl ')

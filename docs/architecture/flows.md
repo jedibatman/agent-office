@@ -367,4 +367,4 @@ The `feed` job first installs a pinned minisign release, checked against the SHA
 5. Verify each new signature with `minisign -V` against the keys in [update-keys.pub](../../macos/signing/update-keys.pub), any one passing, and require a prehashed Ed25519 signature; any failure stops the job before anything is uploaded.
 6. Create the `update-feed` release (a prerelease, not latest) if it is missing, then upload the changed manifests and their `.minisig` files with `--clobber`.
 
-Re-running the workflow repairs a failed upload, since the job rebuilds both manifests from what is published.
+Re-running the failed job repairs a failed upload, since it rebuilds both manifests from what is published.

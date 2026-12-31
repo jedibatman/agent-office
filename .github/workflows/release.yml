@@ -252,7 +252,7 @@ jobs:
 
   # Rebuilds stable.json and prerelease.json from the published releases,
   # signs what changed, verifies it against the committed public keys and
-  # only then uploads it to the update-feed release. Re-running the workflow
+  # only then uploads it to the update-feed release. Re-running this job
   # repairs a failed upload. The only job given the update signing secret.
   # It runs on Linux: nothing in it needs a Mac, and GitHub often has none
   # free.
