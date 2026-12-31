@@ -65,7 +65,7 @@ final class MenuEditsTests: XCTestCase {
             for new in menus {
                 let items = apply(menuEdits(from: old, to: new), to: old, new: new)
                 XCTAssertEqual(items.map(\.id), new)
-                for id in ["check", "mode", "channel", "unattended", "quit"] {
+                for id in ["check", "mode", "channel", "ask-on-pages", "unattended", "quit"] {
                     XCTAssertEqual(items.first { $0.id == id }?.isNew, false, id)
                 }
             }
