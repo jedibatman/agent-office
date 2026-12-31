@@ -172,7 +172,7 @@ A binding is one module under [`crates/agent-office/src/host/`](../../../../crat
 | Item | `AgentHost` | `HostTools` |
 |---|---|---|
 | The host's id | `id` | `id` |
-| Session Identity | `label_rule` | `session_from_env` |
+| Session Identity | `label_rule`, `session_vars` | `session_from_env` |
 | Attended Signal | | `unattended` |
 | Session Messaging | | `message_address`, `reconnect_message` |
 | Liveness Check | `liveness`, `quiet_age_ms` | `records_dir` |
@@ -184,7 +184,7 @@ Every method has to be written, but an optional item can answer that the host do
 
 Lifecycle Signals and In-Turn Delivery have no method. The Host Integration runs an Agent Client command that belongs to the binding, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)). Agent Instructions are files that the installer writes.
 
-**What isn't ready for a second host yet.** Two help texts, of `hook` and `wait --timeout`, are still the first host's. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
+**What isn't ready for a second host yet.** The help text of `hook` is still the first host's. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
 
 A [test](../../../../crates/agent-office/tests/seam.rs) fails when code outside `host/` names a host. Add the new host's name to it.
 

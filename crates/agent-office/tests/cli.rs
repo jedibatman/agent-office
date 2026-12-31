@@ -356,7 +356,7 @@ fn help_text_is_unchanged() {
                 "Usage: agent-office wait [OPTIONS]",
                 "",
                 "Options:",
-                "      --timeout <SECS>     Give up after this many seconds; without it, wait forever (refused without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`)",
+                "      --timeout <SECS>     Give up after this many seconds; without it, wait forever (refused without it in Codex, and when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`)",
                 "      --session <SESSION>  The session id; defaults to `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`",
                 "      --host <HOST>        The agent host the session runs in: claude-code or codex. Needed only when agent-office can't tell",
                 "  -h, --help               Print help",
@@ -4932,9 +4932,9 @@ fn take_in_codex_sends_a_long_answer_to_a_file() {
             assert_eq!(status_of(&svc, id), "held", "{len}");
         }
         // The command it gives runs as written.
-        let detail = err["detail"].as_str().unwrap();
-        let command = detail.split('`').nth(1).unwrap();
-        let out = in_sh(&svc, command);
+        let command = command_in(&err);
+        assert!(!command.contains("--session"), "{command}");
+        let out = in_sh(&svc, &command);
         assert!(out.status.success(), "{command}: {out:?}");
         assert!(out.stderr.is_empty(), "{command}: {out:?}");
         let file = String::from_utf8(out.stdout).unwrap();
@@ -4945,11 +4945,46 @@ fn take_in_codex_sends_a_long_answer_to_a_file() {
             assert_eq!(status_of(&svc, id), "taken", "{len}");
         }
     }
+
+    // A take for another session gives a command for that one: run in this
+    // session, it leaves this session's own answers alone.
+    let svc = Service::start();
+    let long = answer_of(&svc, "c1", 9_001);
+    let own = "01a2cdd4-fe0c-7310-a9cd-4ea4a9156ae7";
+    svc.publish_page("own", "options", options_data(), own);
+    let mine = svc.post(
+        "/answers",
+        &json!({"page": "own", "version": 1, "kind": "message", "client_id": "c2",
+                "data": {"text": "for the session it runs in"}}),
+    );
+    let mine = mine.body["id"].as_str().unwrap().to_owned();
+    let output = in_codex(&mut cli(&svc))
+        .env(CODEX_ID, own)
+        .args(["take", "--host", "codex", "--session", CODEX_SESSION])
+        .output()
+        .unwrap();
+    let command = command_in(&refusal(&output));
+    let out = in_sh_as(&svc, own, &command);
+    assert!(out.status.success(), "{command}: {out:?}");
+    let file = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(ids(&std::fs::read(file.trim()).unwrap()), [long]);
+    assert_eq!(status_of(&svc, &mine), "held");
+}
+
+/// The command in a refusal's `detail`, between its first two backticks.
+fn command_in(err: &Value) -> String {
+    let detail = err["detail"].as_str().unwrap();
+    detail.split('`').nth(1).unwrap().to_owned()
 }
 
 /// Runs `command` in a shell of the Codex session, in the service's
 /// temporary folder.
 fn in_sh(svc: &Service, command: &str) -> std::process::Output {
+    in_sh_as(svc, CODEX_SESSION, command)
+}
+
+/// The same in the Codex session `session`.
+fn in_sh_as(svc: &Service, session: &str, command: &str) -> std::process::Output {
     let bin = Path::new(BIN).parent().unwrap().display();
     let mut sh = StdCommand::new("/bin/sh");
     sh.args(["-c", command])
@@ -4958,7 +4993,7 @@ fn in_sh(svc: &Service, command: &str) -> std::process::Output {
         .env("TMPDIR", svc.tmp())
         .env("PATH", format!("{bin}:/usr/bin:/bin"))
         .env_remove(CLAUDE_ID)
-        .env(CODEX_ID, CODEX_SESSION)
+        .env(CODEX_ID, session)
         .env_remove(CODEX_IDS[1]);
     sh.output().unwrap()
 }

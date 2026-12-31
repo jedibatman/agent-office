@@ -30,7 +30,7 @@ const MAX_PAUSE: Duration = Duration::from_secs(1);
 #[derive(Args)]
 pub struct WaitArgs {
     // The help names how the host marks a session nobody attends.
-    #[arg(long, value_name = "SECS", help = host::WAIT_TIMEOUT_HELP)]
+    #[arg(long, value_name = "SECS", help = host::wait_timeout_help())]
     timeout: Option<u64>,
     #[command(flatten)]
     session: SessionArg,

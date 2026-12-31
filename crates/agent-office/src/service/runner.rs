@@ -1108,7 +1108,8 @@ impl Shared {
     }
 
     /// The run's command: the resume command, in the session's folder, in
-    /// its own process group, with output discarded. `None` for a host that
+    /// its own process group, with output discarded, and without the session
+    /// ids of other hosts that the service may have inherited. `None` for a host that
     /// can't resume, whose candidates the guards hold back.
     fn command(
         &self,
@@ -1122,6 +1123,9 @@ impl Shared {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        for var in self.hosts.session_vars(Some(host.id())) {
+            cmd.env_remove(var);
+        }
         Some(cmd)
     }
 }

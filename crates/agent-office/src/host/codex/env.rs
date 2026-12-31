@@ -8,6 +8,12 @@ use crate::cli::{CliError, folder};
 /// The variable that holds the session id.
 pub const SESSION_VAR: &str = "CODEX_SESSION_ID";
 
+/// Every variable that can name a session. The first one set wins.
+pub const SESSION_VARS: [&str; 2] = [SESSION_VAR, "CODEX_THREAD_ID"];
+
+/// When `wait` needs its `--timeout`, for the help.
+pub const NO_ENDLESS_WAIT: &str = "in Codex";
+
 /// The `detail` of `wait`'s `wait_not_needed` refusal.
 pub const WAIT_NOT_NEEDED_DETAIL: &str = "this session needs no background wait, and the end of \
     one wouldn't wake it: agent-office wakes it when an answer comes. Don't start one; when you \
@@ -46,7 +52,7 @@ pub fn session_from_env() -> Option<String> {
 /// second is the helper's own, which no hook reports
 /// (add-codex-answers-and-waking D2).
 fn session_from(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    [SESSION_VAR, "CODEX_THREAD_ID"]
+    SESSION_VARS
         .into_iter()
         .find_map(|name| get(name).filter(|id| !id.is_empty()))
 }

@@ -188,6 +188,8 @@ pub struct ReachFacts<'a> { pub session: &'a SessionId, pub records_dir: Option<
 
 Group 2 builds `can_resume`. The other three and `wake.rs` come with their first user: `woken_by` in 3.6, `wake_command` in 6.1, `unreachable_since` in 7.1.
 
+`AgentHost` also gives `session_vars()`, the variables that name its sessions, and `Hosts::session_vars(except)` lists them for every host but one. A reopened run is started without the other hosts' (group 3's review); the wake command, without any host's.
+
 `HostTools` gains `hook_profile(&self) -> &'static Profile`. `run_integration_hook` in `host/mod.rs` finds the host by `--host` and runs its profile.
 
 A comment outside `src/host/` can't cite this change by its name, because the seam test finds "codex" in it.

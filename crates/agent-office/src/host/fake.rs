@@ -32,6 +32,8 @@ pub(crate) struct FakeHost {
     pub can_resume: bool,
     /// Whether its delivery text leaves out the first of several answers.
     pub first_goes_alone: bool,
+    /// The variables its sessions carry an id in.
+    pub session_vars: &'static [&'static str],
 }
 
 impl FakeHost {
@@ -46,6 +48,7 @@ impl FakeHost {
             claims_commands: false,
             can_resume: true,
             first_goes_alone: false,
+            session_vars: &[],
         }
     }
 }
@@ -53,6 +56,10 @@ impl FakeHost {
 impl AgentHost for FakeHost {
     fn id(&self) -> &'static str {
         self.id
+    }
+
+    fn session_vars(&self) -> &'static [&'static str] {
+        self.session_vars
     }
 
     fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {

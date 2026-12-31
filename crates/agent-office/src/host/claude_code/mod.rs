@@ -36,6 +36,10 @@ impl AgentHost for ClaudeCode {
         ID
     }
 
+    fn session_vars(&self) -> &'static [&'static str] {
+        &[env::SESSION_VAR]
+    }
+
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
         resume::find_claude(path_env, home)
     }

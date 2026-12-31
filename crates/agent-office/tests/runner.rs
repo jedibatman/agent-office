@@ -372,6 +372,18 @@ fn run_uses_exact_argv_folder_and_env() {
     assert_eq!(rig.fake_file("config"), rig.config.to_str().unwrap());
 }
 
+/// A service started by hand inside another host's session has that session's
+/// id. A run that inherited it would look like a session inside that one.
+#[test]
+fn run_gets_no_other_hosts_session_id() {
+    let id = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
+    let rig = Rig::new(&[("CODEX_SESSION_ID", id), ("CODEX_THREAD_ID", id)]);
+    rig.mode("exit0");
+    rig.answer("c1");
+    rig.wait_started(1, START);
+    assert_eq!(rig.fake_file("other-ids"), "");
+}
+
 #[test]
 fn run_input_has_note_then_answers() {
     let rig = Rig::new(&[]);

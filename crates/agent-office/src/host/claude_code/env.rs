@@ -8,9 +8,8 @@ use crate::cli::{CliError, folder};
 /// The variable that holds the session id.
 pub const SESSION_VAR: &str = "CLAUDE_CODE_SESSION_ID";
 
-/// `wait --timeout` help.
-pub const WAIT_TIMEOUT_HELP: &str = "Give up after this many seconds; without it, wait \
-    forever (refused without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`)";
+/// When `wait` needs its `--timeout`, for the help.
+pub const NO_ENDLESS_WAIT: &str = "when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`";
 
 /// The `detail` of `wait`'s `unattended` refusal.
 pub const UNATTENDED_DETAIL: &str = "nobody attends this session (claude -p), so a background \

@@ -32,6 +32,10 @@ impl AgentHost for Codex {
         ID
     }
 
+    fn session_vars(&self) -> &'static [&'static str] {
+        &env::SESSION_VARS
+    }
+
     fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
         None
     }

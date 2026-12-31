@@ -68,6 +68,10 @@ pub struct SessionLink {
 pub trait AgentHost: Send + Sync + 'static {
     /// The id its sessions are stored with, in [`HostId`]'s form.
     fn id(&self) -> &'static str;
+    /// The variables its sessions carry a session id in. A program the
+    /// service starts for a session of another host must not inherit them: a
+    /// service started by hand inside a session has that session's.
+    fn session_vars(&self) -> &'static [&'static str];
     /// The resume program on `path_env`, then the binding's fallback
     /// folders.
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf>;
@@ -143,6 +147,16 @@ impl Hosts {
     /// The host with this id, if it is one of these.
     pub fn get(&self, id: &HostId) -> Option<&Arc<dyn AgentHost>> {
         self.0.iter().find(|host| host.id() == id.as_str())
+    }
+
+    /// Every host's [`AgentHost::session_vars`], but not those of the host
+    /// with the id `except`.
+    pub fn session_vars(&self, except: Option<&str>) -> Vec<&'static str> {
+        let others = self.0.iter().filter(|host| Some(host.id()) != except);
+        others
+            .flat_map(|host| host.session_vars())
+            .copied()
+            .collect()
     }
 
     /// Each host's own [`AgentHost::label_rule`] for its sessions.
@@ -279,11 +293,16 @@ pub fn host_help() -> String {
     )
 }
 
-// The command line's own words and the hook command, which are still one
-// host's.
+/// `wait --timeout` help: when each host refuses a `wait` without it.
+pub fn wait_timeout_help() -> String {
+    format!(
+        "Give up after this many seconds; without it, wait forever (refused without it {}, and {})",
+        codex::env::NO_ENDLESS_WAIT,
+        claude_code::env::NO_ENDLESS_WAIT
+    )
+}
 
-/// `wait --timeout` help.
-pub const WAIT_TIMEOUT_HELP: &str = claude_code::env::WAIT_TIMEOUT_HELP;
+// The hook command's own words, which are still one host's.
 
 /// `agent-office hook`'s one-line help.
 pub const HOOK_ABOUT: &str = claude_code::hook::ABOUT;
@@ -347,6 +366,22 @@ mod tests {
             assert_eq!(built_in.get(&id(host.id())).unwrap().id(), host.id());
         }
         assert!(built_in.get(&default_id()).is_some());
+    }
+
+    #[test]
+    fn session_vars_can_leave_one_host_out() {
+        let mut second = FakeHost::new("second");
+        second.session_vars = &["SECOND_ID", "SECOND_THREAD"];
+        let mut first = FakeHost::new(DEFAULT);
+        first.session_vars = &["FIRST_ID"];
+        let hosts = Hosts::of(vec![Arc::new(first), Arc::new(second)]);
+        let all = ["FIRST_ID", "SECOND_ID", "SECOND_THREAD"];
+        assert_eq!(hosts.session_vars(None), all);
+        assert_eq!(hosts.session_vars(Some(DEFAULT)), all[1..]);
+        assert_eq!(hosts.session_vars(Some("second")), all[..1]);
+        for host in &Hosts::built_in().0 {
+            assert!(!host.session_vars().is_empty(), "{}", host.id());
+        }
     }
 
     #[test]
