@@ -713,19 +713,24 @@ textarea {
   font-weight: 600;
 }
 
-.kept-text .tip-anchor {
+.kept-row {
   display: flex;
   align-items: flex-start;
   gap: var(--ao-spacing-sm);
 }
 
-/* The text takes the row, so the tooltip hangs from its start, where the words are, or from the row's end under the icon. */
-.kept-text .tip {
+/* The text takes the row, so its tooltip hangs from its start, where the words are. The icon's ends at the icon's edge, clear of the window's. */
+.kept-row .tip-anchor:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.kept-row .tip {
   left: 0;
   transform: none;
 }
 
-.kept-text .icon-button:is(:hover, :focus-visible) ~ .tip {
+.kept-row .icon-button + .tip {
   right: 0;
   left: auto;
 }
@@ -745,10 +750,6 @@ textarea {
 
 .kept-words:hover {
   background: var(--ao-stripe-hover);
-}
-
-.kept-text .icon-button {
-  flex: none;
 }
 
 .mark-new,

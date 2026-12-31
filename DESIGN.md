@@ -924,7 +924,7 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 
 A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name, or, on the comment icons, its verb; it never holds the only copy of anything.
 
-It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, a kept text's at the right edge of its row, under its Copy icon, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
+It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, a kept text's Copy icon's likewise, a kept text's own starts at the text's left edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
 
 ### Page Card and Preview
 

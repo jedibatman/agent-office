@@ -439,6 +439,48 @@ test('old_saved_line_goes_with_the_old_type', async ({ page }) => {
   await become('old', 'plan', 'Three.')
   await shows(page, 'Three.')
   await expect(saved(page)).toHaveCount(0)
+  await expect(main(page).getByText('Host: GCP')).toBeVisible()
+})
+
+test('late_saved_line_goes_with_the_old_type', async ({ page }) => {
+  await become('late', 'options', 'One.')
+  await pair(page, svc, '/pages/late')
+  await pickOn(page, 'options')
+  // The answer is saved, and its reply comes once version 2 is on the page.
+  let answered = () => {}
+  const newer = new Promise<void>((done) => (answered = done))
+  await page.route('**/api/pages/late/answers', async (route) => {
+    const reply = await route.fetch()
+    await newer
+    await route.fulfill({ response: reply })
+  })
+  await submitButton(page).click()
+  await expect.poll(answersHeld).toBe(1)
+  await become('late', 'options', 'Two.')
+  await shows(page, 'Two.')
+  answered()
+  const line = main(page).getByText('Your answer was saved for version 1; version 2 has just arrived.')
+  await expect(line).toBeVisible()
+  await become('late', 'plan', 'Three.')
+  await shows(page, 'Three.')
+  await expect(line).toHaveCount(0)
+})
+
+test('refused_answer_still_says_so_after_a_type_change', async ({ page }) => {
+  await become('refused', 'options', 'One.')
+  await pair(page, svc, '/pages/refused')
+  await pickOn(page, 'options')
+  // Version 2 comes while the answer is on its way.
+  await page.route('**/api/pages/refused/answers', async (route) => {
+    await become('refused', 'options', 'Two.')
+    await route.continue()
+  })
+  await submitButton(page).click()
+  await expect(main(page).getByText(/Review the marked changes/)).toBeVisible()
+  await become('refused', 'plan', 'Three.')
+  await shows(page, 'Three.')
+  await expect(main(page).getByText(/Review the marked changes/)).toHaveCount(0)
+  await expect(main(page).getByText(/^Your answer wasn't saved: the page changed to another type first\./)).toBeVisible()
 })
 
 test('clicking_kept_text_copies_it', async ({ context, page }) => {
@@ -471,7 +513,24 @@ test('clicking_kept_text_copies_it', async ({ context, page }) => {
   const left = async (el: Locator) => (await el.boundingBox())!.x
   expect(await left(tip)).toBeCloseTo(await left(kept), 0)
   await icon.hover()
+  await page.mouse.move(...(await middle(icon, 3)))
+  await expect(tip).toHaveCount(1)
   expect(await left(tip)).toBeGreaterThan((await middle(kept, 0))[0])
+  // It stays while the pointer moves onto it, from the icon or from the words.
+  for (const from of [icon, kept]) {
+    await page.mouse.move(0, 0)
+    await expect(tip).toHaveCount(0)
+    await from.hover()
+    const start = (await from.boundingBox())!
+    // Straight down from a point that is over the tooltip.
+    const x = start.x + 10
+    await page.mouse.move(x, start.y + start.height / 2)
+    await expect(tip).toHaveCount(1)
+    const at = await left(tip)
+    await page.mouse.move(x, (await middle(tip, 0))[1], { steps: 8 })
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+    expect(await left(tip)).toBe(at)
+  }
 
   await clear()
   await kept.click()

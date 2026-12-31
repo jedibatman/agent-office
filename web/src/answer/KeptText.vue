@@ -17,6 +17,7 @@ const keyOf = (entry: { label: string; edit: EarlierEdit }) => JSON.stringify([e
 
 /** The text last copied, by its key, and what became of that, for `SAID_MS`. */
 const said = ref<{ key: string; words: Said }>()
+const tipOf = (entry: { label: string; edit: EarlierEdit }) => (said.value?.key === keyOf(entry) ? said.value.words : 'Click to copy')
 let quiet: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(quiet))
 
@@ -59,20 +60,24 @@ function onClick(e: MouseEvent, key: string, text: string): void {
         <p class="kept-label">
           <span class="kept-name">{{ entry.label }}</span> <span class="kept-version muted">Version {{ entry.edit.version }}</span>
         </p>
-        <Tip :text="said?.key === keyOf(entry) ? said.words : 'Click to copy'">
-          <!-- The icon beside it is the control for the keyboard and a screen reader. -->
-          <span class="kept-words" @pointerdown="onPress" @click="onClick($event, keyOf(entry), entry.edit.text)">{{
-            entry.edit.text
-          }}</span>
-          <button
-            type="button"
-            class="icon-button"
-            :aria-label="`Copy ${entry.label}`"
-            @click="copy(keyOf(entry), entry.edit.text)"
-          >
-            <Icon :name="said?.key === keyOf(entry) && said.words === 'Copied' ? 'copied' : 'copy'" />
-          </button>
-        </Tip>
+        <div class="kept-row">
+          <Tip :text="tipOf(entry)">
+            <!-- The icon beside it is the control for the keyboard and a screen reader. -->
+            <span class="kept-words" @pointerdown="onPress" @click="onClick($event, keyOf(entry), entry.edit.text)">{{
+              entry.edit.text
+            }}</span>
+          </Tip>
+          <Tip :text="tipOf(entry)">
+            <button
+              type="button"
+              class="icon-button"
+              :aria-label="`Copy ${entry.label}`"
+              @click="copy(keyOf(entry), entry.edit.text)"
+            >
+              <Icon :name="said?.key === keyOf(entry) && said.words === 'Copied' ? 'copied' : 'copy'" />
+            </button>
+          </Tip>
+        </div>
       </li>
     </ul>
     <span class="sr-only" role="status" aria-live="polite">{{ said?.words }}</span>
