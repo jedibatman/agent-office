@@ -22,11 +22,11 @@ The service stops having one agent host and starts having a list. Each session's
 - **D2 Existing rows become `claude-code`, in the migration.** It is true for every session but one kind: a Codex session that used the old plugin by hand. The first signal from Codex's own hooks corrects that row (D3). A NULL meaning "unknown" was the alternative. Every reader would then need a rule for it, and the rule would be "Claude Code".
 - **D3 A signal always sets the host; a publish only while no signal has been heard.** This is today's rule for the folder. Hooks know which host runs them for certain, while a publish can carry a copied session id. The host moves together with `folder` and `records_dir`, since a records folder means nothing without its host.
 - **D4 The wire field is optional and means `claude-code` when missing.** Between the moment an update swaps the app and the moment the service restarts, a client and the service can be different versions. The CLI therefore sends `host` only when it isn't `claude-code`, so Claude Code's requests stay as they are and no request fails in those seconds. Sending it always would be more uniform, but a new CLI's publish would get a 422 from the old service, because unknown fields are refused.
-- **D5 An unknown host is stored, not refused.** The database can hold one anyway after a host is removed from a build, so every reader needs an answer for it. The answer is always the plain one: default label, no link, no reopen, answers held. Refusing at the socket would add a second behaviour and lose the page.
+- **D5 An unknown host is stored, not refused.** The database can hold one anyway after a host is removed from a build, so every reader needs an answer for it. The answer is always the plain one: default label, no link, held back from a reopen. Looking the host up gives nothing, and the code does what it does today when a host has nothing to say; there is no special case for it beyond `no_host`. One test per layer is enough. Refusing at the socket would add a second behaviour and lose the page.
 - **D6 A host program that isn't installed is not an error.** The binding is built in but its program is gone, as when the Claude subscription ends and `claude` is removed. `find_program` finds nothing, the run is held back as `no_program` as today, and pages and answers work as usual. Install still warns when `claude` is missing, as today; the installer change decides when to stop.
 - **D7 Two traits.** `AgentHost` is what the service asks, as now. `HostTools` replaces the plain functions the CLI and the installer call. One trait for both would make the CLI carry the runner's types. An enum with a `match` per function would be shorter, but tests couldn't put a fake second host in, and a fake is the only proof this change has.
 - **D8 The lists are fixed at build time**, in `host/mod.rs`. There is one owner and one Mac, so nothing needs to be loaded or configured.
-- **D9 Migration 0012 also adds `nudged_ms`, which the next change uses.** The start guard can put a failed update back only if the update didn't move the schema. With the column here, the next change has no migration, so the riskier release is the one that can still be put back on its own. The cost is one unused column for the time between two releases. If the next change is dropped, the column stays, NULL and harmless. Recommended over a migration 0013 for that reason alone; if the next change's design moves away from one timestamp per session before this change merges, take the column out.
+- **D9 Migration 0012 also adds `nudged_ms` and `interrupted`, which the next change uses.** The start guard can put a failed update back only if the update didn't move the schema. With the columns here, the next change has no migration, so the riskier release is the one that can still be put back on its own. The cost is two unused columns for the time between two releases. If the next change is dropped, they stay, empty and harmless. Recommended over a migration 0013 for that reason alone; if the next change's design stops needing one of them before this change merges, take that column out.
 - **D10 The host id is a checked type, `HostId`.** Core knows its form and no names. `claude-code` appears in Rust only under `src/host/`, and in the SQL file, which `seam.rs` doesn't scan.
 
 ## Global Constraints
@@ -37,6 +37,7 @@ The service stops having one agent host and starts having a list. Each session's
   ```sql
   ALTER TABLE sessions ADD COLUMN host TEXT NOT NULL DEFAULT 'claude-code';
   ALTER TABLE sessions ADD COLUMN nudged_ms INTEGER;
+  ALTER TABLE sessions ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0;
   ```
 
 - **Unchanged for Claude Code:** `plugin/` and its `hooks.json`, `<home>/claude-plugin/`, every hook output, the run's argv and environment, every `--help` text, every warning text from install, the JSON each command prints, and the body of every request the CLI sends.
@@ -137,8 +138,8 @@ Consumes everything above.
 
 ## Upgrade and Way Back
 
-- **Upgrade.** The first start of this build adds the two columns. That takes milliseconds and rebuilds nothing. Self-update writes `<home>/backups/agent-office-pre-<version>.sqlite` before it swaps the app; a by-hand `service install` doesn't, so back up first ([Back Up](../../../docs/operations.md#back-up)).
-- **If the new build fails to start** after migrating, the start guard can't put the old app back, by its own rule. It posts one notice and keeps trying. The fix is a newer build.
+- **Upgrade.** The first start of this build adds the three columns. That takes milliseconds and rebuilds nothing. Self-update writes `<home>/backups/agent-office-pre-<version>.sqlite` before it swaps the app; a by-hand `service install` doesn't, so back up first ([Back Up](../../../docs/operations.md#back-up)).
+- **If the new build fails to start** after migrating, the start guard can't put the old app back, by its own rule. It posts one notice and keeps trying. The fix is a newer build. The release notes say so before the owner installs it (task 5.3).
 - **Way back.** There is no supported one, and this change adds none. In an emergency, and with the owner's yes: `agent-office service stop`, move `agent-office.sqlite` and its `-wal` and `-shm` files aside, copy the record backup in as `agent-office.sqlite`, and run the old release's `service install`. Every page, answer and setting changed since the backup is lost.
 
 ## Assumptions
@@ -176,3 +177,4 @@ Filled in by task 0.2.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1, plan, 12/31/2026 | A fresh reviewer | None. Minor: group 3 edits `update/` and was T2; a test was named in the wrong file; no release notes; too much for an unknown host | Group 3 is T3; the test's file corrected; task 5.3 added; an unknown host has one rule and at most one test per layer. From the review of the next change: migration 0012 also adds `interrupted` |

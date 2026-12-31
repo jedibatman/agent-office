@@ -37,6 +37,13 @@ No Codex hook SHALL mention `agent-office wait` as something to start. SessionSt
 - **WHEN** a Codex session with two answers held starts, and one that owns a page with none held
 - **THEN** the first is told two are held and nothing is taken, and the second prints nothing
 
+### Requirement: An Interrupted Codex Turn Ends
+`hook --host codex interrupt` SHALL send the signal `interrupt`, taking at most 2 s in all. It SHALL claim nothing and print nothing, since Codex accepts no plain text there and the turn is over.
+
+#### Scenario: The owner interrupts (`codex_interrupt_ends_the_turn_quietly`)
+- **WHEN** a Codex session's turn is busy with an answer held and `interrupt` runs, and it runs again with a service that never replies
+- **THEN** the turn is idle, the answer is still Held and stdout is empty, and the second run exits 0 within 2.5 s
+
 ### Requirement: Codex Helper Agents Leave the Turn Alone
 A Codex hook whose stdin carries a non-empty `agent_id` SHALL send its signal with `keep_turn: true` and deliver nothing, since it carries the parent's session id and may run after the parent's turn has ended.
 
@@ -65,9 +72,9 @@ The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/ho
 - **WHEN** a test hashes every path and byte the build writes for the plugin
 - **THEN** the hash equals the one in the test, whose failure message says that a change stops delivery until the owner trusts the hooks again
 
-#### Scenario: The four hooks (`codex_hooks_file_names_host_and_limits`)
+#### Scenario: The five hooks (`codex_hooks_file_names_host_and_limits`)
 - **WHEN** a test reads its `hooks.json`
-- **THEN** SessionStart, UserPromptSubmit, PostToolUse and Stop each have one command ending `agent-office hook --host codex <event>` with a timeout of 10, and all but Stop set `additionalContextLimit` to 5000
+- **THEN** it holds SessionStart, UserPromptSubmit, PostToolUse, Stop and Interrupt and no other event, each with one command ending `agent-office hook --host codex <event>`; the timeout is 3 for Interrupt and 10 for the rest; and only the first three set `additionalContextLimit`, to 5000
 
 ### Requirement: Codex Plugins Written From the Binary
 `service install` and the installed service's start SHALL write both plugins, with a marketplace named `agent-office-codex`, to `<home>/codex-plugins/` in one step whenever the skill plugin there is missing or isn't at the binary's version. Neither SHALL run `codex` or touch Codex's own folder.
@@ -81,7 +88,7 @@ The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/ho
 - **THEN** the folder is written and Claude Code's is untouched
 
 ### Requirement: Codex Skill
-The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a nudge is and what to do on one, `take` when no answer came with it, `--host codex`, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
+The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a nudge is and what to do on one, always passing `--host codex`, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
 
 #### Scenario: Built from the shared text (`codex_skill_is_the_shared_text_with_its_section`)
 - **WHEN** a test builds the skill
@@ -89,7 +96,7 @@ The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right
 
 #### Scenario: What it covers (`codex_skill_section_covers_the_differences`)
 - **WHEN** a test reads the section
-- **THEN** it names each item above, and holds no instruction to start `agent-office wait`
+- **THEN** it names each item above, every `agent-office` command in it that takes `--host` has `--host codex`, and it holds no instruction to start `agent-office wait`
 
 ### Requirement: Codex Install Is Documented
 `docs/operations.md` SHALL give the commands that add the marketplace and both plugins, say how to trust the hooks in the app and in the CLI, give the one command to run after an update, and say to remove the Claude Code plugin from Codex if it was added there.

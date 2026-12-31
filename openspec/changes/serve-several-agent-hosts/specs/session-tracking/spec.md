@@ -23,11 +23,11 @@ The session id SHALL stay the only key of a session, whatever its host. Pages, a
 - **THEN** each gets only its own page's answer
 
 ### Requirement: A Host the Build Doesn't Know
-A session whose stored host isn't built into the running service SHALL still work as far as the store goes: its pages open, take answers and hold them, and it can claim them. Its label SHALL be its folder's last component (with the usual fallback) and its open label null.
+A session whose stored host isn't built into the running service SHALL keep its pages and answers. It SHALL have the default label, its folder's last component, and a null open label.
 
 #### Scenario: Unknown host (`unknown_host_session_keeps_its_pages_and_default_label`)
-- **WHEN** the database holds a session of the host `gone`, with the folder `/u/repos/alpha`, a host reference and a page, and the page is read and answered and the session claims
-- **THEN** its owner status reads `alpha` with a null `open_label`, the answer is held, and the claim returns it
+- **WHEN** the database holds a session of the host `gone`, with the folder `/u/repos/alpha`, a host reference and a page with an answer held
+- **THEN** its owner status reads `alpha` with a null `open_label`, and a claim returns the answer
 
 ## MODIFIED Requirements
 

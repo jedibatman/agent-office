@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A Run Uses Its Session's Host
-The runner SHALL ask the binding of the session's own host for the program, the liveness check, the record's age, the delivery text and the command. A session whose host isn't built in SHALL be held back with reason `no_host` and rechecked after 30 s, its answers still Held. At start, a leftover run SHALL be recognised by its session's host; with no such host, its process SHALL be left alone and the run closed as usual.
+The runner SHALL ask the binding of the session's own host for the program, the liveness check, the record's age, the delivery text and the command. A session whose host isn't built in SHALL be held back with reason `no_host` and rechecked after 30 s, its answers still Held. At start, a leftover run SHALL be recognised by its session's host.
 
 #### Scenario: Two hosts (`runner_asks_the_sessions_own_host`)
 - **WHEN** an eligible answer is held for a session of each of two fake hosts, and only the second host says its session is closed

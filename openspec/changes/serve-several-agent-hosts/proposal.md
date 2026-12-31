@@ -11,7 +11,7 @@ This change makes the service choose the host session by session. It adds no sec
 - Every session records which agent host runs it. Sessions already in the database are marked Claude Code, the only host there has been.
 - A lifecycle signal and a publish can name their host. Without one they mean Claude Code, so an older client keeps working.
 - The service keeps a list of built-in hosts and asks the right one for a session's label, link, unattended reopen, leftover runs and reconnect address.
-- A session whose host this build doesn't know still works: its pages open, take answers and hold them. It has no link and isn't reopened.
+- A session whose host this build doesn't know keeps its pages and answers. It gets the default label, no link and no reopen.
 - The installer and the start-up refresh go host by host, so one host's failure doesn't stop another's.
 - The test that keeps host names out of shared code learns Codex's name.
 

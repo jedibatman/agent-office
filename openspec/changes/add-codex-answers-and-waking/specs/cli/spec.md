@@ -36,15 +36,34 @@ In a host woken by a nudge, `wait` without `--timeout` SHALL exit 3 before conne
 - **THEN** the first two exit 3 with `wait_not_needed` and the third times out as usual
 
 ### Requirement: Publish Says When Hooks Aren't Heard
-After a publish from a host woken by a nudge, the CLI SHALL read the session's status, and when its hooks have never been heard or its turn reads idle it SHALL write `{"code": "hooks_not_heard", "detail"}` on stderr and still exit 0. The detail SHALL say that answers can't reach the session until the owner trusts the hooks, where to do that, and to use `take` until then. A failed read SHALL say nothing.
+After a publish from a host woken by a nudge, the CLI SHALL read the session's status. When its hooks have never been heard or its turn reads idle, it SHALL write `{"code": "hooks_not_heard", "detail"}` on stderr and still exit 0. A failed read SHALL say nothing.
 
 #### Scenario: Not trusted (`publish_warns_when_codex_hooks_are_not_heard`)
 - **WHEN** a Codex session that never sent a signal publishes, and one whose turn is busy does
-- **THEN** both print the usual line and exit 0, and only the first writes `hooks_not_heard`
+- **THEN** both print the usual line and exit 0, and only the first writes `hooks_not_heard`, whose detail says that answers can't reach it until the owner trusts the hooks, where to do that, and to use `take` until then
+
+#### Scenario: Heard before (`publish_is_softer_once_hooks_were_heard`)
+- **WHEN** a Codex session publishes whose last signal was `stop_idle`, and one whose busy turn was last heard 31 minutes ago
+- **THEN** each writes `hooks_not_heard` with a detail that says the hooks may have stopped, names two harmless causes (a command of over 30 minutes, a helper agent whose parent has stopped) and doesn't say they aren't trusted
 
 #### Scenario: Claude Code (`publish_never_warns_in_claude_code`)
 - **WHEN** a Claude Code session that never sent a signal publishes
 - **THEN** stderr is empty and only the publish request is sent
+
+### Requirement: Take Stays Within What the Host Shows
+In a host that cuts long command output, `take` SHALL print at most 20,000 bytes unless stdout is a regular file: whole lines from the first answer on, with the rest released and `{"code": "more_held", "detail"}` on stderr. When the first line alone is longer, it SHALL take nothing and exit 3 with `answer_too_long` and a detail that gives the command writing to a file. Codex is such a host; Claude Code is not.
+
+#### Scenario: Several answers (`take_in_codex_stops_before_its_limit`)
+- **WHEN** three answers of 9,000 bytes each are held and `take --host codex` writes to a pipe, twice
+- **THEN** the first prints two whole lines and writes `more_held`, the third answer is Held, and the second prints it
+
+#### Scenario: One long answer (`take_in_codex_sends_a_long_answer_to_a_file`)
+- **WHEN** an answer whose line is 30,000 bytes is held and `take --host codex` writes to a pipe, then to a file
+- **THEN** the first prints nothing, exits 3 with `answer_too_long` and leaves it Held, and the second writes it whole and it is Taken
+
+#### Scenario: Claude Code (`take_in_claude_code_has_no_limit`)
+- **WHEN** the same long answer is held for a Claude Code session and `take` writes to a pipe
+- **THEN** it is printed whole and Taken
 
 ### Requirement: No Unattended Request Where It Can't Run
 `publish --request-unattended` in a host whose sessions can't be reopened SHALL exit 2 saying so, and send nothing.

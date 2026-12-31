@@ -10,7 +10,7 @@ Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page
 ## ADDED Requirements
 
 ### Requirement: When a Nudged Session Is Not Listening
-For a session whose host is woken by a nudge, `not_listening_since_ms` SHALL be null while the session has sent a signal, its host says it is open and its last nudge didn't fail for good. Otherwise it SHALL be the time of its last signal or of that failure, whichever is later, or the service's start when there is neither. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
+For a session whose host is woken by a nudge, `not_listening_since_ms` SHALL be null while the session has sent a signal, its host says it is open and it has no stuck answer (`session-wake`, A Stuck Answer Shows). Otherwise it SHALL be the time that answer has been stuck since, else the time of the last signal, else the service's start. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
 
 #### Scenario: Open and closed (`api_owner_nudged_session_follows_its_lock`)
 - **WHEN** the page of an idle Codex session is read while its lock is held, and after the lock is released
@@ -21,5 +21,5 @@ For a session whose host is woken by a nudge, `not_listening_since_ms` SHALL be 
 - **THEN** `not_listening_since_ms` is the service's start
 
 #### Scenario: Told to look again (`closed_session_with_an_answer_sends_listening_changed`)
-- **WHEN** an answer is held for an idle Codex session found closed, or whose third nudge fails
+- **WHEN** an answer is held for an idle Codex session found closed
 - **THEN** one `ListeningChanged` is sent for the session, and an open page shows "Not listening, answer not delivered" without a reload

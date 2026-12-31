@@ -16,11 +16,15 @@ When an answer is held for a session whose host is woken by a nudge, the service
 - **THEN** its turn starts within 15 s, with the answer in it, 10 times out of 10 in each
 
 ### Requirement: No Nudge Into a Turn
-The service SHALL NOT nudge a session whose stored turn is busy, however old its last signal is.
+The service SHALL NOT nudge a session whose stored turn is busy, however old its last signal is, nor one whose last turn was interrupted, until another signal sets its turn.
 
 #### Scenario: Busy (`busy_session_is_never_nudged`)
 - **WHEN** an answer is held for an open session whose last signal was a `step` 1 minute ago, and for one whose last was 40 minutes ago
 - **THEN** no nudge runs for either
+
+#### Scenario: Interrupted (`interrupted_session_is_not_nudged`)
+- **WHEN** an open session's turn is interrupted and an answer is then held, and later its next turn ends with a new answer held
+- **THEN** no nudge runs at first, and one runs after that turn
 
 ### Requirement: No Nudge to a Session That Isn't Open
 A session that is closed, or whose host can't tell, SHALL NOT be nudged. Its answers SHALL stay held, and it SHALL be checked again every 30 s while they are, so one opened later is nudged then.
@@ -90,7 +94,22 @@ When the program is missing, the session SHALL be held back as `no_program` and 
 
 #### Scenario: Not installed (`missing_program_holds_the_nudge_back`)
 - **WHEN** no `codex` is found
-- **THEN** nothing runs, the log names `no_program`, and pages and answers work as usual
+- **THEN** nothing runs, the log names `no_program`, pages and answers work as usual, and the answer reads as stuck after 2 minutes
+
+### Requirement: A Stuck Answer Shows
+For a session woken by a nudge, an answer SHALL be stuck when the turn reads idle, no run is open and 2 minutes have passed since the latest of: when its oldest Held answer was made, its last nudge, its last signal. The stuck time SHALL be the latest of those three. It SHALL come from stored data alone. When a session's answer gets stuck the service SHALL send one `ListeningChanged` for it within 30 s.
+
+#### Scenario: The turn's end was lost (`lost_stop_reads_not_listening`)
+- **WHEN** an open session has an answer held and a stored busy turn whose last signal was 31 minutes ago, and the service starts
+- **THEN** no nudge runs, and its page's owner has a `not_listening_since_ms`
+
+#### Scenario: The nudge timed out (`timed_out_nudge_reads_not_listening`)
+- **WHEN** a nudge is killed at its time limit, no signal follows, and the service restarts
+- **THEN** `not_listening_since_ms` is null until 2 minutes after the nudge and set from then on, one `ListeningChanged` is sent, and no second nudge runs
+
+#### Scenario: The turn left the answer (`answer_left_by_a_nudged_turn_reads_not_listening`)
+- **WHEN** a nudged session runs a turn and ends it with the answer still Held
+- **THEN** `not_listening_since_ms` is set 2 minutes after the turn's last signal, and null again once the answer is Taken
 
 ### Requirement: Claude Code Is Never Nudged
 A session of a host that wakes itself with a wait SHALL never be nudged.
