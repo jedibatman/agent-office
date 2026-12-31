@@ -9,7 +9,7 @@ The owner asked that "the frontend should auto reload or at the very least have 
 ## What Changes
 
 - **A tab notices.** Each time its event stream opens, as it does after every update, a tab compares the web app the service now serves with the one it runs.
-- **An out-of-date tab says so,** in a bar under the top bar that stays until the tab reloads, with a Reload button.
+- **An out-of-date tab says so,** in a toast that floats above everything on the page and stays until the tab reloads, with a Reload button.
 - **It reloads by itself when nothing can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it.
 
 ## Capabilities
@@ -20,11 +20,11 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: ten new requirements on noticing a new web app, saying so, and reloading.
+- `browser-ui`: eleven new requirements on noticing a new web app, saying so, and reloading.
 
 ## Impact
 
-- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateBar.vue`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
+- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateToast.vue`; `web/src/main.ts`, `toast/Toasts.vue`, `comment/CommentSurface.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
 - **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, new `web/e2e/update.spec.ts`.
 - **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.

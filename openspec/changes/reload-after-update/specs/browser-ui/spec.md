@@ -5,11 +5,11 @@ Each time the event stream opens or reopens, every open tab SHALL read the app s
 
 #### Scenario: Another web app is served after a restart (`tab_notices_a_new_web_app`)
 - **WHEN** two tabs of one browser are open, and the service restarts serving a shell with another script
-- **THEN** both tabs show the update bar with no refresh
+- **THEN** both tabs show the update toast with no refresh
 
-#### Scenario: The same web app after a restart (`restart_with_the_same_web_app_shows_no_bar`)
+#### Scenario: The same web app after a restart (`restart_with_the_same_web_app_shows_no_toast`)
 - **WHEN** the service restarts serving the same shell
-- **THEN** the tab reconnects, shows no update bar and isn't reloaded
+- **THEN** the tab reconnects, shows no update toast and isn't reloaded
 
 #### Scenario: Only the style sheet changed (`a_new_style_sheet_alone_counts`)
 - **WHEN** the shell read names the same script and another style sheet
@@ -27,33 +27,52 @@ A shell that names no script or style sheet of the app, or can't be read, SHALL 
 - **THEN** the tab is out of date after the second read
 
 ### Requirement: An Out-of-Date Tab Says So
-An out-of-date tab SHALL show, under the top bar on every screen, a bar that says "Agent Office was updated. Reload to use the new version." with a Reload button. The bar SHALL stay until the tab reloads, with nothing to dismiss it, and stay in view as the page scrolls. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
+An out-of-date tab SHALL show, on every screen, an update toast at the bottom right of the window that says "Agent Office was updated" and "Reload this tab to use the new version.", with a Reload button. It SHALL float in the window whatever the scroll position, and stay until the tab reloads, with no countdown and nothing to dismiss it. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
 
-#### Scenario: It stays until you reload (`update_bar_stays_until_reload`)
-- **WHEN** a visible tab goes out of date, the page is scrolled and an agent publishes a new version of it
-- **THEN** the bar is still in view, and pressing Reload loads the same address with the new web app and no bar
+#### Scenario: It stays until you reload (`update_toast_stays_until_reload`)
+- **WHEN** a tab in view goes out of date, 30 seconds pass, the page is scrolled and an agent publishes a new version of it
+- **THEN** the update toast is still in the window at the same place, and pressing Reload loads the same address with the new web app and no update toast
 
-#### Scenario: Focus and typing are left alone (`update_bar_leaves_focus_and_text`)
+#### Scenario: Focus and typing are left alone (`update_toast_leaves_focus_and_text`)
 - **WHEN** the tab goes out of date while you type in the message box
 - **THEN** focus, the caret and the text stay as they were, and the tab isn't reloaded
 
-### Requirement: The Update Bar Covers Nothing
-The bar SHALL push the page down as it appears rather than cover it. Headings that stick to the top of the window SHALL stick below it.
+### Requirement: The Update Toast Stays Visible
+The update toast SHALL be lowest in the toast stack, SHALL NOT count towards the three toasts shown, and SHALL never be replaced by another. While it shows, the stack SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last. Only a dialog you opened over the whole page MAY cover it, until that dialog closes.
 
-#### Scenario: Sticky headings (`sticky_headings_stay_below_the_update_bar`)
-- **WHEN** the bar shows and a page with a heading that sticks to the top of the window is scrolled
-- **THEN** the heading stays in view under the bar
+#### Scenario: Other toasts (`update_toast_is_never_pushed_out`)
+- **WHEN** the update toast shows and four pages start waiting on you
+- **THEN** three page toasts show above it, and it hasn't moved
 
-### Requirement: The Update Bar Warns of Loss and Fits
-While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
+#### Scenario: Over a comment card (`update_toast_shows_over_open_cards`)
+- **WHEN** the update toast shows, and you then open a comment thread or a compose box that reaches the bottom right of the window
+- **THEN** the toast is drawn over it, and its Reload button can be pressed
 
-#### Scenario: Something typed (`update_bar_warns_about_typed_text`)
+#### Scenario: Clicking it with a thread open (`click_on_the_update_toast_counts_as_outside`)
+- **WHEN** a thread is pinned and you click the update toast's text
+- **THEN** the thread closes, as for a click on any toast
+
+#### Scenario: A dialog (`update_toast_returns_after_a_dialog`)
+- **WHEN** the finder or a confirm dialog is opened and closed while the update toast shows
+- **THEN** the toast is in view again and its button works
+
+### Requirement: The Update Toast Leaves Controls Reachable
+While the update toast shows, the page SHALL keep room at its foot and as scroll padding, so its last control, and any control you focus with the keyboard, can sit clear of the toast. In a narrow window it SHALL sit above the reply pill and above a bottom sheet, as other toasts do. In a window 320 px wide it SHALL fit without sideways scrolling.
+
+#### Scenario: The last control (`send_stays_clear_of_the_update_toast`)
+- **WHEN** the update toast shows in a window 320, 375 or 1,000 px wide, scrolled to the end of a page
+- **THEN** it covers neither Submit nor Send Message, and the page doesn't scroll sideways
+
+#### Scenario: The pill and the sheet (`update_toast_clears_the_pill_and_the_sheet`)
+- **WHEN** in a 375 px wide window a thread is open in the bottom sheet and the reply pill shows
+- **THEN** the toast covers neither
+
+### Requirement: The Update Toast Warns of Loss
+While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the update toast SHALL add "Text you typed and haven't sent may be lost."
+
+#### Scenario: Something typed (`update_toast_warns_about_typed_text`)
 - **WHEN** you have typed in the message box of an out-of-date tab
-- **THEN** the bar adds "Text you typed and haven't sent may be lost."
-
-#### Scenario: Narrow window (`update_bar_fits_320`)
-- **WHEN** the bar shows in a window 320 px wide
-- **THEN** its words and button are in view and the page doesn't scroll sideways
+- **THEN** the toast adds "Text you typed and haven't sent may be lost."
 
 ### Requirement: An Out-of-Date Tab Reloads on a Screen Change
 When you go to another screen in an out-of-date tab, it SHALL reload by itself once the address has changed, unless something that outlasts the screen would be lost: an answer, message or comment still on its way or refused, Clear Closed Pages still deleting, or what the tab remembers of a page with an Ask of yours. A change to the search, filter or order of a list, and a link to the page already open, SHALL NOT count as going to another screen.
@@ -64,7 +83,7 @@ When you go to another screen in an out-of-date tab, it SHALL reload by itself o
 
 #### Scenario: An answer on its way (`navigation_waits_for_the_outbox`)
 - **WHEN** you go to another screen while an answer is still on its way
-- **THEN** the tab isn't reloaded, the answer is sent, and the bar still shows
+- **THEN** the tab isn't reloaded, the answer is sent, and the update toast still shows
 
 #### Scenario: Searching the page list (`searching_the_list_never_reloads`)
 - **WHEN** you type in the page list's search box in an out-of-date tab
@@ -87,14 +106,14 @@ An out-of-date tab in the background SHALL reload by itself when nothing is left
 
 #### Scenario: Something is left in it (`background_tab_with_work_waits`)
 - **WHEN** a tab with a half-written message, an empty comment box, a Replying To chip, a pick made on a card or in the full-size view, an open dialog, a scrolled page, an unseen reply, a card marked Changed, or an answer on its way is out of date in the background
-- **THEN** it isn't reloaded, and shows the bar
+- **THEN** it isn't reloaded, and shows the update toast
 
 ### Requirement: When a Background Reload Is Judged
 Whether a background tab can reload SHALL be judged when it goes out of date, when it goes to the background, and each time the stream reopens. A tab in view SHALL NOT reload by itself except on a screen change.
 
 #### Scenario: A tab in view (`tab_in_view_is_not_reloaded`)
 - **WHEN** a tab in view with nothing left in it goes out of date and you stay on its screen
-- **THEN** it shows the bar and isn't reloaded
+- **THEN** it shows the update toast and isn't reloaded
 
 ### Requirement: No Reload While the Service Is Away
 A tab SHALL reload by itself only while its event stream is up, so an outage never swaps the app for the browser's error page.
@@ -104,7 +123,7 @@ A tab SHALL reload by itself only while its event stream is up, so an outage nev
 - **THEN** it isn't reloaded while the service is away
 
 ### Requirement: No Reload Loop
-A tab SHALL reload by itself at most once for the same new web app, so a shell that never matches can't make it reload again and again; the bar still shows. With session storage unavailable it SHALL NOT reload by itself.
+A tab SHALL reload by itself at most once for the same new web app, so a shell that never matches can't make it reload again and again; the update toast still shows. With session storage unavailable it SHALL NOT reload by itself.
 
 #### Scenario: Never a loop (`reloads_once_for_the_same_web_app`)
 - **WHEN** a tab has reloaded by itself and the shell still names another script than the tab loaded
