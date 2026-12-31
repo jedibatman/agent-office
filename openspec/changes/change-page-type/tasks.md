@@ -44,7 +44,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 
 - [x] 5.1 `plugin/skills/agent-office/SKILL.md`: the Rounds rule, the publish output, and Superseded under Remove Pages When Done; `skill_covers_changing_a_pages_type` and `skill_covers_links_and_page_replies` in `crates/agent-office/tests/plugin_files.rs`
 - [x] 5.2 `docs/guide.md`, `docs/architecture/flows.md`, and `concepts.md` where it speaks of a page's type; `sh scripts/docs/check-links.sh`
-- [ ] 5.3 `docs/roadmap.md`: this change's row
+- [x] 5.3 `docs/roadmap.md`: this change's row
 
 ## 6. Acceptance
 
