@@ -897,6 +897,9 @@ test('a11y_diff_view_light_and_dark', async ({ browser }) => {
   }
 })
 
+/** Column names too wide for a diff at the test's width. */
+const WIDE = Array.from({ length: 12 }, (_, i) => `ConfigurationSetting${i}`)
+
 test('a11y_rendered_diff_light_and_dark', async ({ browser }) => {
   const body = [
     ' # Sign In',
@@ -925,6 +928,14 @@ test('a11y_rendered_diff_light_and_dark', async ({ browser }) => {
     '+```ts',
     '+const added = 1',
     '+```',
+    ' ',
+    ` | ${WIDE.join(' | ')} |`,
+    ` |${'---|'.repeat(WIDE.length)}`,
+    `-| ${WIDE.join(' | ')} |`,
+    `+| ${WIDE.map((name) => `${name} now`).join(' | ')} |`,
+    ' ',
+    `+| ${WIDE.join(' | ')} |`,
+    `+|${'---|'.repeat(WIDE.length)}`,
   ]
   const count = (mark: string) => body.filter((line) => line[0] !== mark).length
   const patch = ['--- a/docs/guide.md', '+++ b/docs/guide.md', `@@ -1,${count('+')} +1,${count('-')} @@`, ...body, ''].join('\n')
@@ -937,6 +948,8 @@ test('a11y_rendered_diff_light_and_dark', async ({ browser }) => {
     await toggle.press('Enter')
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.diff-rendered .code-token').first()).toBeAttached({ timeout: 15_000 })
+    // Only a table that scrolls is a tab stop: the short one isn't.
+    expect(await page.locator('.diff-rendered table').evaluateAll((all) => all.map((t) => (t as HTMLElement).tabIndex))).toEqual([-1, 0, 0])
     await check(page, `a diff shown Rendered (${scheme})`)
     await page.getByRole('button', { name: 'Split', exact: true }).press('Enter')
     await expect(page.locator('.rendered-split')).toBeVisible()

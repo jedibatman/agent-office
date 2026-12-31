@@ -517,6 +517,11 @@
   overflow-wrap: break-word;
 }
 
+.diff-view .diff-rendered table:focus-visible {
+  outline: 2px solid var(--ao-primary);
+  outline-offset: -2px;
+}
+
 .diff-view .diff-rendered :is(th, td) {
   padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
   border: 1px solid var(--ao-line);

@@ -35,6 +35,8 @@ export interface Draw {
   strike: 'del' | 's'
   text(text: string, token: Token): Child[]
   code(token: Tokens.Code): Child[]
+  /** What a table becomes, where it needs more than its element. */
+  table?(table: VNode): VNode
 }
 
 const LINK = { target: '_blank', rel: 'noopener noreferrer' } as const
@@ -167,15 +169,14 @@ export function drawBlocks(tokens: Token[] | undefined, draw: Draw): Child[] {
             'tr',
             row.map((cell) => h(tag, { class: alignClass(cell.align) }, drawInline(cell.tokens, draw))),
           )
-        return [
-          h('table', [
-            h('thead', [cells('th', table.header)]),
-            h(
-              'tbody',
-              table.rows.map((row) => cells('td', row)),
-            ),
-          ]),
-        ]
+        const drawn = h('table', [
+          h('thead', [cells('th', table.header)]),
+          h(
+            'tbody',
+            table.rows.map((row) => cells('td', row)),
+          ),
+        ])
+        return [draw.table?.(drawn) ?? drawn]
       }
       case 'checkbox':
         // A task item's box: its source text, inline before the item's text.

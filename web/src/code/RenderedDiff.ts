@@ -87,7 +87,13 @@ class Drawing {
         return placed(text, at, old)
       },
       code: (code) => [this.code(code, state)],
+      table: (table) => this.scrolling(table),
     }
+  }
+
+  /** A table, a tab stop while it is wider than its column, so that the keyboard can scroll it. */
+  private scrolling(table: VNode): VNode {
+    return this.interactive ? withDirectives(table, [[vScrollFocus]]) : table
   }
 
   /**
@@ -236,7 +242,7 @@ class Drawing {
           return [h('li', { class: edited ? editedClass(view) : undefined, '^value': block.value }, kids)]
         }
         if (block.type === 'blockquote') return [h('blockquote', kids)]
-        if (block.type === 'table') return [h('table', [h('thead', part.head ? this.part(part.head, view, 'th') : []), h('tbody', kids)])]
+        if (block.type === 'table') return [this.scrolling(h('table', [h('thead', part.head ? this.part(part.head, view, 'th') : []), h('tbody', kids)]))]
         const last = block.type === 'list' ? Math.max(...part.parts.map((p) => (p.now ?? p.old).value ?? 0)) : 0
         return [h((block.token as Tokens.List).ordered ? 'ol' : 'ul', { class: last > 99 ? 'rendered-long-numbers' : undefined }, kids)]
       }
