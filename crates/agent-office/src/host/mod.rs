@@ -8,6 +8,7 @@
 //! with.
 
 pub mod claude_code;
+pub mod codex;
 pub mod delivery;
 #[cfg(test)]
 pub(crate) mod fake;
