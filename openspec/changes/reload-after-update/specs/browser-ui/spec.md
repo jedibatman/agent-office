@@ -27,7 +27,7 @@ A shell that names no script or style sheet of the app, or can't be read, SHALL 
 - **THEN** the tab is out of date after the second read
 
 ### Requirement: The Top Bar Stays in View
-The top bar SHALL stay at the top of the window on every screen, however far the page is scrolled. It SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last, once focus is out of the bar. Only a dialog you opened over the whole page MAY cover it. At the top of a page it SHALL cover nothing, and printed it SHALL come once, on the first page.
+The top bar SHALL stay at the top of the window on every screen, however far the page is scrolled. It SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last, once focus is out of the bar. Only a dialog you opened over the whole page MAY cover it. At the top of a page it SHALL cover nothing, and printed it SHALL come once, on the first page. Dragging a selection onto it SHALL NOT change where the selection starts.
 
 #### Scenario: A long page (`top_bar_stays_in_view_as_you_scroll`)
 - **WHEN** a long page, the page list and Settings are each scrolled to the end in a window 320, 375 and 1,000 px wide
@@ -49,6 +49,10 @@ The top bar SHALL stay at the top of the window on every screen, however far the
 - **WHEN** a thread is pinned and you click an empty part of the top bar
 - **THEN** the thread closes, as for a click anywhere else outside it
 
+#### Scenario: Selecting up to it (`selecting_up_to_the_top_bar_keeps_the_selection`)
+- **WHEN** you drag a selection up a scrolled report, or a scrolled page of questions, and let go over the top bar
+- **THEN** the selection starts near where the drag ended, and the Comment control shows
+
 ### Requirement: Nothing Is Left Behind the Top Bar
 What the UI scrolls to, a control you move focus to with the keyboard, and a comment card, compose box, page preview or bottom sheet as it opens SHALL be clear of the top bar, and of the update bar while it shows. A reply behind them SHALL NOT count as in view.
 
@@ -68,8 +72,12 @@ What the UI scrolls to, a control you move focus to with the keyboard, and a com
 - **WHEN** a reply arrives in a row or a card that lies behind the top bar
 - **THEN** the reply pill shows
 
+#### Scenario: A low window (`text_boxes_stay_in_view_in_a_low_window`)
+- **WHEN** you press Message, or Comment on selected words, in a window 320 by 256 px, and type
+- **THEN** the text box is wholly in the window, below the top bar and the update bar
+
 ### Requirement: An Out-of-Date Tab Says So
-An out-of-date tab SHALL show, attached under the top bar on every screen, an update bar that says "Agent Office was updated. Reload to use the new version." with a Reload button. It SHALL stay in view with the top bar until the tab reloads, with nothing to dismiss it. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
+An out-of-date tab SHALL show, attached under the top bar on every screen, an update bar that says "Agent Office was updated. Reload to use the new version." with a Reload button. In a window less than 400 px high it MAY leave out the second sentence. It SHALL stay in view with the top bar until the tab reloads, with nothing to dismiss it. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
 
 #### Scenario: It stays until you reload (`update_bar_stays_until_reload`)
 - **WHEN** a tab in view goes out of date, 30 seconds pass, the page is scrolled to its end and an agent publishes a new version of it
@@ -84,7 +92,7 @@ An out-of-date tab SHALL show, attached under the top bar on every screen, an up
 - **THEN** the update bar's words are put in a polite status once
 
 ### Requirement: The Update Bar Moves Nothing You Are Reading
-As the update bar appears at the top of a page, it SHALL push the page down rather than cover it. On a scrolled page, what shows in the window SHALL stay where it is, an open comment card included, and the bar covers the strip just under the top bar until you scroll.
+As the update bar appears or grows at the top of a page, it SHALL push the page down rather than cover it, unless you are typing in the page. While you are, as far as the page can scroll, and on a scrolled page, what shows in the window SHALL stay where it is, an open comment card included, and the bar covers the strip just under the top bar until you scroll.
 
 #### Scenario: At the top (`update_bar_pushes_the_page_down`)
 - **WHEN** a tab that isn't scrolled goes out of date
@@ -94,12 +102,16 @@ As the update bar appears at the top of a page, it SHALL push the page down rath
 - **WHEN** a tab that is scrolled goes out of date with a thread pinned beside its words, and again with a compose box open under them, and again on a list with a page preview open
 - **THEN** the words, the row, and the card, box or preview are where they were in the window
 
+#### Scenario: Typing (`update_bar_keeps_the_box_you_type_in_still`)
+- **WHEN** you type the first character in the message box of an out-of-date tab that isn't scrolled, in a window 375 px wide, and the warning takes another line
+- **THEN** the message box is where it was in the window
+
 ### Requirement: The Update Bar Warns of Loss and Fits
-While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the update bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
+Once anything was typed, or picked in the form, since the screen was opened, even if it was sent since, and while anything sent isn't stored yet, the update bar SHALL add "Text you typed and haven't sent may be lost.", which SHALL describe the Reload button too. A pick made with Pick This in the full-size view, which is kept, doesn't count. In a window 320 px wide the bar SHALL fit without sideways scrolling.
 
 #### Scenario: Something typed (`update_bar_warns_about_typed_text`)
 - **WHEN** you have typed in the message box of an out-of-date tab
-- **THEN** the update bar adds "Text you typed and haven't sent may be lost."
+- **THEN** the update bar adds "Text you typed and haven't sent may be lost.", and the Reload button is described by it
 
 #### Scenario: Narrow window (`update_bar_fits_320`)
 - **WHEN** the update bar shows with its warning in a window 320 px wide
@@ -128,8 +140,15 @@ When you go to another screen in an out-of-date tab, it SHALL reload by itself o
 - **WHEN** you go to another screen, and then to a third, while Clear Closed Pages is still deleting
 - **THEN** the tab isn't reloaded, and every page chosen is deleted
 
+### Requirement: The Old Web App Draws Nothing More
+Once a tab has started to reload by itself, the web app being replaced SHALL draw no screen, so that it can't use up what the new one should show.
+
+#### Scenario: The new web app is slow to come (`old_app_draws_nothing_on_the_screen_it_reloads_for`)
+- **WHEN** you go to a page with a changed question you had picked on, in an out-of-date tab, and the shell takes half a second to come
+- **THEN** after the reload the question is marked Changed
+
 ### Requirement: An Out-of-Date Tab Reloads in the Background
-An out-of-date tab in the background SHALL reload by itself when nothing is left in it: nothing typed, picked or clicked since the screen was opened, no dialog open, the page not scrolled, no reply you haven't seen, no change marked, no message about your answer or a Stop showing, and nothing that would hold a reload on a screen change.
+An out-of-date tab in the background SHALL reload by itself when nothing is left in it: nothing typed, picked or clicked since the screen was opened, no dialog open, the page not scrolled, no reply you haven't seen, no change marked, no message about your answer or a Stop showing, and nothing that would hold a reload on a screen change. A page you are leaving for another site isn't in the background.
 
 #### Scenario: In the background (`background_tab_reloads_itself`)
 - **WHEN** a tab you have left nothing in goes out of date in the background, or goes there once out of date
@@ -138,6 +157,10 @@ An out-of-date tab in the background SHALL reload by itself when nothing is left
 #### Scenario: Something is left in it (`background_tab_with_work_waits`)
 - **WHEN** a tab with a half-written message, an empty comment box, a Replying To chip, a pick made on a card or in the full-size view, an open dialog, a scrolled page, an unseen reply, a card marked Changed, or an answer on its way is out of date in the background
 - **THEN** it isn't reloaded, and shows the bar
+
+#### Scenario: Leaving Agent Office (`leaving_for_another_site_is_not_the_background`)
+- **WHEN** you go to another site from an out-of-date tab you have left nothing in
+- **THEN** the other site opens, and stays
 
 ### Requirement: When a Background Reload Is Judged
 Whether a background tab can reload SHALL be judged when it goes out of date, when it goes to the background, and each time the stream reopens. A tab in view SHALL NOT reload by itself except on a screen change.
@@ -154,11 +177,15 @@ A tab SHALL reload by itself only while its event stream is up, so an outage nev
 - **THEN** it isn't reloaded while the service is away
 
 ### Requirement: No Reload Loop
-A tab SHALL reload by itself at most once for the same new web app, so a shell that never matches can't make it reload again and again; the bar still shows. With session storage unavailable it SHALL NOT reload by itself.
+A tab SHALL reload by itself at most once for the same new web app until it runs the one served, so a shell that never matches can't make it reload again and again; the bar still shows. With session storage unavailable it SHALL NOT reload by itself.
 
 #### Scenario: Never a loop (`reloads_once_for_the_same_web_app`)
 - **WHEN** a tab has reloaded by itself and the shell still names another script than the tab loaded
 - **THEN** it isn't reloaded again by itself for that web app
+
+#### Scenario: Back and forth (`a_reload_you_press_starts_the_count_again`)
+- **WHEN** a tab reloads by itself for a new web app, the one before is served again and you press Reload, and the new one is then served once more
+- **THEN** the tab can reload by itself for it again
 
 ### Requirement: A Deleted Page Is Left Alone
 Once a tab has been told that its page doesn't exist, it SHALL ask for that page again only when an event is about that page, or the event stream opens again.

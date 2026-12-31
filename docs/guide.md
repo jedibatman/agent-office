@@ -159,7 +159,7 @@ An install restarts the service. Agent sessions and their waits reconnect on the
 A tab that was open before an update still runs the old version, which may not show everything a newer agent page holds. Once the service is back, the tab checks, and if its own code was replaced it does one of two things:
 
 - **It reloads by itself when nothing of yours can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it (nothing typed, picked or clicked, not scrolled, no unseen reply). An answer still being sent holds it back. It does this once per update.
-- **Otherwise it tells you:** "Agent Office was updated. Reload to use the new version." stays under the top bar, with a Reload button, until the tab reloads. If you have typed something you haven't sent, it warns that the text may be lost, so send it or copy it first.
+- **Otherwise it tells you:** "Agent Office was updated. Reload to use the new version." stays under the top bar, with a Reload button, until the tab reloads. Once you have typed or picked anything on the screen, it also warns that text you haven't sent may be lost, even if you have sent it since. Send such text or copy it first; your picks are kept.
 
 An update that changed nothing in the browser does neither.
 

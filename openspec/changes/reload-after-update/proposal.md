@@ -22,12 +22,12 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: thirteen new requirements on keeping the top bar in view, noticing a new web app, saying so, reloading, and leaving deleted pages alone. Three modified for the pinned top bar: Nothing an Agent Does Moves the Screen, A Click Outside Closes a Thread, and A Sent Thread Fits the Window.
+- `browser-ui`: fourteen new requirements on keeping the top bar in view, noticing a new web app, saying so, reloading, and leaving deleted pages alone. Three modified for the pinned top bar: Nothing an Agent Does Moves the Screen, A Click Outside Closes a Thread, and A Sent Thread Fits the Window.
 
 ## Impact
 
 - **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts`, `web/src/update/UpdateBar.vue`, `web/src/top/raise.ts` and `web/src/top/inset.ts`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`, `preview/PageCard.vue`, `preview/rowCard.ts`, and `CommentSurface.vue`, `ThreadCard.vue`, `CommentBox.vue`, `layer.ts` and `sight.ts` in `comment/`.
-- **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, `web/src/answer/pillHidden.test.ts`, `web/src/top/raise.test.ts`, `web/src/top/inset.test.ts`, `web/src/design/tokens.test.ts`, `web/e2e/layout.spec.ts`, new `web/e2e/top.spec.ts` and `web/e2e/update.spec.ts`.
-- **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
+- **Tests:** new `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/top/raise.test.ts`, `web/src/top/inset.test.ts` (with `web/src/top/pinForTest.ts`), `web/e2e/top.spec.ts` and `web/e2e/update.spec.ts`; `web/src/live.test.ts`; `outbox.test.ts`, `pillHidden.test.ts` and `staged.test.ts` in `web/src/answer/`; `CommentBox.test.ts`, `ThreadCard.test.ts`, `layer.test.ts` and `sight.test.ts` in `web/src/comment/`; `PageCard.test.ts` and `rowCard.test.ts` in `web/src/preview/`; `web/src/design/tokens.test.ts`; `harness.ts`, `comments.spec.ts`, `grid.spec.ts` and `layout.spec.ts` in `web/e2e/`.
+- **Docs:** `docs/guide.md`, `docs/operations.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.
 - Tabs open when this ships don't have it, so they need one last refresh by hand.
