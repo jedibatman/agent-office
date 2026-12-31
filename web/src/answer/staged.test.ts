@@ -919,6 +919,9 @@ describe('reading what typed text was for', () => {
       expect(listed(view)).toEqual([read === 'answered' ? 'Other text for Database: Neither' : 'Other text: Neither'])
       expect(localStorage.getItem(KEY)).toBeNull()
       expect(view.findAll('.answer-form input[type=radio]').every((r) => !r.element.matches(':disabled'))).toBe(true)
+      // Submit stays off until you have seen the change of type.
+      expect(view.get('.submit-row button.primary').attributes('disabled')).toBeDefined()
+      await view.get('.type-line button').trigger('click')
       expect(view.get('.submit-row button.primary').attributes('disabled')).toBeUndefined()
       view.unmount()
       request.mockClear()

@@ -121,7 +121,12 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
   blocks: 'blocks',
 }
 
+/** A page type's own name: "Plan". */
+export function pageTypeWord(type: PageType): string {
+  return `${type.charAt(0).toUpperCase()}${type.slice(1)}`
+}
+
 /** A page type's icon name for assistive technology and its tooltip: "Plan page". */
 export function pageTypeName(type: PageType): string {
-  return `${type.charAt(0).toUpperCase()}${type.slice(1)} page`
+  return `${pageTypeWord(type)} page`
 }

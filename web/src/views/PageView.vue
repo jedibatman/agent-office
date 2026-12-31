@@ -69,6 +69,7 @@ import { itemKey } from '../comment/items'
 import type { Root } from '../comment/roots'
 import { inSight } from '../comment/sight'
 import { type CommentsShown, commentThreads as threadsOf } from '../comment/threads'
+import { pageTypeWord } from '../icons/map'
 import { dropDeleted, usePage } from '../live'
 import MockupHost from '../mockups/MockupHost.vue'
 import { forgetPage } from '../mockups/images'
@@ -289,6 +290,19 @@ const bannerShown = computed(() => {
   if (banner.value === TYPE_CHANGED_FIRST && keptList.value.length > 0) return `${banner.value} What you typed is kept above.`
   return banner.value
 })
+/**
+ * The page this view saw become another type, and the type drawn before the
+ * one shown (change-page-type D12), until you press Got It or change the
+ * form. Submit is off meanwhile, so nothing is sent on a page that changed
+ * under your pointer. In memory only: a page newly shown has none.
+ */
+const typeChange = ref<{ page: string | undefined; from: PageType }>()
+const typeLine = computed(() => {
+  const p = page.value
+  const change = typeChange.value
+  if (!p || !change || change.page !== pageKey.value) return ''
+  return `The agent changed this page from ${pageTypeWord(change.from)} to ${pageTypeWord(p.page_type)}.`
+})
 /** The Delete confirm step. */
 const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
 /** The page went while the Delete confirm step was open: it says so. */
@@ -370,6 +384,7 @@ watch(
     stagedFor.value = undefined
     othersSending.value = undefined
     editedDuringNote = false
+    typeChange.value = undefined
     problem.value = ''
     caughtOn.value = undefined
     blockProblem.value = undefined
@@ -401,6 +416,7 @@ watch(
 /** Deals with a read of the page: `p`, drawn after `old`, the read of the same page before it, if any. */
 function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   const d = data.value
+  if (old && old.page_type !== p.page_type) typeChange.value = { page: pageKey.value, from: old.page_type }
   const created = staged.value.created
   if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
     stagedFor.value = p.id
@@ -655,7 +671,20 @@ async function dismissKept(): Promise<void> {
   if (!page.value) return
   dropEdits(page.value, splitKept(earlierEdits.value).kept)
   await nextTick()
+  focusHeading()
+}
+
+function focusHeading(): void {
   article.value?.querySelector<HTMLElement>('.page-head h1')?.focus({ preventScroll: true })
+}
+
+/** Got It was pressed on the line about a change of type: focus goes to the form's first control, or to the page's heading. */
+async function endTypeLine(): Promise<void> {
+  typeChange.value = undefined
+  await nextTick()
+  const first = form.value && firstControl(form.value)
+  if (first) first.focus()
+  else focusHeading()
 }
 
 /** Takes out the earlier edits on the page shown that were on offer in the saved answers `clientIds`, here and in storage. */
@@ -885,18 +914,21 @@ const canSubmit = computed(
     !answerPending.value &&
     !locked.value &&
     !unchanged.value &&
-    !waiting.value,
+    !waiting.value &&
+    typeLine.value === '',
 )
-/** Why Submit is off, when the form is open but holds your answer as sent. */
-const submitReason = computed(() =>
-  unchanged.value && !locked.value && !closed.value && !rewriting.value && !answerPending.value
-    ? 'Nothing changed since you submitted'
-    : '',
-)
+/** Why Submit is off, when the form is open: the page changed type, or it holds your answer as sent. */
+const submitReason = computed(() => {
+  if (locked.value || closed.value || rewriting.value || answerPending.value) return ''
+  if (typeLine.value !== '') return 'The page changed type: press Got It above, or change something, to submit'
+  return unchanged.value ? 'Nothing changed since you submitted' : ''
+})
 /** What describes Submit: the banner over a page being rewritten, or the line beside it. */
 const submitDescribedBy = computed(() => (rewriting.value ? 'rewriting-banner' : submitReason.value ? 'submit-reason' : undefined))
 
+/** You changed something on the form. Nothing the app puts there comes through here. */
 function stage(s: Staged): void {
+  typeChange.value = undefined
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
   staged.value = notPrefilled(notSending(s))
@@ -1375,8 +1407,8 @@ function onAsked(): void {
 
 // What a reload in the background would lose of this page, which no event shows (reload-after-update D5):
 // replies you haven't seen (nothing reports on a new one's row while the tab is in the background), change
-// marks, and what the page says of your answer or a Stop, or is about to say of an answer. Why a Stop failed
-// shows only in its open dialog, which holds one already.
+// marks, the line about a change of type with its hold on Submit, and what the page says of your answer or a
+// Stop, or is about to say of an answer. Why a Stop failed shows only in its open dialog, which holds one already.
 onScopeDispose(
   holdReload(
     'here',
@@ -1384,7 +1416,7 @@ onScopeDispose(
       (notes.value !== undefined && notes.value.candidates.length + notes.value.waiting.length > 0) ||
       Object.keys(marks.value).length > 0 ||
       dealing > 0 ||
-      [banner, problem, stopResult].some((line) => line.value !== '') ||
+      [typeLine, banner, problem, stopResult].some((line) => line.value !== '') ||
       caught.value,
   ),
 )
@@ -1506,6 +1538,11 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <RunBanner v-if="openRun" :key="openRun.id" :run="openRun" @ask="askStop" />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
+    <!-- Always there, so a screen reader hears the line when it comes in; the button is outside what it reads. -->
+    <div class="type-line" :class="{ banner: typeLine }">
+      <p role="status">{{ typeLine }}</p>
+      <button v-if="typeLine" type="button" @click="endTypeLine">Got It</button>
+    </div>
     <KeptText v-if="keptList.length > 0" :entries="keptList" @dismiss="dismissKept" />
     <p v-if="bannerShown" class="banner" role="status">{{ bannerShown }}</p>
     <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>

@@ -766,6 +766,24 @@ textarea {
   padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
 }
 
+/* The page changed type: the line, and Got It at the banner's right edge (change-page-type D12). */
+.type-line.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  padding-inline-end: var(--ao-spacing-md);
+}
+
+.type-line > p {
+  max-width: var(--ao-text-max);
+  margin: 0;
+}
+
+.type-line > button {
+  margin-left: auto;
+}
+
 /* A page being rewritten: what is going on, then the agent's reason on its own line. */
 .rewriting-banner strong {
   font-weight: 600;

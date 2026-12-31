@@ -829,3 +829,226 @@ test('submit_caught_by_a_change_and_back_says_so', async ({ page }) => {
   }
   expect(await answersHeld()).toBe(0)
 })
+
+const typeLine = (page: Page) => main(page).locator('.type-line')
+const gotIt = (page: Page) => main(page).getByRole('button', { name: 'Got It', exact: true })
+const HELD_REASON = 'The page changed type: press Got It above, or change something, to submit'
+const reason = (page: Page) => main(page).locator('#submit-reason')
+/** The line about a change from `from` to `to` shows. */
+const linesUp = (page: Page, from: string, to: string) =>
+  expect(typeLine(page).getByRole('status')).toHaveText(`The agent changed this page from ${from} to ${to}.`)
+/** Submit is off for the change of type, and says so. */
+async function isHeld(page: Page): Promise<void> {
+  await expect(submitButton(page)).toBeDisabled()
+  await expect(reason(page)).toHaveText(HELD_REASON)
+  await expect(submitButton(page)).toHaveAttribute('aria-describedby', 'submit-reason')
+}
+async function noLine(page: Page): Promise<void> {
+  await expect(gotIt(page)).toHaveCount(0)
+  await expect(typeLine(page)).toHaveText('')
+  await expect(reason(page)).toHaveCount(0)
+}
+/** A blocks page that can be sent as it is: its only input is a toggle with a default. */
+const becomeToggle = (id: string, summary: string) =>
+  publish(svc, id, 'blocks', 'Changing', { summary, blocks: [{ type: 'toggle', id: 'ship', label: 'Ship It', default: true }] })
+
+test('submit_waits_after_a_type_change', async ({ page }) => {
+  await become('wait', 'options', 'One.')
+  await pair(page, svc, '/pages/wait')
+  await pickOn(page, 'options')
+  // The line's live region is there before the line, so a screen reader hears it come in.
+  await expect(typeLine(page).getByRole('status')).toHaveCount(1)
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+  // Notes a Submit that is on over the new form, however briefly.
+  await page.evaluate(() => {
+    const w = window as unknown as { __open: number }
+    w.__open = 0
+    const look = () => {
+      const submit = document.querySelector<HTMLButtonElement>('.submit-row button.primary')
+      if (document.querySelector('.blocks-page') && submit && !submit.disabled) w.__open++
+    }
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  const everOpen = () => page.evaluate(() => (window as unknown as { __open: number }).__open)
+  await page.evaluate(() => window.scrollTo(0, 40))
+  const before = await page.evaluate(() => ({ y: scrollY, focus: document.activeElement?.tagName }))
+
+  await becomeToggle('wait', 'Two.')
+  await shows(page, 'Two.')
+  await linesUp(page, 'Options', 'Blocks')
+  await isHeld(page)
+  // Nothing scrolled, and focus wasn't put anywhere: the radio that had it went with its form.
+  expect(await page.evaluate(() => scrollY)).toBeLessThanOrEqual(before.y)
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  const box = (await submitButton(page).boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await submitButton(page).evaluate((el: HTMLButtonElement) => el.click())
+
+  // A new version of the same type, or a status, is no answer to the line.
+  await becomeToggle('wait', 'Three.')
+  await shows(page, 'Three.')
+  await patchState(svc, 'wait', { status: 'Reading on.' })
+  await expect(main(page).getByText('Reading on.')).toBeVisible()
+  await linesUp(page, 'Options', 'Blocks')
+  await isHeld(page)
+  // A message isn't held.
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Still reading')
+  await page.keyboard.press('Enter')
+  await expect(main(page).locator('.answers')).toContainText('Still reading')
+  await isHeld(page)
+  const waiting = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(waiting.stdout).toContain('Still reading')
+  expect(waiting.stdout).not.toContain('"kind":"answer"')
+  expect(await everOpen()).toBe(0)
+
+  await gotIt(page).click()
+  await noLine(page)
+  await expect(page.getByRole('checkbox', { name: 'Ship It' })).toBeFocused()
+  await expect(submitButton(page)).toBeEnabled()
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  const sent = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect((JSON.parse(sent.stdout.trim()) as { data: unknown }).data).toEqual({ values: { ship: true } })
+})
+
+test('changing_the_form_ends_the_type_notice', async ({ page, context }) => {
+  await become('change', 'options', 'One.')
+  await pair(page, svc, '/pages/change')
+  await expect(radio(page, 'GCP')).toBeEnabled()
+  await become('change', 'decisions', 'Two.')
+  await linesUp(page, 'Options', 'Decisions')
+  await isHeld(page)
+  await pickOn(page, 'decisions')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+
+  // What the app puts on the form ends nothing: here a pre-fill from your last answer on this type.
+  await become('refill', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/refill`)
+  await pickOn(page, 'options')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await become('refill', 'plan', 'Two.')
+  await linesUp(page, 'Options', 'Plan')
+  await become('refill', 'options', 'Three.')
+  await expect(main(page).locator('.prefill-line')).toBeVisible()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await linesUp(page, 'Plan', 'Options')
+  await isHeld(page)
+  await note(page).fill('As before')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+
+  // And here the work another tab has stored on the new type.
+  await become('stored', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/stored`)
+  await expect(radio(page, 'GCP')).toBeEnabled()
+  const other = await tabOn(context, 'stored')
+  const go = await holdReads(page, 'stored')
+  await become('stored', 'plan', 'Two.')
+  await shows(other, 'Two.')
+  await pickOn(other, 'plan')
+  await radio(other, 'Approve Plan').check()
+  await expect.poll(async () => (await staged(other, 'stored'))?.type).toBe('plan')
+  go()
+  await shows(page, 'Two.')
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await linesUp(page, 'Options', 'Plan')
+  await isHeld(page)
+  await gotIt(page).click()
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+})
+
+test('type_notice_names_the_latest_change', async ({ page }) => {
+  await become('again', 'options', 'One.')
+  await pair(page, svc, '/pages/again')
+  await shows(page, 'One.')
+  // From the type drawn before, whatever came between.
+  const go = await holdReads(page, 'again')
+  await become('again', 'plan', 'Two.')
+  await become('again', 'decisions', 'Three.')
+  go()
+  await shows(page, 'Three.')
+  await linesUp(page, 'Options', 'Decisions')
+  await page.unrouteAll({ behavior: 'wait' })
+  await become('again', 'report', 'Four.')
+  await shows(page, 'Nothing to pick here.')
+  await linesUp(page, 'Decisions', 'Report')
+  // A report has no form: Got It goes to the page's heading.
+  await gotIt(page).click()
+  await noLine(page)
+  await expect(main(page).locator('h1')).toBeFocused()
+
+  // Changed and back, both drawn: the way back is the latest change, and the picks went.
+  await become('again', 'options', 'Five.')
+  await linesUp(page, 'Report', 'Options')
+  await become('again', 'plan', 'Six.')
+  await linesUp(page, 'Options', 'Plan')
+  await become('again', 'options', 'Seven.')
+  await shows(page, 'Seven.')
+  await linesUp(page, 'Plan', 'Options')
+  await isHeld(page)
+  await pickOn(page, 'options')
+  await noLine(page)
+
+  // Changed and back unseen: for this view the type never changed, and the pick carries as on any new version.
+  const goOn = await holdReads(page, 'again')
+  await become('again', 'plan', 'Eight.')
+  await become('again', 'options', 'Nine.')
+  goOn()
+  await shows(page, 'Nine.')
+  await noLine(page)
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(submitButton(page)).toBeEnabled()
+})
+
+test('no_type_notice_on_a_fresh_page', async ({ page, context }) => {
+  await become('fresh', 'options', 'One.')
+  await pair(page, svc, '/pages/fresh')
+  await shows(page, 'One.')
+  await becomeToggle('fresh', 'Two.')
+  await linesUp(page, 'Options', 'Blocks')
+  // Reloaded, and opened for the first time.
+  await page.reload()
+  const opened = await tabOn(context, 'fresh')
+  for (const tab of [page, opened]) {
+    await shows(tab, 'Two.')
+    await expect(submitButton(tab)).toBeEnabled()
+    await noLine(tab)
+  }
+
+  // Another page, of another type, shown next in the same view; and back.
+  await publish(svc, 'other', 'blocks', 'Other Page', { summary: 'Other.', blocks: [{ type: 'toggle', id: 'ship', label: 'Ship It', default: true }] })
+  await become('fresh', 'options', 'Three.')
+  await linesUp(page, 'Blocks', 'Options')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByRole('dialog', { name: 'Find a page' }).getByRole('combobox').fill('Other Page')
+  await expect(page.getByRole('dialog', { name: 'Find a page' }).getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await shows(page, 'Other.')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+  await page.goBack()
+  await shows(page, 'Three.')
+  await noLine(page)
+
+  // Another page under a deleted page's id, whether or not this view saw it go.
+  const go = await holdReads(page, 'fresh')
+  expect((await cli(svc, 'delete', 'fresh', '--session', SESSION)).code).toBe(0)
+  await becomeToggle('fresh', 'Four.')
+  go()
+  await shows(page, 'Four.')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+  await page.unrouteAll({ behavior: 'wait' })
+  await become('fresh', 'options', 'Five.')
+  await linesUp(page, 'Blocks', 'Options')
+  expect((await cli(svc, 'delete', 'fresh', '--session', SESSION)).code).toBe(0)
+  await expect(main(page).getByText('This page was deleted, or never existed.')).toBeVisible()
+  await becomeToggle('fresh', 'Six.')
+  await shows(page, 'Six.')
+  await noLine(page)
+  await expect(submitButton(page)).toBeEnabled()
+})
