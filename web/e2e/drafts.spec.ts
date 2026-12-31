@@ -1,5 +1,5 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, patchState, publish, startService, stopService } from './harness'
+import { SESSION, type Service, cli, pair, patchState, publish, serveStored, startService, stopService } from './harness'
 
 // Drafts open as text (add-comments-everywhere D9). Whatever shows them, the
 // text you typed is never lost or changed on its way to the answer.
@@ -39,6 +39,40 @@ const AGENTS = 'The agent wrote this.'
 const pr = { id: 'pr', target: 'PR Description', name: 'The PR', text: AGENTS, limit: 80 }
 /** Yours, with the white space a careless step would lose. */
 const MINE = '  My   words,\n\n\tkept *exactly*  \nas typed. '
+
+test('draft_marks_the_recommended_verdict', async ({ page }) => {
+  const drafts = [
+    { ...pr, why: 'It can send people to the **wrong** cluster.', recommend: 'approve' },
+    { ...pr, id: 'skip', name: 'To Skip', why: 'It only matters after two hours.', recommend: 'skip' },
+    { ...pr, id: 'older', name: 'From Before', why: 'Opens the pull request.', recommend: 'approve' },
+  ]
+  await publish(svc, 'marks', 'draft', 'Marks', { drafts })
+  // Published before a draft on a page of several had to say.
+  await serveStored(page, 'marks', { drafts: [drafts[0], drafts[1], { ...drafts[2], recommend: undefined }] })
+  await pair(page, svc, '/pages/marks')
+  const verdicts = (card: Locator) => card.getByRole('radio')
+  const names = async (card: Locator, expected: string[]) => {
+    await expect(verdicts(card)).toHaveCount(3)
+    for (const [i, name] of expected.entries()) await expect(verdicts(card).nth(i)).toHaveAccessibleName(name)
+  }
+
+  const first = cardOf(page, 'The PR')
+  await names(first, ['Approve Recommended', 'Change', 'Skip'])
+  await expect(first.locator('.field-label')).toHaveText(['Why I Recommend Approving'])
+  await expect(first.locator('.why strong')).toHaveText('wrong')
+
+  const second = cardOf(page, 'To Skip')
+  await names(second, ['Approve', 'Change', 'Skip Recommended'])
+  await expect(second.locator('.field-label')).toHaveText(['Why I Recommend Skipping'])
+  await expect(second.locator('.why')).toHaveText('It only matters after two hours.')
+
+  const third = cardOf(page, 'From Before')
+  await names(third, ['Approve', 'Change', 'Skip'])
+  await expect(third.locator('.field-label, .tag.recommended')).toHaveCount(0)
+  await expect(third.locator('.why')).toHaveText('Opens the pull request.')
+
+  await expect(main(page).getByRole('radio', { checked: true })).toHaveCount(0)
+})
 
 test('draft_edit_survives_every_path', async ({ page }) => {
   const data = (summary: string) => ({ summary, drafts: [pr] })
