@@ -3,6 +3,7 @@
 pub mod env;
 pub mod hook;
 pub mod liveness;
+pub mod plugin;
 
 use std::ffi::OsStr;
 use std::io;

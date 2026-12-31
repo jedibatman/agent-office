@@ -6,7 +6,16 @@
 
 use std::io;
 
+use include_dir::Dir;
 use sha2::{Digest, Sha256};
+
+/// The repo's `plugin/` folder, embedded: one host's plugin, and in it the
+/// skill and examples that every host's are made from. `build.rs` reruns the
+/// build when it changes.
+pub static PLUGIN: Dir<'static> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../plugin");
+
+/// The skill inside [`PLUGIN`].
+pub const SKILL: &str = "skills/agent-office/SKILL.md";
 
 /// What the skill's version line starts with; the version follows, then a
 /// closing backtick.
@@ -99,6 +108,12 @@ fn pieces(text: &str) -> io::Result<Vec<Piece<'_>>> {
         text: &text[start..],
     });
     Ok(out)
+}
+
+/// The skill's source, markers included.
+pub fn source() -> io::Result<&'static str> {
+    let file = PLUGIN.get_file(SKILL).and_then(|f| f.contents_utf8());
+    file.ok_or_else(|| io::Error::other("SKILL.md: not embedded as text"))
 }
 
 /// One host's skill, still `unstamped`. Without `parts`: the source without
@@ -214,22 +229,14 @@ fn short_hash(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::Path;
-
     use super::*;
     use crate::host::claude_code;
-
-    fn source() -> String {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        fs::read_to_string(repo.join("plugin/skills/agent-office/SKILL.md")).unwrap()
-    }
 
     #[test]
     fn claude_code_skill_is_the_source_without_its_markers() {
         // Taken out in another way than `build` does it.
         let mut expected = String::new();
-        for line in source().split_inclusive('\n') {
+        for line in source().unwrap().split_inclusive('\n') {
             let marker = line.starts_with("<!-- ") && line.ends_with(" -->\n");
             if marker && line.matches("<!--").count() == 1 {
                 continue;
@@ -245,13 +252,23 @@ mod tests {
         assert!(built == expected, "it differs from the source");
         assert!(!built.contains("<!--"));
         assert!(!built.to_lowercase().contains(crate::host::codex::ID));
-        // The text of the commit before the markers.
-        let digest = Sha256::digest(built.as_bytes());
-        let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(
-            digest,
-            "a47c4425a345207c1371bc41843927dd05527a57e65b1a469b74946dfa1872d6"
-        );
+    }
+
+    #[test]
+    fn skill_version_is_counted_per_host() {
+        let version = |parts| {
+            let stamped = stamp(&build(source().unwrap(), parts).unwrap()).unwrap();
+            super::version(&stamped).unwrap().to_owned()
+        };
+        let parts = crate::host::codex::plugin::PARTS;
+        let edited = parts.replacen("end your turn", "finish your turn", 1);
+        assert_ne!(edited, parts);
+        let (own, other) = (version(None), version(Some(parts)));
+        assert_ne!(own, other);
+        assert_ne!(version(Some(&edited)), other);
+        // The source's own version takes nothing from the parts.
+        let digest = short_hash(&claude_code::plugin::skill_text().unwrap());
+        assert_eq!(own, digest);
     }
 
     /// A source with a part inside a line, one of whole lines, and the

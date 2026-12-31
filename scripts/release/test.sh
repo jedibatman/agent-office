@@ -1048,7 +1048,8 @@ workflow_skips_docs_only_push() {
     for f in docs/x.md openspec/y.md README.md docs/specs/a/b.png; do
         ! builds "$f" || { echo "$f should not build"; return 1; }
     done
-    for f in plugin/skills/agent-office/SKILL.md crates/agent-office/src/lib.rs \
+    for f in plugin/skills/agent-office/SKILL.md codex/skill-parts.md \
+        crates/agent-office/src/lib.rs \
         macos/notifier/build.sh .github/workflows/release.yml THIRD-PARTY-NOTICES.md; do
         builds "$f" || { echo "$f should build"; return 1; }
     done

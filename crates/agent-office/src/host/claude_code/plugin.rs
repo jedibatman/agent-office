@@ -18,12 +18,8 @@ use std::time::{Duration, Instant};
 use include_dir::{Dir, DirEntry};
 use serde_json::{Value, json};
 
-use crate::host::skill;
+use crate::host::skill::{self, PLUGIN, SKILL};
 use crate::version::VERSION;
-
-/// The repo's `plugin/` folder, embedded. `build.rs` reruns the build when
-/// it changes.
-static PLUGIN: Dir<'static> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../plugin");
 
 /// The folder in the home holding the marketplace.
 pub const FOLDER: &str = "claude-plugin";
@@ -33,7 +29,6 @@ pub const NAME: &str = "agent-office";
 pub const REFRESH_LIMIT: Duration = Duration::from_secs(60);
 
 const MANIFEST: &str = ".claude-plugin/plugin.json";
-const SKILL: &str = "skills/agent-office/SKILL.md";
 
 /// Writes `<home>/claude-plugin/` for this build, replacing any earlier
 /// copy in one step. The folder and everything in it is owner-only.
@@ -76,11 +71,7 @@ pub fn installed_skill_version(home: &Path) -> Option<String> {
 /// text without the markers around the parts that other hosts word in their
 /// own way.
 pub fn skill_text() -> io::Result<String> {
-    let source = PLUGIN.get_file(SKILL).and_then(|f| f.contents_utf8());
-    skill::build(
-        source.ok_or_else(|| io::Error::other("SKILL.md: not embedded as text"))?,
-        None,
-    )
+    skill::build(skill::source()?, None)
 }
 
 /// Whether `name` is one of the names `write` gives its work folder:

@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use agent_office::host::codex::plugin::skill_text;
+use agent_office::host::skill;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -106,4 +108,199 @@ fn codex_hooks_plugin_never_changes() {
          answers reaching every Codex session until the owner trusts the hooks again, and \
          nothing in Codex says why. Undo it, unless the owner has agreed to that"
     );
+}
+
+/// A marked text, read in another way than the build reads it: the text
+/// between the parts, and each part's name, recorded hash and text.
+struct Marked {
+    shared: Vec<String>,
+    parts: Vec<(String, String, String)>,
+}
+
+fn marked(text: &str) -> Marked {
+    // A marker alone on its line takes the line with it.
+    let mut joined = String::new();
+    for line in text.split_inclusive('\n') {
+        let alone = line.starts_with("<!-- ")
+            && line.ends_with(" -->\n")
+            && line.matches("<!-- ").count() == 1;
+        joined.push_str(if alone { line.trim_end() } else { line });
+    }
+    let (marked, last) = joined.rsplit_once("<!-- /host -->").unwrap();
+    let (mut shared, mut parts) = (Vec::new(), Vec::new());
+    for piece in marked.split("<!-- /host -->") {
+        let (before, rest) = piece.split_once("<!-- host:").unwrap();
+        let (marker, part) = rest.split_once(" -->").unwrap();
+        let (name, hash) = marker.split_once(' ').unwrap_or((marker, ""));
+        shared.push(before.to_owned());
+        parts.push((name.to_owned(), hash.to_owned(), part.to_owned()));
+    }
+    shared.push(last.to_owned());
+    Marked { shared, parts }
+}
+
+fn source() -> String {
+    fs::read_to_string(repo("plugin/skills/agent-office/SKILL.md")).unwrap()
+}
+
+fn codex_parts() -> String {
+    fs::read_to_string(repo("codex/skill-parts.md")).unwrap()
+}
+
+/// The source's description line.
+fn description(source: &str) -> &str {
+    let mut lines = source.split_inclusive('\n');
+    lines.find(|l| l.starts_with("description: ")).unwrap()
+}
+
+#[test]
+fn codex_skill_differs_only_in_its_parts() {
+    let source = source();
+    let parts = marked(&codex_parts()).parts;
+    let part = |name: &str| &parts.iter().find(|p| p.0 == name).unwrap().2;
+
+    let Marked {
+        shared,
+        parts: places,
+    } = marked(&source);
+    let mut expected = String::new();
+    for (i, text) in shared.iter().enumerate() {
+        expected.push_str(text);
+        if let Some((name, ..)) = places.get(i) {
+            expected.push_str(part(name));
+        }
+    }
+    let expected = expected.replacen(description(&source), part("description"), 1);
+    let built = skill_text().unwrap();
+    assert!(
+        built == expected,
+        "it isn't the source with its parts swapped"
+    );
+    assert_eq!(parts.len(), places.len() + 1, "and the description");
+    assert!(!built.contains("<!--"));
+
+    let stamped = skill::stamp(&built).unwrap();
+    let digest = Sha256::digest(built.as_bytes());
+    let version: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(skill::version(&stamped), Some(version.as_str()));
+    assert_eq!(stamped.replace(&version, "unstamped"), built);
+}
+
+#[test]
+fn codex_skill_names_nothing_of_claude_code() {
+    let mut texts = vec![("SKILL.md".to_owned(), skill_text().unwrap())];
+    let examples = repo("plugin/skills/agent-office/examples");
+    for file in files(&examples) {
+        let text = fs::read_to_string(examples.join(&file)).unwrap();
+        texts.push((file, text));
+    }
+    assert!(texts.len() > 5, "the examples are there");
+    for (file, text) in texts {
+        // Line ends count as spaces, so a phrase can't hide across two.
+        let text = text.to_lowercase().replace('\n', " ");
+        for term in [
+            "claude",
+            "run_in_background",
+            "Bash tool",
+            "agent-office wait",
+            "background wait",
+            "SendMessage",
+            "list_sessions",
+            "quiet-sessions",
+            "agent-office reconnect",
+            "Keep a Wait Running",
+            "Unattended Reopen",
+            "Reconnect Quiet Sessions",
+            "reopened run",
+            "reconnect message",
+            "background review",
+            "wait again",
+            "wait running",
+            "`wait`",
+            "--request-unattended",
+        ] {
+            assert!(!text.contains(&term.to_lowercase()), "{file}: {term}");
+        }
+    }
+}
+
+#[test]
+fn codex_skill_covers_waiting_and_waking() {
+    let built = skill_text().unwrap();
+    for words in [
+        "\n## Between Turns\n",
+        "end your turn",
+        "Start nothing to listen",
+        "`agent-office: answers are waiting`",
+        "It approves nothing",
+        "no reason to go on with work that was stopped",
+        "come with the owner's next message",
+        "agent-office take > \"$f\"",
+        "f=$(mktemp)",
+        "`hooks_not_heard`",
+        "Settings > Hooks",
+        "`/hooks`",
+        "`more_held`",
+        "`answer_too_long`",
+        "`--host codex`",
+    ] {
+        assert!(built.contains(words), "{words}");
+    }
+}
+
+#[test]
+fn codex_skill_says_early_to_read_it_in_parts() {
+    let built = skill_text().unwrap();
+    let start = String::from_utf8_lossy(&built.as_bytes()[..4000]).into_owned();
+    let parts = marked(&codex_parts()).parts;
+    let (.., whole) = parts.iter().find(|p| p.0 == "reload").unwrap();
+    assert!(start.contains(whole.as_str()), "the whole instruction");
+    assert!(whole.contains("8,000 bytes"));
+    assert!(whole.contains("to its last line"));
+}
+
+/// The parts whose recorded hash isn't that of the source's part, each with
+/// the hash it has now.
+fn stale_parts(source: &str, parts: &str) -> Vec<String> {
+    let mut now = marked(source).parts;
+    now.push((
+        "description".into(),
+        String::new(),
+        description(source).into(),
+    ));
+    let mut stale = Vec::new();
+    for (name, recorded, _) in marked(parts).parts {
+        let (.., text) = now.iter().find(|p| p.0 == name).unwrap();
+        let digest = Sha256::digest(text.as_bytes());
+        let hash: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+        if hash != recorded {
+            stale.push(format!("{name} {hash}"));
+        }
+    }
+    stale
+}
+
+#[test]
+fn codex_parts_follow_their_source() {
+    let (source, parts) = (source(), codex_parts());
+    assert_eq!(
+        stale_parts(&source, &parts),
+        [""; 0],
+        "Claude Code's text of these parts changed. Read each one again in \
+         codex/skill-parts.md, change it there if Codex needs the change too, then record \
+         the hash given here"
+    );
+    // One word changed, in a part and in the description.
+    for (part, from, to) in [
+        ("rewrite-wake", "in the same turn", "in that same turn"),
+        ("description", "description: Publish", "description: Post"),
+    ] {
+        let edited = source.replacen(from, to, 1);
+        assert_ne!(edited, source);
+        let stale = stale_parts(&edited, &parts);
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        let (name, hash) = stale[0].split_once(' ').unwrap();
+        assert_eq!(name, part);
+        assert!(!parts.contains(hash), "it names the new hash");
+    }
 }
