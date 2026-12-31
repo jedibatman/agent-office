@@ -100,3 +100,4 @@ Checked 12/31/2026.
 |---|---|---|---|
 | 1, plan, 12/31/2026 | A fresh reviewer | No `service-lifecycle` delta for the migration; "an agent can't switch it off" was false; subagents left open; a failed read could cost SessionStart its wait advice; `blocked` left open; the hands-on checks couldn't be run as written | The delta added; D4, D7 and Mistakes Ruled Out corrected; D11 and D12 added, each with a test; the setup for both checks written into the tasks. The minor points are taken too |
 | 2, confirmation, 12/31/2026 | The same reviewer | If the agent-hosts change lands first, renumbering alone would delete its columns from the `service-lifecycle` spec | Migration, task 0.2 and the overlap row say to copy the requirements again. Three minor points taken |
+| 3, confirmation, 12/31/2026 | The same reviewer | No further material findings | None |
