@@ -35,5 +35,5 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 
 ## 6. Acceptance
 
-- [ ] 6.1 `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, the Swift tests, `pnpm --dir web typecheck`, `test`, `e2e` and `design:lint`, and `openspec validate ask-on-pages --strict` pass.
+- [x] 6.1 `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, the Swift tests, `pnpm --dir web typecheck`, `test`, `e2e` and `design:lint`, and `openspec validate ask-on-pages --strict` pass.
 - [x] 6.2 With the setup of 0.1, but the scratch folder's hook runs this branch's binary by its path with `AGENT_OFFICE_HOME` set to a throwaway home whose service it also runs: on refuses a card and an `ask` and lets a recap through, off lets all through, and so does a stopped service. The owner's own service and installed plugin stay as they are.
