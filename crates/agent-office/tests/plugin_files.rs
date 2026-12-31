@@ -31,8 +31,9 @@ fn repo_json(rel: &str) -> Value {
     serde_json::from_str(&repo_file(rel)).unwrap_or_else(|e| panic!("{rel} is not JSON: {e}"))
 }
 
+/// The skill Claude Code loads.
 fn skill() -> String {
-    repo_file("plugin/skills/agent-office/SKILL.md")
+    agent_office::host::claude_code::plugin::skill_text().unwrap()
 }
 
 #[test]
