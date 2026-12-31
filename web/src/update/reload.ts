@@ -63,6 +63,10 @@ export function createUpdateWatch(deps: UpdateDeps) {
   /** Counts the checks: only the latest one's reads and retries matter. */
   let latest = 0
   let retry: ReturnType<typeof setTimeout> | undefined
+  /** The tab is reloading by itself: until it has, nothing more is drawn with this web app. */
+  const reloading = ref(false)
+  /** You are leaving Agent Office: a browser then says the page is hidden, as it does of a tab in the background. */
+  let leaving = false
 
   /** Reads the shell now, and again after a failed read, until it is read or another check starts. */
   function check(): Promise<void> {
@@ -84,8 +88,18 @@ export function createUpdateWatch(deps: UpdateDeps) {
     if (now.length > 0) {
       served = now
       outOfDate.value = differs(deps.own, served)
+      if (!outOfDate.value) forgetReload()
     }
     reloadIfLeft()
+  }
+
+  /** The tab runs what is served, however it came to: the next web app is a new one, one it reloaded for before included. */
+  function forgetReload(): void {
+    try {
+      deps.storage().removeItem(RELOADED_FOR)
+    } catch {
+      // Then it never reloads by itself either.
+    }
   }
 
   /** Reloads an out-of-date tab, unless that would lose something that outlasts its screen. */
@@ -100,12 +114,13 @@ export function createUpdateWatch(deps: UpdateDeps) {
       // It couldn't be told from the next time, so it could go on for ever.
       return
     }
+    reloading.value = true
     deps.reload()
   }
 
   /** Reloads a tab in the background in which you have left nothing. */
   function reloadIfLeft(): void {
-    if (deps.document.visibilityState !== 'hidden' || typed.value || touched) return
+    if (leaving || deps.document.visibilityState !== 'hidden' || typed.value || touched) return
     if (window.scrollY > 0 || deps.document.querySelector('dialog[open]') || held('here')) return
     reloadSelf()
   }
@@ -137,12 +152,15 @@ export function createUpdateWatch(deps: UpdateDeps) {
   for (const type of ['input', 'change']) deps.document.addEventListener(type, () => (typed.value = true), true)
   deps.document.addEventListener('click', () => (touched = true), true)
   deps.document.addEventListener('visibilitychange', reloadIfLeft)
+  // A reload then would call off your going. `pageshow` is you coming back to a page the browser kept.
+  window.addEventListener('pagehide', () => (leaving = true))
+  window.addEventListener('pageshow', () => (leaving = false))
 
-  return { outOfDate, atRisk, check, onScreenChange, reloadNow: deps.reload, holdReload }
+  return { outOfDate, atRisk, reloading, check, onScreenChange, reloadNow: deps.reload, holdReload }
 }
 
 /** The app's own. Made as `main.ts` starts, when the document still names only what the shell did. */
-export const { outOfDate, atRisk, check, onScreenChange, reloadNow, holdReload } = createUpdateWatch({
+export const { outOfDate, atRisk, reloading, check, onScreenChange, reloadNow, holdReload } = createUpdateWatch({
   read: readShell,
   own: ownAssets(document),
   connected,

@@ -9,7 +9,7 @@ import Toasts from './toast/Toasts.vue'
 import { trackTopInset } from './top/inset'
 import { keepOnTop } from './top/raise'
 import UpdateBar from './update/UpdateBar.vue'
-import { outOfDate } from './update/reload'
+import { outOfDate, reloading } from './update/reload'
 import NotPaired from './views/NotPaired.vue'
 
 const { listing, connected, unpaired } = useListing()
@@ -91,7 +91,8 @@ watch(() => route.fullPath, () => onTop?.recheck(), { flush: 'post' })
     <p class="offline-said sr-only" role="status">{{ connected ? '' : 'Reconnecting…' }}</p>
     <p class="update-said sr-only" role="status">{{ outOfDate ? 'Agent Office was updated. Reload to use the new version.' : '' }}</p>
     <main class="main">
-      <RouterView />
+      <!-- Not while the tab reloads by itself: the old web app would draw the new screen first, and could use up its change marks. -->
+      <RouterView v-if="!reloading" />
     </main>
     <Toasts :listing="listing" />
     <Finder ref="finder" :listing="listing" />

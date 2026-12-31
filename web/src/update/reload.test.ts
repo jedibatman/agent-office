@@ -20,12 +20,14 @@ beforeEach(() => {
   visibility = 'visible'
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
   vi.stubGlobal('scrollY', 0)
-  // Each watch listens on the document for good, so what one test adds is taken off after it.
-  const add = document.addEventListener.bind(document)
-  vi.spyOn(document, 'addEventListener').mockImplementation((...args: Parameters<typeof add>) => {
-    add(...args)
-    undo.push(() => document.removeEventListener(...args))
-  })
+  // Each watch listens on the document and the window for good, so what one test adds is taken off after it.
+  for (const target of [document, window]) {
+    const add = target.addEventListener.bind(target) as Document['addEventListener']
+    vi.spyOn(target as Document, 'addEventListener').mockImplementation((...args: Parameters<typeof add>) => {
+      add(...args)
+      undo.push(() => target.removeEventListener(...args))
+    })
+  }
 })
 
 afterEach(() => {
@@ -235,6 +237,21 @@ describe('in the background', () => {
     expect(t.reload).toHaveBeenCalledTimes(1)
   })
 
+  it('a_tab_you_are_leaving_is_not_in_the_background', async () => {
+    const t = tab(shell(2))
+    await t.check()
+    // As a browser tells it: the page is hidden only once it is being left.
+    window.dispatchEvent(new Event('pagehide'))
+    hide()
+    await t.check()
+    expect(t.reload).not.toHaveBeenCalled()
+    // Back again, from the browser's own cache of pages.
+    visibility = 'visible'
+    window.dispatchEvent(new Event('pageshow'))
+    hide()
+    expect(t.reload).toHaveBeenCalledTimes(1)
+  })
+
   it('is_judged_again_when_the_stream_reopens', async () => {
     const t = tab(shell(2))
     let held = true
@@ -279,6 +296,30 @@ describe('any reload by itself', () => {
     expect(again.reload).toHaveBeenCalledTimes(1)
     await again.check()
     expect(again.reload).toHaveBeenCalledTimes(2)
+  })
+
+  it('a_reload_you_press_starts_the_count_again', async () => {
+    const t = tab(shell(2))
+    await t.check()
+    t.onScreenChange(PAGE, LIST)
+    expect(t.reload).toHaveBeenCalledTimes(1)
+    // The web app it was loaded with is served again: you reload into it, and it is what the tab runs.
+    const back = tab(shell(1), shell(2))
+    await back.check()
+    expect(back.outOfDate.value).toBe(false)
+    await back.check()
+    back.onScreenChange(LIST, PAGE)
+    expect(back.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('says_it_is_reloading_before_it_does', async () => {
+    const t = tab(shell(2))
+    await t.check()
+    t.reload.mockImplementation(() => expect(t.reloading.value).toBe(true))
+    t.holdReload('unsent', () => false)
+    expect(t.reloading.value).toBe(false)
+    t.onScreenChange(PAGE, LIST)
+    expect(t.reload).toHaveBeenCalledTimes(1)
   })
 
   it('no_reload_without_session_storage', async () => {
