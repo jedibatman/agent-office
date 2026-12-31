@@ -12,9 +12,20 @@ import { Lexer, type Token, type Tokens } from 'marked'
 import { type Leaf, leaves } from '../text/tokens'
 import { type Hunk, type PatchFile, type PatchLine, languagePath, lineCode, lineMark } from './patch'
 
-/** Pairs compared at most: for equal parts, and in one gap between them for like ones (D10). */
+/**
+ * Pairs compared at most (D10): for equal parts, in one gap between them for
+ * like ones, and in a whole hunk, where a pair compared for likeness, word by
+ * word, counts as `LIKE_COST`.
+ */
 export const EQUAL_LIMIT = 4_000_000
 export const LIKE_LIMIT = 10_000
+export const HUNK_LIMIT = 16_000_000
+const LIKE_COST = 50
+
+/** What is left of a hunk's `HUNK_LIMIT`. */
+export interface Budget {
+  left: number
+}
 
 /** Whether a file can be shown Rendered (D3): Markdown, with lines in the patch. */
 export function isMarkdownFile(file: PatchFile): boolean {
@@ -47,21 +58,29 @@ export class Source {
     const lines = part.split('\n')
     for (const [i, line] of lines.entries()) {
       const found = this.lineEnding(line)
-      for (let j = 0; j < line.length; j++) out.push(found ? (this.at[found.from + j] ?? -1) : -1)
+      for (let j = 0; j < line.length; j++) out.push(found && j >= found.skip ? (this.at[found.from + j] ?? -1) : -1)
       if (i < lines.length - 1) out.push(found ? (this.at[found.end] ?? -1) : -1)
       if (found) this.pos = Math.min(found.end + 1, this.text.length)
     }
     return out
   }
 
-  /** The next line here that ends in `line`; a blank one matches only a line of quote marks and spaces. */
-  private lineEnding(line: string): { from: number; end: number } | undefined {
-    const blank = line.trim() === ''
+  /**
+   * The next line here that ends in `line`; a blank one matches only a line of
+   * quote marks and spaces. `skip` is how much of `line` isn't here as written:
+   * spaces that `marked` put for tabs.
+   */
+  private lineEnding(line: string): { from: number; end: number; skip: number } | undefined {
+    const bare = line.trimStart()
+    const blank = bare === ''
     for (let start = this.pos; start <= this.text.length; ) {
       const next = this.text.indexOf('\n', start)
       const end = next < 0 ? this.text.length : next
       const here = this.text.slice(start, end)
-      if (blank ? /^[\s>]*$/.test(here) : here.endsWith(line)) return { from: end - line.length, end }
+      if (blank ? /^[\s>]*$/.test(here) : here.endsWith(line)) return { from: end - line.length, end, skip: 0 }
+      if (!blank && here.includes('\t') && here.endsWith(bare) && /^[\s>]*$/.test(here.slice(0, here.length - bare.length))) {
+        return { from: end - line.length, end, skip: line.length - bare.length }
+      }
       if (blank || next < 0) return undefined
       start = next + 1
     }
@@ -77,6 +96,8 @@ const MARKER = /^\s*(?:[*+-]|\d{1,9}[.)])[ \t]*/
 /** Cuts `source` down to each token in it, by nesting. */
 function place(tokens: readonly Token[] | undefined, source: Source, places: Places): void {
   for (const token of tokens ?? []) {
+    // Blank lines hold no text, and one may be behind already.
+    if (token.type === 'space') continue
     const own = source.take(token.raw)
     places.set(token, own)
     if (token.type === 'list') {
@@ -91,7 +112,7 @@ function place(tokens: readonly Token[] | undefined, source: Source, places: Pla
     } else if (token.type === 'table') placeCells(token as Tokens.Table, own, places)
     else if ('tokens' in token) {
       const body = own.slice(0, own.text.length)
-      if (token.type === 'heading') body.pos = /^\s*#*[ \t]*/.exec(own.text)?.[0].length ?? 0
+      if (token.type === 'heading') body.pos = /^ {0,3}#{1,6}[ \t]+/.exec(own.text)?.[0].length ?? 0
       place(token.tokens, body, places)
     }
   }
@@ -108,7 +129,6 @@ function placeCells(table: Tokens.Table, source: Source, places: Places): void {
   for (const [i, row] of [table.header, ...table.rows].entries()) {
     const line = lines[i === 0 ? 0 : i + 1]
     if (!line) return
-    places.set(row, line)
     const cells = splitCells(line)
     for (const [k, cell] of row.entries()) {
       const own = cells[k]
@@ -120,15 +140,21 @@ function placeCells(table: Tokens.Table, source: Source, places: Places): void {
 function splitCells(line: Source): Source[] {
   const cells: { text: string; at: number[] }[] = [{ text: '', at: [] }]
   for (let i = 0; i < line.text.length; i++) {
-    // An escaped pipe is a pipe in the cell.
-    if (line.text[i] === '\\' && line.text[i + 1] === '|') i++
-    else if (line.text[i] === '|') {
+    const cell = cells[cells.length - 1]!
+    const add = () => {
+      cell.text += line.text[i]
+      cell.at.push(line.at[i] ?? -1)
+    }
+    if (line.text[i] === '|') {
       cells.push({ text: '', at: [] })
       continue
     }
-    const cell = cells[cells.length - 1]!
-    cell.text += line.text[i]
-    cell.at.push(line.at[i] ?? -1)
+    if (line.text[i] === '\\') {
+      // An escaped pipe is a pipe in the cell; an escaped backslash escapes nothing after it.
+      if (line.text[i + 1] === '\\') add()
+      if (line.text[i + 1] === '\\' || line.text[i + 1] === '|') i++
+    }
+    add()
   }
   // A pipe before the first cell divides nothing.
   if (cells.length > 1 && cells[0]!.text.trim() === '') cells.shift()
@@ -192,6 +218,21 @@ function codeOffsets(token: Tokens.Code, own: Source): readonly number[] {
   return body.take(token.text).at
 }
 
+/** Where the text of a code span, an image or an escape starts in its token: after its marks, which can read the same. */
+function inlineOffsets(token: Token, text: string, own: Source): readonly number[] {
+  if (token.type === 'codespan') {
+    const ticks = /^`*/.exec(own.text)![0].length
+    const inside = own.slice(ticks, own.text.length - ticks)
+    // A space inside each end isn't part of it, and a line break is a space.
+    const from = inside.text.length === text.length + 2 ? 1 : 0
+    if (inside.text.slice(from, from + text.length).replace(/\n/g, ' ') === text) return inside.slice(from, from + text.length).at
+  }
+  const body = own.slice(0, own.text.length)
+  if (token.type === 'image') body.pos = 2
+  if (token.type === 'escape') body.pos = 1
+  return body.take(text).at
+}
+
 /** One side of a hunk: its text, and where each character is in the patch. */
 function sideOf(lines: readonly { line: PatchLine; start: number }[]): Source {
   let text = ''
@@ -217,14 +258,16 @@ function frontMatter(text: string): number {
   return /^---[ \t]*\n[\w-]+:/.test(text) ? text.length : 0
 }
 
-function lexSide(source: Source, first: boolean): Token[] {
+/** A side's blocks, and the addresses its reference links go to. */
+function lexSide(source: Source, first: boolean): { tokens: Token[]; links: string } {
   const front = first ? frontMatter(source.text) : 0
   const rest = Lexer.lex(source.text.slice(front), { gfm: true, breaks: false })
-  if (front === 0) return rest
+  const links = JSON.stringify(Object.entries(rest.links).sort(([a], [b]) => (a < b ? -1 : 1)))
+  if (front === 0) return { tokens: rest, links }
   const raw = source.text.slice(0, front)
   // Marked as indented so that its first line, the `---`, is part of the code.
   const code: Tokens.Code = { type: 'code', raw, lang: 'yaml', text: raw.replace(/\n$/, ''), codeBlockStyle: 'indented' }
-  return [code, ...rest]
+  return { tokens: [code, ...rest], links }
 }
 
 /** A pair of parts, or one that has none. */
@@ -233,9 +276,22 @@ export type Match<T> = { old: T; now: T; equal: boolean } | { old: T; now?: unde
 /**
  * `old` and `now` matched in order: parts that are the `same`, as many as can
  * be, then, in each gap between those, like ones, where `like` is over 0, the
- * likest first. Past a limit nothing in the gap pairs (D10).
+ * likest first. Past a limit, or with the `budget` spent, nothing in the gap
+ * pairs (D10).
  */
-export function align<T>(old: readonly T[], now: readonly T[], same: (a: T, b: T) => boolean, like: (a: T, b: T) => number): Match<T>[] {
+export function align<T>(
+  old: readonly T[],
+  now: readonly T[],
+  same: (a: T, b: T) => boolean,
+  like: (a: T, b: T) => number,
+  budget: Budget = { left: HUNK_LIMIT },
+): Match<T>[] {
+  /** Whether `pairs` can be compared, which spends them. */
+  const spend = (pairs: number, limit: number, cost = 1) => {
+    if (pairs > limit || pairs * cost > budget.left) return false
+    budget.left -= pairs * cost
+    return true
+  }
   let head = 0
   while (head < old.length && head < now.length && same(old[head]!, now[head]!)) head++
   let tail = 0
@@ -254,13 +310,13 @@ export function align<T>(old: readonly T[], now: readonly T[], same: (a: T, b: T
       for (; p < toP; p++) out.push({ old: x[p]! })
       for (; q < toQ; q++) out.push({ now: y[q]! })
     }
-    for (const [u, v] of best(x, y, like, LIKE_LIMIT)) {
+    for (const [u, v] of spend(x.length * y.length, LIKE_LIMIT, LIKE_COST) ? best(x, y, like) : []) {
       one(u, v)
       out.push({ old: x[p++]!, now: y[q++]!, equal: false })
     }
     one(x.length, y.length)
   }
-  for (const [u, v] of best(a, b, (x, y) => (same(x, y) ? 1 : 0), EQUAL_LIMIT)) {
+  for (const [u, v] of spend(a.length * b.length, EQUAL_LIMIT) ? best(a, b, (x, y) => (same(x, y) ? 1 : 0)) : []) {
     gap(u, v)
     out.push({ old: a[u]!, now: b[v]!, equal: true })
     i = u + 1
@@ -271,11 +327,11 @@ export function align<T>(old: readonly T[], now: readonly T[], same: (a: T, b: T
   return out
 }
 
-/** The pairs, in order, whose scores add up to the most; none when there are more than `limit` to compare. */
-function best<T>(a: readonly T[], b: readonly T[], score: (x: T, y: T) => number, limit: number): [number, number][] {
+/** The pairs, in order, whose scores add up to the most. */
+function best<T>(a: readonly T[], b: readonly T[], score: (x: T, y: T) => number): [number, number][] {
   const n = a.length
   const m = b.length
-  if (n === 0 || m === 0 || n * m > limit) return []
+  if (n === 0 || m === 0) return []
   const width = m + 1
   const sum = new Float32Array((n + 1) * width)
   const scores = new Float32Array(n * m)
@@ -376,7 +432,7 @@ const rowOf = (table: Tokens.Table, cells: Tokens.TableCell[]): Block => ({
   type: 'row',
   token: table,
   cells,
-  key: cells.map((c) => c.text).join(' | '),
+  key: cells.map((c) => c.text).join('\0'),
 })
 
 /** A hunk as a document with its changes; `base` is where the hunk starts in the patch. */
@@ -388,11 +444,14 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
     start += line.raw.length + (line.noNewline?.length ?? 0)
   }
   const places: Places = new Map()
+  const budget: Budget = { left: HUNK_LIMIT }
+  const links = new Set<string>()
   const side = (left: PatchLine['kind'], first: boolean) => {
     const source = sideOf(lines.filter(({ line }) => line.kind !== left))
-    const tokens = lexSide(source, first)
-    place(tokens, source, places)
-    return blocksOf(tokens)
+    const lexed = lexSide(source, first)
+    links.add(lexed.links)
+    place(lexed.tokens, source, places)
+    return blocksOf(lexed.tokens)
   }
   const twins = new Map<number, number>()
   const twin = (now: readonly number[], old: readonly number[]) => {
@@ -403,13 +462,13 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
   const offsets = (token: Token, text: string): readonly number[] => {
     const own = places.get(token)
     if (!own) return Array.from({ length: text.length }, () => -1)
-    return token.type === 'code' ? codeOffsets(token as Tokens.Code, own) : own.slice(0, own.text.length).take(text).at
+    return token.type === 'code' ? codeOffsets(token as Tokens.Code, own) : inlineOffsets(token, text, own)
   }
 
   /** Two blocks with the same source, on whichever lines. */
   function equal(old: Block, now: Block): Part {
-    const a = places.get(old.cells ?? old.token)
-    const b = places.get(now.cells ?? now.token)
+    const a = places.get(old.token)
+    const b = places.get(now.token)
     // From the end: an item's number may differ.
     const n = Math.min(old.key.length, a?.text.trimEnd().length ?? 0, b?.text.trimEnd().length ?? 0)
     if (a && b && n > 0) twin(b.at.slice(b.text.trimEnd().length - n, b.text.trimEnd().length), a.at.slice(a.text.trimEnd().length - n, a.text.trimEnd().length))
@@ -432,7 +491,7 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
   function merge(oldTokens: Token[] | undefined, nowTokens: Token[] | undefined): Word[] {
     const id = (w: Word) => `${w.br ? 'br' : w.text.trim() === '' ? ' ' : w.text}\0${w.path.map((p) => p.key).join('\0')}`
     const keyed = (tokens: Token[] | undefined) => wordsIn(tokens).map((word) => ({ word, id: id(word) }))
-    const matches = align(keyed(oldTokens), keyed(nowTokens), (a, b) => a.id === b.id, () => 0)
+    const matches = align(keyed(oldTokens), keyed(nowTokens), (a, b) => a.id === b.id, () => 0, budget)
     const out: Word[] = []
     let olds: Word[] = []
     let news: Word[] = []
@@ -443,7 +502,8 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
       out.push({ ...now, state: 'same', old: old.at })
     }
     const flush = () => {
-      out.push(...olds.map((w): Word => ({ ...w, state: 'old', at: undefined, old: w.at })), ...news.map((w): Word => ({ ...w, state: 'new' })))
+      for (const w of olds) out.push({ ...w, state: 'old', at: undefined, old: w.at })
+      for (const w of news) out.push({ ...w, state: 'new' })
       olds = []
       news = []
       held.forEach(keep)
@@ -476,7 +536,11 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
       const cells = (now.cells ?? []).map((cell, i) => merge(old.cells?.[i]?.tokens, cell.tokens))
       return cells.some(changed) ? { kind: 'cells', old, now, cells } : { kind: 'same', old, now }
     }
-    if (now.type === 'list') return nested(old, now, itemsOf(old.token as Tokens.List), itemsOf(now.token as Tokens.List))
+    if (now.type === 'list') {
+      const [a, b] = [itemsOf(old.token as Tokens.List), itemsOf(now.token as Tokens.List)]
+      // Numbered from elsewhere, which would otherwise show nowhere.
+      return nested(old, now, a, b, a[0]?.value !== b[0]?.value)
+    }
     if (now.type === 'blockquote') return nested(old, now, blocksOf((old.token as Tokens.Blockquote).tokens), blocksOf((now.token as Tokens.Blockquote).tokens))
     if (now.type === 'table') {
       const a = old.token as Tokens.Table
@@ -510,7 +574,7 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
         return { text, at: own }
       })
     }
-    return align(split(old), split(now), (a, b) => a.text === b.text, () => 0).map((m): CodeLine => {
+    return align(split(old), split(now), (a, b) => a.text === b.text, () => 0, budget).map((m): CodeLine => {
       if (!m.now) return { state: 'old', text: m.old.text, old: m.old.at }
       if (!m.old) return { state: 'new', text: m.now.text, at: m.now.at }
       twin(m.now.at, m.old.at)
@@ -519,13 +583,19 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
   }
 
   function match(olds: readonly Block[], news: readonly Block[]): Part[] {
-    return align(olds, news, (a, b) => a.type === b.type && a.key === b.key, likeness).map((m): Part => {
+    return align(olds, news, (a, b) => a.type === b.type && a.key === b.key, likeness, budget).map((m): Part => {
       if (!m.now) return { kind: 'old', old: m.old }
       if (!m.old) return { kind: 'new', now: m.now }
-      return m.equal ? equal(m.old, m.now) : pair(m.old, m.now)
+      if (!m.equal) return pair(m.old, m.now)
+      // A row's key leaves out its spaces, so its words are matched to find their places.
+      if (m.now.type === 'row') return pair(m.old, m.now)
+      const part = equal(m.old, m.now)
+      // The same source, but a reference link in it may go elsewhere.
+      return links.size > 1 ? pair(m.old, m.now) : part
     })
   }
 
-  const parts = match(side('added', hunk.oldStart === 1), side('removed', hunk.newStart === 1))
+  const [olds, news] = [side('added', hunk.oldStart === 1), side('removed', hunk.newStart === 1)]
+  const parts = match(olds, news)
   return { parts, offsets, twins }
 }

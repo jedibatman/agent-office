@@ -52,6 +52,13 @@ const editedClass = (view: View) => (view === 'both' ? 'rendered-edited' : `rend
 /** Whether a changed part inside an item is drawn with an edge itself; an item's line of text and its box aren't. */
 const hasEdge = (part: Part) => !['text', 'checkbox'].includes((part.now ?? part.old).type)
 
+/** Draws the copy of unchanged parts in Split's old column. Nothing reads or selects it, so it holds no offsets. */
+const COPY: Draw = {
+  strike: 's',
+  text: (text) => [text],
+  code: (code) => [h(CodeView, { code: code.text, language: fenceLanguage(code.lang), numbers: false, interactive: false })],
+}
+
 /** Draws one hunk's parts. */
 class Drawing {
   constructor(
@@ -158,17 +165,21 @@ class Drawing {
     ])
   }
 
-  /** A whole block of one version (`same` for both), marked as removed or added unless `plain`. */
-  private block(block: Block, state: State, { twins = false, plain = false, tag = 'td' as 'td' | 'th' } = {}): Child[] {
-    const draw = this.context(state, twins)
+  /**
+   * A whole block of one version (`same` for both), marked as removed or added
+   * unless `plain`. A `still` item or row is a copy, that nothing reads or selects.
+   */
+  private block(block: Block, state: State, { twins = false, plain = false, still = false, tag = 'td' as 'td' | 'th' } = {}): Child[] {
+    const draw = still ? COPY : this.context(state, twins)
     const shown = plain ? 'same' : state
+    const inert = still ? '' : undefined
     const mark = (kids: Child[]): Child[] => changed(shown, kids)
     if (block.type === 'item') {
-      return [h('li', { class: blockClass(shown), '^value': block.value }, mark(drawBlocks((block.token as Tokens.ListItem).tokens, draw)))]
+      return [h('li', { class: blockClass(shown), '^value': block.value, '^inert': inert }, mark(drawBlocks((block.token as Tokens.ListItem).tokens, draw)))]
     }
     if (block.type === 'row') {
       const cells = (block.cells ?? []).map((cell) => h(tag, { class: alignClass(cell.align) }, mark(drawInline(cell.tokens, draw))))
-      return [h('tr', { class: blockClass(shown) }, cells)]
+      return [h('tr', { class: blockClass(shown), '^inert': inert }, cells)]
     }
     const kids = drawBlocks([block.token], draw)
     // A task's box stands in its item's line.
@@ -179,7 +190,9 @@ class Drawing {
   part(part: Part, view: View, tag: 'td' | 'th' = 'td'): Child[] {
     switch (part.kind) {
       case 'same':
-        return view === 'old' ? this.block(part.old, 'old', { plain: true, tag }) : this.block(part.now, 'same', { twins: view === 'both', tag })
+        if (view !== 'old') return this.block(part.now, 'same', { twins: view === 'both', tag })
+        // In Split the new side has it too, and it is read once; but a header row names its column's cells.
+        return this.block(part.old, 'old', { plain: true, still: part.old.type === 'item' || (part.old.type === 'row' && tag === 'td'), tag })
       case 'old':
         return view === 'new' ? [] : this.block(part.old, 'old', { tag })
       case 'new':
@@ -237,20 +250,11 @@ class Drawing {
       else {
         row = Math.max(row, oldRow, newRow) + 1
         const same = part.kind === 'same'
-        olds.push(cell(same ? this.copy(part.old) : this.part(part, 'old'), 'old', row, same))
+        olds.push(cell(same ? drawBlocks([part.old.token], COPY) : this.part(part, 'old'), 'old', row, same))
         news.push(cell(this.part(part, same ? 'both' : 'new'), 'new', row))
       }
     }
     return h('div', { class: 'rendered-split' }, [...olds, ...news])
-  }
-
-  /** An unchanged block's copy in Split's old column. Nothing reads or selects it, so it holds no offsets. */
-  private copy(block: Block): Child[] {
-    return drawBlocks([block.token], {
-      strike: 's',
-      text: (text) => [text],
-      code: (code) => [h(CodeView, { code: code.text, language: fenceLanguage(code.lang), numbers: false, interactive: false })],
-    })
   }
 }
 

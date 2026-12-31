@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import type { Tokens } from 'marked'
+import type { Token, Tokens } from 'marked'
 import { parsePatch } from './patch'
-import { EQUAL_LIMIT, LIKE_LIMIT, type Part, type RenderedHunk, type Word, align, isMarkdownFile, renderHunk } from './renderedModel'
+import { EQUAL_LIMIT, HUNK_LIMIT, LIKE_LIMIT, type Part, type RenderedHunk, type Word, align, isMarkdownFile, renderHunk } from './renderedModel'
 
 /** A patch of one file whose lines are `body`, marks included. */
 function patchOf(body: string[], path = 'a.md', start = 1): string {
@@ -196,6 +196,90 @@ describe('renderHunk', () => {
     expect(hunk.offsets((inner.tokens[0] as Tokens.Text).tokens?.[0] ?? inner.tokens[0]!, 'a')[0]).toBe(lineA + 5)
   })
 
+  /** Where each `text` of the new version starts, in the order drawn. */
+  const startsOf = (body: string[], text: string) => {
+    const { patch, hunk } = render(body)
+    const starts: number[] = []
+    const walk = (tokens: Token[] | undefined) => {
+      for (const t of tokens ?? []) {
+        if (t.type === 'list') (t as Tokens.List).items.forEach((i) => walk(i.tokens))
+        else if (t.type === 'table') [(t as Tokens.Table).header, ...(t as Tokens.Table).rows].flat().forEach((c) => walk(c.tokens))
+        else if ('tokens' in t && t.tokens) walk(t.tokens)
+        else if ('text' in t && (t.text as string).includes(text)) starts.push(hunk.offsets(t, t.text as string)[(t.text as string).indexOf(text)]!)
+      }
+    }
+    walk(hunk.parts.map((p) => p.now!.token))
+    return { patch, starts }
+  }
+  const everyAt = (patch: string, text: string) => [...patch.matchAll(new RegExp(text.replace(/[^\w ]/g, '\\$&'), 'g'))].map((m) => m.index)
+
+  it('offsets after a blank line in a list item', () => {
+    const loose = startsOf(['+- First point runs over', '+  two lines.', '+', '+  Run it.', '+', '+  Run it.', '+', '+1. ```sh', '+   ls', '+   ```', '+', '+   Run it.'], 'Run it.')
+    expect(loose.starts).toEqual(everyAt(loose.patch, 'Run it.'))
+    expect(loose.starts).toHaveLength(3)
+  })
+
+  it('offsets of code spans, images, escapes and headings', () => {
+    const spans = startsOf(['+Use `cargo test', '+--all` now.'], 'cargo')
+    expect(spans.starts).toEqual(everyAt(spans.patch, 'cargo'))
+    const wrapped = render(['+Use `cargo test', '+--all` now.'])
+    const span = (wrapped.hunk.parts[0]!.now!.token as Tokens.Paragraph).tokens[1]!
+    const from = wrapped.patch.indexOf('cargo')
+    expect(wrapped.hunk.offsets(span, 'cargo test --all')).toEqual([...'cargo test --all'].map((_, i) => from + i + (i > 10 ? 1 : 0)))
+    const inline = (body: string, n = 0) => {
+      const { patch, hunk } = render([`+${body}`])
+      const token = (hunk.parts[0]!.now!.token as Tokens.Paragraph).tokens[n]!
+      return hunk.offsets(token, (token as Tokens.Text).text)[0]! - patch.indexOf(`+${body}`) - 1
+    }
+    expect(inline('`` ` ``')).toBe(3)
+    expect(inline('![!](a)')).toBe(2)
+    expect(inline('\\\\')).toBe(1)
+    const setext = startsOf(['+#hashed title', '+==='], '#hashed')
+    expect(setext.starts).toEqual(everyAt(setext.patch, '#hashed'))
+  })
+
+  it('offsets of cells after an escaped backslash, and of code indented with tabs', () => {
+    const cells = startsOf(['+| x\\\\| y | y |', '+|---|---|---|'], 'y')
+    expect(cells.starts).toEqual(everyAt(cells.patch, 'y'))
+    const code = startsOf(['+- item', '+', '+\t\tls -la', '+\t\tls -la'], 'ls -la')
+    expect(code.starts[0]).toBe(code.patch.indexOf('ls -la'))
+  })
+
+  it('a row padded anew keeps its places, and one whose cells moved is changed', () => {
+    const { patch, hunk } = render([' | Name | Days |', ' |---|---|', '-| Trial | 30 |', '+| Trial | 30       |'])
+    expect(kinds(hunk.parts)).toEqual(['same'])
+    expect(hunk.twins.get(patch.lastIndexOf('30'))).toBe(patch.indexOf('| 30') + 2)
+    expect(hunk.twins.get(patch.lastIndexOf('Trial'))).toBe(patch.indexOf('Trial'))
+    const moved = render([' | p | q |', ' |---|---|', '-| a \\| b | c |', '+| a | b \\| c |'])
+    expect(kinds(moved.hunk.parts)).toEqual(['parts'])
+  })
+
+  it('a changed address of a reference link is a change', () => {
+    const { hunk } = render([' Read [the guide][g] first.', ' ', ' - see [the guide][g]', ' - plain', ' ', '-[g]: https://a.test', '+[g]: https://b.test'])
+    expect(kinds(hunk.parts)).toEqual(['words', 'parts'])
+    const [words, list] = hunk.parts
+    if (words?.kind !== 'words' || list?.kind !== 'parts') throw new Error('kinds')
+    expect(marked(words.words)).toBe('Read [-the guide-][+the guide+] first.')
+    expect(kinds(list.parts)).toEqual(['parts', 'same'])
+  })
+
+  it('a list numbered from elsewhere is a change', () => {
+    expect(kinds(render(['-3. one', '-4. two', '+1. one', '+2. two']).hunk.parts)).toEqual(['parts'])
+    // Numbers that draw the same aren't.
+    expect(kinds(render(['-1. one', '-1. two', '+1. one', '+2. two']).hunk.parts)).toEqual(['same'])
+  })
+
+  it('a hunk of long changes stays quick', () => {
+    // 240 KB in one line, and many paragraphs whose words all moved.
+    const one = render(['-a b', `+a ${'b,'.repeat(120_000)}`])
+    expect(kinds(one.hunk.parts)).toEqual(['words'])
+    const half = (tag: string) => Array.from({ length: 700 }, (_, i) => `${tag}${i}, k${i % 9}`).join(', ')
+    const body = Array.from({ length: 12 }, (_, i) => [`-${half(`a${i}x`)}`, `+${half(`b${i}x`)}`, ' ']).flat()
+    const from = performance.now()
+    render(body)
+    expect(performance.now() - from).toBeLessThan(1_500)
+  })
+
   it('offsets skip carriage returns and "No newline" lines', () => {
     const patch = `--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-one two three\r\n\\ No newline at end of file\n+one two four\r\n`
     const file = parsePatch(patch)!.files[0]!
@@ -242,5 +326,14 @@ describe('align', () => {
     const wide = (k: number) => align(Array.from({ length: k }, (_, i) => i), Array.from({ length: k }, (_, i) => -1 - i), (a, b) => a === b, () => 1)
     expect(wide(m).every((x) => x.old !== undefined && x.now !== undefined)).toBe(true)
     expect(wide(m + 1).some((x) => x.old !== undefined && x.now !== undefined)).toBe(false)
+  })
+
+  it('many alignments share one budget', () => {
+    const budget = { left: HUNK_LIMIT }
+    const pairs = () => align(['a', 'b', 'c'], ['x', 'b', 'y'], same, () => 0, budget).filter((m) => m.old !== undefined && m.now !== undefined)
+    expect(pairs()).toHaveLength(1)
+    expect(budget.left).toBeLessThan(HUNK_LIMIT)
+    budget.left = 8
+    expect(pairs()).toHaveLength(0)
   })
 })

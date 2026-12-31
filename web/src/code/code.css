@@ -568,8 +568,8 @@
   text-decoration: line-through dotted;
 }
 
-/* A block with changes in it. */
-.diff-rendered .rendered-edited {
+/* A block with changes in it; `.diff-view` outweighs a heading's own padding. */
+.diff-view .diff-rendered .rendered-edited {
   padding: 2px 10px;
   box-shadow: inset 3px 0 0 var(--ao-control);
 }

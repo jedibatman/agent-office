@@ -231,6 +231,20 @@ describe('RenderedDiff', () => {
     ])
   })
 
+  it('Split reads an unchanged item or row once', () => {
+    const w = draw(patchOf(SAMPLE), true)
+    const inOld = (selector: string, text: string) => w.findAll(`.rendered-cell-old ${selector}`).find((e) => e.text().includes(text))!
+    const inNew = (selector: string, text: string) => w.findAll(`.rendered-cell-new ${selector}`).find((e) => e.text().includes(text))!
+    expect(inOld('li', 'apples').attributes('inert')).toBeDefined()
+    expect(inOld('li', 'apples').find('[data-ao-at], [data-ao-old]').exists()).toBe(false)
+    expect(inNew('li', 'apples').attributes('inert')).toBeUndefined()
+    expect(inOld('li', 'pears').attributes('inert')).toBeUndefined()
+    // A header names its column on each side.
+    expect(inOld('tr', 'Name').attributes('inert')).toBeUndefined()
+    // Unified draws it once, with nothing inert.
+    expect(draw(patchOf(SAMPLE)).find('[inert]').exists()).toBe(false)
+  })
+
   it('a diff fence draws as code, never a diff view', () => {
     const w = draw(patchOf(['+~~~diff', '+--- a/x', '++++ b/x', '+@@ -1 +1 @@', '+-a', '++b', '+~~~']))
     expect(w.find('.diff-view').exists()).toBe(false)
