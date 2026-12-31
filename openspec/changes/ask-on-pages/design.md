@@ -28,7 +28,7 @@ A setting in agent-office that makes Claude Code refuse two question tools and s
 - **D10 Nothing in a session nobody attends.** No one would see the card, and a page would wait for a turn that has ended.
 - **D11 A subagent's question is refused too,** and told to go back to the agent that started it. The hook checks before the early return the other hooks make for a subagent.
 - **D12 SessionStart reads the setting last, for at most 1 s or the time left before the hook's write limit, whichever is less,** on its own error path, so it can never cost a session the advice to keep a wait.
-- **Q1 Whether SessionStart says so too:** open, on the plan page. The specs and tasks are written for Yes, the recommended answer. A No takes out the requirement SessionStart Says Questions Go on Pages, the whole MODIFIED SessionStart Registers Without Taking, D12, task 3.2, the SessionStart line in Global Constraints and in Interfaces (group 3), and the last bullet of the proposal's What Changes. An agent then learns that the setting is on from its first refusal.
+- **D13 SessionStart says so too** (Q1; owner, 12/31/2026). It reaches questions typed in plain chat, which a refusal can't, and lets the setting stand on its own without a rule in the owner's instructions. The cost is one sentence in every attended session while the setting is on.
 
 ## Global Constraints
 

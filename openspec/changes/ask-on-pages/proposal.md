@@ -11,7 +11,7 @@ A written rule is easy to forget at the end of a long turn. The owner picked a c
 - **A setting, Keep Questions on Pages,** off until the owner turns it on, switched from the Agent Office menu and shown in Settings.
 - **While it is on, two tools can't ask:** Claude Code's question cards, and the question and buttons in the desktop app's end-of-turn box. The agent is told to use a page. The box's recap still works.
 - **When agent-office can't be reached,** nothing is refused, so an agent can always ask somewhere.
-- **At the start of a session** the agent is told the setting is on, if the owner picks that in Q1.
+- **At the start of a session** the agent is told the setting is on.
 
 It can't stop a question typed in an ordinary chat message: no hook sees one before it shows.
 
