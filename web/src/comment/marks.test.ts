@@ -162,6 +162,18 @@ describe('marked text', () => {
     const pages: PageWithAnswers[] = [
       pageOf('options', { summary: RICH, questions: [question] }, { result }),
       pageOf('decisions', { summary: RICH, asks: [{ id: 'a', name: ' An ask ', url: 'https://example.com', change: RICH, reason: RICH, risk: RICH }] }, { result }),
+      pageOf('decisions', {
+        asks: [
+          { id: 'a', name: ' A yes or no ', change: RICH, reason: RICH, ifRejected: RICH, risk: RICH },
+          {
+            id: 'b',
+            name: 'A choice',
+            change: RICH,
+            risk: RICH,
+            choices: [{ name: ' Do  it ', effect: RICH, recommended: true, why: RICH }, { name: 'Leave it', effect: 'It *stays*. ' }],
+          },
+        ],
+      }),
       pageOf('plan', { sections: [{ heading: ' One ', body: RICH, questions: ['q'] }], questions: [question, { ...question, id: 'r' }] }, { result }),
       pageOf(
         'draft',
@@ -217,6 +229,22 @@ describe('marked text', () => {
     const page = pageOf('options', { summary: 'S', questions: [{ id: 'q', title: 'T', options: [{ id: 'o', name: 'N' }] }] })
     expect(draw(page, false).findAll('[data-ao-item], [data-ao-part]')).toHaveLength(0)
     expect(draw(page).findAll('[data-ao-item]').length).toBeGreaterThan(2)
+  })
+
+  it('named_choices_are_marked_as_their_asks', () => {
+    const choices = [{ name: 'Go', effect: 'It goes.', recommended: true, why: 'It is ready.' }, { name: 'Wait', effect: 'It waits.' }]
+    const w = draw(pageOf('decisions', { asks: [{ id: 'a', name: 'A', change: 'c', choices }, { id: 'b', name: 'B', change: 'c', choices: ['Right', 'Wrong'] }] }))
+    // Only the asks are items: a choice is some of its ask's words.
+    expect(w.findAll('[data-ao-item]').map((i) => i.attributes('data-ao-item'))).toEqual(['["ask","a"]', '["ask","b"]'])
+    expect(w.findAll('.option [data-ao-part]').map((p) => [p.attributes('data-ao-part'), p.text()])).toEqual([
+      ['choices', 'Go'],
+      ['choices', 'It goes.'],
+      ['choices', 'It is ready.'],
+      ['choices', 'Wait'],
+      ['choices', 'It waits.'],
+    ])
+    // Plain choices are only buttons, with nothing to comment on.
+    expect(w.findAll('.choices.inline [data-ao-part]')).toHaveLength(0)
   })
 
   it('other_and_your_own_words_are_not_marked', async () => {

@@ -803,6 +803,12 @@ button.open-session:hover:not([aria-disabled='true']) {
   padding: var(--ao-spacing-xs) var(--ao-spacing-md);
 }
 
+/* The Recommended tag inside the choice it marks, centred on its first line (22px), so the choice is as tall as one without. */
+.choice > .tag {
+  margin: 1px 0 0 var(--ao-spacing-xs);
+  vertical-align: top;
+}
+
 .option:hover,
 .choice:hover {
   background: var(--ao-stripe);

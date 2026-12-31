@@ -1934,6 +1934,52 @@ test('selecting_words_in_a_label_never_picks', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).not.toBeChecked()
 })
 
+test('selecting_words_in_a_named_choice_never_picks', async ({ page }) => {
+  const choices = [
+    { name: 'Leave It Out', effect: 'We stay on **version 4** for now.', recommended: true, why: 'Nothing in version 5 is needed.' },
+    { name: 'Merge It', effect: 'Version 5 goes in.' },
+  ]
+  await publish(svc, 'choices', 'decisions', 'Choices', { asks: [{ id: 'up', name: 'Take the Upgrade?', change: 'A bot asks.', choices }] })
+  await pair(page, svc, '/pages/choices')
+  const cards = article(page).locator('.option')
+  const picked = page.getByRole('radio', { checked: true })
+  // The words are the ask's, as one part: each choice's name, effect and why, choice by choice.
+  const ask = { kind: 'ask', id: 'up' }
+  const text = 'Leave It OutWe stay on version 4 for now.Nothing in version 5 is needed.Merge ItVersion 5 goes in.'
+  const quotes: [Locator, string][] = [
+    [cards.nth(0).locator('.option-name'), 'Leave It Out'],
+    [cards.nth(0), 'version 4'],
+    [cards.nth(0).locator('.pick-why'), 'version 5 is needed'],
+    [cards.nth(1), 'goes in'],
+  ]
+  for (const [scope, quote] of quotes) {
+    await select(page, scope, quote)
+    await expect(commentControl(page), quote).toBeVisible()
+    await expect(picked).toHaveCount(0)
+    await send(page, 'Comment on Take the Upgrade?', `About ${quote}`)
+    expect((await take())[0]?.anchor).toEqual(on(ask, 'choices', quote, text.indexOf(quote)))
+    await expect(picked).toHaveCount(0)
+  }
+  // A highlight can run over the tags and the label between a choice's words, and they stay unpainted.
+  await select(page, cards.nth(0).locator('.option-name'), 'Leave It Out', { scope: cards.nth(1), words: 'Merge It' })
+  await send(page, 'Comment on Take the Upgrade?', 'Which?')
+  expect((await take())[0]?.anchor?.quote).toBe(text.slice(0, text.indexOf('Version 5 goes')))
+  await expect.poll(async () => (await highlighted(page)).length).toBe(5)
+  const wash = (scope: Locator) => scope.evaluate((el) => getComputedStyle(el, '::highlight(ao-comment)').backgroundColor)
+  for (const between of ['.tag.recommended', '.pick-why .field-label']) {
+    expect(await wash(cards.nth(0).locator(between)), between).toBe('rgba(0, 0, 0, 0)')
+  }
+  expect(await wash(cards.nth(0).locator('.option-name'))).not.toBe('rgba(0, 0, 0, 0)')
+
+  // A click on a highlight opens its thread; one beside it picks the card.
+  await clickWords(page, cards.nth(1), 'goes in')
+  await expect(pinnedCard(page)).toContainText('About goes in')
+  await expect(picked).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await clickWords(page, cards.nth(1), 'Version 5')
+  await expect(page.getByRole('radio', { name: 'Merge It', exact: true })).toBeChecked()
+})
+
 test('comments_work_on_locked_and_closed_pages', async ({ page }) => {
   await publish(svc, 'locked', 'options', 'Locked', CACHE)
   await pair(page, svc, '/pages/locked')

@@ -364,6 +364,21 @@ export function publishFixture(svc: Service, id: string, f: Fixture, title = f.t
 }
 
 /**
+ * Answers `page`'s reads of page `id` with `data`, and `answers` when given,
+ * in place of the service's own: a page stored before a rule that its publish
+ * would now be refused by (separate-yes-no-from-choices D8). Publish one of
+ * the same type under `id` first, and serve it before the page is opened.
+ */
+export async function serveStored(page: Page, id: string, data: unknown, answers?: unknown[]): Promise<void> {
+  await page.route(`**/api/pages/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const read = (await response.json()) as Record<string, unknown>
+    await route.fulfill({ response, json: { ...read, data, ...(answers ? { answers } : {}) } })
+  })
+}
+
+/**
  * Posts a lifecycle signal for `session` over the socket, as the plugin's
  * hooks do. The first signal records the session's folder, which names its
  * label (`/u/repos/alpha` reads `alpha`); later publishes don't move it.
