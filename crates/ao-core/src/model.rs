@@ -316,6 +316,9 @@ pub struct AnswerView {
     pub client_id: String,
     pub page: PageId,
     pub version: u32,
+    /// The type of the version it was made on, which may not be the page's
+    /// type now, and is kept after that version has gone.
+    pub page_type: PageType,
     pub kind: AnswerKind,
     pub data: Value,
     pub anchor: Option<Value>,

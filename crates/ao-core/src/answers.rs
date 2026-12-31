@@ -309,20 +309,14 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (page_type, current, owner, requested, rewriting): (
-            String,
-            u32,
-            String,
-            Option<u32>,
-            bool,
-        ) = tx
+        let (current, owner, requested, rewriting): (u32, String, Option<u32>, bool) = tx
             .query_row(
-                "SELECT p.type, p.current_version, p.session_id, p.unattended_requested_version,
+                "SELECT p.current_version, p.session_id, p.unattended_requested_version,
                         json_type(s.state_json, '$.rewriting') IS 'true'
                    FROM pages p JOIN page_state s ON s.page_id = p.id
                   WHERE p.id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -330,11 +324,11 @@ impl Store {
         {
             return Err(Error::StaleVersion { current });
         }
-        let version_data: String = tx
+        let (page_type, version_data): (String, String) = tx
             .query_row(
-                "SELECT data_json FROM page_versions WHERE page_id = ?1 AND version = ?2",
+                "SELECT type, data_json FROM page_versions WHERE page_id = ?1 AND version = ?2",
                 params![input.page.as_str(), input.version],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
             .ok_or(Error::VersionGone)?;
@@ -345,7 +339,8 @@ impl Store {
             return Err(Error::PageRewriting);
         }
 
-        // 5. Payload shape, against the answered version, then the thread a
+        // 5. Payload shape, against the answered version as its own type,
+        // which the page may have changed since, then the thread a
         // reply-back names.
         let page_type: PageType = stored(&page_type)?;
         shapes::check_answer(
@@ -568,7 +563,7 @@ impl Store {
         }
         let mut stmt = self.conn.prepare(
             "SELECT id, client_id, version, kind, data_json, anchor_json, made_ms, made_by_person,
-                    status, taken_ms, set_aside_ms, set_aside_reason
+                    status, taken_ms, set_aside_ms, set_aside_reason, page_type
                FROM answers WHERE page_id = ?1 ORDER BY seq",
         )?;
         let rows = stmt.query_map([page.as_str()], |r| {
@@ -585,6 +580,7 @@ impl Store {
                 r.get::<_, Option<i64>>(9)?,
                 r.get::<_, Option<i64>>(10)?,
                 r.get::<_, Option<String>>(11)?,
+                r.get::<_, String>(12)?,
             ))
         })?;
         rows.map(|row| {
@@ -601,12 +597,14 @@ impl Store {
                 taken,
                 aside,
                 reason,
+                page_type,
             ) = row?;
             Ok(AnswerView {
                 id: answer_id(&id)?,
                 client_id,
                 page: page.clone(),
                 version,
+                page_type: stored(&page_type)?,
                 kind: stored(&kind)?,
                 data: stored_json(&data)?,
                 anchor: anchor.as_deref().map(stored_json).transpose()?,
