@@ -204,7 +204,7 @@ The page previews reply SHALL carry no answers, claim tokens, client ids, folder
 - **THEN** no event arrives and `GET /api/pages` is unchanged
 
 ### Requirement: Earlier Version Route
-`GET /api/pages/{id}/versions/{v}` SHALL return `{version, data}` for a version of the page the store still keeps, behind the `browser-access` checks. A page that doesn't exist SHALL get 404 `not_found`; a version pruned or never published SHALL get 409 `version_gone`, and a `v` that isn't a whole number from 1 up SHALL get 422 `invalid_data`. It SHALL change nothing and log only the route, page id and error code.
+`GET /api/pages/{id}/versions/{v}` SHALL return `{version, page_type, data}`, with the type that version was published as, for a version of the page the store still keeps, behind the `browser-access` checks. A page that doesn't exist SHALL get 404 `not_found`; a version pruned or never published SHALL get 409 `version_gone`, and a `v` that isn't a whole number from 1 up SHALL get 422 `invalid_data`. It SHALL change nothing and log only the route, page id and error code.
 
 #### Scenario: Earlier version read (`api_earlier_version_returns_its_data`)
 - **WHEN** a page has versions 1 and 2 and the browser asks for version 1
@@ -213,6 +213,10 @@ The page previews reply SHALL carry no answers, claim tokens, client ids, folder
 #### Scenario: Pruned or missing version (`api_pruned_version_is_version_gone`)
 - **WHEN** the browser asks for a pruned version, a version not yet published, version `0`, version `x`, a page that doesn't exist, and a version without a cookie
 - **THEN** the first two get 409 `version_gone`, the next two 422 `invalid_data`, then 404 `not_found` and 401 `unauthorized`
+
+#### Scenario: Earlier type (`api_earlier_version_returns_its_type`)
+- **WHEN** an options page has become a plan and the browser asks for version 1
+- **THEN** it gets `page_type` `options` with version 1's data
 
 ### Requirement: Client Ids Only in the Page Read
 Answers' client ids SHALL reach only the paired browser, through `GET /api/pages/{id}`. The `take` and hook lines, the socket API and the page previews SHALL NOT carry them.
@@ -348,6 +352,13 @@ The open session route SHALL ask the binding of the page session's own host for 
 #### Scenario: Unknown host (`api_open_session_unknown_host_is_409`)
 - **WHEN** the database holds the host `gone` and the reference `local_0f1e2d3c` for a page's session, and the open session route is posted for it
 - **THEN** the reply is 409 `no_session_link`, the opener never runs, and the page's `owner` has a null `open_label` and no reply names `gone`
+
+### Requirement: Answers Carry the Type They Were Made On
+Each answer in a page read SHALL carry the `page_type` of the version it was made on. The answers that `take`, the hook lines and the socket API give SHALL keep their shape.
+
+#### Scenario: Answers from before a change (`api_page_answers_carry_the_type_they_were_made_on`)
+- **WHEN** an options page with an answer has become a plan with an answer
+- **THEN** the page reads as a plan, and its answers carry `options` and `plan`
 
 ### Requirement: Question Setting Route
 Loopback TCP SHALL serve `POST /api/settings/ask-on-pages` with `{on: bool}`, returning `{on}`, behind the `browser-access` checks and with no dialog; unknown body fields SHALL get 422. `GET /api/settings` SHALL also return `ask_on_pages: {on}`.

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::model::AnswerStatus;
+use crate::model::{AnswerStatus, PageType};
 
 #[derive(Debug)]
 pub enum Error {
@@ -63,6 +63,12 @@ pub enum Error {
     /// An `Answer` refused because the page's agent is making its next
     /// version (rewriting-state-and-sent-threads D10).
     PageRewriting,
+    /// A publish refused because it would change the page's type, which is
+    /// `current` (change-page-type D5).
+    TypeChangeRefused {
+        current: PageType,
+        why: TypeChangeRefusal,
+    },
     SocketPathTooLong {
         len: usize,
         max: usize,
@@ -70,6 +76,15 @@ pub enum Error {
     AlreadyRunning,
     Io(std::io::Error),
     Db(rusqlite::Error),
+}
+
+/// Why a page kept its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeChangeRefusal {
+    /// The page is a checks or work page, or would become one.
+    LiveRows,
+    /// Another session owns the page.
+    NotOwner,
 }
 
 impl Error {
@@ -95,6 +110,7 @@ impl Error {
             Error::Protected => "protected",
             Error::AnswersPending { .. } => "answers_pending",
             Error::PageRewriting => "page_rewriting",
+            Error::TypeChangeRefused { .. } => "type_change_refused",
             Error::SocketPathTooLong { .. } => "socket_path_too_long",
             Error::AlreadyRunning => "already_running",
             Error::Io(_) => "io",
@@ -169,6 +185,21 @@ impl fmt::Display for Error {
             Error::AnswersPending { held, claimed } => {
                 write!(f, "{code}: held={held} claimed={claimed}")
             }
+            Error::TypeChangeRefused { current, why } => match why {
+                TypeChangeRefusal::LiveRows => write!(
+                    f,
+                    "{code}: this page's type is `{current}`, and checks and work pages can't \
+                     change type, nor can another page become one: their rows are live state, \
+                     which a change would erase. Publish under a new id"
+                ),
+                TypeChangeRefusal::NotOwner => write!(
+                    f,
+                    "{code}: this page's type is `{current}` and another session owns it. Only \
+                     the owner can change its type. If you meant a page of your own, use another \
+                     id. If you mean to take this one over, publish it as `{current}` first, \
+                     then change its type"
+                ),
+            },
             Error::SocketPathTooLong { len, max } => write!(f, "{code}: {len} > {max}"),
             _ => f.write_str(code),
         }

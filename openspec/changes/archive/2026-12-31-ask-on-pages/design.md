@@ -32,7 +32,7 @@ A setting in agent-office that makes Claude Code refuse two question tools and s
 
 ## Global Constraints
 
-- **Migration.** `crates/ao-core/src/migrations/0013_settings.sql`, plain. `serve-several-agent-hosts` merged 12/31/2026 with 0012, so this is 0013, and the `service-lifecycle` delta is written for 13. `feat/change-page-type` also adds one, so take the number from `origin/main` again just before merging. If another migration landed first, renumbering isn't enough, since a MODIFIED requirement replaces the whole text: copy each one again from `openspec/specs/service-lifecycle/spec.md`, change the versions in the copy, and add as MODIFIED any migration requirement added since that names the schema version. Exactly:
+- **Migration.** `crates/ao-core/src/migrations/0014_settings.sql`, plain. `serve-several-agent-hosts` merged 12/31/2026 with 0012 and `change-page-type` with 0013, so this is 0014, and the `service-lifecycle` delta is written for 14. Take the number from `origin/main` again just before merging. If another migration landed first, renumbering isn't enough, since a MODIFIED requirement replaces the whole text: copy each one again from `openspec/specs/service-lifecycle/spec.md`, change the versions in the copy, and add as MODIFIED any migration requirement added since that names the schema version. Exactly:
 
   ```sql
   CREATE TABLE settings (
@@ -90,7 +90,7 @@ With the setting off or the service stopped, a live card would have waited for t
 
 ## Risks
 
-- **An update with a migration can't be put back by itself.** If a new build can't start after the migration ran, the start guard can't bring the old app back, and says so. (A migration that itself fails changes nothing, and then the old app does come back.) Releasing this together with `serve-several-agent-hosts`, which also has a migration, makes that one release and not two.
+- **An update with a migration can't be put back by itself.** If a new build can't start after the migration ran, the start guard can't bring the old app back, and says so. (A migration that itself fails changes nothing, and then the old app does come back.) Releasing this together with `serve-several-agent-hosts` and `change-page-type`, which also have migrations, makes that one release and not three.
 - **Every turn's end runs one more short command** for the end-of-turn box, also while the setting is off.
 
 ## Ordering and Overlap
@@ -100,7 +100,7 @@ Checked 12/31/2026.
 | Branch | Overlap | What to Do |
 |---|---|---|
 | `feat/support-codex` | Merged 12/31/2026 with migration 0012 | Merged into this branch; the `service-lifecycle` delta was copied again. Codex gets no question check here |
-| `feat/change-page-type` | A migration too; `agent_api.rs`, `browser_api.rs`, `SKILL.md` | Different sections. Whichever lands later takes the next number, as Migration above says |
+| `feat/change-page-type` | Merged 12/31/2026 with migration 0013; also `agent_api.rs`, `browser_api.rs`, `SKILL.md` | Merged into this branch after the archive: the migration became 0014, and the specs and this delta were redone for it |
 
 ## Review Focus
 

@@ -2116,6 +2116,41 @@ fn answers_for_page_lists_every_status() {
 }
 
 #[test]
+fn answers_keep_the_type_they_were_made_on() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let answer = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    h.publish("p", PageType::Plan, fixture("plan"));
+    let message = h.message("p", 2, true);
+    for _ in 0..11 {
+        h.publish("p", PageType::Plan, fixture("plan"));
+    }
+    // Both versions have gone, so only the answers can say.
+    for version in [1, 2] {
+        let read = h.store.version_data(&pid("p"), version);
+        assert!(matches!(read, Err(Error::VersionGone)), "{read:?}");
+    }
+    let views = h.store.answers_for_page(&pid("p")).unwrap();
+    let got: Vec<_> = views
+        .iter()
+        .map(|v| (v.id, v.version, v.page_type))
+        .collect();
+    assert_eq!(
+        got,
+        [(answer, 1, PageType::Options), (message, 2, PageType::Plan)]
+    );
+
+    // The store never writes an empty type, and reading one fails.
+    h.raw()
+        .execute("UPDATE answers SET page_type = '' WHERE version = 1", [])
+        .unwrap();
+    let read = h.store.answers_for_page(&pid("p"));
+    assert!(matches!(read, Err(Error::Db(_))), "{read:?}");
+}
+
+#[test]
 fn waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types() {
     let h = Home::new();
     // Listed: open question pages with nothing, or only messages or
@@ -3185,6 +3220,50 @@ fn comment_item_is_checked_in_the_version_named() {
     h.comment("p", 1, dropped.clone()).unwrap();
     assert_invalid(h.comment("p", 2, dropped), "anchor.item");
     assert_eq!(h.answer_count(), 1);
+}
+
+#[test]
+fn comment_on_the_version_before_a_type_change_is_accepted() {
+    let h = Home::new();
+    h.publish("p", PageType::Decisions, fixture("decisions"));
+    h.publish("p", PageType::Report, fixture("report"));
+    let on_ask = json!({"item": {"kind": "ask", "id": "split"}, "quote": "Split Metrics"});
+    let on_body = anchor();
+    let first = h.comment("p", 1, on_ask.clone()).unwrap();
+    let second = h.comment("p", 2, on_body.clone()).unwrap();
+    let message = h.message("p", 1, true);
+    let made_on = |id: AnswerId| {
+        let views = h.store.answers_for_page(&pid("p")).unwrap();
+        let view = views.into_iter().find(|v| v.id == id).unwrap();
+        (view.version, view.page_type)
+    };
+    assert_eq!(made_on(first), (1, PageType::Decisions));
+    assert_eq!(made_on(second), (2, PageType::Report));
+    assert_eq!(made_on(message), (1, PageType::Decisions));
+
+    // Each version takes only what its own type has.
+    assert_invalid(h.comment("p", 1, on_body), "anchor.item");
+    assert_invalid(h.comment("p", 2, on_ask), "anchor.item");
+    assert_eq!(h.answer_count(), 3);
+}
+
+#[test]
+fn submit_on_the_version_before_a_type_change_is_stale() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    // To a type that takes no `Answer`, and then to one that takes another.
+    for (version, page_type) in [(2, PageType::Report), (3, PageType::Decisions)] {
+        h.publish("p", page_type, fixture(page_type.as_str()));
+        let r = h.submit("p", 1, AnswerKind::Answer, options_answer(), None);
+        assert!(
+            matches!(r, Err(Error::StaleVersion { current }) if current == version),
+            "{r:?}"
+        );
+    }
+    // Nor does the old type's answer fit the new version.
+    let r = h.submit("p", 3, AnswerKind::Answer, options_answer(), None);
+    assert_invalid(r, "answers");
+    assert_eq!(h.answer_count(), 0);
 }
 
 #[test]

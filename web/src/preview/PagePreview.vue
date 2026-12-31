@@ -11,7 +11,7 @@ export const TILE_CANVAS_REM = 48
 
 <script setup lang="ts">
 import { type Component, computed, useId } from 'vue'
-import type { Staged } from '../answer/types'
+import { nothingStaged } from '../answer/staged'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -56,8 +56,6 @@ const BODIES: Partial<Record<PageType, Component>> = {
   blocks: BlocksPage,
 }
 
-const NOTHING_STAGED: Staged = { version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
-
 /** The preview as the page components take a page: no answers, no replies, no run, no unattended request. */
 const page = computed<PageWithAnswers | undefined>(() => {
   const p = props.preview
@@ -93,7 +91,7 @@ const canvasStyle = computed(() =>
         :is="body"
         v-if="body"
         :page="page"
-        :staged="NOTHING_STAGED"
+        :staged="nothingStaged(page.page_type, 0)"
         :marks="{}"
         :closed="true"
         v-bind="page.page_type === 'blocks' ? { interactive: false } : {}"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { shortTime } from '../text/format'
-import type { AnswerStatus, AnswerView, PageType } from '../types'
+import type { AnswerStatus, AnswerView } from '../types'
 import { commentQuote, kindWord, madeBy, sentText, statusWord } from './status'
 import { answerLines } from './submitted'
 import type { PageData } from './types'
@@ -10,10 +10,11 @@ import type { PageData } from './types'
 // it: kind, version, when, who, where it is on its way to the agent, a
 // comment's quote, and what it sent. A comment made on a version other than
 // `version` (the one shown) says so, since the report highlights only the
-// version shown. An answer lists what it sent, one plain-text line per item,
-// named from `data` (the version shown); an item that version lacks shows as
-// its id. Drawn as a fragment inside the caller's row.
-const props = defineProps<{ answer: AnswerView; version?: number; type: PageType; data: PageData | undefined }>()
+// version shown. An answer lists what it sent by the rules of its own type,
+// one plain-text line per item, named from `data` (the version that names it,
+// which the list finds); an item that version lacks shows as its id. Drawn as
+// a fragment inside the caller's row.
+const props = defineProps<{ answer: AnswerView; version?: number; data: PageData | undefined }>()
 
 /** The result tones the pages use: taken is done, set aside is refused, the rest are on their way. */
 const TONES: Record<AnswerStatus, string> = { held: 'warn', claimed: 'warn', taken: 'ok', set_aside: 'bad' }
@@ -23,7 +24,7 @@ const row = computed(() => {
   let text: string | undefined
   if (a.kind !== 'answer') text = sentText(a)
   else {
-    const lines = answerLines(props.type, props.data, a.data)
+    const lines = answerLines(a.page_type, props.data, a.data)
     text = lines.length > 0 ? lines.join('\n') : undefined
   }
   return {

@@ -170,7 +170,7 @@ fn failed_publish_emits_nothing() {
             data: json!({}),
             ..wrong_type
         }),
-        Err(Error::InvalidData { .. })
+        Err(Error::TypeChangeRefused { .. })
     ));
 
     // A take-over refused inside the transaction (open run) rolls back.

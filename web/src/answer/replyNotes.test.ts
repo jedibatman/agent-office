@@ -231,6 +231,7 @@ describe('the Ask pill', () => {
     page: 'p1',
     client_id: `c-${id}`,
     version: 1,
+    page_type: 'options',
     kind: 'comment',
     data: { text: id, ask: true },
     anchor,

@@ -9,6 +9,7 @@ function nextDiffId(): number {
 <script setup lang="ts">
 import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch, withDirectives } from 'vue'
 import Icon from '../icons/Icon.vue'
+import { SAID_MS, type Said, copyText } from '../ui/copy'
 import CodeView from './CodeView.vue'
 import { tokenClass } from './colours'
 import { colourHunk } from './diffColour'
@@ -98,7 +99,7 @@ const open = ref<boolean[]>([])
 const expanded = ref<boolean[]>([])
 const split = ref<boolean[]>([])
 const rendered = ref<boolean[]>([])
-const said = ref<('' | 'Copied' | 'Copy failed')[]>([])
+const said = ref<('' | Said)[]>([])
 watch(
   files,
   (list) => {
@@ -300,18 +301,11 @@ const Rows = (p: { index: number }) => {
 const quiet: (ReturnType<typeof setTimeout> | undefined)[] = []
 
 async function copy(i: number): Promise<void> {
-  let result: 'Copied' | 'Copy failed'
-  try {
-    // A patch ends in a line break; a Markdown fence's text loses its last one, and `git apply` needs it.
-    const raw = files.value[i]!.file.raw
-    await navigator.clipboard.writeText(raw.endsWith('\n') ? raw : `${raw}\n`)
-    result = 'Copied'
-  } catch {
-    result = 'Copy failed'
-  }
-  said.value[i] = result
+  // A patch ends in a line break; a Markdown fence's text loses its last one, and `git apply` needs it.
+  const raw = files.value[i]!.file.raw
+  said.value[i] = await copyText(raw.endsWith('\n') ? raw : `${raw}\n`)
   clearTimeout(quiet[i])
-  quiet[i] = setTimeout(() => (said.value[i] = ''), 2_000)
+  quiet[i] = setTimeout(() => (said.value[i] = ''), SAID_MS)
 }
 
 onBeforeUnmount(() => {

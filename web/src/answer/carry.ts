@@ -18,7 +18,7 @@ export interface Carried {
 }
 
 /**
- * Moves `s` to version `toVersion`, with data `to` and the page's `title`.
+ * Moves `s` to version `toVersion` of the same type, with data `to` and the page's `title`.
  * A pick (an option, Other, a decision, a draft verdict) carries only if its
  * item is still there, unchanged, and still offers what was picked: a pick
  * on a changed item is cleared, so you pick again against the text on
@@ -79,7 +79,7 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
     else if (edit.text !== draft.text) earlierEdits[key] = [{ version: s.version, text: edit.text }]
   }
 
-  const staged: Staged = { version: toVersion, prints, values, other, notes, verdicts, drafts }
+  const staged: Staged = { type: s.type, version: toVersion, prints, values, other, notes, verdicts, drafts }
   if ('blocks' in to) {
     const blocks = carryBlocks(s, to, marks)
     staged.inputs = blocks.inputs

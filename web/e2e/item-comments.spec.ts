@@ -2133,6 +2133,70 @@ test('report_comment_carries_past_an_edit', async ({ page }) => {
   await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1')
 })
 
+test('report_comments_wait_through_a_type_change', async ({ page }) => {
+  const report = { summary: 'The nightly run was slower.', format: 'markdown', body: 'The slow query is here.' }
+  await publish(svc, 'waits', 'report', 'Waits', report)
+  await pair(page, svc, '/pages/waits')
+  await expect(page.locator('.report-host')).toContainText('slow query')
+  await selectInReport(page, 'slow query')
+  await send(page, 'Comment on the Report', 'Which?')
+  await expect.poll(() => highlighted(page)).toEqual(['slow query'])
+  await expect(markers(page)).toHaveCount(1)
+  // Its card is open too, underlined.
+  await expect.poll(() => highlighted(page, 'ao-comment-pinned')).toEqual(['slow query'])
+
+  // The plan has the very same words, but they aren't the report's.
+  await publish(svc, 'waits', 'plan', 'Waits', { sections: [{ heading: 'Next', body: 'The slow query is here.' }], questions: [] })
+  await expect(article(page).getByRole('heading', { name: 'Next' })).toBeVisible()
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
+  await expect.poll(() => highlighted(page)).toEqual([])
+  expect(await highlighted(page, 'ao-comment-pinned')).toEqual([])
+  await expect(markers(page)).toHaveCount(0)
+  await expect(page.locator('.item-marker')).toHaveCount(0)
+  // Your card stays open, and its thread can be opened from its row.
+  await expect(pinnedCard(page)).toContainText('Which?')
+  await page.keyboard.press('Escape')
+  await rows(page).getByRole('button', { name: /Show/ }).click()
+  await expect(pinnedCard(page)).toContainText('Which?')
+
+  await publish(svc, 'waits', 'report', 'Waits', { ...report, body: 'A new opening paragraph.\n\nThe slow query is here.' })
+  await expect(page.locator('.report-host')).toContainText('A new opening')
+  await expect.poll(() => highlighted(page)).toEqual(['slow query'])
+  await expect(marker(page, 'slow query')).toHaveCount(1)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1')
+  // On the words drawn now.
+  expect(
+    await page.evaluate(() => [...(CSS.highlights.get('ao-comment') ?? [])].every((r) => (r as Range).startContainer.isConnected)),
+  ).toBe(true)
+})
+
+test('half_written_comment_survives_a_type_change', async ({ page }) => {
+  await publish(svc, 'half', 'options', 'Half', CACHE)
+  await pair(page, svc, '/pages/half')
+  await select(page, option(page, 'On Disk'), 'clean-up job')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = page.getByRole('form', { name: 'Comment on On Disk', exact: true })
+  const box = form.getByRole('textbox', { name: 'Comment' })
+  await box.fill('Who runs')
+
+  await publish(svc, 'half', 'decisions', 'Half', {
+    asks: [{ id: 'cache', name: 'Cache', change: 'Keep it on disk.', reason: 'It survives.', ifRejected: 'It stays in memory.' }],
+  })
+  await expect(article(page)).toContainText('Keep it on disk.')
+  await expect(article(page).locator('.type-line')).toContainText('from Options to Decisions')
+  // The box, its text and its focus are as they were: you go on typing.
+  await expect(box).toHaveValue('Who runs')
+  await expect(box).toBeFocused()
+  await page.keyboard.type(' it?')
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await expect(rows(page).locator('.comment-index-note')).toHaveText('Made on version 1 · Outdated')
+  // It didn't answer the line.
+  await expect(article(page).locator('.type-line')).toContainText('from Options to Decisions')
+  const [sent] = await take()
+  expect(sent).toMatchObject({ kind: 'comment', version: 1, data: { text: 'Who runs it?' }, anchor: { item: DISK, part: 'cons', quote: 'clean-up job' } })
+})
+
 test('step_comment_is_outdated_when_the_step_is_rewritten', async ({ page }) => {
   await publish(svc, 'steps', 'checks', 'Steps', {}, { steps: { build: { name: 'Build', state: 'running', detail: 'Took forty seconds.' } } })
   await pair(page, svc, '/pages/steps')

@@ -52,12 +52,12 @@ function pageOf(type: PageType, data: Record<string, unknown>, state: Record<str
   } as unknown as PageWithAnswers
 }
 
-const NOTHING: Staged = { version: 1, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+const NOTHING: Staged = { type: 'report', version: 1, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
 
 /** The page's header, result and body, as the page view draws them, with comments on or (a preview) off. */
 function draw(page: PageWithAnswers, comments = true, staged?: Partial<Staged>) {
   const data = answerData(page.page_type, page.data) as PageData | undefined
-  const work = { ...(data ? fresh(data, 1) : NOTHING), ...staged }
+  const work = { ...(data ? fresh(page.page_type, data, 1) : NOTHING), ...staged }
   const View = defineComponent({
     setup() {
       if (comments) provideComments()

@@ -685,6 +685,73 @@ textarea {
   line-height: 22px;
 }
 
+/* What you had typed before the page changed type: each text a click copies, with its icon at the right (change-page-type D11). */
+.kept-dismiss {
+  margin-left: auto;
+}
+
+.kept-text > p {
+  margin: var(--ao-spacing-xs) 0 var(--ao-spacing-md);
+}
+
+.kept-text ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kept-text li + li {
+  margin-top: var(--ao-spacing-md);
+}
+
+.kept-label {
+  margin: 0 0 var(--ao-spacing-xs);
+}
+
+.kept-name {
+  margin-right: var(--ao-spacing-xs);
+  font-weight: 600;
+}
+
+.kept-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ao-spacing-sm);
+}
+
+/* The text takes the row, so its tooltip hangs from its start, where the words are. The icon's ends at the icon's edge, clear of the window's. */
+.kept-row .tip-anchor:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.kept-row .tip {
+  left: 0;
+  transform: none;
+}
+
+.kept-row .icon-button + .tip {
+  right: 0;
+  left: auto;
+}
+
+.kept-words {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px max(var(--ao-spacing-sm), calc(100% - var(--ao-text-max))) 5px var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-stripe);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+
+.kept-words:hover {
+  background: var(--ao-stripe-hover);
+}
+
 .mark-new,
 .mark-changed {
   border-color: var(--ao-primary);
@@ -702,6 +769,24 @@ textarea {
 .banner:not(.clear-result) {
   box-sizing: border-box;
   padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
+}
+
+/* The page changed type: the line, and Got It at the banner's right edge (change-page-type D12). */
+.type-line.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  padding-inline-end: var(--ao-spacing-md);
+}
+
+.type-line > p {
+  max-width: var(--ao-text-max);
+  margin: 0;
+}
+
+.type-line > button {
+  margin-left: auto;
 }
 
 /* A page being rewritten: what is going on, then the agent's reason on its own line. */

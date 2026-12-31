@@ -1245,6 +1245,65 @@ fn api_refused_submit_logs_no_content() {
 
 // ---- Earlier versions ----
 
+/// The page reads as its current type, and each answer as the type of the
+/// version it was made on. `take` prints neither.
+#[test]
+fn api_page_answers_carry_the_type_they_were_made_on() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let token = pair(&svc);
+    let mut ids = Vec::new();
+    for (version, page_type, data) in [
+        (1, "options", options_answer()),
+        (
+            2,
+            "plan",
+            json!({"verdict": "approve", "answers": {"gate": "ingress", "wait": "1d"}}),
+        ),
+    ] {
+        publish(&svc, "p", page_type, fixture(page_type));
+        let reply = submit(
+            port,
+            &token,
+            "p",
+            &answer(version, &format!("c{version}"), data),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        ids.push(reply.json()["id"].clone());
+    }
+
+    let page = get(port, &token, "/api/pages/p").json();
+    assert_eq!(page["page_type"], "plan");
+    let answers: Vec<Value> = page["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| json!([a["id"], a["version"], a["page_type"]]))
+        .collect();
+    assert_eq!(
+        answers,
+        [json!([ids[0], 1, "options"]), json!([ids[1], 2, "plan"])]
+    );
+
+    let taken = take(&svc);
+    assert_eq!(taken.len(), 2, "{taken:?}");
+    for line in &taken {
+        assert_eq!(
+            keys(line),
+            [
+                "anchor",
+                "by_person",
+                "data",
+                "id",
+                "kind",
+                "made_ms",
+                "page",
+                "version"
+            ]
+        );
+    }
+}
+
 /// Publishes `p` as a checks page whose summary names the round.
 fn publish_round(svc: &Service, round: u32) {
     publish(
@@ -1270,7 +1329,8 @@ fn api_earlier_version_returns_its_data() {
         assert_eq!(reply.status, 200, "{}", reply.text());
         assert_eq!(
             reply.json(),
-            json!({"version": v, "data": {"summary": format!("secret round {v} nobody logs")}})
+            json!({"version": v, "page_type": "checks",
+                   "data": {"summary": format!("secret round {v} nobody logs")}})
         );
     }
 
@@ -1278,6 +1338,23 @@ fn api_earlier_version_returns_its_data() {
     assert_eq!(get(port, &token, "/api/pages/p").json(), before);
     assert_eq!(get(port, &token, "/api/pages").json(), listing);
     assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
+fn api_earlier_version_returns_its_type() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "options", fixture("options"));
+    publish(&svc, "p", "plan", fixture("plan"));
+    let token = pair(&svc);
+    for (v, page_type) in [(1, "options"), (2, "plan")] {
+        let reply = get(port, &token, &format!("/api/pages/p/versions/{v}"));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"version": v, "page_type": page_type, "data": fixture(page_type)})
+        );
+    }
 }
 
 #[test]

@@ -138,6 +138,7 @@ fn publish_prints_version() {
             "id": "p1",
             "version": 1,
             "took_over_from": null,
+            "changed_type_from": null,
             "url": format!("http://127.0.0.1:{port}/pages/p1"),
         })
     );
@@ -158,6 +159,28 @@ fn publish_prints_version() {
         svc.tmp().canonicalize().unwrap()
     );
     assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
+}
+
+#[test]
+fn publish_prints_the_type_a_page_changed_from() {
+    let svc = Service::start();
+    let first = publish_data(&svc, "options", &options_data());
+    assert_eq!(first.status.code(), Some(0), "{first:?}");
+    let mut plan = options_data();
+    plan["sections"] = json!([{"heading": "One", "body": "Do it."}]);
+    let second = publish_data(&svc, "plan", &plan);
+    assert_eq!(second.status.code(), Some(0), "{second:?}");
+    assert_eq!(
+        one_line(&second.stdout),
+        json!({
+            "id": "p1",
+            "version": 2,
+            "took_over_from": null,
+            "changed_type_from": "options",
+            "url": one_line(&first.stdout)["url"],
+        })
+    );
+    assert_eq!(svc.get("/pages/p1").body["page_type"], "plan");
 }
 
 #[test]
@@ -194,7 +217,8 @@ fn publish_url_is_null_without_service_json() {
         .clone();
     assert_eq!(
         one_line(&out),
-        json!({"id": "p1", "version": 1, "took_over_from": null, "url": null})
+        json!({"id": "p1", "version": 1, "took_over_from": null,
+               "changed_type_from": null, "url": null})
     );
     let page = svc.get("/pages/p1");
     assert_eq!(page.status, 200);
@@ -2328,6 +2352,61 @@ fn publish_refusals_about_unclear_buttons_say_what_to_do() {
             assert!(detail.contains(part), "{part}: {detail}");
         }
         assert!(!detail.contains("Zebra"), "{detail}");
+    }
+}
+
+/// The refusals alone tell an agent what to do instead, and hold none of
+/// the page's text.
+#[test]
+fn type_change_refusals_say_what_to_do() {
+    let svc = Service::start();
+    let options = json!({"questions": [{"id": "q1", "title": "Zebra Question", "options": [
+        {"id": "a", "name": "Zebra A"}, {"id": "b", "name": "Zebra B"}]}]});
+    let mut plan = options.clone();
+    plan["sections"] = json!([{"heading": "Zebra Section", "body": "Zebra body."}]);
+    let publish = |id: &str, page_type: &str, data: &Value, session: &str| {
+        cli(&svc)
+            .args(["publish", "--id", id, "--type", page_type])
+            .args(["--title", "Zebra", "--data", "-", "--session", session])
+            .write_stdin(data.to_string())
+            .output()
+            .unwrap()
+    };
+    for (id, page_type, data, next, next_data, session, parts) in [
+        (
+            "board",
+            "work",
+            &json!({"summary": "Zebra summary"}),
+            "options",
+            &options,
+            SESSION,
+            &["`work`", "new id"][..],
+        ),
+        (
+            "picks",
+            "options",
+            &options,
+            "plan",
+            &plan,
+            "session-b",
+            &["`options`", "publish it as", "another id"][..],
+        ),
+    ] {
+        let first = publish(id, page_type, data, SESSION);
+        assert_eq!(first.status.code(), Some(0), "{first:?}");
+        let refused = refusal(&publish(id, next, next_data, session));
+        assert_eq!(refused["code"], "type_change_refused");
+        let detail = refused["detail"].as_str().unwrap();
+        assert!(detail.starts_with("type_change_refused: "), "{detail}");
+        for part in parts {
+            assert!(detail.contains(part), "{part}: {detail}");
+        }
+        assert!(!detail.contains("Zebra"), "{detail}");
+        // The page is as it was.
+        let page = svc.get(&format!("/pages/{id}")).body;
+        assert_eq!(page["version"], 1);
+        assert_eq!(page["page_type"], page_type);
+        assert_eq!(page["session"], SESSION);
     }
 }
 

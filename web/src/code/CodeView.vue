@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch, withDirectives } from 'vue'
+import { SAID_MS, type Said, copyText } from '../ui/copy'
 import { tokenClass } from './colours'
 import { type TokenLine, highlightCode, highlighterState, queueHighlight } from './highlight'
 import { FOLD_AT, type SourceLine, foldAt, splitLines } from './lines'
@@ -108,20 +109,13 @@ const Code = () => {
 }
 
 /** What Copy says for 2 seconds after a copy; empty otherwise. */
-const said = ref<'' | 'Copied' | 'Copy failed'>('')
+const said = ref<'' | Said>('')
 let quiet: ReturnType<typeof setTimeout> | undefined
 
 async function copy(): Promise<void> {
-  let result: 'Copied' | 'Copy failed'
-  try {
-    await navigator.clipboard.writeText(props.code)
-    result = 'Copied'
-  } catch {
-    result = 'Copy failed'
-  }
-  said.value = result
+  said.value = await copyText(props.code)
   clearTimeout(quiet)
-  quiet = setTimeout(() => (said.value = ''), 2_000)
+  quiet = setTimeout(() => (said.value = ''), SAID_MS)
 }
 
 function toggle(): void {

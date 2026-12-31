@@ -69,6 +69,8 @@ export interface AnswerView {
   client_id: string
   page: string
   version: number
+  /** The page's type at that version: the answer is always read as this type's. */
+  page_type: PageType
   kind: AnswerKind
   data: unknown
   anchor: unknown

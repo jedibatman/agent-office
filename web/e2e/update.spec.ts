@@ -768,6 +768,27 @@ for (const [what, leave] of Object.entries(LEFT)) {
   })
 }
 
+test('background_tab_with_a_type_line_waits', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc, '/pages/pick')
+  await expect(page.getByRole('radio', { name: 'Postgres' })).toBeEnabled()
+  await mark(page)
+  await setVisibility(page, 'hidden')
+  // It could be sent as it is: nothing but the line holds Submit.
+  await publish(svc, 'pick', 'blocks', 'Pick a Database', { blocks: [{ type: 'toggle', id: 'ship', label: 'Ship It', default: true }] })
+  const line = main(page).locator('.type-line')
+  await expect(line).toContainText('The agent changed this page from Options to Blocks.')
+  await newWebApp(page.context(), svc)
+  await restart(svc)
+  await expectWaiting(page)
+  await setVisibility(page, 'visible')
+  await setVisibility(page, 'hidden')
+  await expectWaiting(page)
+  await setVisibility(page, 'visible')
+  await expect(line).toContainText('The agent changed this page from Options to Blocks.')
+  await expect(page.locator('.submit-row button.primary')).toBeDisabled()
+})
+
 test('refusal_is_told_before_a_background_reload', async ({ page, context }) => {
   await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
   await pair(page, svc, '/pages/pick')

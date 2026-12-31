@@ -24,6 +24,7 @@ if (page) {
     await nextTick()
     await viewer.value?.open(id)
   }
+  page.isOpen = () => viewer.value?.isOpen ?? false
   // Another page under the same view: this one's mock-up isn't its.
   watch(page.id, () => viewer.value?.close())
 }

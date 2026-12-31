@@ -6,8 +6,8 @@
 //!   were read at.
 //! - `GET /api/pages/{id}`: the page view, its answers, its owner status,
 //!   its unattended status and, for a report, `report_html`.
-//! - `GET /api/pages/{id}/versions/{v}`: `{version, data}` for a version
-//!   the store still keeps. Read-only.
+//! - `GET /api/pages/{id}/versions/{v}`: `{version, page_type, data}` for
+//!   a version the store still keeps. Read-only.
 //! - `GET /api/pages/{id}/assets/{asset}`: the bytes of an image a kept
 //!   version of the page uses. Read-only.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
@@ -308,9 +308,10 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
-/// view, with each answer's client id and no claim token), the agent's
-/// replies in stored order (no client id or session id), its owner status,
-/// its unattended status and, for a report, the body as HTML.
+/// view, with each answer's client id and the type of the version it was
+/// made on, and no claim token), the agent's replies in stored order (no
+/// client id or session id), its owner status, its unattended status and,
+/// for a report, the body as HTML.
 #[derive(Serialize)]
 struct PageWithAnswers {
     #[serde(flatten)]
@@ -390,10 +391,12 @@ async fn get_page(
     }))
 }
 
-/// `GET /api/pages/{id}/versions/{v}`: one version's data, as published.
+/// `GET /api/pages/{id}/versions/{v}`: one version's data and type, as
+/// published. The type may not be the page's type now.
 #[derive(Serialize)]
 struct VersionReply {
     version: u32,
+    page_type: PageType,
     data: Value,
 }
 
@@ -435,7 +438,7 @@ async fn get_version(
         .on(&id)
     })?;
     let key = id.clone();
-    let (version, data) = app
+    let (version, (page_type, data)) = app
         .store
         .call(move |s| match version {
             Some(v) => Ok((v, s.version_data(&key, v)?)),
@@ -444,7 +447,11 @@ async fn get_version(
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
-    Ok(Json(VersionReply { version, data }))
+    Ok(Json(VersionReply {
+        version,
+        page_type,
+        data,
+    }))
 }
 
 const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =

@@ -187,7 +187,7 @@ export function readAnswer(
 ): Staged | undefined {
   const sent = readSent(type, answerData)
   if (!sent) return undefined
-  const s = fresh(data, version, title, created)
+  const s = fresh(type, data, version, title, created)
   for (const q of 'questions' in data ? data.questions : []) {
     const key = questionKey(q.id)
     const value = Object.hasOwn(sent.answers, q.id) ? sent.answers[q.id] : undefined

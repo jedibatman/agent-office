@@ -99,10 +99,10 @@ describe('api', () => {
 
   it('fetch_version_reads_the_version_route', async () => {
     const data = { questions: [{ id: 'q1', title: 'Pick', options: [{ id: 'a', name: 'A' }] }] }
-    const fetchMock = vi.fn().mockResolvedValue(reply(200, { version: 3, data }))
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { version: 3, page_type: 'options', data }))
     vi.stubGlobal('fetch', fetchMock)
 
-    expect(await fetchVersion('a b', 3)).toEqual({ version: 3, data })
+    expect(await fetchVersion('a b', 3)).toEqual({ version: 3, page_type: 'options', data })
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/pages/a%20b/versions/3')
     expect(init.method).toBe('GET')
