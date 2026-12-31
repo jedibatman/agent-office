@@ -8,8 +8,8 @@
 - **THEN** each exits 3 with `unclear_choice` and the path; the first names `ifRejected`, `effect`, `why`, `confirmOnly`, `never to skip writing effects`, `only for a change you recommend`, every refused name and where background goes, the second `recommend`, `approve` and `skip`, and neither holds the page's text
 
 #### Scenario: The refusal is enough (`cards_written_from_the_refusal_publish`)
-- **WHEN** the refused ask is written again as each kind of card the refusal describes
-- **THEN** both publish
+- **WHEN** the refused ask is written again as each kind of card the refusal describes, and as a fact to confirm
+- **THEN** all three publish
 
 ## MODIFIED Requirements
 

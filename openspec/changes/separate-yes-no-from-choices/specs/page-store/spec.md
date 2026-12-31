@@ -23,7 +23,7 @@ An ask's `choices` MAY be 2 to 4 objects `{name, effect, recommended?, why?}`: `
 - **THEN** the publishes fail with `MissingWhy` at `asks[0].choices[0].why` and `StrayWhy` at its path
 
 ### Requirement: Unclear Named Choices Refused
-A publish SHALL fail with `UnclearChoice` at its path when an ask has fewer than 2 or more than 4 named choices; when a `name` is over 80 characters; when `name` or `effect` is blank, or repeats another's in the ask, leaving out case and white space at the ends; when a `name` is Approve, Reject, Defer, Yes or No in any case, or ends in "(Recommended)"; when a second one is recommended; or when the ask also has `reason` or `ifRejected`.
+A publish SHALL fail with `UnclearChoice` at its path when an ask has fewer than 2 or more than 4 named choices; when a `name` is over 80 characters; when `name` or `effect` is blank, or repeats another's in the ask, whatever the case and white space; when a `name` is Approve, Reject, Defer, Yes or No in any case, or ends in "(Recommended)"; when a second one is recommended; or when the ask also has `reason` or `ifRejected`.
 
 #### Scenario: Unclear choices (`rejects_unclear_named_choices`)
 - **WHEN** an ask has one choice, five, a blank `effect`, two equal names, two equal effects, a choice named `approve` or `Later (Recommended)`, two recommended choices, or a `reason` or `ifRejected` beside its choices
@@ -34,21 +34,21 @@ A publish SHALL fail with `UnclearChoice` at its path when an ask has fewer than
 - **THEN** the publish succeeds
 
 ### Requirement: Malformed Choices Explained
-An ask's `choices` that aren't all strings or all objects of the named fields, or lack a required one, and a draft's `recommend` that is any other value, SHALL fail a publish with `UnclearChoice` at the path, not `InvalidData`.
+An ask's `choices` that aren't all strings or all objects of the named fields, or lack a required one, a draft's `recommend` that is any other value, `recommended` on an ask or a draft, and `confirmOnly` on an ask SHALL fail a publish with `UnclearChoice` at the path, not `InvalidData`.
 
 #### Scenario: Malformed (`malformed_choices_and_picks_are_unclear`)
-- **WHEN** an ask's `choices` mix a string and an object, or an object has no `effect` or an unknown `id`; and a draft's `recommend` is `change` or `true`
+- **WHEN** an ask's `choices` mix a string and an object, or an object has no `effect` or an unknown `id`; a draft's `recommend` is `change` or `true`; `recommended` is on an ask or a draft; and `confirmOnly` is on an ask
 - **THEN** each publish fails with `UnclearChoice` at its path, such as `asks[0].choices` for the mix and `asks[0].choices[1].id`, and nothing is written
 
 ### Requirement: Plain Choices Only to Confirm Facts
-A decisions page MAY set `confirmOnly` to true. Each of its asks SHALL then have `choices` as 2 or more different strings, leaving out case and white space at the ends, that aren't blank, none of them Approve, Reject or Defer in any case, and no `ifRejected`. A publish SHALL fail with `UnclearChoice` at its path otherwise, and when an ask on any other page has `choices` as strings.
+A decisions page MAY set `confirmOnly` to true. Each of its asks SHALL then have `choices` as 2 or more strings that differ in more than case and white space and aren't blank, none of them Approve, Reject or Defer in any case or ending in "(Recommended)", and no `ifRejected`. A publish SHALL fail with `UnclearChoice` at its path otherwise, and when an ask on any other page has `choices` as strings.
 
 #### Scenario: Confirming facts (`publishes_plain_choices_on_a_confirm_only_page`)
 - **WHEN** a page with `confirmOnly` has asks with the choices Looks Right, Question and Change Needed
 - **THEN** the publish succeeds
 
 #### Scenario: Plain choices elsewhere (`rejects_plain_choices_without_confirm_only`)
-- **WHEN** a page without `confirmOnly` has an ask with string choices, and a page with it has an ask with no `choices`, with objects, or with the string Approve
+- **WHEN** a page without `confirmOnly` has an ask with string choices, and a page with it has an ask with no `choices`, with objects, or with the string Approve or `Ship (Recommended)`
 - **THEN** each publish fails with `UnclearChoice` at that ask's `choices`, or at the string
 
 ### Requirement: Drafts Name the Recommended Verdict

@@ -835,7 +835,7 @@ A Submit the lock catches on its way says "Your answer wasn't saved, because the
 
 ### Why It Is Recommended
 
-A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone.
+A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone. The tag describes the card's radio or checkbox, so a screen reader says it with the option, and in a narrow window it goes under a name it doesn't fit beside.
 
 ### Decision Cards
 

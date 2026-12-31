@@ -2,11 +2,10 @@
 // `shapes.ts`, applying the it-pages defaults M1 stores unapplied: `other`
 // and `allowNote` true, an ask's buttons (`buttons`), `doneDays` 14,
 // `staleHours` 48, and the block defaults (`blocksData`). The service has
-// already checked the shapes; these
-// readers still treat a missing or null field as absent. A field added to a
-// shape is undefined where the data has none: unsent work is kept with a hash
-// of each item as read here, and any other value would mark an older page's
-// items Changed and drop the picks on them.
+// already checked the shapes; these readers still treat a missing or null
+// field as absent. A field added to a shape is undefined where the data has
+// none: unsent work is kept with a hash of each item as read here, and any
+// other value would mark an older page's items Changed and drop their picks.
 
 import type { PageData } from '../answer/types'
 import { MAX_FIELD_CHARS } from '../blocks/constants'

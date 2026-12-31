@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Decision Cards Say What Each Button Does
-A yes-or-no ask (one with `ifRejected`) SHALL show, in order, `change` under "Change", `reason` under "Why I Recommend Approving", `ifRejected` under "If You Reject", `risk` under "Risk", and the buttons Approve and Reject, with a Recommended tag inside Approve. Nothing SHALL start picked, on this card or on one with named choices, and a page MAY hold both.
+A yes-or-no ask (one with `ifRejected`) SHALL show, in order, `change` under "Change", `reason` under "Why I Recommend Approving", `ifRejected` under "If You Reject", `risk` under "Risk", and the buttons Approve and Reject, with a Recommended tag inside Approve. A recommendation SHALL NOT pick anything: a card starts unpicked unless your unsent work or last answer fills it. A page MAY hold both cards.
 
 #### Scenario: Both cards (`decision_cards_say_what_each_button_does`)
 - **WHEN** a decisions page with a yes-or-no ask and an ask with three named choices, one recommended, is opened
@@ -13,6 +13,17 @@ An ask with named choices SHALL show `change` under "The Choice", then `risk`, t
 #### Scenario: Answering both (`both_kinds_of_decision_submit_the_button_picked`)
 - **WHEN** you reject the first, pick a named choice on the second by clicking its card, and submit
 - **THEN** the answer holds `Reject` and that choice's `name`, and both picks carry a Submitted tag
+
+### Requirement: Recommended Tag on Every Option Card
+On every option card, of an ask, a question or a `choice` or `multi` input, the Recommended tag SHALL describe the card's control, before Submitted. In a window narrower than 40rem, tags that don't fit beside the name SHALL go under it.
+
+#### Scenario: Described (`block_answer_stays_on_the_form`)
+- **WHEN** a submitted, recommended option of a block page is read by its accessible description
+- **THEN** it is `Recommended Submitted`
+
+#### Scenario: Narrow (`both_tags_leave_a_narrow_cards_name_whole`)
+- **WHEN** a choice card and an options page whose picked option has both tags are opened at 375 and 320 px
+- **THEN** the option's name stays on whole words
 
 ### Requirement: Decision Cards Without a Named Pick
 An ask with string `choices`, or with neither `choices` nor `ifRejected`, SHALL show `reason` under "Reason" and plain buttons with no Recommended tag: its strings, or Approve, Reject and Defer.

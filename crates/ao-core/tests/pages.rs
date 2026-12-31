@@ -4645,6 +4645,20 @@ fn malformed_choices_and_picks_are_unclear() {
         let data = json!({"drafts": [draft("a", json!({"recommend": pick, "why": "W."}))]});
         assert_unclear(&home, PageType::Draft, data, "drafts[0].recommend");
     }
+    // The likeliest wrong guesses at where a pick, or the flag, goes.
+    for field in ["recommended", "confirmOnly"] {
+        let mut fields = json!({"reason": "R.", "ifRejected": "N."});
+        fields[field] = json!(true);
+        let data = json!({"asks": [ask("a", fields)]});
+        assert_unclear(
+            &home,
+            PageType::Decisions,
+            data,
+            &format!("asks[0].{field}"),
+        );
+    }
+    let data = json!({"drafts": [draft("a", json!({"recommended": true, "why": "W."}))]});
+    assert_unclear(&home, PageType::Draft, data, "drafts[0].recommended");
     // Any other field keeps its own error.
     let data = json!({"asks": [ask("a", json!({"choicesNote": "x"}))]});
     assert_invalid(
@@ -4679,7 +4693,15 @@ fn rejects_plain_choices_without_confirm_only() {
         (json!({"choices": ["defer", "Hold"]}), "asks[1].choices[0]"),
         (json!({"choices": ["Hold", "Hold"]}), "asks[1].choices[1]"),
         (json!({"choices": ["Hold", " hold "]}), "asks[1].choices[1]"),
+        (
+            json!({"choices": ["Hold It", "Hold  It"]}),
+            "asks[1].choices[1]",
+        ),
         (json!({"choices": ["Hold", " "]}), "asks[1].choices[1]"),
+        (
+            json!({"choices": ["Hold", "Ship (Recommended)"]}),
+            "asks[1].choices[1]",
+        ),
         (
             json!({"choices": ["Ship", "Hold"], "ifRejected": "N."}),
             "asks[1].ifRejected",

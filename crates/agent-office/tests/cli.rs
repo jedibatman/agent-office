@@ -2305,7 +2305,8 @@ fn publish_refusals_about_unclear_buttons_say_what_to_do() {
         "never to skip writing effects",
         "a different `name` and `effect` for each",
         "two or more different ones",
-        "Defer, no `ifRejected`",
+        "true on the page, beside `asks`",
+        "Defer, nor ending in \"(Recommended)\", no `ifRejected`",
         "only for a change you recommend",
         "never Approve, Reject, Defer, Yes or No, nor ending in \"(Recommended)\"",
         "put background and what the choice turns on in `change`",
@@ -2357,6 +2358,10 @@ fn cards_written_from_the_refusal_publish() {
         assert!(out.status.success(), "{out:?}");
         assert_eq!(one_line(&out.stdout)["version"], version + 1);
     }
+    let mut facts = ask(json!({"choices": ["Looks Right", "Question"]}));
+    facts["confirmOnly"] = json!(true);
+    let out = publish_data(&svc, "decisions", &facts);
+    assert!(out.status.success(), "{out:?}");
 }
 
 #[test]

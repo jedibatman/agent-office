@@ -710,7 +710,8 @@ fn unclear(path: String) -> Error {
 
 /// Turns a shape error in an ask's `choices` or a draft's `recommend` into
 /// the refusal that explains them: an agent whose skill is older than the
-/// fields meets it first (separate-yes-no-from-choices D11).
+/// fields meets it first (separate-yes-no-from-choices D11). So does one that
+/// puts an option's `recommended`, or the page's `confirmOnly`, on the item.
 pub(crate) fn unclear_if_on_buttons(e: Error) -> Error {
     let on_buttons = |path: &str| {
         let within = |list: &str, field: &str| {
@@ -718,7 +719,12 @@ pub(crate) fn unclear_if_on_buttons(e: Error) -> Error {
                 .and_then(|rest| rest.split_once("].")?.1.strip_prefix(field))
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
         };
-        within("asks[", "choices") || within("drafts[", "recommend")
+        ["choices", "recommended", "confirmOnly"]
+            .iter()
+            .any(|field| within("asks[", field))
+            || ["recommend", "recommended"]
+                .iter()
+                .any(|field| within("drafts[", field))
     };
     match e {
         Error::InvalidData { path } if on_buttons(&path) => unclear(path),
@@ -726,10 +732,14 @@ pub(crate) fn unclear_if_on_buttons(e: Error) -> Error {
     }
 }
 
+/// The mark an agent might write into a button's own text, folded.
+const MARK_IN_NAME: &str = "(recommended)";
+
 /// `text` as two buttons are told apart, and names are looked up: without
-/// its case and the white space at its ends.
+/// its case, and with its white space as a page draws it.
 fn folded(text: &str) -> String {
-    text.trim().to_lowercase()
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 /// A yes-or-no ask gives both its reasons; any other has named choices.
@@ -762,7 +772,7 @@ fn check_ask(at: &str, ask: &Ask) -> Result<(), Error> {
             "" | "approve" | "reject" | "defer" | "yes" | "no"
         );
         if says_nothing
-            || name.ends_with("(recommended)")
+            || name.ends_with(MARK_IN_NAME)
             || !chars_within(&choice.name, 1, MAX_CHOICE_NAME_CHARS)
             || !names.insert(name)
         {
@@ -788,7 +798,8 @@ fn check_confirming_ask(at: &str, ask: &Ask) -> Result<(), Error> {
     let mut seen = HashSet::new();
     for (k, name) in names.iter().enumerate() {
         let name = folded(name);
-        let refused = matches!(name.as_str(), "" | "approve" | "reject" | "defer");
+        let refused = matches!(name.as_str(), "" | "approve" | "reject" | "defer")
+            || name.ends_with(MARK_IN_NAME);
         if refused || !seen.insert(name) {
             return Err(unclear(format!("{at}.choices[{k}]")));
         }
