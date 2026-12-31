@@ -372,6 +372,21 @@ Task 3.1, run 12/31/2026 with `codex-cli 0.180.0` and Claude Code 2.1.358: headl
 
 Two more things it showed. Codex doesn't set `CODEX_SESSION_ID` or `CODEX_THREAD_ID` for its own hooks, so one found there is always another session's. And a Codex helper agent runs `UserPromptSubmit` too, with its `agent_id`. The desktop apps weren't tried.
 
+## Both Plugins Added by Hand
+
+Task 4.1, run 12/31/2026 with `codex-cli 0.180.0` on a scratch `CODEX_HOME`, with no login and no model turn: only `codex plugin` commands.
+
+| Step | Result |
+|---|---|
+| `codex plugin marketplace add <folder>`, laid out as in Global Constraints | Added as `agent-office-codex`. The `.codex-plugin/` layout stands; the `.claude-plugin/` one isn't needed |
+| `codex plugin add agent-office-hooks@agent-office-codex`, then `agent-office@agent-office-codex` | Both added. Codex keeps its own copy of each, by version |
+| `codex plugin list --json` | Both `installed` and `enabled`, at `1.0.0` and at the skill plugin's version |
+| `config.toml` | Names the marketplace and both plugins, and holds nothing about trust |
+| The skill plugin at another version, then the same `codex plugin add` again | Codex's copy is the new version, and its copy of the hooks plugin isn't written again |
+| Each command in `hooks.json`, run by `sh`, `zsh` and `bash` with a stand-in only in `~/.local/bin`, and a space in the home's path | The stand-in gets `hook --host codex <event>` and the stdin |
+
+Not shown by this: that Codex runs the hooks from this layout, or offers them for trust. `codex plugin` doesn't list hooks. The documentation says it finds `hooks/hooks.json` by itself, and task 8.3 shows it.
+
 ## Baseline
 
 Run 12/31/2026 on a Mac, before any code. The code is `main`'s at `3bb0f90b`.
