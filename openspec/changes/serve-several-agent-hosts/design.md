@@ -193,7 +193,21 @@ Checked 12/31/2026 against `origin/main` at `3294e798`, which this branch has me
 
 ## Baseline
 
-Filled in by task 0.2.
+Run 12/31/2026 on a Mac at `54c274e5`, before any code. Nothing under `crates/`, `web/`, `plugin/`, `macos/` or `scripts/` differed from `origin/main` at `3294e798`, so this is `main`'s own result too.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Passes |
+| `cargo clippy --all-targets -- -D warnings` | Passes |
+| `cargo test` | 1054 passed, 0 failed, 3 ignored (each run by hand or by another test) |
+| `pnpm --dir web typecheck`, `test`, `build`, then `cargo build` | Pass; 643 unit tests in 89 files |
+| `pnpm --dir web e2e` | Not run as written: the Chromium this Playwright wants (build 1255) isn't installed here, so every browser test stops at launch |
+| The same suite on an installed older Chromium (build 1243) | 668 passed, 3 failed, in 12.3 minutes |
+| `git diff --exit-code origin/main -- plugin web/src macos` | Passes |
+| `sh scripts/docs/check-links.sh` | Passes |
+| `openspec validate serve-several-agent-hosts --strict` | Passes |
+
+The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). They failed on both runs made here. The older Chromium is the likely cause, not a proven one. Task 6.1 needs build 1255: `pnpm --dir web exec playwright install chromium`.
 
 ## Review Record
 
