@@ -5,6 +5,7 @@ import {
   cli,
   commentControl,
   hook,
+  newWebApp,
   pair,
   publish,
   publishFixture,
@@ -19,7 +20,8 @@ import {
 // The top bar stays in view (reload-after-update D2; browser-ui: The Top Bar
 // Stays in View, Nothing Is Left Behind the Top Bar): it is above whatever
 // opens over the page but a dialog, and nothing is placed, scrolled to or
-// focused behind it.
+// focused behind it. The scenarios that name the update bar run once without
+// it and once with it; its own are in `update.spec.ts`.
 
 let svc: Service
 
@@ -40,6 +42,11 @@ interface Edges {
 }
 
 const bar = (page: Page) => page.getByRole('banner')
+/** The top bar, and the update bar under it while it shows. */
+const block = (page: Page) => page.locator('.pinned-top')
+const updateBar = (page: Page) => page.getByRole('region', { name: 'Update', exact: true })
+/** Where the window starts for what isn't pinned. */
+const under = async (page: Page) => (await edges(block(page))).bottom
 const barLinks = (page: Page) => bar(page).getByRole('link')
 const main = (page: Page) => page.getByRole('main')
 const pinnedCard = (page: Page) => page.getByRole('dialog', { name: /^Thread: / })
@@ -175,10 +182,30 @@ async function expectBarPressable(page: Page): Promise<void> {
 
 /** `loc` is wholly in the window, below the bar. */
 async function expectClear(page: Page, loc: Locator, what: string): Promise<void> {
-  const top = (await edges(bar(page))).bottom
+  const top = await under(page)
   // A smooth scroll takes a moment.
   await expect.poll(async () => (await edges(loc)).top, `${what}: top`).toBeGreaterThanOrEqual(top)
   expect((await edges(loc)).bottom, `${what}: bottom`).toBeLessThanOrEqual(page.viewportSize()!.height)
+}
+
+/**
+ * A scenario of what is clear of the pinned bars, run with the top bar alone, then with the update bar too: there
+ * every load of the page is out of date. `loaded` waits, after each load, for the bars to be there.
+ */
+function clearOfTheBars(name: string, scenario: (page: Page, loaded: () => Promise<void>) => Promise<void>): void {
+  test(name, async ({ page }) => {
+    await scenario(page, async () => {
+      expect(await under(page)).toBe(53)
+    })
+  })
+  test(`${name}_and_the_update_bar`, async ({ page, context }) => {
+    await newWebApp(context, svc, 'checks')
+    await scenario(page, async () => {
+      await expect(updateBar(page)).toBeVisible()
+      await frames(page)
+      expect(await under(page)).toBeGreaterThan(53 + 30)
+    })
+  })
 }
 
 /** Opens a popover over the top of the window, as a card scrolled there would be. */
@@ -220,9 +247,8 @@ test('top_bar_stays_in_view_as_you_scroll', async ({ page }) => {
 
 test('top_bar_covers_nothing_at_the_top_and_prints_once', async ({ page }) => {
   await openReport(page, FILLER)
-  const under = (await edges(bar(page))).bottom
-  expect(under).toBe(53)
-  expect((await edges(page.locator('.page-head'))).top, 'the page starts where it did').toBe(under + 24)
+  expect(await under(page)).toBe(53)
+  expect((await edges(page.locator('.page-head'))).top, 'the page starts where it did').toBe(53 + 24)
   // On paper it is on the first page alone: at the top of the page, not of each window.
   await scrollTo(page, 600)
   await page.emulateMedia({ media: 'print' })
@@ -346,7 +372,7 @@ test('click_on_the_top_bar_closes_a_thread', async ({ page }) => {
   await expect(pinnedCard(page)).toHaveCount(0)
 })
 
-test('focus_stops_below_the_top_bar', async ({ page }) => {
+clearOfTheBars('focus_stops_below_the_top_bar', async (page, loaded) => {
   await publishFixture(svc, 'plan', fixture('plan'))
   await publishFixture(svc, 'blk', fixture('blocks'))
   const links = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} has [link ${i + 1}](https://example.com/${i + 1}) in it.`).join('\n\n')
@@ -355,6 +381,7 @@ test('focus_stops_below_the_top_bar', async ({ page }) => {
   for (const id of ['rep', 'plan', 'blk']) {
     await page.goto(`${svc.origin}/pages/${id}`)
     await expect(page.locator('.page-head h1')).toBeVisible()
+    await loaded()
     await messageBox(page).focus()
     let stops = 0
     for (;;) {
@@ -362,20 +389,21 @@ test('focus_stops_below_the_top_bar', async ({ page }) => {
       const at = await page.evaluate(() => {
         let el = document.activeElement
         while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
-        if (!el || el === document.body || el.closest('header.top')) return undefined
+        if (!el || el === document.body || el.closest('.pinned-top')) return undefined
         return { what: el.outerHTML.slice(0, 120), top: el.getBoundingClientRect().top }
       })
       if (!at) break
       stops += 1
-      expect(at.top, `${id}: ${at.what}`).toBeGreaterThanOrEqual(53)
+      expect(at.top, `${id}: ${at.what}`).toBeGreaterThanOrEqual(await under(page))
     }
     expect(stops, `${id}: stops`).toBeGreaterThan(8)
   }
 })
 
-test('what_is_scrolled_to_stops_below_the_top_bar', async ({ page }) => {
+clearOfTheBars('what_is_scrolled_to_stops_below_the_top_bar', async (page, loaded) => {
   await publishFixture(svc, 'blk', fixture('blocks'))
   await openReport(page, `${FILLER}\n\nThe phrase to show is here.\n\n${FILLER}`)
+  await loaded()
   await commentOn(page, 'phrase to show', 'About it.')
   await page.setViewportSize({ width: 1000, height: 500 })
 
@@ -391,11 +419,11 @@ test('what_is_scrolled_to_stops_below_the_top_bar', async ({ page }) => {
     await indexRow(page, 'About it.').getByRole('button', { name: /^Show/ }).click()
     await expect(pinnedCard(page)).toBeVisible()
     const words = await textRect(page, 'phrase to show')
-    expect(words.top, `words shown at ${width}`).toBeGreaterThanOrEqual(53)
-    // The middle of the room below the bar, or 15% down it above the sheet.
-    const middle = 53 + 447 * (width === 1000 ? 0.5 : 0.15)
+    expect(words.top, `words shown at ${width}`).toBeGreaterThanOrEqual(await under(page))
+    // The middle of the room below the bars, or 15% down it above the sheet.
+    const middle = (await under(page)) + (500 - (await under(page))) * (width === 1000 ? 0.5 : 0.15)
     expect(Math.abs((words.top + words.bottom) / 2 - middle), `words at ${width}`).toBeLessThanOrEqual(2)
-    expect((await edges(pinnedCard(page))).top).toBeGreaterThanOrEqual(53)
+    expect((await edges(pinnedCard(page))).top).toBeGreaterThanOrEqual(await under(page))
     if (width === 800) expect(words.bottom).toBeLessThanOrEqual((await edges(pinnedCard(page))).top)
     await pinnedCard(page).press('Escape')
     await expect(pinnedCard(page)).toHaveCount(0)
@@ -417,7 +445,7 @@ test('what_is_scrolled_to_stops_below_the_top_bar', async ({ page }) => {
   await reply(svc, 'rep', message, Array.from({ length: 12 }, (_, i) => `Line ${i + 1}.`).join('\n\n'))
   await expect(row).toHaveCount(2)
   const tall = await edges(row.last())
-  expect(tall.bottom - tall.top).toBeGreaterThan(447)
+  expect(tall.bottom - tall.top).toBeGreaterThan(500 - (await under(page)))
   expect(tall.bottom - tall.top).toBeLessThan(500)
   await pillShow(page).click()
   expect((await edges(row.last())).bottom, 'a tall reply shows its end').toBeLessThanOrEqual(500)
@@ -437,31 +465,34 @@ test('what_is_scrolled_to_stops_below_the_top_bar', async ({ page }) => {
 
   // Submit with a required input unanswered.
   await page.goto(`${svc.origin}/pages/blk`)
+  await expect(page.locator('.page-head h1')).toBeVisible()
+  await loaded()
   await page.getByRole('button', { name: 'Send choices' }).click()
   const input = page.locator('.block-input', { hasText: 'Which run do we keep?' })
   await expect(input.getByRole('radio').first()).toBeFocused()
   await expectClear(page, input.locator('.block-input-head'), 'the input to answer')
 })
 
-test('cards_open_below_the_top_bar', async ({ page }) => {
+clearOfTheBars('cards_open_below_the_top_bar', async (page, loaded) => {
   const long = `The long phrase starts here ${'and runs on over several lines of the report '.repeat(8)}until it ends.`
   for (let i = 1; i <= 12; i++) await publish(svc, `p${i}`, 'options', `Page ${i}`, OPTIONS)
   await openReport(page, `${FILLER}\n\n${long}\n\nThe short phrase follows.\n\n${FILLER}`)
+  await loaded()
   await page.setViewportSize({ width: 1280, height: 500 })
   await commentOn(page, long, 'About the long one.')
   await commentOn(page, 'short phrase', 'About the short one.')
   const below = async (loc: Locator, what: string) => {
     await expect(loc).toBeVisible()
-    expect((await edges(loc)).top, what).toBeGreaterThanOrEqual(53)
+    expect((await edges(loc)).top, what).toBeGreaterThanOrEqual(await under(page))
   }
 
   // Words whose first line is behind the bar, and words just under it.
-  await bringTo(page, long, 40)
+  await bringTo(page, long, (await under(page)) - 13)
   await clickText(page, 'until it ends')
   await below(pinnedCard(page), 'a thread on words partly behind the bar')
   await page.keyboard.press('Escape')
   await expect(pinnedCard(page)).toHaveCount(0)
-  await bringTo(page, 'short phrase', 56)
+  await bringTo(page, 'short phrase', (await under(page)) + 3)
   await clickText(page, 'short phrase')
   await below(pinnedCard(page), 'a thread')
   await page.keyboard.press('Escape')
@@ -492,6 +523,7 @@ test('cards_open_below_the_top_bar', async ({ page }) => {
     await page.goto(`${svc.origin}/`)
     const row = main(page).locator('.row', { hasText: 'Page 6' }).last()
     await expect(row).toBeVisible()
+    await loaded()
     await scrollBy(page, (await edges(row)).top - (height - 60))
     await row.locator('.row-age').hover()
     await below(pageCard(page), `a preview at ${height}`)
@@ -503,13 +535,14 @@ test('cards_open_below_the_top_bar', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 400 })
   await page.goto(`${svc.origin}/pages/rep`)
   await expect(indexRow(page, 'About the short one.')).toHaveCount(1)
+  await loaded()
   const ids = await take()
   await reply(svc, 'rep', ids.at(-1)!, Array.from({ length: 30 }, (_, i) => `Line ${i + 1}.`).join('\n\n'))
   await indexRow(page, 'About the short one.').getByRole('button', { name: /^Show/ }).click()
   await expect(pinnedCard(page)).toContainText('Line 30.')
   await below(pinnedCard(page), 'the sheet')
   // However low the window.
-  await page.setViewportSize({ width: 320, height: 150 })
+  await page.setViewportSize({ width: 320, height: Math.round(await under(page)) + 97 })
   await below(pinnedCard(page), 'the sheet in a low window')
 })
 
