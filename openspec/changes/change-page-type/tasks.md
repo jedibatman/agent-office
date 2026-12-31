@@ -38,7 +38,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 - [x] 4.2 `web/src/answer/AnswerEntry.vue`, `AnswerList.vue`: an answer is read as its own type, named from its own version (D14); `answer_row_from_another_type_says_what_was_sent` in `type-change.spec.ts`
 - [x] 4.3 `PageView.vue`: the report's root goes with the report (D15); in `web/e2e/item-comments.spec.ts`: `report_comments_wait_through_a_type_change`, `half_written_comment_survives_a_type_change`
 - [x] 4.4 `web/e2e/a11y.spec.ts`: `type_notice_and_kept_text_pass_axe`; the page list shows the new type's icon without a reload, in `web/e2e/list.spec.ts`: `list_follows_a_type_change`
-- [ ] 4.5 `DESIGN.md`: the notice
+- [x] 4.5 `DESIGN.md`: the notice
 
 ## 5. Skill and Docs (T1)
 

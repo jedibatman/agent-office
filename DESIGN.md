@@ -855,6 +855,14 @@ While the agent rewrites a page, the header has the Rewriting tag and a banner s
 
 A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows, you submit again in any tab, or the page closes; if the page closed first, it says only that the answer wasn't saved. Lines that ask you to submit are hidden during the lock, as is what the last Submit found missing: the line by Submit, and on a block page the message and red edge on each input. They come back if the rewrite is dropped, moving nothing into view. What the service refused stays.
 
+### Page Changed Type
+
+When a page you have open becomes another type, a banner at the top, under the page's header, says "The agent changed this page from Options to Plan.", with Got It, a plain button, at its right edge (under the text where the two don't fit on one line). After several changes it names the latest. The text is a polite status.
+
+- **Submit:** off until you press Got It or change something on the form, with "The page changed type: press Got It above, or change something, to submit" in `muted` beside it, so a click meant for the old page sends nothing. What the app puts on the form, such as picks from your last answer, doesn't count. Messages and comments aren't held.
+- **Going away:** either one takes the line away. Got It moves focus to the form's first control, as Change Answer does, or to the page's heading where there is no form. Until then nothing moves focus or scrolls.
+- **Only where you saw it change:** a page you open or reload after the change has no line.
+
 ### What You Had Typed
 
 When a page becomes another type, the picks you hadn't sent go, and the text you had typed is listed in a card above the page, reports included. It is open from the start, so you see at once that nothing was lost.
