@@ -91,7 +91,8 @@ export class Source {
 /** Where each token, list item and table cell of a side is. */
 type Places = Map<object, Source>
 
-const MARKER = /^\s*(?:[*+-]|\d{1,9}[.)])[ \t]*/
+/** An item's marker and the space after it; more spaces can be the indent of code. */
+const MARKER = /^\s*(?:[*+-]|\d{1,9}[.)])[ \t]?/
 
 /** Cuts `source` down to each token in it, by nesting. */
 function place(tokens: readonly Token[] | undefined, source: Source, places: Places): void {

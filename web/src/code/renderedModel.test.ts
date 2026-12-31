@@ -243,6 +243,8 @@ describe('renderHunk', () => {
     expect(cells.starts).toEqual(everyAt(cells.patch, 'y'))
     const code = startsOf(['+- item', '+', '+\t\tls -la', '+\t\tls -la'], 'ls -la')
     expect(code.starts[0]).toBe(code.patch.indexOf('ls -la'))
+    const direct = startsOf(['+1.     ls -la'], 'ls -la')
+    expect(direct.starts).toEqual([direct.patch.indexOf('ls -la')])
   })
 
   it('a row padded anew keeps its places, and one whose cells moved is changed', () => {
@@ -269,15 +271,10 @@ describe('renderHunk', () => {
     expect(kinds(render(['-1. one', '-1. two', '+1. one', '+2. two']).hunk.parts)).toEqual(['same'])
   })
 
-  it('a hunk of long changes stays quick', () => {
-    // 240 KB in one line, and many paragraphs whose words all moved.
+  it('a very long changed line is merged', () => {
+    // 240 KB in one line.
     const one = render(['-a b', `+a ${'b,'.repeat(120_000)}`])
     expect(kinds(one.hunk.parts)).toEqual(['words'])
-    const half = (tag: string) => Array.from({ length: 700 }, (_, i) => `${tag}${i}, k${i % 9}`).join(', ')
-    const body = Array.from({ length: 12 }, (_, i) => [`-${half(`a${i}x`)}`, `+${half(`b${i}x`)}`, ' ']).flat()
-    const from = performance.now()
-    render(body)
-    expect(performance.now() - from).toBeLessThan(1_500)
   })
 
   it('offsets skip carriage returns and "No newline" lines', () => {

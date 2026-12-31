@@ -574,12 +574,12 @@
   box-shadow: inset 3px 0 0 var(--ao-control);
 }
 
-.diff-rendered .rendered-edited-old {
+.diff-view .diff-rendered .rendered-edited-old {
   background: color-mix(in srgb, var(--ao-change-removed) 45%, var(--ao-surface));
   box-shadow: inset 3px 0 0 var(--ao-danger);
 }
 
-.diff-rendered .rendered-edited-new {
+.diff-view .diff-rendered .rendered-edited-new {
   background: color-mix(in srgb, var(--ao-change-added) 45%, var(--ao-surface));
   box-shadow: inset 3px 0 0 var(--ao-working);
 }
@@ -649,6 +649,11 @@
 /* At the top of the document an edge stands in the margin, so text lines up with the text around it. */
 .diff-view .diff-rendered :is(.rendered-hunk, .rendered-cell) > :is(.rendered-edited, .rendered-new, .rendered-old) {
   margin-inline: -10px;
+}
+
+/* An unchanged part of a changed block, in Split's old column: its box is only there to be inert. */
+.rendered-copy {
+  display: contents;
 }
 
 /* A changed code block's lines, marked as the diff's rows are. */

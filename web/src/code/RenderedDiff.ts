@@ -83,14 +83,20 @@ class Drawing {
     }
   }
 
-  /** A code block as a code view, each of its rows placed by its line's offset. */
+  /**
+   * A code block as a code view, each of its rows placed by its line's offset:
+   * where the line would start, and, after a colon, how many of its first
+   * characters aren't there as written (spaces drawn for tabs).
+   */
   private code(code: Tokens.Code, state: State): VNode {
     const at = this.hunk.offsets(code, code.text)
     let from = 0
     const lines = code.text.split('\n').map((line) => {
-      const start = at[from] ?? NONE
+      const own = at.slice(from, from + line.length)
       from += line.length + 1
-      return start
+      const skip = own.findIndex((place) => place !== NONE)
+      if (skip < 0) return NONE
+      return skip === 0 ? own[0]! : `${own[skip]! - skip}:${skip}`
     })
     return h('div', { 'data-ao-lines': lines.join(' '), 'data-ao-side': state === 'old' ? 'old' : undefined }, [
       h(CodeView, { code: code.text, language: fenceLanguage(code.lang), numbers: false, interactive: this.interactive }),
@@ -167,7 +173,7 @@ class Drawing {
 
   /**
    * A whole block of one version (`same` for both), marked as removed or added
-   * unless `plain`. A `still` item or row is a copy, that nothing reads or selects.
+   * unless `plain`. A `still` one is a copy, that nothing reads or selects.
    */
   private block(block: Block, state: State, { twins = false, plain = false, still = false, tag = 'td' as 'td' | 'th' } = {}): Child[] {
     const draw = still ? COPY : this.context(state, twins)
@@ -183,6 +189,7 @@ class Drawing {
     }
     const kids = drawBlocks([block.token], draw)
     // A task's box stands in its item's line.
+    if (still) return [h(['text', 'checkbox'].includes(block.type) ? 'span' : 'div', { class: 'rendered-copy', '^inert': '' }, kids)]
     if (shown === 'same' || block.type === 'checkbox') return mark(kids)
     return [h(shown === 'old' ? 'del' : 'ins', { class: blockClass(shown) }, kids)]
   }
@@ -192,7 +199,7 @@ class Drawing {
       case 'same':
         if (view !== 'old') return this.block(part.now, 'same', { twins: view === 'both', tag })
         // In Split the new side has it too, and it is read once; but a header row names its column's cells.
-        return this.block(part.old, 'old', { plain: true, still: part.old.type === 'item' || (part.old.type === 'row' && tag === 'td'), tag })
+        return this.block(part.old, 'old', { plain: true, still: tag === 'td', tag })
       case 'old':
         return view === 'new' ? [] : this.block(part.old, 'old', { tag })
       case 'new':
@@ -258,6 +265,9 @@ class Drawing {
   }
 }
 
+/** Whether anything in a part is drawn as changed. */
+const isMarked = (part: Part): boolean => (part.kind === 'parts' ? (part.head !== undefined && isMarked(part.head)) || part.parts.some(isMarked) : part.kind !== 'same')
+
 /** The offset of each hunk in the patch, its file's being `base`. */
 function hunkStarts(file: PatchFile, base: number): number[] {
   let at = base + file.headerLines.join('').length
@@ -298,7 +308,10 @@ export const RenderedDiff = defineComponent({
       const whole = file.status === 'added' || file.status === 'deleted'
       const out: Child[] = []
       if (whole) out.push(note(file.status === 'added' ? 'New file' : 'Deleted file'))
-      else if (list.every((hunk) => hunk.parts.every((p) => p.kind === 'same'))) out.push(note('No visible changes when rendered'))
+      else if (!list.some((hunk) => hunk.parts.some(isMarked))) {
+        const same = list.every((hunk) => hunk.parts.every((p) => p.kind === 'same'))
+        out.push(note(same ? 'No visible changes when rendered' : 'Only list numbers changed'))
+      }
       for (const [i, hunk] of list.entries()) {
         const gap = file.hunks[i]!.gapBefore
         if (gap > 0) out.push(h('div', { class: 'diff-gap', 'data-ao-ui': '' }, plural(gap, 'unchanged line', 'unchanged lines')))

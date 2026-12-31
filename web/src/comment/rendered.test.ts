@@ -100,6 +100,18 @@ describe('sourceRange', () => {
     expect(read(view, sourceRange(whole))?.quote).toBe('ls')
   })
 
+  it('code indented with tabs in a list', async () => {
+    const patch = file([' - item', ' ', '+\t\tls -la', '+\t\tcd web'])
+    const view = await draw(patch)
+    // The spaces drawn for the tabs aren't in the patch.
+    const [first] = drawn(view, 'ls -la')
+    const row = first.parentElement!.closest('.code-row')!
+    const whole = document.createRange()
+    whole.selectNodeContents(row)
+    expect(read(view, sourceRange(whole))).toEqual({ quote: 'ls -la', start: patch.indexOf('ls -la') })
+    expect(painted(view, patch, '\t\tls -la').texts).toEqual(['ls -la'])
+  })
+
   it('an end outside Rendered stays where it is, and text with no place offers nothing', async () => {
     const view = await draw(WORDS)
     const before = document.createElement('p')

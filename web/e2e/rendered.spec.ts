@@ -163,6 +163,13 @@ test('rendered_split_shows_both_documents', async ({ page }) => {
   const [left, right] = [await was.boundingBox(), await is.boundingBox()]
   expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
   expect(Math.abs(left!.y - right!.y)).toBeLessThan(1)
+  // Each side's edge has its own colour, and so has a changed block's in one column.
+  const edge = (of: Locator) => of.locator('.rendered-edited').first().evaluate((el) => /^\S+\([^)]*\)/.exec(getComputedStyle(el).boxShadow)?.[0])
+  const edges = [await edge(was), await edge(is)]
+  await button(page, 'Split').click()
+  edges.push(await edge(rendered(page)))
+  expect(new Set(edges).size, edges.join()).toBe(3)
+  await button(page, 'Split').click()
   // An unchanged block is on both sides, and read once.
   const headings = rendered(page).getByRole('heading', { name: 'Sign In' })
   expect(await headings.evaluateAll((all) => all.map((el) => el.closest('[inert]') !== null))).toEqual([true, false])

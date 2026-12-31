@@ -26,6 +26,8 @@ interface Leaf {
   node: Text
   /** How much of it is the patch's: not the line break that ends a row of code. */
   length: number
+  /** How many characters it starts with that aren't in the patch: spaces drawn for tabs. */
+  skip: number
   at?: number
   old?: number
 }
@@ -39,25 +41,30 @@ const offsetIn = (el: Element, name: string): number | undefined => {
 function leavesOf(rendered: Element): Leaf[] {
   const walker = rendered.ownerDocument.createTreeWalker(rendered, NodeFilter.SHOW_TEXT)
   const out: Leaf[] = []
-  let row: { el: Element; next: number } | undefined
+  let row: { el: Element; next: number; skip: number } | undefined
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const node = n as Text
     const own = node.parentElement!.closest('[data-ao-at], [data-ao-old], .code-row, [data-ao-ui], [inert]')
     if (own?.matches('[data-ao-at], [data-ao-old]')) {
-      out.push({ node, length: node.length, at: offsetIn(own, 'data-ao-at'), old: offsetIn(own, 'data-ao-old') })
+      out.push({ node, length: node.length, skip: 0, at: offsetIn(own, 'data-ao-at'), old: offsetIn(own, 'data-ao-old') })
       continue
     }
     const host = own?.matches('.code-row') ? own.closest('[data-ao-lines]') : null
     if (!own || !host) {
-      out.push({ node, length: node.length })
+      out.push({ node, length: node.length, skip: 0 })
       continue
     }
     // A row of code: its colours split it into several text nodes.
-    if (row?.el !== own) row = { el: own, next: Number(host.getAttribute('data-ao-lines')!.split(' ')[Number(own.getAttribute('data-n')) - 1] ?? -1) }
+    if (row?.el !== own) {
+      const [start, skip] = (host.getAttribute('data-ao-lines')!.split(' ')[Number(own.getAttribute('data-n')) - 1] ?? '-1').split(':')
+      row = { el: own, next: Number(start), skip: Number(skip ?? 0) }
+    }
     const length = node.data.replace(/\n$/, '').length
     const place = row.next < 0 ? undefined : row.next
+    const skip = Math.min(row.skip, length)
+    row.skip -= skip
     if (place !== undefined) row.next += length
-    out.push({ node, length, [host.getAttribute('data-ao-side') === 'old' ? 'old' : 'at']: place })
+    out.push({ node, length, skip, [host.getAttribute('data-ao-side') === 'old' ? 'old' : 'at']: place })
   }
   return out
 }
@@ -83,7 +90,7 @@ function selectedIn(rendered: Element, from?: [Node, number], to?: [Node, number
     const { node } = leaf
     if (range.comparePoint(node, node.length) < 0) continue
     if (range.comparePoint(node, 0) > 0) break
-    const a = node === range.startContainer ? range.startOffset : 0
+    const a = Math.max(node === range.startContainer ? range.startOffset : 0, leaf.skip)
     const b = Math.min(node === range.endContainer ? range.endOffset : node.length, leaf.length)
     if (b > a) pieces.push({ leaf, from: a, to: b })
   }
@@ -201,7 +208,7 @@ export function shownRanges(range: Range, nodes: readonly Text[], read: Read = n
     for (const leaf of kept(read.leaves, view, () => leavesOf(view))) {
       const on = [leaf.at, leaf.old].flatMap((place) => {
         if (place === undefined) return []
-        const from = Math.max(start - place, 0)
+        const from = Math.max(start - place, leaf.skip)
         const to = Math.min(end - place, leaf.length)
         return to > from ? [[from, to] as const] : []
       })

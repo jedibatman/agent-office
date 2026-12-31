@@ -199,6 +199,12 @@ describe('RenderedDiff', () => {
     expect(w.findAll('li').map((l) => l.attributes('value'))).toEqual(['3', '4', '5'])
   })
 
+  it('says so when only list numbers changed', () => {
+    const w = draw(patchOf(['-3. one', '-4. two', '+1. one', '+2. two']))
+    expect(w.find('.diff-note').text()).toBe('Only list numbers changed')
+    expect(w.findAll('li').map((l) => l.attributes('value'))).toEqual(['1', '2'])
+  })
+
   it('split draws the old document beside the new one', () => {
     const w = draw(patchOf(SAMPLE), true)
     const cells = w.findAll('.rendered-cell')
@@ -239,6 +245,10 @@ describe('RenderedDiff', () => {
     expect(inOld('li', 'apples').find('[data-ao-at], [data-ao-old]').exists()).toBe(false)
     expect(inNew('li', 'apples').attributes('inert')).toBeUndefined()
     expect(inOld('li', 'pears').attributes('inert')).toBeUndefined()
+    // Nor are parts of a changed quote or item read twice.
+    const quote = draw(patchOf([' > Kept [here](https://a.test).', ' >', '-> Gone words now.', '+> Went words now.', ' ', ' - item', '-  - one two', '+  - one three', '+', '+  more']), true)
+    const old = quote.findAll('.rendered-cell-old a, .rendered-cell-old p')
+    expect(old.filter((e) => e.text().includes('here')).every((e) => e.element.closest('[inert]') !== null)).toBe(true)
     // A header names its column on each side.
     expect(inOld('tr', 'Name').attributes('inert')).toBeUndefined()
     // Unified draws it once, with nothing inert.
