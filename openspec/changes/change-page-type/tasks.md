@@ -18,7 +18,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 
 ## 2. Service and CLI (T2: an HTTP route, an error code and CLI output)
 
-- [ ] 2.1 `crates/agent-office/src/service/agent_api.rs`: the 409; `error_codes_map_to_http_status`, and `publish_then_get_over_socket` with the new field, in `crates/agent-office/tests/service.rs`
+- [x] 2.1 `crates/agent-office/src/service/agent_api.rs`: the 409; `error_codes_map_to_http_status`, and `publish_then_get_over_socket` with the new field, in `crates/agent-office/tests/service.rs`
 - [ ] 2.2 `service/browser_api.rs`: `page_type` on an earlier version and on each answer of a page read; `api_earlier_version_returns_its_type`, `api_page_answers_carry_the_type_they_were_made_on` in `tests/browser_api.rs`
 - [ ] 2.3 `cli/publish.rs`: `changed_type_from`; `publish_prints_version`, `publish_prints_the_type_a_page_changed_from`, `type_change_refusals_say_what_to_do` in `tests/cli.rs`
 
