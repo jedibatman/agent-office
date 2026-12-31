@@ -27,9 +27,22 @@ async function copy(key: string, text: string): Promise<void> {
   quiet = setTimeout(() => (said.value = undefined), SAID_MS)
 }
 
-/** A click that ends a drag across part of the text has selected it, and copies nothing. */
-function onClick(key: string, text: string): void {
-  if (getSelection()?.isCollapsed === false) return
+/** How far the pointer goes, in pixels, before a press is a drag. */
+const DRAG_PX = 3
+let pressed = { x: 0, y: 0 }
+
+function onPress(e: PointerEvent): void {
+  pressed = { x: e.clientX, y: e.clientY }
+}
+
+/**
+ * A click that ends a drag across part of the text has selected it, and
+ * copies nothing. A selection alone doesn't say so: one made before is still
+ * there when a plain click on it comes.
+ */
+function onClick(e: MouseEvent, key: string, text: string): void {
+  const dragged = Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > DRAG_PX
+  if (dragged && getSelection()?.isCollapsed === false) return
   void copy(key, text)
 }
 </script>
@@ -48,7 +61,9 @@ function onClick(key: string, text: string): void {
         </p>
         <Tip :text="said?.key === keyOf(entry) ? said.words : 'Click to copy'">
           <!-- The icon beside it is the control for the keyboard and a screen reader. -->
-          <span class="kept-words" @click="onClick(keyOf(entry), entry.edit.text)">{{ entry.edit.text }}</span>
+          <span class="kept-words" @pointerdown="onPress" @click="onClick($event, keyOf(entry), entry.edit.text)">{{
+            entry.edit.text
+          }}</span>
           <button
             type="button"
             class="icon-button"

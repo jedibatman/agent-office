@@ -489,6 +489,24 @@ test('clicking_kept_text_copies_it', async ({ context, page }) => {
   await page.evaluate(() => new Promise((done) => setTimeout(done, 250)))
   await expect(status).toHaveText('')
   expect(await clipboard()).toBe('empty')
+  // The words stay selected: a plain click on the text copies it all the same, as it does with all of it selected.
+  await kept.click()
+  await expect(status).toHaveText('Copied')
+  expect(await clipboard()).toBe(text)
+  await expect(status).toHaveText('')
+  await clear()
+  await kept.evaluate((el) => getSelection()?.selectAllChildren(el))
+  await kept.click()
+  await expect(status).toHaveText('Copied')
+  expect(await clipboard()).toBe(text)
+  await expect(status).toHaveText('')
+  // So does the icon, whatever is selected.
+  await clear()
+  await kept.evaluate((el) => getSelection()?.selectAllChildren(el))
+  await icon.click()
+  await expect(status).toHaveText('Copied')
+  expect(await clipboard()).toBe(text)
+  await expect(status).toHaveText('')
   // Your own words are not the page's to comment on.
   await expect(page.getByRole('group', { name: 'Comment on the selection' })).toHaveCount(0)
 
