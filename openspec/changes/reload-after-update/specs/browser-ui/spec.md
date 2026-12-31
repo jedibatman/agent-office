@@ -84,7 +84,7 @@ An out-of-date tab SHALL show, attached under the top bar on every screen, an up
 - **THEN** the update bar's words are put in a polite status once
 
 ### Requirement: The Update Bar Moves Nothing You Are Reading
-As the update bar appears at the top of a page, it SHALL push the page down rather than cover it. On a scrolled page, what shows in the window SHALL stay where it is, an open comment card included.
+As the update bar appears at the top of a page, it SHALL push the page down rather than cover it. On a scrolled page, what shows in the window SHALL stay where it is, an open comment card included, and the bar covers the strip just under the top bar until you scroll.
 
 #### Scenario: At the top (`update_bar_pushes_the_page_down`)
 - **WHEN** a tab that isn't scrolled goes out of date
@@ -163,7 +163,7 @@ A tab SHALL reload by itself at most once for the same new web app, so a shell t
 ## MODIFIED Requirements
 
 ### Requirement: Nothing an Agent Does Moves the Screen
-No event, toast, indicator, list change, store read or page card update SHALL change the route, move keyboard focus, scroll the view, or open a dialog, finder or page card. Only the person's own input MAY do those things. Two exceptions: the update bar MAY move the scroll by its own height, so that nothing moves in the window; and when an agent deletes, closes or starts rewriting the page you are on, its notice or disabled controls apply, with focus left where the browser leaves it.
+No event, toast, indicator, list change, store read or page card update SHALL change the route, move keyboard focus, scroll the view, or open a dialog, finder or page card. Only the person's own input MAY do those things. Two exceptions: the update bar MAY move the scroll by its own height, so that nothing moves in the window; and when the page you are on is deleted, closed or marked as being rewritten, its notice or disabled controls apply, with focus left where the browser leaves it.
 
 #### Scenario: Live changes while typing (`live_changes_never_move_focus_or_route`)
 - **WHEN** you are typing in a page's message box, and meanwhile another session publishes a page that starts waiting, this page's session changes its turn, another page is pinned in a second tab, and a third page is deleted
