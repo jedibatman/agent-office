@@ -120,6 +120,8 @@ class Tracker<T extends object> implements Tracked {
         } catch (error) {
           if (this.closed) return
           const err = asApiError(error)
+          // What was read is gone: after a restart, any event would count as newer than it (reload-after-update D9).
+          if (err.code === 'not_found') this.value = undefined
           this.opts.onError(err)
           // A change that came in during the failed read is still unread, so
           // it reads again (a 404 just before the page was published, say).
@@ -326,7 +328,8 @@ export function createLive(source: Source, request: Request) {
       // A run of the page's owner session opening or closing, or the
       // setting changing, changes its unattended status; the owner's turn,
       // and whether it listens, change its indicator. A pin shows only in
-      // the list.
+      // the list. Once told the page doesn't exist, only an event about the
+      // page itself reads it again.
       const mine = (e: Event) =>
         ((e.type === 'page_changed' ||
           e.type === 'answer_changed' ||
@@ -336,7 +339,7 @@ export function createLive(source: Source, request: Request) {
         ((e.type === 'run_changed' || e.type === 'session_changed' || e.type === 'listening_changed') &&
           page.value !== undefined &&
           e.session === page.value.session) ||
-        e.type === 'setting_changed'
+        (e.type === 'setting_changed' && error.value?.code !== 'not_found')
       tracker = track<PageWithAnswers>({
         load: () => request<PageWithAnswers>('GET', `/api/pages/${encodeURIComponent(pageId)}`),
         relevant: mine,
@@ -407,11 +410,13 @@ export function createLive(source: Source, request: Request) {
     return () => feeds.delete(feed)
   }
 
-  return { useListing, dropDeleted, usePage, useSettings, onStreamOpen, subscribe }
+  return { connected, useListing, dropDeleted, usePage, useSettings, onStreamOpen, subscribe }
 }
 
 const live = createLive(shareEvents, api)
 
+/** The event stream is up, as far as this tab knows. */
+export const connected = live.connected
 /** The page list and Waiting on You, live. */
 export const useListing = live.useListing
 /** Takes a page you deleted out of the page list at once. */
@@ -420,7 +425,7 @@ export const dropDeleted = live.dropDeleted
 export const usePage = live.usePage
 /** The settings, live. */
 export const useSettings = live.useSettings
-/** Runs a callback each time the event stream opens: the outbox retries then. */
+/** Runs a callback each time the event stream opens: the outbox retries then, and the tab looks for a newer web app. */
 export const onStreamOpen = live.onStreamOpen
 /** The event stream for the page store: every envelope, and each (re)open. */
 export const subscribe = live.subscribe

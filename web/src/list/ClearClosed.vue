@@ -16,6 +16,7 @@ import type { PageSummary } from '../types'
 import { deletePage } from '../pages/deletePage'
 import { focusInOrLost } from '../text/focus'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
+import { holdReload } from '../update/reload'
 import { DEFAULT_QUERY, visibleRows } from './model'
 
 // The confirm step for Clear Closed Pages, as a modal dialog. It lists the
@@ -75,6 +76,8 @@ async function confirm(): Promise<void> {
   const pages = doomed.value
   if (sending || pages.length === 0) return
   sending = true
+  // Until the last one has gone out, on whatever screen you are by then: a reload would cut them short.
+  const letReload = holdReload('unsent', () => true)
   dialog.value?.close()
   // Clear Closed Pages is disabled until the deletes are done.
   emit('sending', true)
@@ -91,6 +94,7 @@ async function confirm(): Promise<void> {
       else result.refused.push({ id: page.id, title: page.title, reason: out.code === 'answers_pending' ? NOT_REACHED : out.code })
     }
   } finally {
+    letReload()
     sending = false
     emit('sending', false)
   }

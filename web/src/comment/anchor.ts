@@ -3,15 +3,16 @@
 // and `end` are hints: offsets in UTF-16 code units into one text. That text
 // is a part of an item, the text nodes of the elements marked as that part,
 // joined in document order; or, with no `item`, a report's body, its text
-// nodes in document order as the shadow root holds them. Neither counts chart
-// hosts or the parts a code or diff view adds (`[data-ao-ui]`: titles, Copy,
-// Show All, markers): a chart's ticks, labels and table, and a view's
-// controls, are drawn by the UI, not written by the agent, and change as it
-// redraws (add-report-charts D7, add-code-blocks D15). A view's code is its
-// rows' text nodes, so the text over a fence is the fence's text.
+// nodes in document order as the shadow root holds them. Neither counts what
+// the UI draws (`text.ts`). A view's code is its rows' text nodes, so the text
+// over a fence is the fence's text.
 
 import { type Item, type ItemInfo, isBlankText, itemKey, readItem } from './items'
+import { renderedOf, shownFor, sourceRange } from './rendered'
 import type { Root } from './roots'
+import { isUncounted, pointAt, textNodes } from './text'
+
+export { textNodes }
 
 /** Where in code a selection starts, and the line it ends on when that is a later one of the same side (D11). */
 export interface CodeAt {
@@ -43,32 +44,8 @@ export function quoteFits(quote: string): boolean {
   return Array.from(quote).length <= QUOTE_LIMIT
 }
 
-/** The attributes of what the UI draws in a report: chart hosts (`sanitize.ts`) and a view's parts (`CodeView.vue`). */
-const NOT_TEXT = ['data-ao-chart', 'data-ao-ui']
-const NOT_TEXT_SELECTOR = NOT_TEXT.map((a) => `[${a}]`).join(', ')
-
 const ITEM = 'data-ao-item'
 const PART = 'data-ao-part'
-
-/** Skips each chart host and view part with everything in it; walks through every other element to its text. */
-function reportText(node: Node): number {
-  if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_ACCEPT
-  return NOT_TEXT.some((a) => (node as Element).hasAttribute(a)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
-}
-
-/** Whether `node` is a chart host or a view part, or inside one. */
-function inChart(node: Node): boolean {
-  const el = node instanceof Element ? node : node.parentElement
-  return el?.closest(NOT_TEXT_SELECTOR) != null
-}
-
-/** The text nodes under `root` in document order, outside chart hosts and view parts: what offsets count. */
-export function textNodes(root: ShadowRoot | Element): Text[] {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, reportText)
-  const out: Text[] = []
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text)
-  return out
-}
 
 /** The offset of a boundary point (a node and an offset in it) over the text nodes. */
 function offsetOf(nodes: Text[], container: Node, offset: number): number {
@@ -92,7 +69,7 @@ function offsetOf(nodes: Text[], container: Node, offset: number): number {
  */
 export function anchorOf(root: ShadowRoot | HTMLElement, range: AbstractRange): WordsAnchor | null {
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
-  if (inChart(range.startContainer) || inChart(range.endContainer)) return null
+  if (isUncounted(range.startContainer) || isUncounted(range.endContainer)) return null
   const nodes = textNodes(root)
   const [start, end] = shownPart(
     nodes,
@@ -103,9 +80,13 @@ export function anchorOf(root: ShadowRoot | HTMLElement, range: AbstractRange): 
   return { start, end, quote: text.slice(start, end) }
 }
 
-/** Whether a text node is drawn: folded code, a collapsed file and a diff's header lines are not. */
+/**
+ * Whether a text node is drawn: folded code, a collapsed file and a diff's
+ * header lines are not. Rows hidden for their file's Rendered view are drawn
+ * while that is, folded ones too, since it doesn't fold (add-rendered-diff D6).
+ */
 function isDrawn(node: Text): boolean {
-  const parent = node.parentElement
+  const parent = shownFor(node) ?? node.parentElement
   // A DOM that lays nothing out may not say.
   return !parent || typeof parent.checkVisibility !== 'function' || parent.checkVisibility()
 }
@@ -128,17 +109,6 @@ function shownPart(nodes: readonly Text[], start: number, end: number): [number,
   const last = pieces.findLastIndex((p) => isDrawn(p.node))
   if (first < 0) return [start, end]
   return [first === 0 ? start : (pieces[first]?.from ?? start), last === pieces.length - 1 ? end : (pieces[last]?.to ?? end)]
-}
-
-/** The text node and the offset in it where `at` falls; the end of the last node for the very end. */
-function pointAt(nodes: readonly Text[], at: number): [Text, number] | undefined {
-  let total = 0
-  for (const node of nodes) {
-    if (at < total + node.length) return [node, at - total]
-    total += node.length
-  }
-  const last = nodes[nodes.length - 1]
-  return last && at === total ? [last, last.length] : undefined
 }
 
 /**
@@ -272,7 +242,7 @@ export function readTexts(roots: readonly Root[]): Texts {
   const body = () => (drawn ??= report && { root: report, ...walk(report.node) })
 
   function at(node: Text): PartText | undefined {
-    if (inChart(node)) return undefined
+    if (isUncounted(node)) return undefined
     if (report?.node.contains(node)) return body()
     const el = node.parentElement?.closest(`[${PART}]`)
     const name = el?.getAttribute(PART)
@@ -348,6 +318,24 @@ function selectable({ node }: Piece): boolean {
   return !parent || (getComputedStyle(parent).userSelect !== 'none' && isDrawn(node))
 }
 
+const inked = (p: Piece) => !isBlankText(p.node.data.slice(p.from, p.to)) && selectable(p)
+
+/**
+ * A selection with its ends moved out of any Rendered view, onto the rows it
+ * was drawn from (add-rendered-diff D6). It is first cut to the text it has: a
+ * triple-click on Rendered's last paragraph ends after the view.
+ */
+function onRows(roots: readonly Root[], range: AbstractRange): AbstractRange | null {
+  if (!renderedOf(range.startContainer) && !renderedOf(range.endContainer)) return range
+  const pieces = selectedPieces(roots, range) ?? []
+  const first = pieces.find(inked)
+  const last = pieces.findLast(inked)
+  if (!first || !last) return null
+  return sourceRange(
+    new StaticRange({ startContainer: first.node, startOffset: first.from, endContainer: last.node, endOffset: last.to }),
+  )
+}
+
 /** Where `node` starts in a text. */
 function startOf(nodes: readonly Text[], node: Text): number {
   let total = 0
@@ -385,7 +373,7 @@ function codeAt(nodes: readonly Text[], start: number, end: number): CodeAt | un
 /** A selection to comment on: its anchor, and the text and range that are quoted. */
 export interface SelectionAnchor {
   anchor: WordsAnchor
-  range: AbstractRange
+  range: Range
   text: PartText
 }
 
@@ -396,17 +384,20 @@ export interface SelectionAnchor {
  * several texts is cut to its first. Inside a report's body it is taken as
  * it is, as report comments always were.
  */
-export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], range: AbstractRange): SelectionAnchor | null {
+export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], selected: AbstractRange): SelectionAnchor | null {
+  const range = onRows(texts.roots, selected)
+  if (!range) return null
   const report = texts.roots.find((r) => r.body)
   if (report?.node.contains(range.startContainer) && report.node.contains(range.endContainer)) {
     const anchor = anchorOf(report.node, range)
     const text = texts.body()
-    if (!anchor || !text || isBlankText(anchor.quote)) return null
-    return { anchor, range: rangeOf(report.node, anchor.start, anchor.end) ?? range, text }
+    const cut = anchor && rangeOf(report.node, anchor.start, anchor.end)
+    if (!anchor || !cut || !text || isBlankText(anchor.quote)) return null
+    return { anchor, range: cut, text }
   }
-  const pieces = selectedPieces(texts.roots, range) ?? []
+  // Rendered's words stand for the rows beside them, which are in the selection too.
+  const pieces = (selectedPieces(texts.roots, range) ?? []).filter((p) => !renderedOf(p.node))
   // Looked for from each end, so a long selection computes few styles.
-  const inked = (p: Piece) => !isBlankText(p.node.data.slice(p.from, p.to)) && selectable(p)
   const first = pieces.find(inked)
   const last = pieces.findLast(inked)
   if (!first || !last) return null
@@ -417,8 +408,8 @@ export function selectionAnchor(texts: Texts, items: readonly ItemInfo[], range:
   if (!offered(text) || !offered(texts.at(last.node))) return null
 
   const { nodes, root } = text
-  const selected = first.node.data.slice(first.from, first.to)
-  const start = startOf(nodes, first.node) + first.from + selected.search(/\P{White_Space}/u)
+  const words = first.node.data.slice(first.from, first.to)
+  const start = startOf(nodes, first.node) + first.from + words.search(/\P{White_Space}/u)
   // The last of the selection that is in the text it starts in.
   const own = new Set(nodes)
   const until = pieces.findLast((p) => own.has(p.node) && inked(p)) ?? first

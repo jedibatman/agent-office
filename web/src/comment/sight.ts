@@ -2,13 +2,16 @@
 // (add-comments-everywhere D22). An open card isn't enough: it scrolls away
 // with its text, scrolls inside, and can be under a dialog or another card.
 
+import { topInset } from '../top/inset'
+
 /** Where the row is looked for under what covers it: three points across, three down. */
 const STEPS = [1 / 6, 1 / 2, 5 / 6]
 
 /**
  * Whether at least half of `row`, or enough of it to fill half its card or
- * sheet below the thread's top line, shows inside both that and the window,
- * with nothing over most of what shows, in a tab that is itself in view.
+ * sheet below the thread's top line, shows inside both that and the window
+ * below the pinned top bar, with nothing over most of what shows, in a tab
+ * that is itself in view.
  */
 export function inSight(row: Element): boolean {
   const card = row.closest('.comment-sheet') ?? row.closest('.thread-card')
@@ -17,7 +20,7 @@ export function inSight(row: Element): boolean {
   // The thread's top line stays over its entries as they scroll (simplify-comment-threads D5): what counts is below it.
   const line = row.closest('.thread-card-thread')?.querySelector('.thread-card-head')?.getBoundingClientRect()
   const from = Math.max(c.top, line?.bottom ?? c.top)
-  const top = Math.max(r.top, from, 0)
+  const top = Math.max(r.top, from, topInset())
   const left = Math.max(r.left, c.left, 0)
   const height = Math.min(r.bottom, c.bottom, window.innerHeight) - top
   const width = Math.min(r.right, c.right, window.innerWidth) - left

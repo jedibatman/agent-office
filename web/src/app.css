@@ -56,8 +56,28 @@ a:hover {
   color: var(--ao-danger);
 }
 
-/* The top bar: deep navy in both modes, with the app mark and the icon nav. */
+/*
+ * What stays at the window's top on every screen (reload-after-update D2): a
+ * popover, for the top layer, with the browser's popover look undone here. It
+ * takes no `display`, which would show it closed, and clips nothing, for the
+ * tips. `top/inset.ts` publishes its height as `--ao-top-inset`.
+ */
+.pinned-top {
+  position: fixed;
+  inset: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  /* A selection dragged up onto it would jump to the start of the page. */
+  -webkit-user-select: none;
+  user-select: none;
+}
 
+/* The top bar: deep navy in both modes, with the app mark and the icon nav. */
 .top {
   display: flex;
   align-items: stretch;
@@ -178,6 +198,46 @@ a:hover {
   transform: none;
 }
 
+/* Under the top bar in a tab with an old web app: the words, then Reload at the right, or under them. */
+.update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm) var(--ao-spacing-lg);
+  padding: var(--ao-spacing-sm) var(--ao-spacing-xl);
+  border-bottom: 1px solid var(--ao-line);
+  background: var(--ao-surface);
+}
+
+.update-bar p {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.update-bar button {
+  margin-left: auto;
+}
+
+/* In a low window, such as one zoomed to 400%, it leaves the page more room: what Reload is for is said by its status. */
+@media (height < 25rem) {
+  .update-bar {
+    gap: var(--ao-spacing-xs) var(--ao-spacing-sm);
+    padding: var(--ao-spacing-xs) var(--ao-spacing-md);
+  }
+
+  /* Beside Reload, and no taller than it in a window 320 px wide, the warning included. */
+  .update-bar p {
+    flex-basis: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .update-how {
+    display: none;
+  }
+}
+
 /*
  * The bar gives way as the window narrows (fix-narrow-nav D3): the status's
  * words first, since it is rare, then the nav's labels, then the brand's
@@ -240,8 +300,14 @@ a:hover {
  * A comment's bottom sheet publishes its height as `--ao-sheet-inset` while
  * it shows (add-comment-popover D19): what you scroll or Tab to stops above
  * it, and the page's foot keeps that much room, so Send can scroll clear.
+ * The pinned top bar's height is kept clear in the same way (reload-after-update
+ * D2): the page starts below it, by padding, since a browser could hold the
+ * scroll to a spacer element and move it twice. What you scroll or Tab to
+ * stops `lg` under it: that leaves room for the focus ring, and for the edge
+ * of a text box, which a browser scrolls to by its caret.
  */
 html {
+  scroll-padding-top: calc(var(--ao-top-inset, 0px) + var(--ao-spacing-lg));
   scroll-padding-bottom: var(--ao-sheet-inset, 0px);
 }
 
@@ -254,7 +320,8 @@ html.clear-of-pill {
 .main {
   max-width: var(--ao-content-max);
   margin: 0 auto;
-  padding: var(--ao-spacing-xl) var(--ao-spacing-xl) calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl));
+  padding: calc(var(--ao-top-inset, 0px) + var(--ao-spacing-xl)) var(--ao-spacing-xl)
+    calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl));
 }
 
 @media (width >= 90rem) {
@@ -2328,8 +2395,8 @@ button.thread-card-dismiss {
  * The bottom sheet (add-comment-popover D15): under 56 rem a pinned thread,
  * under 40 rem the compose box too. A popover in the top layer, fixed across
  * the window's bottom edge: `surface`, `lg` top corners, Elevation 3, at most
- * 70% of the window's height and scrolling inside. The UA's centred popover
- * placement is undone here.
+ * 70% of the window's height, never up to the top bar, and scrolling inside.
+ * The UA's centred popover placement is undone here.
  */
 .comment-sheet {
   position: fixed;
@@ -2337,7 +2404,7 @@ button.thread-card-dismiss {
   box-sizing: border-box;
   width: 100%;
   max-width: none;
-  max-height: 70dvh;
+  max-height: min(70dvh, 100dvh - var(--ao-top-inset, 0px));
   margin: 0;
   padding: var(--ao-spacing-sm) var(--ao-spacing-lg) var(--ao-spacing-xl);
   overflow-y: auto;
@@ -4206,5 +4273,10 @@ input[type='checkbox'].switch:indeterminate::before {
   .thread-card,
   .reply-pill {
     display: none;
+  }
+
+  /* Once, on the first page: what is fixed is printed on each. */
+  .pinned-top {
+    position: absolute;
   }
 }

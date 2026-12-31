@@ -149,10 +149,10 @@ async function expectTooltips(page: Page): Promise<void> {
   await expect(tips).toHaveCount(0)
 }
 
-/** Scrolls a little, keeping the switch on screen, and returns where the view sits. */
+/** Scrolls a little, keeping the switch on screen below the top bar, and returns where the view sits. */
 async function scrollALittle(page: Page): Promise<number> {
-  await page.evaluate(() => window.scrollTo(0, 40))
-  await expect.poll(() => scrollY(page)).toBe(40)
+  await page.evaluate(() => window.scrollTo(0, 8))
+  await expect.poll(() => scrollY(page)).toBe(8)
   return scrollY(page)
 }
 

@@ -3,10 +3,13 @@
 // coming back, and a reload doesn't.
 
 import { reactive } from 'vue'
+import { holdReload } from '../update/reload'
 import type { Notes } from './replyNotes'
 
 /** The notes of the pages with Asks of yours, as they last were: which answers you haven't read. */
 export const pageNotes = new Map<string, Notes>()
+// A reload would lose them, and with them an answer to your Ask that comes after you leave (reload-after-update D5).
+holdReload('unsent', () => pageNotes.size > 0)
 
 /**
  * The pages whose Ask pill you have hidden, each with how many of its replies
