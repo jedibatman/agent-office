@@ -18,7 +18,7 @@ import ToolsTip from './ToolsTip.vue'
 import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor, textNodes } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
-import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, boxesOf, lineBoxes } from './layer'
+import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, boxesOf, lineBoxes, mergeLines } from './layer'
 import { newRead, pickedIn, renderedOf, shownRanges } from './rendered'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
@@ -896,10 +896,12 @@ async function showThread(id: string): Promise<boolean> {
 function scrollAcross(range: Range): void {
   for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
     if (el.scrollWidth <= el.clientWidth || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue
-    const words = [...range.getClientRects()].find((box) => box.width > 0)
+    // The words' first line whole: each coloured piece of code has a box of its own.
+    const boxes = [...range.getClientRects()].filter((box) => box.width > 0)
+    const words = mergeLines(boxes.map(({ left, top, width, height }) => ({ left, top, width, height })))[0]
     if (!words) return
     const left = el.getBoundingClientRect().left + el.clientLeft
-    if (words.left >= left && words.right <= left + el.clientWidth) continue
+    if (words.left >= left && words.left + words.width <= left + el.clientWidth) continue
     el.scrollLeft += words.left - left - Math.max(0, (el.clientWidth - words.width) / 2)
   }
 }
@@ -1549,6 +1551,8 @@ function closeDraft(how?: 'sent' | 'cancelled'): void {
   const inBox = how === 'cancelled' || deepActive()?.closest('[data-comment-surface="box"]') != null
   const back = returnFocus
   const toText = fromControl
+  // Read before focus moves, which clears it in WebKit.
+  const newer = readSelection() !== undefined
   dropDraft()
   const icon = d?.opener && d.anchor.item && iconNow({ icon: d.opener, item: d.anchor.item, name: d.anchor.quote })
   if (icon) {
@@ -1556,7 +1560,8 @@ function closeDraft(how?: 'sent' | 'cancelled'): void {
     return
   }
   if (!toText && back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
-  if (!d || d.opener || !inBox || readSelection()) return
+  // A text box needs the selection for its own caret.
+  if (!d || d.opener || !inBox || newer || (!toText && isTextBox(back))) return
   if (toText || how !== 'sent') void nextTick(() => backToText(d, how === 'sent', toText))
 }
 

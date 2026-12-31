@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Cancel Brings the Selection Back
-Cancel, and Escape with focus in the compose box, SHALL select the words again and show the control for them, however Comment was pressed, if the quote is where it was selected on the version shown and nothing newer is selected. A box opened from an item's icon has no selection to bring back. One more Escape SHALL close the control. After a click on Comment, focus SHALL be where it was before the click.
+Cancel, and Escape with focus in the compose box, SHALL select the words again and show the control for them, however Comment was pressed, if the quote is where it was selected on the version shown and nothing newer is selected. With nothing else open, one more Escape SHALL close the control. Where focus goes back to a text box, the words SHALL stay unselected. After a click on Comment, focus SHALL be where it was before the click.
 
 #### Scenario: After a click (`cancel_after_a_click_brings_the_selection_back`)
 - **WHEN** you select a sentence, click Comment, type, and press Cancel or Escape, with focus on the page or on Message before the click
 - **THEN** the sentence is selected and the control is back in its place, focus is where it was, and one more Escape closes the control; and after Send neither comes back
+
+#### Scenario: Focus in a text box (`cancel_gives_a_text_box_its_focus_back_to_type_in`)
+- **WHEN** focus is in the message box, with text in it, as you click Comment for selected words, and you press Cancel and type
+- **THEN** what you type goes into the message box
 
 ### Requirement: Show Scrolls Sideways to the Words
 Where a comment's words are in a table or code that scrolls sideways, Show SHALL scroll it until they show, or from their start when they are wider than it. It SHALL move nothing sideways when they show already, and SHALL never scroll the page itself sideways.
@@ -13,6 +17,7 @@ Where a comment's words are in a table or code that scrolls sideways, Show SHALL
 #### Scenario: Words past the edge (`show_scrolls_sideways_to_the_words`)
 - **WHEN** a comment is on the end of a long line of code, and another on the last column of a wide table, and you press Show on each row
 - **THEN** the code, then the table, has scrolled sideways until the words show, and the page itself hasn't
+- **AND** a quote of several coloured pieces, of which only the first shows, is scrolled until all of it shows
 
 ## MODIFIED Requirements
 

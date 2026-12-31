@@ -1151,6 +1151,30 @@ test('cancel_after_a_click_brings_the_selection_back', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('cancel_gives_a_text_box_its_focus_back_to_type_in', async ({ page }) => {
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await page.getByRole('button', { name: 'Message', exact: true }).click()
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('Half a')
+  await selectInReport(page, SENTENCE)
+  // Focus in the box with the report's words selected, as a script or an extension can leave it.
+  await box.evaluate((el) => {
+    const s = document.getSelection()!
+    const root = document.querySelector('.report-host')!.shadowRoot!
+    const at = s.getComposedRanges({ shadowRoots: [root] })[0]!
+    ;(el as HTMLTextAreaElement).focus()
+    s.setBaseAndExtent(at.startContainer, at.startOffset, at.endContainer, at.endOffset)
+  })
+  await finishSelection(page)
+  await expect(box).toBeFocused()
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await composeBox(page).getByRole('button', { name: 'Cancel' }).click()
+  await expect(composeBox(page)).toHaveCount(0)
+  await frames(page)
+  await page.keyboard.type(' message')
+  await expect(box).toHaveValue('Half a message')
+})
+
 test('keyboard_comment_leaves_a_newer_selection', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
@@ -2341,12 +2365,21 @@ test('index_show_pins_the_thread_at_its_highlight', async ({ page }) => {
 test('show_scrolls_sideways_to_the_words', async ({ page }) => {
   // The words are past the right edge of a long line of code, and of a wide table.
   const cells = Array.from({ length: 14 }, (_, i) => `ConfigurationSetting${i}`)
-  const body = ['```ts', `const long = '${'x'.repeat(260)}' // far words`, '```', '', `| ${cells.join(' | ')} |`, `|${'---|'.repeat(14)}`, `| ${cells.map((_, i) => `cell ${i}`).join(' | ')} |`].join('\n')
+  const body = ['```ts', `const long = '${'x'.repeat(260)}' // far words`, `const pair = '${'x'.repeat(260)}'.concat(alpha, 42, beta)`, '```', '', `| ${cells.join(' | ')} |`, `|${'---|'.repeat(14)}`, `| ${cells.map((_, i) => `cell ${i}`).join(' | ')} |`].join('\n')
   await publish(svc, 'wide', 'report', 'Wide Report', { format: 'markdown', body })
   await pair(page, svc, '/pages/wide')
   await expect(page.locator('.report-host')).toContainText('far words')
-  for (const words of ['far words', 'cell 13']) {
+  for (const words of ['far words', 'cell 13', 'concat(alpha, 42, beta)']) {
     await comment(page, 'wide', words)
+    // The last is several coloured pieces: only the first shows, at the code's right edge.
+    if (words.startsWith('concat')) {
+      await expect.poll(() => highlighted(page)).toContain(words)
+      await page.evaluate((text) => {
+        const range = [...CSS.highlights.get('ao-comment')!].find((r) => r.toString() === text) as Range
+        const pre = range.startContainer.parentElement!.closest('pre')!
+        pre.scrollLeft += range.getBoundingClientRect().left - pre.getBoundingClientRect().right + 60
+      }, words)
+    }
     const row = page.locator('.comment-index [data-comment-thread]').filter({ hasText: `About ${words}` })
     await row.getByRole('button', { name: /^Show/ }).click()
     await expect(pinnedCard(page)).toBeVisible()

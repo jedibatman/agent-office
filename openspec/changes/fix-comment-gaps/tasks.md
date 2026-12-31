@@ -1,7 +1,7 @@
 ## 1. Both Gaps (Review Tier T1)
 
 - [x] 1.1 `web/src/comment/CommentSurface.vue`: Show scrolls sideways to the words. Test: `show_scrolls_sideways_to_the_words` in `web/e2e/comments.spec.ts`.
-- [x] 1.2 `web/src/comment/CommentSurface.vue`: Cancel and Escape bring the selection and the control back after a click. Tests: `cancel_after_a_click_brings_the_selection_back` and `compose_box_cancel_and_escape_send_nothing` in `web/e2e/comments.spec.ts`.
+- [x] 1.2 `web/src/comment/CommentSurface.vue`: Cancel and Escape bring the selection and the control back after a click. Tests: `cancel_after_a_click_brings_the_selection_back`, `cancel_gives_a_text_box_its_focus_back_to_type_in` and `compose_box_cancel_and_escape_send_nothing` in `web/e2e/comments.spec.ts`.
 - [x] 1.3 `DESIGN.md` and `docs/guide.md` say both.
 
 ## 2. Acceptance
