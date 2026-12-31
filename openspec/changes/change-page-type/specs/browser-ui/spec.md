@@ -200,6 +200,10 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **WHEN** two tabs hold unsent work on an options page, it becomes a plan, one tab draws the plan and you pick there, and the other draws it after
 - **THEN** the pick is still there after you reload the first tab
 
+#### Scenario: A read that arrives late (`late_read_leaves_newer_work_on_the_new_type`)
+- **WHEN** an options page becomes decisions, then gains a second ask you type a note on in one tab, and another tab's read of the decisions page's first version arrives only then
+- **THEN** the note is there after you reload the first tab
+
 #### Scenario: Typing in a late tab (`typing_in_a_late_tab_leaves_the_other_tabs_form`)
 - **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and either tab then reads the page first
 - **THEN** the first tab's pick and note are still on its form, and after a reload of it too, and what you typed last in the other is listed once
@@ -247,14 +251,14 @@ When the service refuses a Submit, as `stale_version` or `page_rewriting`, and t
 - **THEN** the page says it changed to another type first
 
 ### Requirement: Clicking Kept Text Copies It
-Clicking a kept text SHALL copy the whole of it, exactly as typed. The pointer over it SHALL show that, with a tooltip that says so, and a copy icon button beside it, always in view, SHALL do the same by keyboard and touch. After a copy the icon SHALL show a check for 2 seconds, and "Copied", or "Copy failed", SHALL be announced politely. Selecting part of a text SHALL copy nothing.
+Clicking a kept text SHALL copy the whole of it, exactly as typed. The pointer over it SHALL show that, with a tooltip that says so, and a copy icon button beside it, always in view, SHALL do the same by keyboard and touch. After a copy the icon SHALL show a check for 2 seconds, and "Copied", or "Copy failed", SHALL be announced politely. Dragging across part of a text SHALL select it and copy nothing; a plain click SHALL copy, whatever is selected.
 
 #### Scenario: Click to copy (`clicking_kept_text_copies_it`)
-- **WHEN** you click a kept text of two lines, press its icon from the keyboard, and drag across one word of it
-- **THEN** the first two each put the whole text on the clipboard and say Copied, and the drag selects the word and leaves the clipboard alone
+- **WHEN** you click a kept text of two lines, press its icon from the keyboard, drag across one word of it, and then click it with that word still selected
+- **THEN** the first two and the last each put the whole text on the clipboard and say Copied, and the drag selects the word and leaves the clipboard alone
 
 ### Requirement: How Long Kept Text Lasts
-Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
+Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before its text is stored; with no room to store it, that work SHALL stay.
 
 #### Scenario: Cleared (`kept_text_goes_on_submit_dismiss_and_close`)
 - **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page, a report included
@@ -263,6 +267,10 @@ Kept text SHALL last across reloads, further versions and type changes until an 
 #### Scenario: Two tabs (`two_tabs_keep_typed_text_once`)
 - **WHEN** a page is open in two tabs, you type a note in one, and the page changes type
 - **THEN** the note is listed once in each, after a reload too
+
+#### Scenario: Storage is full (`full_storage_loses_no_typed_text`)
+- **WHEN** a page with your typed note changes type, and the browser has no room to store kept text until later
+- **THEN** the note is listed, the stored work it came from stays, and once there is room the note is stored as kept text
 
 #### Scenario: The other tab has gone (`closed_tabs_typed_text_survives_a_pick_here`)
 - **WHEN** you type a note in one tab and close it, the page changes type in another open tab, and you pick something there and reload; and when the note was typed after the other tab drew the change
