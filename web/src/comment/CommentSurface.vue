@@ -1535,33 +1535,39 @@ function dropDraft(): void {
 }
 
 /**
- * Closes the compose box and gives focus back: to the item's icon that opened
- * it, always; else to where it was before Comment was pressed; or, when that
- * was the control, which went with the box, to the text (D3), but that only
- * while focus is still in the box and nothing newer is selected: a newer
- * selection, its control and focus are left alone.
+ * Closes the compose box, `sent`, `cancelled` by its own Cancel or its sheet's
+ * Close, or by Escape, and gives focus back: to the item's icon that opened it,
+ * always; else to where it was before Comment was pressed; or, when that was
+ * the control, which went with the box, to the text (D3). Unsent, the words
+ * are selected again too, however Comment was pressed. The text and the words
+ * are left alone unless focus is still in the box (a browser may not focus
+ * Cancel as it is clicked) and nothing newer is selected: a newer selection,
+ * its control and focus stay as they are.
  */
-function closeDraft(sent = false): void {
+function closeDraft(how?: 'sent' | 'cancelled'): void {
   const d = draft.value
-  const inBox = deepActive()?.closest('[data-comment-surface="box"]') != null
+  const inBox = how === 'cancelled' || deepActive()?.closest('[data-comment-surface="box"]') != null
   const back = returnFocus
   const toText = fromControl
   dropDraft()
   const icon = d?.opener && d.anchor.item && iconNow({ icon: d.opener, item: d.anchor.item, name: d.anchor.quote })
-  if (icon) icon.focus({ preventScroll: true })
-  else if (d && toText) {
-    if (inBox && !readSelection()) void nextTick(() => backToText(d, sent))
-  } else if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
+  if (icon) {
+    icon.focus({ preventScroll: true })
+    return
+  }
+  if (!toText && back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
+  if (!d || d.opener || !inBox || readSelection()) return
+  if (toText || how !== 'sent') void nextTick(() => backToText(d, how === 'sent', toText))
 }
 
 /**
  * Cancelled with the quote still where it was selected: the selection and
- * the control come back, with focus on Comment (a further Escape closes the
- * control, D28). Sent, or with the quote gone from there: a caret at the
- * quote's end, where it is still on the page, so caret browsing goes on
- * from there.
+ * the control come back, with focus on Comment if it was pressed from there (a
+ * further Escape closes the control, D28). Otherwise, for one pressed from
+ * there, a caret at the quote's end, where it is still on the page, so caret
+ * browsing goes on from there.
  */
-function backToText(d: Draft, sent: boolean): void {
+function backToText(d: Draft, sent: boolean, toText: boolean): void {
   const selection = document.getSelection()
   const found = find(d.anchor)
   const shown = found && shownRanges(found.range, found.text.nodes).ranges
@@ -1575,11 +1581,11 @@ function backToText(d: Draft, sent: boolean): void {
     const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now, selectedRange()) : undefined
     if (now && at) {
       offer(now, at)
-      void nextTick(() => controlView.value?.focus())
+      if (toText) void nextTick(() => controlView.value?.focus())
       return
     }
   }
-  selection.collapse(last.endContainer, last.endOffset)
+  if (toText) selection.collapse(last.endContainer, last.endOffset)
 }
 
 /** Hands a comment or a card's reply-back to the outbox, and keeps a copy here until the page lists it (D23). */
@@ -1613,7 +1619,7 @@ function sendComment(text: string): void {
       anchor: d.anchor,
     },
   })
-  closeDraft(true)
+  closeDraft('sent')
   // A double-click on Send is no longer one on the highlight clicked before it.
   undoClick = undefined
   const icon = d.opener && d.anchor.item && { icon: d.opener, item: d.anchor.item, name: d.anchor.quote }
@@ -1885,7 +1891,7 @@ const pinnedShown = computed(() => !!pinnedThread.value && !!pinnedPlace.value &
 
 /** The sheet was closed (its button or Escape): what it holds closes, as Cancel or the card's close would. */
 function closeSheet(): void {
-  if (sheetHolds.value === 'box') closeDraft()
+  if (sheetHolds.value === 'box') closeDraft('cancelled')
   else if (sheetHolds.value === 'thread') unpin()
 }
 
@@ -1931,7 +1937,7 @@ defineExpose({ showThread, drawn, start })
       :sheet="false"
       :autofocus="draft.autofocus"
       @send="sendComment"
-      @cancel="closeDraft()"
+      @cancel="closeDraft('cancelled')"
     />
     <CommentLayer
       v-if="painted.length > 0 || marks.length > 0"
@@ -2013,7 +2019,7 @@ defineExpose({ showThread, drawn, start })
         :sheet="true"
         :autofocus="draft.autofocus"
         @send="sendComment"
-        @cancel="closeDraft()"
+        @cancel="closeDraft('cancelled')"
       />
       <ThreadCard
         v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"

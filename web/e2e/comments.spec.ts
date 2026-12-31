@@ -1033,6 +1033,8 @@ test('compose_box_cancel_and_escape_send_nothing', async ({ page }) => {
   // and comes back to it.
   const message = page.getByRole('button', { name: 'Message', exact: true })
   for (const close of ['Cancel', 'Escape'] as const) {
+    // A press on words still selected would drag them.
+    await page.getByRole('heading', { level: 1 }).click()
     await selectInReport(page, SENTENCE)
     await message.focus()
     await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
@@ -1102,6 +1104,49 @@ test('keyboard_comment_leaves_the_caret_at_the_quote_end', async ({ page }) => {
   expect(caret?.before.endsWith(quote)).toBe(true)
   await frames(page)
   await expect(commentControl(page)).toHaveCount(0)
+  expect(await take()).toHaveLength(1)
+  expect(await problems()).toEqual([])
+})
+
+test('cancel_after_a_click_brings_the_selection_back', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  const form = composeBox(page)
+  const selected = () => page.evaluate(() => document.getSelection()?.toString() ?? '')
+  const message = page.getByRole('button', { name: 'Message', exact: true })
+  for (const [close, from] of [['Cancel', 'the page'], ['Escape', 'the page'], ['Cancel', 'Message'], ['Escape', 'Message']] as const) {
+    const how = `${close}, from ${from}`
+    await page.getByRole('heading', { level: 1 }).click()
+    await selectInReport(page, SENTENCE)
+    if (from === 'Message') await message.focus()
+    await expect(verb).toBeVisible()
+    const [quote, placed] = [await selected(), await rectOf(commentControl(page))]
+    await verb.click()
+    await form.getByRole('textbox', { name: 'Comment' }).fill('Not this.')
+    if (close === 'Cancel') await form.getByRole('button', { name: 'Cancel' }).click()
+    else await page.keyboard.press('Escape')
+    await expect(form, how).toHaveCount(0)
+    await expect(verb, how).toBeVisible()
+    expect(await selected(), how).toBe(quote)
+    expect(await rectOf(commentControl(page)), how).toEqual(placed)
+    // Focus is where it was before the click, not on Comment.
+    if (from === 'Message') await expect(message, how).toBeFocused()
+    else await expect(verb, how).not.toBeFocused()
+    // One more Escape closes the control.
+    await page.keyboard.press('Escape')
+    await expect(commentControl(page), how).toHaveCount(0)
+  }
+  // Sent: no control, and the words aren't selected again.
+  await page.getByRole('heading', { level: 1 }).click()
+  await selectInReport(page, SENTENCE)
+  await verb.click()
+  await form.getByRole('textbox', { name: 'Comment' }).fill('This one.')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  expect(await selected()).toBe('')
   expect(await take()).toHaveLength(1)
   expect(await problems()).toEqual([])
 })
