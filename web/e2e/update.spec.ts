@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { type Locator, type Page, expect, test } from '@playwright/test'
+import { type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
@@ -508,7 +508,32 @@ test('background_tab_reloads_itself', async ({ page }) => {
   await expect(page).toHaveURL(`${svc.origin}/pages/rep`)
 })
 
-/** What can be left in a tab: each opens a page and leaves something in it, the last two without a hand on the page. */
+const REVIEW = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+
+/**
+ * Opens a page with one question, submits a pick that can't reach the service, and goes to another screen and
+ * back, so that this view of the page has seen no hand. Returns a function that lets the answer through, to
+ * `reply` or to the service.
+ */
+async function submitAndComeBack(page: Page): Promise<(reply?: Parameters<Route['fulfill']>[0]) => Promise<void>> {
+  const answers = '**/api/pages/pick/answers'
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc, '/pages/pick')
+  await page.route(answers, (route) => route.abort('connectionrefused'))
+  await page.getByRole('radio', { name: 'Postgres' }).check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(page.locator('.outbox-state')).toHaveText('Not sent yet')
+  await topBar(page).getByRole('link', { name: 'Settings' }).click()
+  await expect(heading(page, 'Settings')).toBeVisible()
+  await page.goBack()
+  await expect(heading(page, 'Pick a Database')).toBeVisible()
+  return async (reply) => {
+    await page.unroute(answers)
+    if (reply) await page.route(answers, (route) => route.fulfill(reply))
+  }
+}
+
+/** What can be left in a tab: each opens a page and leaves something in it. Those from `an_unseen_reply` on leave it with no hand on the page as shown. */
 const LEFT: Record<string, (page: Page) => Promise<void>> = {
   a_half_written_message: async (page) => {
     // Short, so that going to the box scrolls nothing.
@@ -571,6 +596,75 @@ const LEFT: Record<string, (page: Page) => Promise<void>> = {
     await reply(svc, 'rep', id, 'An answer.')
     await expect(page.locator('.answers [data-reply-id]')).toHaveCount(1)
   },
+  a_reply_nothing_has_reported_on: async (page) => {
+    // As in a tab really in the background, which draws nothing.
+    await page.addInitScript(() => {
+      window.IntersectionObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return []
+        }
+      } as unknown as typeof IntersectionObserver
+    })
+    await openReport(page)
+    const id = await post(page, 'rep', 'message', { text: 'A message' })
+    await expect(page.locator('.answers')).toContainText('A message')
+    await cli(svc, 'take', '--session', SESSION)
+    await reply(svc, 'rep', id, 'An answer.')
+    await expect(page.locator('.answers [data-reply-id]')).toHaveCount(1)
+    await expect(page.locator('.reply-pill')).toHaveCount(0)
+  },
+  an_answer_said_to_be_saved: async (page) => {
+    const letThrough = await submitAndComeBack(page)
+    await letThrough()
+    await expect(main(page).getByText('Your answer was saved.')).toBeVisible({ timeout: 15_000 })
+  },
+  an_answer_said_to_be_refused: async (page) => {
+    const letThrough = await submitAndComeBack(page)
+    await letThrough({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' })
+    await expect(main(page).getByRole('alert')).toHaveText("Your answer wasn't saved (version_gone).", { timeout: 15_000 })
+  },
+  an_answer_caught_by_a_rewrite: async (page) => {
+    const letThrough = await submitAndComeBack(page)
+    await patchState(svc, 'pick', { rewriting: true })
+    await expect(page.locator('.rewriting-banner')).toBeVisible()
+    await letThrough()
+    await expect(main(page).getByRole('alert')).toContainText('because the agent was rewriting this page. Your choices are kept.', { timeout: 15_000 })
+  },
+  what_a_stop_did: async (page) => {
+    await publish(svc, 'other', 'report', 'Other Report', { format: 'markdown', body: 'Another short report.' })
+    await publish(svc, 'rep', 'report', 'Long Report', { format: 'markdown', body: 'A short report.' })
+    // A run of the page's session, as the page's read tells it, and a Stop that takes its time.
+    await page.route('**/api/pages/rep', async (route) => {
+      const response = await route.fetch()
+      const read = (await response.json()) as { unattended: object }
+      await route.fulfill({ response, json: { ...read, unattended: { ...read.unattended, run: { id: 'run-1', started_ms: Date.now(), stopped: false } } } })
+    })
+    let stopped!: () => void
+    const done = new Promise<void>((resolve) => (stopped = resolve))
+    await page.route('**/api/pages/rep/stop', async (route) => {
+      await done
+      await route.fulfill({ json: { stopped: true, run: 'run-1', set_aside: 0 } })
+    })
+    await pair(page, svc, '/pages/other')
+    await expect(heading(page, 'Other Report')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+k')
+    await finder(page).getByRole('combobox').fill('Long Report')
+    await expect(finder(page).getByRole('option')).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Long Report')).toBeVisible()
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await page.getByRole('button', { name: 'Stop Run', exact: true }).click()
+    // From page to page and back, which one view shows: the Stop is still its own.
+    await page.goBack()
+    await expect(heading(page, 'Other Report')).toBeVisible()
+    await page.goForward()
+    await expect(heading(page, 'Long Report')).toBeVisible()
+    stopped()
+    await expect(page.locator('.stop-result')).toContainText('Stopped.')
+  },
   a_card_marked_changed: async (page) => {
     await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
     await pair(page, svc, '/pages/pick')
@@ -597,6 +691,35 @@ for (const [what, leave] of Object.entries(LEFT)) {
     await expectWaiting(page)
   })
 }
+
+test('refusal_is_told_before_a_background_reload', async ({ page, context }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc, '/pages/pick')
+  await page.getByRole('radio', { name: 'Postgres' }).check()
+  // The service is out of the tab's reach, and is slow to read the page once it is back.
+  let away = true
+  await page.route('**/api/**', async (route) => {
+    if (away) return route.abort('connectionrefused')
+    if (route.request().method() === 'GET' && route.request().url().endsWith('/api/pages/pick')) await new Promise((r) => setTimeout(r, 300))
+    await route.continue()
+  })
+  await newWebApp(context, svc)
+  await restart(svc)
+  await expect(topBar(page)).toContainText('Reconnecting…')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(page.locator('.outbox-state')).toHaveText('Not sent yet')
+  await publish(svc, 'pick', 'options', 'Pick a Database', { ...OPTIONS, summary: 'Second version.' })
+  await topBar(page).getByRole('link', { name: 'Settings' }).click()
+  await expect(heading(page, 'Settings')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(`${svc.origin}/pages/pick`)
+  await mark(page)
+  await setVisibility(page, 'hidden')
+  away = false
+  await expect(main(page).getByRole('status').filter({ hasText: REVIEW })).toBeVisible({ timeout: 15_000 })
+  await expectWaiting(page)
+  await expect(page.getByRole('radio', { name: 'Postgres' })).toBeChecked()
+})
 
 test('tab_in_view_is_not_reloaded', async ({ page }) => {
   await pair(page, svc)

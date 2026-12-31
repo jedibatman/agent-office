@@ -332,6 +332,8 @@ onScopeDispose(() => {
 window.addEventListener('storage', onStorage)
 /** The answers whose reply this view is waiting for, by client id. */
 const following = new Set<string>()
+/** How many replies are being dealt with: out of the outbox, and what became of the answer not on the page yet. */
+let dealing = 0
 
 // A new page id starts afresh; any answer still on its way for that page
 // (sent from an earlier view of it) is followed here.
@@ -781,7 +783,14 @@ function follow(item: OutItem): void {
   const result = whenSettled(item.clientId)
   if (!result) return
   following.add(item.clientId)
-  void result.then((reply) => handleReply(item, reply))
+  void result.then(async (reply) => {
+    dealing++
+    try {
+      await handleReply(item, reply)
+    } finally {
+      dealing--
+    }
+  })
 }
 
 /**
@@ -1202,14 +1211,16 @@ function onAsked(): void {
 
 // What a reload in the background would lose of this page, which no event shows (reload-after-update D5):
 // replies you haven't seen (nothing reports on a new one's row while the tab is in the background), change
-// marks, and what the page says of your answer or a Stop.
+// marks, and what the page says of your answer or a Stop, or is about to say of an answer. Why a Stop failed
+// shows only in its open dialog, which holds one already.
 onScopeDispose(
   holdReload(
     'here',
     () =>
       (notes.value !== undefined && notes.value.candidates.length + notes.value.waiting.length > 0) ||
       Object.keys(marks.value).length > 0 ||
-      [banner, problem, stopResult, stopProblem].some((line) => line.value !== '') ||
+      dealing > 0 ||
+      [banner, problem, stopResult].some((line) => line.value !== '') ||
       caught.value,
   ),
 )
