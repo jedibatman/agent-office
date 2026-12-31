@@ -153,6 +153,8 @@ Run on 12/31/2026 at `ec8acd8b`, on a Mac.
 | `pnpm --dir web design:lint` | 0 errors |
 | `sh scripts/docs/check-links.sh`, `openspec validate add-cover-frame --strict` | Clean |
 
+**Run again** at `43497f0f`, after `main` with `ask-on-pages` was merged in and the change archived: `cargo test` 1,132 passed, 0 failed; web unit tests 701 passed; browser suite 716 of 719, with the same three failures; formatting, clippy, type check, both builds, design lint (0 errors), links and `openspec validate --all --strict` clean.
+
 **The skill's own example**, read from `SKILL.md` and published by the built CLI to a service on a scratch home, with real pictures: the card shows After and says "After, 2 of 2", its button is described by the picture's `alt` and those words, and the full-size view opens on Before. A second version with the two frames swapped kept the pick, also after a reload, and the card said "After, 1 of 2". A second `cover` was refused (exit 3) at `questions[0].options[1].images[1].cover`. The old example on `main` shows "2 frames" and opens on After.
 
 ## Review Record
