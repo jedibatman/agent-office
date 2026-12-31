@@ -110,7 +110,10 @@ pub struct Hosts(Vec<Arc<dyn AgentHost>>);
 impl Hosts {
     /// The hosts built into this binary.
     pub fn built_in() -> Arc<Self> {
-        Self::of(vec![Arc::new(claude_code::ClaudeCode)])
+        Self::of(vec![
+            Arc::new(claude_code::ClaudeCode),
+            Arc::new(codex::Codex),
+        ])
     }
 
     /// These hosts. Panics when two have the same id.
@@ -192,7 +195,7 @@ pub trait HostTools: Sync {
 /// The hosts built into this binary, in the order of [`Hosts::built_in`].
 /// The first is the one the CLI runs in.
 pub fn tools() -> &'static [&'static dyn HostTools] {
-    &[&claude_code::ClaudeCode]
+    &[&claude_code::ClaudeCode, &codex::Codex]
 }
 
 /// The host with this id among `tools`.
