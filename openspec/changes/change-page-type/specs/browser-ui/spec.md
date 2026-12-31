@@ -156,6 +156,25 @@ An edit of yours that a new version sets aside, because the agent's text changed
 - **WHEN** a draft with an earlier edit is missing from one version and back in the next
 - **THEN** the edit is listed again
 
+### Requirement: An Out-of-Date Tab Reloads in the Background
+An out-of-date tab in the background SHALL reload by itself when nothing is left in it: nothing typed, picked or clicked since the screen was opened, no dialog open, the page not scrolled, no reply you haven't seen, no change marked, no message about your answer or a Stop showing, no line about a change of type, and nothing that would hold a reload on a screen change. A page you are leaving for another site isn't in the background.
+
+#### Scenario: In the background (`background_tab_reloads_itself`)
+- **WHEN** a tab you have left nothing in goes out of date in the background, or goes there once out of date
+- **THEN** it reloads at the same address
+
+#### Scenario: Something is left in it (`background_tab_with_work_waits`)
+- **WHEN** a tab with a half-written message, an empty comment box, a Replying To chip, a pick made on a card or in the full-size view, an open dialog, a scrolled page, an unseen reply, a card marked Changed, or an answer on its way is out of date in the background
+- **THEN** it isn't reloaded, and shows the bar
+
+#### Scenario: A type line is showing (`background_tab_with_a_type_line_waits`)
+- **WHEN** an open page changes type in the background, and its tab then goes out of date
+- **THEN** it isn't reloaded, and the line and the hold on Submit are still there when you come back
+
+#### Scenario: Leaving Agent Office (`leaving_for_another_site_is_not_the_background`)
+- **WHEN** you go to another site from an out-of-date tab you have left nothing in
+- **THEN** the other site opens, and stays
+
 ## ADDED Requirements
 
 ### Requirement: Nothing Picked Crosses a Type Change
