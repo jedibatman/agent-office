@@ -3,12 +3,14 @@
 - [ ] 1.1 `web/src/update/build.ts` with `web/src/update/build.test.ts`: `a_new_style_sheet_alone_counts`, `a_shell_without_assets_is_ignored`, and that the built `web/dist/index.html` yields its script and style sheet.
 - [ ] 1.2 `web/src/update/reload.ts` with `web/src/update/reload.test.ts`: `a_failed_shell_read_is_tried_again`, `reloads_once_for_the_same_web_app`, no reload without session storage, `no_reload_while_reconnecting`, a non-success reply, and each hold in both cases (D3 to D8).
 - [ ] 1.3 The holds (D5): `hasItems` in `web/src/answer/outbox.ts` with a test in `outbox.test.ts`; `web/src/list/ClearClosed.vue`; `web/src/answer/pillHidden.ts` with `a_page_with_an_ask_holds_the_reload` in a new `pillHidden.test.ts`; `web/src/views/PageView.vue`. `connected` exported from `web/src/live.ts`.
-- [ ] 1.4 `web/src/update/UpdateToast.vue`, drawn last by `web/src/toast/Toasts.vue`, which raises the stack (D2); `web/src/app.css` for its look, the foot room and the scroll padding; `web/src/comment/CommentSurface.vue` leaves the stack out of its `[popover]` tests; `web/src/main.ts` wires the check and the screen change.
-- [ ] 1.5 `web/e2e/update.spec.ts`: every other scenario in the spec, by its name, with an axe check of the toast. The layering and focus cases run in WebKit once too, by hand. The new web app is made by routing `/` in Playwright to a shell that names a renamed copy of the script, then `restart`; the background by overriding `visibilityState`.
+- [ ] 1.4 `web/src/toast/raise.ts` with `web/src/toast/raise.test.ts`: a closing popover, the stack's own `toggle` and a dialog's don't raise it; an open modal dialog, already open or opened later, puts the raise off until none is left; focus in the stack puts it off until focus leaves.
+- [ ] 1.5 `web/src/update/UpdateToast.vue` with its own status, drawn last by `web/src/toast/Toasts.vue`, whose live region moves to the list of page toasts (D2). `web/src/comment/CommentSurface.vue` leaves the stack out of its three `[popover]` tests. `web/src/main.ts` wires the check and the screen change.
+- [ ] 1.6 Room for it (D2): `web/src/keyClearance.ts`, taken from `web/src/answer/ReplyPill.vue`; `web/src/app.css` for its look, the popover reset, the foot room, the scroll padding, the cap in a small window and the print rule; `web/src/preview/PageCard.vue`; `update-inset` in `RUNTIME_PROPERTIES` in `web/src/design/tokens.test.ts`.
+- [ ] 1.7 `web/e2e/update.spec.ts`: every other scenario in the spec, by its name, with an axe check of the toast. The layering and focus cases run in WebKit once too, by hand, and VoiceOver reads the toast once. The new web app is made by routing `/` in Playwright to a shell that names a renamed copy of the script, then `restart`; the background by overriding `visibilityState`.
 
 ## 2. Docs (Review Tier T0)
 
-- [ ] 2.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Toasts), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
+- [ ] 2.1 `docs/guide.md`, `docs/architecture/flows.md` (self-update), `docs/architecture/runtime.md` (Live Updates), `DESIGN.md` (Toasts, and the Reply pill's line that a toast means another page needs you), `docs/roadmap.md`. `docs/decisions/README.md` follows at the archive.
 
 ## 3. Acceptance
 

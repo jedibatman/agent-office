@@ -20,12 +20,12 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: eleven new requirements on noticing a new web app, saying so, and reloading.
+- `browser-ui`: twelve new requirements on noticing a new web app, saying so, and reloading. Toast Lifetime now speaks of toasts for pages only, and A Click Outside Closes a Thread names the toasts as an exception among popovers.
 
 ## Impact
 
-- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateToast.vue`; `web/src/main.ts`, `toast/Toasts.vue`, `comment/CommentSurface.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
-- **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, new `web/e2e/update.spec.ts`.
+- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateToast.vue`; `web/src/main.ts`, new `web/src/toast/raise.ts` and `web/src/keyClearance.ts`; `toast/Toasts.vue`, `answer/ReplyPill.vue`, `preview/PageCard.vue`, `comment/CommentSurface.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
+- **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/toast/raise.test.ts`, `web/src/answer/outbox.test.ts`, `web/src/answer/pillHidden.test.ts`, `web/src/design/tokens.test.ts`, new `web/e2e/update.spec.ts`.
 - **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.
 - Tabs open when this ships don't have it, so they need one last refresh by hand.

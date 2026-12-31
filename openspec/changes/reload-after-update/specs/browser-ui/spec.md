@@ -27,7 +27,7 @@ A shell that names no script or style sheet of the app, or can't be read, SHALL 
 - **THEN** the tab is out of date after the second read
 
 ### Requirement: An Out-of-Date Tab Says So
-An out-of-date tab SHALL show, on every screen, an update toast at the bottom right of the window that says "Agent Office was updated" and "Reload this tab to use the new version.", with a Reload button. It SHALL float in the window whatever the scroll position, and stay until the tab reloads, with no countdown and nothing to dismiss it. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
+An out-of-date tab SHALL show, on every screen, an update toast at the bottom right of the window that says "Agent Office was updated" and "Reload this tab to use the new version.", with a Reload button. It SHALL float in the window whatever the scroll position, and stay until the tab reloads, with no countdown and nothing to dismiss it. It SHALL NOT take focus. Reload SHALL load the same address again.
 
 #### Scenario: It stays until you reload (`update_toast_stays_until_reload`)
 - **WHEN** a tab in view goes out of date, 30 seconds pass, the page is scrolled and an agent publishes a new version of it
@@ -36,6 +36,13 @@ An out-of-date tab SHALL show, on every screen, an update toast at the bottom ri
 #### Scenario: Focus and typing are left alone (`update_toast_leaves_focus_and_text`)
 - **WHEN** the tab goes out of date while you type in the message box
 - **THEN** focus, the caret and the text stay as they were, and the tab isn't reloaded
+
+### Requirement: The Update Toast Is Announced Once
+When the update toast first shows, a screen reader SHALL be told its words once, politely. Another toast coming or going, or the toast being drawn again over something you opened, SHALL NOT repeat them.
+
+#### Scenario: Once (`update_toast_is_announced_once`)
+- **WHEN** a tab goes out of date, a page then starts waiting on you, and you then open a comment thread
+- **THEN** the update toast's words are put in a polite status once, and the live region of the page toasts never holds them
 
 ### Requirement: The Update Toast Stays Visible
 The update toast SHALL be lowest in the toast stack, SHALL NOT count towards the three toasts shown, and SHALL never be replaced by another. While it shows, the stack SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last. Only a dialog you opened over the whole page MAY cover it, until that dialog closes.
@@ -53,11 +60,15 @@ The update toast SHALL be lowest in the toast stack, SHALL NOT count towards the
 - **THEN** the thread closes, as for a click on any toast
 
 #### Scenario: A dialog (`update_toast_returns_after_a_dialog`)
-- **WHEN** the finder or a confirm dialog is opened and closed while the update toast shows
-- **THEN** the toast is in view again and its button works
+- **WHEN** a dialog over the whole page is opened and closed while the update toast shows, or is already open when the tab goes out of date and is then closed
+- **THEN** the dialog's own buttons work while it is open, and once it closes the toast is in view and its button works
+
+#### Scenario: Focus on its button (`update_toast_keeps_focus_when_a_card_opens`)
+- **WHEN** focus is on Reload and a page preview opens under the pointer
+- **THEN** focus stays on Reload, and once focus leaves the toast it is drawn over the preview
 
 ### Requirement: The Update Toast Leaves Controls Reachable
-While the update toast shows, the page SHALL keep room at its foot and as scroll padding, so its last control, and any control you focus with the keyboard, can sit clear of the toast. In a narrow window it SHALL sit above the reply pill and above a bottom sheet, as other toasts do. In a window 320 px wide it SHALL fit without sideways scrolling.
+While the update toast shows, the page SHALL keep room for it at its foot, and a control you move focus to with the keyboard SHALL stop clear of it. It SHALL NOT make the page scroll as you type. In a narrow window it SHALL sit above the reply pill and a bottom sheet, and where there isn't room for that it SHALL still be wholly in the window. In a window 320 px wide it SHALL fit without sideways scrolling.
 
 #### Scenario: The last control (`send_stays_clear_of_the_update_toast`)
 - **WHEN** the update toast shows in a window 320, 375 or 1,000 px wide, scrolled to the end of a page
@@ -66,6 +77,18 @@ While the update toast shows, the page SHALL keep room at its foot and as scroll
 #### Scenario: The pill and the sheet (`update_toast_clears_the_pill_and_the_sheet`)
 - **WHEN** in a 375 px wide window a thread is open in the bottom sheet and the reply pill shows
 - **THEN** the toast covers neither
+
+#### Scenario: No room for all of them (`update_toast_stays_whole_in_a_small_window`)
+- **WHEN** in a 320 by 568 px window the bottom sheet is at its full height, the reply pill shows, and the toast has its warning
+- **THEN** the whole toast is in the window and its Reload button can be pressed
+
+#### Scenario: Moving by keyboard (`tab_key_stops_clear_of_the_update_toast`)
+- **WHEN** you Tab to a control that lies below the window's edge while the update toast shows
+- **THEN** the page scrolls until the control is clear of the toast
+
+#### Scenario: Typing (`typing_near_the_update_toast_never_scrolls`)
+- **WHEN** you type in a text box at the foot of the window while the update toast shows
+- **THEN** the page doesn't scroll
 
 ### Requirement: The Update Toast Warns of Loss
 While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the update toast SHALL add "Text you typed and haven't sent may be lost."
@@ -128,3 +151,35 @@ A tab SHALL reload by itself at most once for the same new web app, so a shell t
 #### Scenario: Never a loop (`reloads_once_for_the_same_web_app`)
 - **WHEN** a tab has reloaded by itself and the shell still names another script than the tab loaded
 - **THEN** it isn't reloaded again by itself for that web app
+
+## MODIFIED Requirements
+
+### Requirement: Toast Lifetime
+A toast for a page SHALL hide after 10 seconds, with the countdown paused while the pointer or focus is on it, and SHALL go away when its page stops waiting, except that a toast the pointer or focus is on SHALL stay until both have left. At most three toasts for pages SHALL show; a fourth SHALL replace the oldest toast that neither the pointer nor focus is on, and while every other toast is held the newer one SHALL show over the limit until a hold ends.
+
+#### Scenario: Timer (`toast_timer_hides_after_ten_seconds_and_pauses_on_hover`)
+- **WHEN** a toast shows, the pointer rests on it from 5 s to 20 s, then leaves
+- **THEN** it is still shown at 20 s and hides 5 s after the pointer left
+
+#### Scenario: Cap (`at_most_three_toasts`)
+- **WHEN** four pages start waiting within a second
+- **THEN** three toasts show, for the three newest by `updated_ms` and then id
+
+### Requirement: A Click Outside Closes a Thread
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog, or in a popover other than the toasts, SHALL NOT count, and a click on a highlight SHALL do only what highlights do.
+
+#### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
+- **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin, then pin it again and click a toast
+- **THEN** each time the card closes, the option is picked by the first click, focus isn't on the marker, and pinned again the card holds the reply
+
+#### Scenario: Not a click (`click_outside_keeps_what_is_not_a_click`)
+- **WHEN** a thread is pinned and you drag over words beside it, drag from inside the card to the page, press a button on the page with Enter, and open and close the finder with a click in it
+- **THEN** the card is still open after each
+
+#### Scenario: What the click opens (`click_outside_leaves_what_it_opens`)
+- **WHEN** a thread is pinned and you press an item's icon, then with a thread pinned press another's Show in the list, then the same one's Show, then click another's highlight
+- **THEN** the first closes the thread and leaves its new box open, and each of the others leaves the thread it names pinned
+
+#### Scenario: The sheet (`click_outside_closes_the_sheet`)
+- **WHEN** in a 375 px wide touch window a thread is open in the sheet and you tap the page above it
+- **THEN** the sheet closes
