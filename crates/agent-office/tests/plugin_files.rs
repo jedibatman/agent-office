@@ -661,6 +661,7 @@ fn skill_covers_the_cover_frame() {
     for phrase in [
         "List frames in the order they happened",
         "`\"cover\": true`",
+        "with none marked, the card shows the first",
         "one frame at most",
         "never in an `image` block",
         "the full-size view always opens on the first frame listed",
@@ -670,7 +671,7 @@ fn skill_covers_the_cover_frame() {
     }
     // The advice this replaced.
     for phrase in ["After, not Before", "compare first", "After first"] {
-        assert!(!skill().contains(phrase), "the skill still says `{phrase}`");
+        assert!(!section.contains(phrase), "Mock-Ups still says `{phrase}`");
     }
     let text = skill();
     let row = text.lines().find(|l| l.starts_with("| `image` |"));

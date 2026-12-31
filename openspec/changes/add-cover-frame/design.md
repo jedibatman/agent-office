@@ -70,6 +70,8 @@ One case is left: work saved by the old UI, first opened after the agent has als
 
 The Frames bullet: list frames in the order they happened, and mark the one the card should show. The section's example lists Before, then After with the mark. The `image` row and the Next Rounds bullet say what they need to (D4, D5).
 
+As built, order and cover have their own bullet right after Frames, which was already long.
+
 ## Interfaces
 
 ### Group 1: The Store
@@ -148,3 +150,4 @@ To be filled in as the work lands.
 | 2 | The same reviewer, over the fixes (12/31/2026) | None. 1 minor: refreshing work stored without a creation time could hide a change | Fixed: only work with this page's creation time is refreshed |
 | Group 1 | Task reviewer (12/31/2026) | None. 1 minor: a test helper's comment | Comment reworded |
 | Group 2 | Task reviewer (12/31/2026) | 1: no test held the version check in `start()`, without which a pick stays on a question a newer version rewrote (the code was right). 1 minor: a comment there | Closed by a test, `stored_work_from_an_older_version_keeps_its_prints_to_compare`, seen failing with the check removed; comment reworded |
+| Group 3 | Task reviewer (12/31/2026) | None. 6 minor: words in the skill and the guide that said a little too much or too little, two loose checks in the skill's test, and the bullet's place missing from D6 | All fixed |
