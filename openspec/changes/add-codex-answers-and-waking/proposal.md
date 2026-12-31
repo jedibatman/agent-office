@@ -1,0 +1,49 @@
+# Add Codex Answers and Waking
+
+## Why
+
+The owner's Claude subscription ends on 1/13/2027 and the work moves to Codex. Today a Codex session can't use agent-office properly: nothing gives it answers, and the one thing that wakes an idle Claude Code session, a background `agent-office wait` that exits, doesn't wake Codex.
+
+A spike on 12/31/2026 showed what does. Codex runs the same four hooks and reads the same output, so answers can reach a working session the way they do today. For an idle one, the stable command `codex queue` puts a message in the session from outside and starts a turn. The owner watched it work in the desktop app, with replies after 3 and 7 seconds.
+
+After this change a Codex session can publish a page, get the answer during its turn, and be woken by the answer when it is idle.
+
+## What Changes
+
+- **A Codex binding** beside Claude Code's: its session id, its records folder, its hooks, and a check for whether a session is open.
+- **Hooks in Codex** deliver held answers with a prompt, after a tool call and at the end of a turn. They never mention a background wait.
+- **A nudge.** When an answer is held for a Codex session that is idle and open, the service runs `codex queue` once with a fixed message. The message never holds an answer. The turn it starts gets the answers from the hooks.
+- **Two Codex plugins**, written to `<home>/codex-plugins/`: `agent-office-hooks`, whose files never change, so the owner trusts it once; and `agent-office`, the skill. They are added to Codex by hand in this change.
+- **A first Codex edition of the skill**: a short Codex section on top of the shared text.
+- **The CLI knows its host.** With both hosts' variables present it asks for `--host` instead of guessing.
+- **`publish` says when the hooks aren't running**, which is what an agent sees while the owner hasn't trusted them.
+- **The page tells the truth.** A Codex session that is open reads "Idle". One that is closed, or that can't be reached, reads "Idle, not listening", with today's warning when an answer is stuck.
+
+Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session, which has to pass `--host`.
+
+Not here: installing or refreshing the Codex plugins automatically, a skill written for Codex throughout, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
+
+## Capabilities
+
+### New Capabilities
+
+- `codex-plugin`: how Codex's hooks, plugins and skill work with agent-office.
+
+### Modified Capabilities
+
+- `session-wake`: waking by a nudge.
+- `cli`: which host a command runs under, `wait` and `--request-unattended` in Codex, and the note about hooks.
+- `agent-socket-api`: the quiet sessions route leaves out hosts that need no wait.
+- `browser-api`: when a nudged session counts as not listening.
+- `session-tracking`: the nudge's record.
+- `unattended-reopen`: sessions of a host that can't be reopened yet.
+- `service-lifecycle`: the nudge's test hooks.
+- `claude-code-plugin`: a hook that names no host is Claude Code's.
+
+## Impact
+
+- `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `service/nudge.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
+- `crates/ao-core`: nudge reads and writes in `sessions.rs`. No migration: the column came with `serve-several-agent-hosts`.
+- New repo folder `codex/`: the hooks plugin and the skill's Codex section.
+- Docs: a decision record, a Codex binding page, the contract's Wake entry, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`.
+- The service runs one new outside program, `codex`, found on the session's `PATH`. No new dependency.

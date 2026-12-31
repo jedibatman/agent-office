@@ -1,0 +1,98 @@
+# Tasks: Add Codex Answers and Waking
+
+Work each group test-first: write the failing tests, see them fail, implement, see them pass, then commit (never signed). Each test is named in a spec scenario or below. See `design.md` for the constraints and interfaces. Needs `serve-several-agent-hosts` merged.
+
+No automated test may start a real `codex` or `claude`, or read the owner's `~/.codex` or `~/.claude`. Use a fake program, a temporary home and `AGENT_OFFICE_HOME`.
+
+Branch review tier: **T3** (the installer path, agent instructions, and a new outside program run by the service). Six reviewers and one verifier, ending "Human approval required".
+
+## 0. Baseline
+
+Review tier: T0 (no code).
+
+- [ ] 0.1 Fetch; branch from a `main` that holds `serve-several-agent-hosts`. Check the names under "What This Needs" in `design.md` against the code and correct them there. Test: `openspec validate add-codex-answers-and-waking --strict` passes
+- [ ] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
+
+## 1. Shared Hook Code
+
+Review tier: T2 (timing and concurrency). Claude Code's behaviour must not move.
+
+- [ ] 1.1 `crates/agent-office/src/host/delivery.rs`, moved from `host/claude_code/delivery.rs`: `delivery_text` takes a `Limit`. Tests there: `skill_line_stands_alone` moves along; new `limit_measures_as_told` (the same answers under a UTF-16 and a byte limit)
+- [ ] 1.2 `crates/agent-office/src/host/hooks.rs`: the gate, `deliver`, Stop and the context, moved from `host/claude_code/hook.rs`, driven by a `Profile`; `host/claude_code/hook.rs` keeps the profile, the texts and `ABOUT`. Tests: every test in `crates/agent-office/tests/hooks.rs` and `runner.rs` passes with no edit, and `crates/agent-office/tests/seam.rs` passes, so `host/hooks.rs` names no host
+
+## 2. Codex Binding
+
+Review tier: T2 (a new boundary, file locks).
+
+- [ ] 2.1 `crates/agent-office/src/host/codex/env.rs`: session id, records folder, the UUID check. `host/codex/mod.rs`: `Codex`, in both lists. Tests in `env.rs`: `codex_session_id_wins_over_thread_id`, `only_a_uuid_is_a_codex_session`; in `host/mod.rs`: `both_host_lists_name_the_same_hosts` passes
+- [ ] 2.2 `crates/agent-office/src/host/codex/liveness.rs`, using `service::lock::is_held`; `Liveness::Unknown` in `host/mod.rs`, held back like `Open` in `service/runner.rs`. Test in `crates/agent-office/tests/liveness.rs`: `codex_liveness_reads_the_writer_lock`, with another process holding the lock
+- [ ] 2.3 `crates/agent-office/src/host/codex/hook.rs` (the profile) and `host/mod.rs` (`HookArgs` accepts `[event]` and `["--host", id, event]`, anything else warns and exits 0). Tests in new `crates/agent-office/tests/codex_hooks.rs`: `codex_hooks_deliver_held_answers`, `codex_hook_ignores_claude_variables`, `codex_hook_fails_open`, `codex_stop_is_quiet_without_a_wait`, `codex_session_start_counts_held_answers`, `codex_helper_hook_keeps_the_turn`, `codex_budget_counts_bytes`, `codex_records_dir_follows_codex_home` (for the hook); in `hooks.rs`: `claude_hook_ignores_codex_variables`
+- [ ] 2.4 `crates/agent-office/src/service/runner.rs`: `HoldBack::NoResume`, code `no_resume`, for a host whose `can_resume` is false. Test in `runner.rs`: `runner_holds_back_a_host_without_resume`
+
+## 3. The CLI Knows Its Host
+
+Review tier: T2 (exported signatures, exit codes).
+
+- [ ] 3.1 `crates/agent-office/src/cli/mod.rs`: `pick_host`, `--host` on `SessionArg`, `Caller`. Test there: `pick_host_covers_every_case` (a table of each flag with none, one and both variables set)
+- [ ] 3.2 `crates/agent-office/src/cli/publish.rs`, `take.rs`, `answer.rs`, `reply.rs`, `thread.rs`, `delete.rs`, `wait.rs` (the users of `SessionArg`) and `quiet.rs`: use the caller's host and session; `publish` sends `host` when it isn't `claude-code`; `quiet` leaves out every host's own session. Tests in `crates/agent-office/tests/cli.rs`: `caller_is_the_only_host_present`, `both_hosts_present_is_refused_without_a_flag`, `host_flag_picks_that_hosts_session`, `session_flag_matches_its_host`; `missing_session_exits_2` and the test common setup clear Codex's variables; `help_text_is_unchanged` gains only the `--host` line and the new `--session` text
+- [ ] 3.3 `crates/agent-office/src/cli/wait.rs` and `publish.rs`: `wait_not_needed`, `hooks_not_heard`, the unattended refusal; texts in `host/codex/env.rs`. Tests in `crates/agent-office/tests/cli.rs`: `wait_refuses_without_timeout_in_codex`, `publish_warns_when_codex_hooks_are_not_heard`, `publish_never_warns_in_claude_code`, `request_unattended_is_refused_in_codex`; `wait_refuses_without_timeout_when_unattended` passes unchanged
+- [ ] 3.4 `crates/agent-office/src/service/agent_api.rs`: the quiet sessions route leaves out nudged hosts. Test in `crates/agent-office/tests/service.rs`: `quiet_sessions_route_leaves_out_nudged_hosts`
+
+## 4. Plugins and Skill
+
+Review tier: T3 (written by the installer and at start; instructions agents follow; a file that can't change later).
+
+- [ ] 4.1 `codex/hooks-plugin/.codex-plugin/plugin.json` and `codex/hooks-plugin/hooks/hooks.json`, as in Global Constraints. Before freezing them, by hand, with a scratch `CODEX_HOME` and no login (no model runs): build the folder, `codex plugin marketplace add` it, `codex plugin add` both plugins, and check `codex plugin list --json` shows them installed and `config.toml` names them. Record the result in `design.md`. Tests in new `crates/agent-office/tests/codex_plugin.rs`: `codex_hooks_file_names_host_and_limits`, `codex_hooks_plugin_never_changes`
+- [ ] 4.2 `codex/skill-section.md`, at most 60 lines. Tests in `codex_plugin.rs`: `codex_skill_section_covers_the_differences`, `codex_skill_is_the_shared_text_with_its_section`
+- [ ] 4.3 `crates/agent-office/src/host/plugin_files.rs`, moved from `host/claude_code/plugin.rs`, and `host/codex/plugin.rs`; `crates/agent-office/build.rs` also watches `codex/`. Tests: those in `host/claude_code/plugin.rs` and `plugin_files.rs` pass unchanged; new `codex_folder_is_swapped_in_one_step` in `host/codex/plugin.rs` (an earlier copy is replaced whole, and the hooks plugin's bytes are the same before and after)
+- [ ] 4.4 `crates/agent-office/tests/launchd.rs`: `install_writes_codex_plugins`, and the uninstall test also sweeps `codex-plugins.tmp-<pid>`. `crates/agent-office/tests/service.rs`: `start_writes_missing_codex_plugins`. `install_writes_plugin_at_binary_version` and `start_rewrites_plugin_when_version_differs` pass unchanged
+
+## 5. Store: One Nudge per Batch
+
+Review tier: T2 (concurrency).
+
+- [ ] 5.1 `crates/ao-core/src/sessions.rs`: `nudge_candidates`, `begin_nudge`, `cancel_nudge`. Tests in `crates/ao-core/tests/sessions.rs`: `begin_nudge_records_only_when_due`, `cancel_nudge_restores_the_earlier_time`, `nudge_candidates_follow_the_rules` (a table: busy, busy for 40 minutes, no signal, open run, nothing held, only a Claimed answer, another host, an older answer already nudged, a newer one)
+
+## 6. The Nudge
+
+Review tier: T3 (the service runs an outside program that spends the owner's usage).
+
+- [ ] 6.1 `crates/agent-office/src/host/codex/nudge.rs`: the program search, the command and the message. Tests there: `nudge_uses_exact_argv_and_env`, `nudge_refuses_an_id_that_is_not_a_uuid`, `codex_is_found_on_path_then_in_the_usual_places`
+- [ ] 6.2 `crates/agent-office/src/service/nudge.rs`: the config and the loop; `service/mod.rs` starts it after the runner and stops it at shutdown. Tests in `nudge.rs`: `nudge_overrides_need_test_hooks`, `test_hooks_without_nudge_program_run_nothing`, `no_nudge_once_a_hook_has_claimed`, `unknown_liveness_never_nudges`, `no_nudge_while_an_update_holds_runs`
+- [ ] 6.3 New `crates/agent-office/tests/fixtures/fake-codex.sh` and `crates/agent-office/tests/nudge.rs`, against a real service on a temporary home: `held_answer_nudges_an_idle_open_session`, `answer_after_stops_claim_is_nudged`, `busy_session_is_never_nudged`, `closed_session_is_nudged_once_opened`, `answers_in_a_row_share_one_nudge`, `answers_left_after_a_nudge_are_not_nudged_again`, `restart_does_not_repeat_a_nudge`, `a_new_answer_after_two_minutes_nudges_again`, `nudge_carries_no_answer_text`, `hanging_nudge_is_killed_and_not_retried`, `failed_nudge_is_retried_up_to_three_times`, `missing_program_holds_the_nudge_back`, `only_nudged_hosts_are_nudged`
+
+## 7. Honest Status and Docs
+
+Review tier: T2 for 7.1 and 7.2 (a field's meaning), T1 for the rest.
+
+- [ ] 7.1 `crates/agent-office/src/service/reach.rs`, and `browser_api.rs`'s three owner reads use it; the nudge loop sends `ListeningChanged`. Tests in `crates/agent-office/tests/browser_api.rs`: `api_owner_nudged_session_follows_its_lock`, `api_owner_unheard_codex_session_is_not_listening`, `closed_session_with_an_answer_sends_listening_changed`; `api_owner_reads_carry_not_listening_since` passes unchanged
+- [ ] 7.2 `web/e2e/harness.ts` can hold a Codex lock file, and `web/e2e/agent.spec.ts` gets `nudged_session_reads_idle_while_open`. No file under `web/src` changes. Test: it passes
+- [ ] 7.3 `docs/decisions/0003-wake-codex-by-queue.md` and its row in `docs/decisions/README.md`: what was tested, D1, D7 to D10, and what would reopen it. New `docs/architecture/bindings/agent-host/codex.md`, listed in the contract page. `docs/architecture/bindings/agent-host/README.md`: Wake may be done by the service. `docs/architecture/concepts.md`: the Wait promise and the idle path. `flows.md`, `runtime.md` and `README.md`: the nudge and the new files. `docs/architecture/security.md`: the new outside program, what it is given, and that hook trust is the owner's. Test: `sh scripts/docs/check-links.sh` passes
+- [ ] 7.4 `docs/operations.md`: install, trust, update and remove for Codex, "A Codex Session Doesn't Get Its Answers" under Troubleshooting, the `<home>/codex-plugins/` row, and that a sandboxed session can't reach the socket. `docs/guide.md`: what "not listening" means for Codex. `README.md`: Codex is supported, with the by-hand install. Test in `crates/agent-office/tests/codex_plugin.rs`: `operations_gives_codex_install`
+
+## 8. Acceptance
+
+- [ ] 8.1 Run and record in `design.md`:
+  - `cargo fmt --check`
+  - `cargo clippy --all-targets -- -D warnings`
+  - `cargo test`
+  - `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, then `cargo build`
+  - `pnpm --dir web e2e`
+  - `git diff --exit-code origin/main -- plugin web/src macos .claude-plugin` (nothing changed there)
+  - `sh scripts/docs/check-links.sh`
+  - `openspec validate add-codex-answers-and-waking --strict`
+- [ ] 8.2 With the fake `codex` and a scratch home, run the built service for 10 minutes with one Codex session that has an answer held and a free lock. Record that no program ran and the CPU time used. Test: no line in the fake's log
+- [ ] 8.3 With the owner, who says yes first, because these use Codex turns and change `~/.codex`. On a build installed the usual way, record each in `design.md`:
+  - Remove the stopgap plugin, add both plugins, and trust the hooks in the app. Note what the screen shows.
+  - Before trusting: publish, and see `hooks_not_heard` and "Idle, not listening".
+  - With the app started from the Dock, a hook's signal arrives.
+  - An answer during a turn arrives in it. An answer to an idle session wakes it, 10 of 10 within 15 s, in the app and in the CLI.
+  - Three answers in a row cause one nudge.
+  - Click to another chat for two minutes, answer, and see "not listening"; go back, and the answer arrives within 45 s.
+  - Interrupt a turn, answer, and see no nudge; the next message brings the answer.
+  - An answer close to each size limit arrives whole.
+  - Print both id variables in a main session, a helper agent, a fork, and after `/compact`, and compare them with the id the hooks sent.
+  - The agent never starts a wait, and acts on each answer once.
+  - A Claude Code session, at the same time, is answered and woken as before.
+
+After the merge (tracked in the roadmap, not here): update to the next release, run the one refresh command, and check the hooks are still trusted.

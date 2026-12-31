@@ -1,0 +1,54 @@
+## MODIFIED Requirements
+
+### Requirement: Context Discovery
+The CLI SHALL take the session from `--session`, else from the variable of the agent host it runs under (see Which Host a Command Runs Under), and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the records folder is that host's. Requests SHALL use the socket with the token file and a 10 s timeout, from which the `/events` stream SHALL be exempt. `hook` takes its session, folder and 3 s timeout from its host's plugin spec and always exits 0.
+
+#### Scenario: No session (`missing_session_exits_2`)
+- **WHEN** a command that needs a session runs with neither `--session` nor any host's session variable
+- **THEN** it exits 2 with "no session id"
+
+## ADDED Requirements
+
+### Requirement: Which Host a Command Runs Under
+Commands that need a session SHALL take `--host <id>`. The host SHALL be the one `--host` names; else the one whose session variable equals `--session`; else the only one whose variable is set; else, with `--session`, Claude Code. With several set and neither flag, the command SHALL exit 2, naming the hosts found and `--host`, and send nothing. An unknown `--host` SHALL exit 2 listing the known ones.
+
+#### Scenario: One host (`caller_is_the_only_host_present`)
+- **WHEN** `publish` runs with only Claude Code's session variable set, and then with only Codex's
+- **THEN** the sessions' hosts are `claude-code` and `codex`, and the first request has no `host` field
+
+#### Scenario: Both present (`both_hosts_present_is_refused_without_a_flag`)
+- **WHEN** `publish`, `take` and `wait` run with both hosts' session variables set, as in Codex started from Claude Code or the other way round
+- **THEN** each exits 2 naming `claude-code`, `codex` and `--host`, and nothing is written or taken
+
+#### Scenario: The flag settles it (`host_flag_picks_that_hosts_session`)
+- **WHEN** both variables are set and `publish` runs with `--host codex`, then with `--host claude-code`
+- **THEN** each page belongs to that host's session, with that host's records folder
+
+#### Scenario: A session given by hand (`session_flag_matches_its_host`)
+- **WHEN** both variables are set and `take` and `publish` run with `--session` equal to the Codex id, and with an id neither names
+- **THEN** none is refused; the first page's session is `codex` and the second's `claude-code`
+
+### Requirement: Wait Refuses Where It Can't Wake
+In a host woken by a nudge, `wait` without `--timeout` SHALL exit 3 before connecting, writing `{"code": "wait_not_needed", "detail"}` on stderr with a detail that says to end the turn and that agent-office wakes the session. With `--timeout` it SHALL wait as usual.
+
+#### Scenario: In Codex (`wait_refuses_without_timeout_in_codex`)
+- **WHEN** `wait` runs in Codex with no `--timeout`, with the service running and with it stopped, and then with `--timeout 1`
+- **THEN** the first two exit 3 with `wait_not_needed` and the third times out as usual
+
+### Requirement: Publish Says When Hooks Aren't Heard
+After a publish from a host woken by a nudge, the CLI SHALL read the session's status, and when its hooks have never been heard or its turn reads idle it SHALL write `{"code": "hooks_not_heard", "detail"}` on stderr and still exit 0. The detail SHALL say that answers can't reach the session until the owner trusts the hooks, where to do that, and to use `take` until then. A failed read SHALL say nothing.
+
+#### Scenario: Not trusted (`publish_warns_when_codex_hooks_are_not_heard`)
+- **WHEN** a Codex session that never sent a signal publishes, and one whose turn is busy does
+- **THEN** both print the usual line and exit 0, and only the first writes `hooks_not_heard`
+
+#### Scenario: Claude Code (`publish_never_warns_in_claude_code`)
+- **WHEN** a Claude Code session that never sent a signal publishes
+- **THEN** stderr is empty and only the publish request is sent
+
+### Requirement: No Unattended Request Where It Can't Run
+`publish --request-unattended` in a host whose sessions can't be reopened SHALL exit 2 saying so, and send nothing.
+
+#### Scenario: In Codex (`request_unattended_is_refused_in_codex`)
+- **WHEN** a Codex session publishes with `--request-unattended`
+- **THEN** it exits 2, and the page doesn't exist
