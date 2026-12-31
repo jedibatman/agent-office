@@ -73,6 +73,31 @@ describe('topInset', () => {
     expect(steps).toEqual([])
   })
 
+  it('keeps your place there too while you type in the page', () => {
+    stop = trackTopInset(block)
+    const main = document.createElement('main')
+    main.className = 'main'
+    main.innerHTML = '<textarea></textarea><input type="search"><input type="radio"><button></button><div class="comment-sheet"><textarea></textarea></div>'
+    const outside = document.createElement('input')
+    document.body.append(main, outside)
+    const [text, search, radio, button, sheet] = main.querySelectorAll<HTMLElement>('textarea, input, button')
+    const moves = (field: HTMLElement | undefined) => {
+      field?.focus()
+      expect(document.activeElement).toBe(field)
+      grow(103)
+      const by = window.scrollY
+      vi.stubGlobal('scrollY', 0)
+      field?.blur()
+      grow(53)
+      return by
+    }
+    expect([text, search].map(moves)).toEqual([50, 50])
+    // Nothing is typed in these, or they stand still by themselves.
+    expect([radio, button, sheet, outside].map(moves)).toEqual([0, 0, 0, 0])
+    main.remove()
+    outside.remove()
+  })
+
   it('moves the scroll as far on a scrolled page, after the padding', () => {
     stop = trackTopInset(block)
     vi.stubGlobal('scrollY', 400)

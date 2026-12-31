@@ -5,8 +5,11 @@
 //
 // When the block grows on a scrolled page, the scroll moves with the padding
 // in the same step, so nothing you read or type in moves; a browser doesn't
-// do that by itself for a change of padding. What is placed on the page is
-// told after both (`onTopInset`), before the browser's `scroll` event.
+// do that by itself for a change of padding. A page that isn't scrolled is
+// pushed down instead, unless you are typing in it: then it too keeps the box
+// you type in where it is, as far as the page can scroll. What is placed on
+// the page is told after both (`onTopInset`), before the browser's `scroll`
+// event.
 
 /** The custom property the stylesheet reads. */
 const INSET = '--ao-top-inset'
@@ -25,6 +28,16 @@ export function onTopInset(fn: () => void): () => void {
   }
 }
 
+/** Focus is in a text field that scrolls with the page: one in the bottom sheet stands still. */
+function typingInPage(): boolean {
+  const field = document.activeElement
+  return (
+    !!field?.matches('textarea, input:not([type="checkbox"], [type="radio"])') &&
+    !!field.closest('.main') &&
+    !field.closest('.comment-sheet')
+  )
+}
+
 /** Follows the height of `block`, the pinned one, until the function it returns is called. */
 export function trackTopInset(block: HTMLElement): () => void {
   function measure(): void {
@@ -34,7 +47,7 @@ export function trackTopInset(block: HTMLElement): () => void {
     // Read before the padding changes, which could cut the page short.
     const scroll = window.scrollY
     document.documentElement.style.setProperty(INSET, `${height}px`)
-    if (scroll > 0) window.scrollTo({ top: scroll + by, behavior: 'instant' })
+    if (scroll > 0 || typingInPage()) window.scrollTo({ top: scroll + by, behavior: 'instant' })
     for (const fn of listeners) fn()
   }
   measure()

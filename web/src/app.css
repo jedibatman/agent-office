@@ -72,6 +72,9 @@ a:hover {
   border: 0;
   background: transparent;
   color: inherit;
+  /* A selection dragged up onto it would jump to the start of the page. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* The top bar: deep navy in both modes, with the app mark and the icon nav. */
@@ -214,6 +217,25 @@ a:hover {
 
 .update-bar button {
   margin-left: auto;
+}
+
+/* In a low window, such as one zoomed to 400%, it leaves the page more room: what Reload is for is said by its status. */
+@media (height < 25rem) {
+  .update-bar {
+    gap: var(--ao-spacing-xs) var(--ao-spacing-sm);
+    padding: var(--ao-spacing-xs) var(--ao-spacing-md);
+  }
+
+  /* Beside Reload, and no taller than it in a window 320 px wide, the warning included. */
+  .update-bar p {
+    flex-basis: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .update-how {
+    display: none;
+  }
 }
 
 /*
