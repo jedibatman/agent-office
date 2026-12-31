@@ -569,6 +569,9 @@ test('laptop_layout_unchanged', async ({ page }) => {
 
 const bar = (page: Page) => page.getByRole('banner')
 const navLinks = (page: Page) => bar(page).getByRole('navigation').getByRole('link')
+/** The status as screen readers hear it, outside the bar, and its words in the bar (reload-after-update D2). */
+const barStatus = (page: Page) => page.locator('.offline-said[role="status"]')
+const offlineWords = (page: Page) => bar(page).getByText('Reconnecting…', { exact: true })
 /** What stands in for the status's words in a narrow window (fix-narrow-nav D6). */
 const statusIcon = (page: Page) => bar(page).getByRole('img', { name: 'Reconnecting…' })
 
@@ -607,7 +610,7 @@ async function barWords(page: Page): Promise<Record<string, number>> {
     ['Waiting on You', navLinks(page).getByText('Waiting on You', { exact: true })],
     ['count', bar(page).locator('.nav-count')],
     ['Settings', navLinks(page).getByText('Settings', { exact: true })],
-    ['status', bar(page).getByRole('status')],
+    ['status', offlineWords(page)],
   ]
   const lines: Record<string, number> = {}
   for (const [name, loc] of words) {
@@ -658,7 +661,7 @@ test('top_bar_fits_narrow_windows', async ({ page }) => {
     await page.goto(`${svc.origin}${path}`)
     if (layout) await showAs(page, layout)
     await expect(shown).toBeVisible()
-    await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+    await expect(barStatus(page)).toHaveText('Reconnecting…')
     for (const width of [320, 375, 414]) {
       await page.setViewportSize({ width, height: 900 })
       await expectBarFits(page, `${path}${layout ? ` as ${layout}` : ''} at ${width}`)
@@ -672,7 +675,7 @@ test('top_bar_fits_narrow_windows', async ({ page }) => {
 test('top_bar_keeps_its_labels_when_they_fit', async ({ page }) => {
   await dropConnection(page)
   await pair(page, svc, '/settings')
-  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(barStatus(page)).toHaveText('Reconnecting…')
   for (const width of [1280, 784]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => barWords(page), `words at ${width}`).toEqual(ALL_WORDS)
@@ -701,7 +704,7 @@ test('narrow_top_bar_keeps_the_status', async ({ page }) => {
   await dropConnection(page)
   await page.setViewportSize({ width: 320, height: 900 })
   await pair(page, svc, '/settings')
-  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(barStatus(page)).toHaveText('Reconnecting…')
   await expect(statusIcon(page)).toBeVisible()
   await expect(statusTip(page)).toHaveCount(0)
 
@@ -737,7 +740,7 @@ test('top_bar_gives_way_in_order', async ({ page }) => {
   })
   await dropConnection(page)
   await pair(page, svc, '/settings')
-  await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
+  await expect(barStatus(page)).toHaveText('Reconnecting…')
   await expect(bar(page).locator('.nav-count')).toHaveText('(100)')
 
   const iconStatus = { ...ALL_WORDS, status: 0 }
@@ -761,7 +764,7 @@ test('top_bar_gives_way_in_order', async ({ page }) => {
       expect(space, `space after the status icon at ${width}`).toBeCloseTo(width < 464 ? 12 : 24, 1)
     } else {
       await expect(statusIcon(page)).toBeHidden()
-      await expectInWindow(page, bar(page).getByRole('status'), `at ${width}`)
+      await expectInWindow(page, offlineWords(page), `at ${width}`)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     }
   }
