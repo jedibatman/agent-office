@@ -86,7 +86,7 @@ Consumes `cover` in page data as published.
 - `web/src/mockups/MockupThumb.vue`: `frame` has no default; the frame drawn is `images[frame ?? <the cover's place, else 0>]`. With a cover the corner is `aria-hidden` and holds two spans, the label (cut short) and the rest; an `sr-only` span with `data-ao-ui` holds the whole words for `aria-describedby`.
 - `web/src/answer/staged.ts`: `fingerprints(data, title?)` hashes items as D5 says; `fingerprintsAsListed(data, title?)` differs only in keeping the listed order. Both leave out `cover`. The change to an item is its own function over `images` and `options[].images`, not a rule in `sortedJson`, which also reads values keyed by an agent's ids.
 - `web/src/answer/carry.ts`: `carryOver` compares with both, and stores the new form.
-- `web/src/views/PageView.vue`: `start()` sets `prints: fingerprints(d, p.title)` on stored work of the version and type shown.
+- `web/src/views/PageView.vue`: `start()` sets `prints: fingerprints(d, p.title)` on stored work of the version and type shown. The watcher on `staged` then saves it. Storage has to get the new hashes too: `storedElsewhere` compares the stored record with the tab's whole, hashes included, and would take this tab's own work for another tab's.
 - `MockupViewer.vue`, `MockupHost.vue`, `scope.ts`, `options.ts` and `ImageBlock.vue` don't change.
 
 ### Group 3: The Skill and Docs
