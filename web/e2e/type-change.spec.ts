@@ -426,6 +426,21 @@ test('typed_text_is_listed_after_a_type_change', async ({ page }) => {
   await lists(page, 'Other text for Host, Version 1:  Both, <b>slowly</b> ', 'Page note, Version 1: First line\n  second line\n')
 })
 
+test('old_saved_line_goes_with_the_old_type', async ({ page }) => {
+  await become('old', 'options', 'One.')
+  await pair(page, svc, '/pages/old')
+  await pickOn(page, 'options')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  // A new version of the same type leaves it, as before.
+  await become('old', 'options', 'Two.')
+  await shows(page, 'Two.')
+  await expect(saved(page)).toBeVisible()
+  await become('old', 'plan', 'Three.')
+  await shows(page, 'Three.')
+  await expect(saved(page)).toHaveCount(0)
+})
+
 test('clicking_kept_text_copies_it', async ({ context, page }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
@@ -444,6 +459,7 @@ test('clicking_kept_text_copies_it', async ({ context, page }) => {
   // Plain to see: the icon always, and under the pointer a pointer, a stripe and a tooltip.
   await expect(icon).toBeVisible()
   await expect(icon).toHaveText('')
+  await expect(panel(page)).toContainText('Click a text to copy it.')
   const ground = () => kept.evaluate((el) => getComputedStyle(el).backgroundColor)
   const before = await ground()
   await kept.hover()
@@ -451,6 +467,11 @@ test('clicking_kept_text_copies_it', async ({ context, page }) => {
   await expect(tip).toHaveText('Click to copy')
   expect(await kept.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer')
   expect(await ground()).not.toBe(before)
+  // The tooltip is at the words under the pointer, or at the icon under it.
+  const left = async (el: Locator) => (await el.boundingBox())!.x
+  expect(await left(tip)).toBeCloseTo(await left(kept), 0)
+  await icon.hover()
+  expect(await left(tip)).toBeGreaterThan((await middle(kept, 0))[0])
 
   await clear()
   await kept.click()

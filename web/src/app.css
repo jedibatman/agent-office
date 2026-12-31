@@ -713,17 +713,21 @@ textarea {
   font-weight: 600;
 }
 
-/* The text takes the row, so the tooltip hangs from the row's end, under the icon, clear of the window's edge. */
 .kept-text .tip-anchor {
   display: flex;
   align-items: flex-start;
   gap: var(--ao-spacing-sm);
 }
 
+/* The text takes the row, so the tooltip hangs from its start, where the words are, or from the row's end under the icon. */
 .kept-text .tip {
+  left: 0;
+  transform: none;
+}
+
+.kept-text .icon-button:is(:hover, :focus-visible) ~ .tip {
   right: 0;
   left: auto;
-  transform: none;
 }
 
 .kept-words {

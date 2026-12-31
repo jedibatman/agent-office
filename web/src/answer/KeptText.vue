@@ -53,7 +53,7 @@ function onClick(e: MouseEvent, key: string, text: string): void {
       <h2 :id="headingId">What You Had Typed</h2>
       <button type="button" class="kept-dismiss" @click="emit('dismiss')">Dismiss</button>
     </div>
-    <p class="muted">The page changed type, and none of this is sent. Copy what you still need.</p>
+    <p class="muted">The page changed type, and none of this is sent. Click a text to copy it.</p>
     <ul>
       <li v-for="entry in entries" :key="keyOf(entry)">
         <p class="kept-label">

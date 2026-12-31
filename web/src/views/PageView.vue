@@ -279,6 +279,7 @@ watch(rewriting, (on) => {
 })
 /** What happened to the last answer you sent. */
 const banner = ref('')
+const ANSWER_SAVED = 'Your answer was saved.'
 const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
 const TYPE_CHANGED_FIRST = "Your answer wasn't saved: the page changed to another type first."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
@@ -416,7 +417,11 @@ watch(
 /** Deals with a read of the page: `p`, drawn after `old`, the read of the same page before it, if any. */
 function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   const d = data.value
-  if (old && old.page_type !== p.page_type) typeChange.value = { page: pageKey.value, from: old.page_type }
+  if (old && old.page_type !== p.page_type) {
+    typeChange.value = { page: pageKey.value, from: old.page_type }
+    // It is about an answer to the old type, and would stand beside "none of this is sent".
+    if (banner.value === ANSWER_SAVED) banner.value = ''
+  }
   // The body goes with the report: comments on it are Outdated until the page is a report again.
   if (p.page_type !== 'report') reportRoot.value = undefined
   const created = staged.value.created
@@ -1065,7 +1070,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   banner.value =
     newestVersion.value > version
       ? `Your answer was saved for version ${version}; version ${newestVersion.value} has just arrived.`
-      : 'Your answer was saved.'
+      : ANSWER_SAVED
 }
 
 function submit(): void {

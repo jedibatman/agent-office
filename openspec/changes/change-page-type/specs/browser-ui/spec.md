@@ -295,6 +295,13 @@ When a page you have open changes type, a line SHALL say from which type to whic
 - **WHEN** axe runs on a page with the line and kept text, in light, dark and a 320 px window
 - **THEN** it finds nothing, and nothing scrolls sideways
 
+### Requirement: The Old Type's Saved Line Goes
+When an open page changes type, the line saying that an earlier answer was saved SHALL go. The answer SHALL stay listed.
+
+#### Scenario: Saved, then another type (`old_saved_line_goes_with_the_old_type`)
+- **WHEN** you submit an options page, and it gets a new version as options, then one as a plan
+- **THEN** "Your answer was saved." stays through the first and is gone after the second
+
 ### Requirement: No Type Line on a Page Newly Shown
 A page opened or reloaded after its type changed SHALL show no type line and SHALL NOT hold Submit for it; nor SHALL another page shown next in the same tab, or a page published again under a deleted page's id.
 
