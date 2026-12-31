@@ -122,7 +122,7 @@ describe('RenderedDiff', () => {
     expect(w.findAll('.rendered-hunk')).toHaveLength(2)
     expect(checkLeaves(w.element, patch)).toMatchObject({ loose: 0 })
     expect(Number(w.find('h1 [data-ao-at]').attributes('data-ao-at'))).toBe(patch.indexOf('Later'))
-    expect(Number(w.findAll('ins [data-ao-at]').at(-1)!.attributes('data-ao-at'))).toBe(patch.lastIndexOf('new'))
+    expect(Number(w.findAll('ins [data-ao-at]').at(-1)!.attributes('data-ao-at'))).toBe(patch.indexOf('two new') + 4)
   })
 
   it('rendered_repeated_text_has_its_own_offset', () => {

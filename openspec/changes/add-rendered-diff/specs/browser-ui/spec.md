@@ -27,7 +27,7 @@ While a file is shown Rendered, its rows SHALL stay in the page, hidden, so that
 - **THEN** the tag shows as text, the link as its text, the image as a link, and no `img` or `script` is drawn
 
 ### Requirement: Changes Marked in Rendered
-Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A paragraph, heading, list item or table row that keeps at least half its old words SHALL be drawn once, with only its changed words marked, unless the heading's level, the list's kind or the table's columns changed; any other changed block SHALL be drawn as the removed one, then the added one. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed, whether or not we open that address.
+Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed, whether or not we open that address.
 
 #### Scenario: Words (`rendered_words_are_marked`)
 - **WHEN** `Lasts **30 days**, then ends.` becomes `Lasts **14 days**, then ends.`
@@ -37,10 +37,6 @@ Rendered SHALL show one document, with removed text in `del` and added text in `
 - **WHEN** a word becomes bold, and a link keeps its text but changes its address
 - **THEN** both are marked as removed and added
 
-#### Scenario: Lists and tables (`rendered_lists_and_tables_pair_their_parts`)
-- **WHEN** a list gains an item and changes another, and a table changes a cell and gains a row
-- **THEN** one list and one table are drawn, with only those parts marked
-
 #### Scenario: The author's strikethrough (`rendered_strikethrough_is_not_a_removal`)
 - **WHEN** an unchanged line holds `~~old~~`
 - **THEN** it is drawn in `s`, not `del`
@@ -48,6 +44,13 @@ Rendered SHALL show one document, with removed text in `del` and added text in `
 #### Scenario: Code (`rendered_code_merges_by_line`)
 - **WHEN** one line of a five-line fence changes
 - **THEN** one code block is drawn, with that line removed and added and the other four unmarked
+
+### Requirement: Blocks Paired in Rendered
+A paragraph, heading, list item or table row that keeps at least half its old words SHALL be drawn once, with only its changed words marked, unless the heading's level, the list's kind or the table's columns changed; any other changed block SHALL be drawn as the removed one, then the added one.
+
+#### Scenario: Lists and tables (`rendered_lists_and_tables_pair_their_parts`)
+- **WHEN** a list gains an item and changes another, and a table changes a cell and gains a row
+- **THEN** one list and one table are drawn, with only those parts marked
 
 ### Requirement: Whole Files in Rendered
 A new or deleted file SHALL be drawn without marks, under a note saying which it is. A file whose changes don't show when rendered SHALL say "No visible changes when rendered", and one that only numbers a list or aligns a table anew SHALL say "Only list numbers or table alignment changed". Front matter at the start of a file SHALL be drawn as a code block.
