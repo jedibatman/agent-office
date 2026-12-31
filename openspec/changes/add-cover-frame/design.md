@@ -64,7 +64,7 @@ This holds on pages that mark none too: a new order alone no longer clears a pic
 - **On the same version,** `PageView.vue`'s `start()` uses stored work as it is, without `carryOver`. There it now replaces the stored hashes with fresh ones. A version's data never changes, so they describe what was picked on. Only work stored with this page's own creation time is refreshed: a record without one, from builds before mock-ups existed, could come from a deleted page with the same id.
 - **On a newer version,** `carryOver` also accepts the old form of the hash: frames as listed, `cover` left out. An item is unchanged when either matches.
 
-One case is left: work saved by the old UI, first opened after the agent has also changed the order. After and Before still carry, because that is already the sorted order; other labels may clear, once. Neither hash can match an item whose frames differ, since both cover every picture, `alt` and `label`.
+Two cases are left. A tab still on the old UI can clear a pick the new one stored (see Risks). The other is work saved by the old UI, first opened after the agent has also changed the order. After and Before still carry, because that is already the sorted order; other labels may clear, once. Neither hash can match an item whose frames differ, since both cover every picture, `alt` and `label`.
 
 ### D6. The Skill Says It Once
 
@@ -109,14 +109,15 @@ Whether anything can lose or wrongly keep a pick: the two hashes, frames that sh
 
 - **An open tab from before the update** ignores the mark and shows the first frame, which on a new page is Before. It says it is out of date and offers Reload.
 - **Work saved by the old UI and first opened after a new order** may lose its pick once (D5).
+- **Work saved by the new UI and opened by an older one** (a tab not yet reloaded, or after a rollback) loses a pick at the page's next version if the item has several frames that aren't listed in label order, as Before, After isn't. The older build can't be changed. An old tab that already shows the page keeps its own hashes and is safe.
 - **An older Agent Office** can't read a page with a mark, as with any new field. Nothing installs an older version by itself except the guard that puts the last one back when a new one can't start, and then no such page exists yet.
 
 ## Ordering and Overlap
 
 - **[Let a Page Change Its Type](https://github.com/jedibatman/agent-office/pull/55), open on 12/31/2026:** ordering dependency. It changes `carry.ts`, `staged.ts`, `PageView.vue`, `MockupViewer.vue`, `SKILL.md`, `DESIGN.md` and `docs/guide.md`, and none of the requirements changed here. Implementation starts from `main` once it is merged.
-- **`ask-on-pages`, not merged:** conflict risk in `SKILL.md`, `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md` and the release notes, in other sections.
+- **`ask-on-pages`, not merged at planning time:** conflict risk in `SKILL.md`, `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md` and the release notes, in other sections.
 - **Codex answers and waking:** shares `SKILL.md` later; nothing now.
-- Rechecked before the push.
+- Rechecked before the push. `ask-on-pages` merged on 12/31/2026 during this change's branch review ([Keep Questions on Pages](https://github.com/jedibatman/agent-office/pull/56)); it was merged into this branch without conflicts and the checks were run again.
 
 ## Assumptions
 
@@ -163,3 +164,4 @@ Run on 12/31/2026 at `ec8acd8b`, on a Mac.
 | Group 1 | Task reviewer (12/31/2026) | None. 1 minor: a test helper's comment | Comment reworded |
 | Group 2 | Task reviewer (12/31/2026) | 1: no test held the version check in `start()`, without which a pick stays on a question a newer version rewrote (the code was right). 1 minor: a comment there | Closed by a test, `stored_work_from_an_older_version_keeps_its_prints_to_compare`, seen failing with the check removed; comment reworded |
 | Group 3 | Task reviewer (12/31/2026) | None. 6 minor: words in the skill and the guide that said a little too much or too little, two loose checks in the skill's test, and the bullet's place missing from D6 | All fixed |
+| Branch, tier T2 | 4 independent reviewers (12/31/2026) | None from any of them, so nothing went to a verifier. 5 minor: work the new UI stored can lose its pick in an old tab (raised by 3); the pull request text said unmarked pages behave as before (3); `main` had moved (2); no test held the title in the refreshed prints (1); a relative link in the pull request text (1) | The first is recorded in D5 and Risks, since the old build can't be changed; the texts are fixed; `main` is merged and the checks run again; `restored_plan_approval_outlives_an_unchanged_version` added, seen failing without the title |

@@ -225,6 +225,22 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('restored_plan_approval_outlives_an_unchanged_version', async () => {
+    // A plan's header print covers its title: without it, the refreshed print would no longer match.
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const data = { sections: [{ heading: 'Steps', body: 'Do it.' }], questions: [] }
+    const plan = (version: number): PageWithAnswers => ({ ...optionsPage(version, {}, 200), page_type: 'plan', data })
+    saveStaged('p1', setVerdict(fresh('plan', planData(data), 1, 'Pick', 200), 'page', 'approve'))
+    page.value = undefined
+    const view = mount(PageView)
+    page.value = plan(1)
+    await flushPromises()
+    page.value = plan(2)
+    await flushPromises()
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ version: 2, verdicts: { page: 'approve' } })
+    view.unmount()
+  })
+
   it('recreated_page_without_404_drops_staged_work', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1, {}, 100)
