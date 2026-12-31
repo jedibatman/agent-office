@@ -29,7 +29,7 @@ When an open version you haven't answered is shown with nothing staged, and your
 - **THEN** your pick stays and nothing else is pre-picked
 
 ### Requirement: Race Banner and Stale Reload
-If a newer version arrives while a submit is in flight, the UI SHALL show a short banner saying which version the answer was for. If the service refuses an `Answer` as `stale_version`, the UI SHALL read the page again, keep every staged choice (carried over as above), and show a banner asking you to review the changes and submit again; if the page has changed type, "Typed Text Is Kept Across a Type Change" applies instead.
+If a newer version arrives while a submit is in flight, the UI SHALL show a short banner saying which version the answer was for. If the service refuses an `Answer` as `stale_version`, the UI SHALL read the page again, keep every staged choice (carried over as above), and show a banner asking you to review the changes and submit again; if the page has changed type, "A Submit Caught by a Type Change" applies instead.
 
 #### Scenario: Race banner (`race_banner_names_saved_version`)
 - **WHEN** you press Submit, the agent publishes version 2 while the request is held, and the service saved the answer for version 1 before the publish
@@ -159,7 +159,7 @@ An edit of yours that a new version sets aside, because the agent's text changed
 ## ADDED Requirements
 
 ### Requirement: Nothing Picked Crosses a Type Change
-When the page shown has another type than your unsent work, stored or in the open tab, the form SHALL start empty, with no New or Changed marks and nothing pre-picked. No pick, verdict, note or value made on one type SHALL be sent, shown as staged, or pre-picked on another.
+When the page shown has another type than your unsent work, stored or in the open tab, the form SHALL start without that work: empty, with no New or Changed marks and nothing pre-picked, or with the work another tab has already stored on the new type. Unsent work on the new type SHALL stay, in its tab and in storage, whatever a tab still on the old type does. No pick, verdict, note or value made on one type SHALL be sent, shown as staged, or pre-picked on another.
 
 #### Scenario: Every pair (`nothing_staged_crosses_a_type_change`)
 - **WHEN** you pick and type on a page of each question type, with an identical question where the types share one, and the agent publishes it as each other type
@@ -176,6 +176,14 @@ When the page shown has another type than your unsent work, stored or in the ope
 #### Scenario: Answered before (`no_pre_fill_from_an_answer_of_another_type`)
 - **WHEN** you answered an options page and it becomes a plan with the same question
 - **THEN** nothing is picked and no pre-fill line shows
+
+#### Scenario: A tab that catches up late (`late_tab_leaves_the_other_tabs_new_picks`)
+- **WHEN** two tabs hold unsent work on an options page, it becomes a plan, one tab draws the plan and you pick there, and the other draws it after
+- **THEN** the pick is still there after you reload the first tab
+
+#### Scenario: Typing in a late tab (`typing_in_a_late_tab_leaves_the_other_tabs_form`)
+- **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and the first reads the page again
+- **THEN** the first tab's pick and note are still on its form and in storage, and what you typed in the other is listed
 
 ### Requirement: Typed Text Is Kept Across a Type Change
 Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version, with Copy. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
@@ -211,8 +219,12 @@ When the service refuses a Submit, as `stale_version` or `page_rewriting`, and t
 - **WHEN** you press Submit, the service refuses it because the page is being rewritten, and the new version, of another type, is drawn before the refusal arrives, in the same view and in one you came back to
 - **THEN** the page says it changed to another type first, and nothing about marked changes
 
+#### Scenario: Changed and back (`submit_caught_by_a_change_and_back_says_so`)
+- **WHEN** you press Submit on an options page, the open tab draws it as a plan and then as an options page again, and the refusal then arrives
+- **THEN** the page says it changed to another type first
+
 ### Requirement: How Long Kept Text Lasts
-Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
+Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. Kept text equal to a text in a saved answer SHALL go too. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
 
 #### Scenario: Cleared (`kept_text_goes_on_submit_dismiss_and_close`)
 - **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page, a report included
@@ -223,7 +235,7 @@ Kept text SHALL last across reloads, further versions and type changes until an 
 - **THEN** the note is listed once in each, after a reload too
 
 #### Scenario: The other tab has gone (`closed_tabs_typed_text_survives_a_pick_here`)
-- **WHEN** you type a note in one tab and close it, the page changes type in another open tab, and you pick something there and reload
+- **WHEN** you type a note in one tab and close it, the page changes type in another open tab, and you pick something there and reload; and when the note was typed after the other tab drew the change
 - **THEN** the note is listed
 
 ### Requirement: An Open Page Says Its Type Changed
