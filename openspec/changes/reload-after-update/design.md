@@ -93,7 +93,7 @@ On the plan page, version 3, 12/31/2026: approved, with these picks.
 - A tab in view showed the bar and didn't reload. Going to a page from it loaded the new app on that page, and Back returned to the list.
 - A scrolled page with half a message kept its text and its place, with the warning. Its Reload button loaded the new app.
 
-**WebKit, 12/31/2026** (macOS's own, in a `WKWebView` driven by script, not Safari itself; the same two builds). Passed: the top bar is whole and on top at the top and at the end of a page; a compose box passes behind it and its links can still be pressed; it isn't raised while focus is inside it or a dialog is open, and is raised after; the update bar appears under it with the words, the compose box, its text and its focus where they were; both fit at 320 px with no sideways scroll. Not tried in WebKit: an open thread card, a preview, and a screen reader.
+**WebKit, 12/31/2026** (macOS's own, in a `WKWebView` driven by script, not Safari itself; the same two builds). Passed: the top bar is whole and on top at the top and at the end of a page; a compose box passes behind it and its links can still be pressed; it isn't raised while focus is inside it or a dialog is open, and is raised after; the update bar appears under it with the words, the compose box, its text and its focus where they were; both fit at 320 px with no sideways scroll. After the branch review, on 3fb40d21: a selection dragged up onto the top bar keeps its words and shows the Comment control (before the fix it was lost), and leaving an out-of-date tab for another server leaves (it did before the fix too, so WebKit didn't show that fault). Not tried in WebKit: an open thread card, a preview, and a screen reader.
 
 ## Review Record
 
