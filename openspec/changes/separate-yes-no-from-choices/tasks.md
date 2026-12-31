@@ -23,10 +23,10 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 
 ## 3. Skill and Docs (T1)
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: the types table, the decisions and draft patterns, the refusal; tests in `crates/agent-office/tests/plugin_files.rs`
-- [ ] 3.2 `examples/decisions.data.json` shows both kinds of card and `examples/draft.data.json` a draft to skip; both published by a test
-- [ ] 3.3 `DESIGN.md`, `docs/guide.md`, `docs/architecture/flows.md`
-- [ ] 3.4 `docs/roadmap.md`: the entries of `keep-skill-current` and `require-recommendation-reasons` say their hands-on checks passed on 0.3.0 on 12/30/2026
+- [x] 3.1 `plugin/skills/agent-office/SKILL.md`: the types table, the decisions and draft patterns, the refusal; tests in `crates/agent-office/tests/plugin_files.rs`
+- [x] 3.2 `examples/decisions.data.json` shows both kinds of card and `examples/draft.data.json` a draft to skip; both published by a test
+- [x] 3.3 `DESIGN.md`, `docs/guide.md`, `docs/architecture/flows.md`
+- [x] 3.4 `docs/roadmap.md`: the entries of `keep-skill-current` and `require-recommendation-reasons` say their hands-on checks passed on 0.3.0 on 12/30/2026
 - [ ] 3.5 At archive: the roadmap entry and the decision index
 
 ## 4. Acceptance

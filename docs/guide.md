@@ -60,7 +60,7 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 
 ## Page Types
 
-Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them, though on the Work Status board only on its summary ([Reports and Charts](#reports-and-charts)).
+Agents publish eight types of page: options (pick per question), decisions (a yes or no, or a choice, per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them, though on the Work Status board only on its summary ([Reports and Charts](#reports-and-charts)).
 
 A draft opens as text, just as it would be posted, so you can read it and comment on its words. Edit Text opens it in a text box to change, and Show Text (Show Rendered for a Markdown draft) goes back, keeping what you typed. An edit you haven't sent opens in its box when you come back to the page. While a draft shows your edit, its words take no comments, since they are yours, but the draft as a whole still does. Reset to Agent Text drops the edit. An Edited tag at the top of the card says the text is yours rather than the agent's.
 
@@ -69,6 +69,13 @@ If the agent rewrites a draft you had edited, the draft shows the agent's new te
 A block page mixes text, callouts, tables, code, diffs, images and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue. An image spans the column with its caption under it, and a button per frame, such as Before and After, switches what it shows; click the image to see it full size.
 
 When an agent recommends an option, its card says why under "Why I Recommend This": agent-office refuses a page that recommends one without a reason. It checks that there is a reason, not that it is a good one, so comment on a thin one to get more. Pages published before that rule may have none.
+
+On a decisions page, each card is a yes or no, or a choice:
+
+- **A yes or no** is for a change the agent recommends, so Approve carries the Recommended mark. The card says why, and "If You Reject" says what happens then.
+- **A choice** is for everything else, such as two ways to do something, or something the agent advises against. Each button is named after what it does and says what happens, and the mark is on the agent's pick.
+
+On a page of drafts, the mark is on Approve or Skip, and the heading over the reason names the same button; a page with a single draft may have no mark. agent-office refuses a page that leaves these out. It can't tell whether the agent chose the right kind of card, or whether what it says is true, so comment when a card doesn't add up. A page that only asks you to confirm facts has plain buttons, and pages published before this rule keep Approve, Reject and Defer.
 
 An option can show a mock-up, on options pages, in plan and draft questions, and in a block page's picks; so can each change on a decisions page. It sits small under the name, and "3 frames" in its corner means it has more to show, such as Before and After. Click it, or press Enter on it, to see it full size; that never picks the option or decides the change, and it works on a closed page too. In the full-size view:
 

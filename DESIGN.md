@@ -837,6 +837,13 @@ A Submit the lock catches on its way says "Your answer wasn't saved, because the
 
 A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone.
 
+### Decision Cards
+
+- **Yes or no:** the fields Change, "Why I Recommend Approving", "If You Reject" and Risk, each under a `field-label`, then Approve and Reject as inline choices. The Recommended tag sits inside Approve's box, after its name, so it can't be read as Reject's, and is part of the button's accessible name.
+- **Choice:** The Choice and Risk, then each named choice as an option card, stacked, with what happens in the summary's place, the tag beside the pick's name and its reason under "Why I Recommend This".
+- **Drafts:** the tag sits inside Approve or Skip in the same way, and the reason is under "Why I Recommend Approving" or "Why I Recommend Skipping".
+- **Without a pick:** plain choices, and asks from before this rule, have no tag, and their reason is under "Reason".
+
 ### Pros and Cons
 
 Option cards list pros and cons without bullets. Each pro starts with a bold plus in `working` and each con with a bold minus (U+2212) in `danger`, in a fixed 1 ch column so the text lines up. The marks are drawn in CSS with empty alternative text: the Pros and Cons labels already tell a screen reader which list it is.

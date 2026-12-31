@@ -10,9 +10,9 @@ The skill SHALL say: an ask without `choices` is a yes or no, only for a change 
 ### Requirement: Skill Explains Draft Picks and the Refusal
 The skill SHALL say that a draft's `recommend` is `approve` or `skip`, required with its `why` when a page has several, and that a publish that leaves out these or an ask's fields is refused with `unclear_choice`. Its comment table SHALL list an ask's `ifRejected` and `choices` parts.
 
-#### Scenario: Examples publish (`skill_decision_and_draft_examples_publish`)
+#### Scenario: Examples show each kind (`skill_decision_and_draft_examples_show_each_kind`, `plugin_skill_examples_publish`)
 - **WHEN** the decisions and draft example files are published as written
-- **THEN** both succeed, the first holds both kinds of ask, and every draft in the second has `recommend`
+- **THEN** both succeed, the first holds both kinds of ask, and the second a draft to approve and one to skip
 
 ## MODIFIED Requirements
 

@@ -41,9 +41,9 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
 | options | ask the owner to pick | `--type options` | `questions` (required; an option can carry `images`), `allowNote` (default on) |
-| decisions | get approve, reject or defer per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "reason"?, "risk"?, "url"?, "choices"?, "images"?}` (choices default to Approve, Reject, Defer); `allowPartial`, `notePlaceholder`, `emptyText` |
+| decisions | get a yes or no, or a choice, per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "risk"?, "url"?, "images"?}`, with `reason` and `ifRejected` for a yes or no, or `choices` for anything else (see Decision Cards and Draft Picks); `allowPartial`, `confirmOnly`, `notePlaceholder`, `emptyText` |
 | plan | get a plan approved, with choices inside it | `--type plan` | `sections`: `{"heading", "body", "questions"?: [question ids]}`; `questions` (required, may be `[]`) |
-| draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "why"?, "url"?}`; `questions` (optional) |
+| draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "recommend"?, "why"?, "url"?}` (`recommend`: see Decision Cards and Draft Picks); `questions` (optional) |
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
 | report | share a write-up, with charts | `--type report` | `format` (`markdown` or `html`), `body`; Markdown bodies can hold chart blocks (see Charts in Reports) |
@@ -66,13 +66,35 @@ JSON
 Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json`, `work.state.json` and `report.state.json` are `--state` to start from (live rows, or a report's live chart series).
 
 - **options:** one or more choices side by side, with trade-offs and a recommended pick that says why. For a UI choice, attach a mock-up to each option (see Mock-Ups). Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
-- **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer, and a `reason` that says why you propose it. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
+- **decisions:** a set of steps, each on its own card: a yes or no on a change you recommend, or a choice between named buttons (see Decision Cards and Draft Picks). With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
 - **plan:** a plan with the decisions inside it shown in place, then Approve or Request Changes. A `changes` verdict means revise and publish the next round.
-- **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one. A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
+- **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one, and the verdict you recommend (see Decision Cards and Draft Picks). A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
 - **checks:** one task's checks or read-back steps, filling in as they finish. Nothing to submit.
 - **work:** the shared Work Status board (see Work Status Board).
 - **report:** a write-up to read, with nothing to submit. Put numbers the owner should see as a trend or a comparison in a chart (see Charts in Reports).
 - **blocks:** text, tables and typed inputs answered in one Submit (see Block Pages).
+
+## Decision Cards and Draft Picks
+
+The owner should know what each button does, and which one you recommend, without asking. So an ask on a decisions page is one of two cards:
+
+- **A yes or no, only for a change you recommend.** Leave out `choices`, and give `reason` (shown under "Why I Recommend Approving") and `ifRejected` (under "If You Reject"): what happens then, in plain words. The buttons are Approve, marked Recommended, and Reject.
+- **A choice, for everything else:** two ways to do it, now or later, or something you advise against. `choices` holds 2 to 4 of `{"name", "effect", "recommended"?, "why"?}`. The `name` (up to 80 characters) says what the button does, such as "Leave It Out" or "Ask Me Friday", never Approve, Reject, Defer, Yes or No. The `effect` says what happens when it is picked. Mark your pick, with its `why`. When you advise against something, mark "Leave It Out" beside "Merge It"; don't ask for approval and argue against it. `reason` and `ifRejected` are refused here: background goes in `change`, and so does what the choice turns on when you have no clear pick.
+
+```json
+{"id": "upgrade", "name": "Should We Take the Color Library Upgrade?",
+ "change": "A bot opened a pull request for version 5. The tests pass, but it drops older browsers.",
+ "choices": [
+   {"name": "Leave It Out", "recommended": true, "effect": "I close the pull request, and we stay on version 4.",
+    "why": "Version 5 would break pages on your older iPad and adds nothing we need. The cost is a bigger upgrade later. If you no longer use that iPad, I would merge it."},
+   {"name": "Merge It", "effect": "Version 5 goes in, and pages stop opening on the older iPad."}]}
+```
+
+- **A reason argues only for the button it marks.** If your `reason` argues for waiting, or for another way, it is a choice, not a yes or no.
+- **Do what the card said.** After Reject, that is `ifRejected`; after a named choice, its `effect`.
+- **Only confirming facts?** On a page where the owner just checks what you found, set the page's `confirmOnly` to `true` and give every ask its `choices` as plain text, such as "Looks Right", "Question" and "Change Needed". They carry no mark and no effect, so never use it to skip writing effects.
+- **Drafts:** `recommend` is `approve` or `skip`, with a `why` for that button. On a page with two or more drafts each one needs it, since the owner can't tell which you would post. There is no `change`: if you would change the text, change it before you ask.
+- **Refused:** a publish that leaves any of this out exits 3 with `unclear_choice` and what to write. Fix the card; don't pick the other kind to get past it.
 
 ## Block Pages
 
@@ -253,7 +275,7 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 `data` by kind and page type:
 
 - `answer` on options: `{"answers": {question: option}, "other"?: {question: text}, "note"?}`
-- `answer` on decisions: `{"decisions": {ask: {"choice", "note"?}}}`
+- `answer` on decisions: `{"decisions": {ask: {"choice", "note"?}}}`, where `choice` is the text of the button: `Approve`, `Reject` or a choice's `name`
 - `answer` on plan: `{"answers", "other"?, "verdict": "approve" | "changes", "note"?}`
 - `answer` on draft: `{"answers"?, "other"?, "drafts": {draft: {"verdict": "approve" | "change" | "skip", "edited", "text"?, "note"?}}}`
 - `answer` on blocks: `{"values": {input: value}, "other"?: {choice: text}, "note"?}`, each value typed as Block Pages says; blank and hidden inputs have no key

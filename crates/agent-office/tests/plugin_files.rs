@@ -410,11 +410,88 @@ fn skill_examples_explain_their_picks() {
     }
     let decisions = repo_json("plugin/skills/agent-office/examples/decisions.data.json");
     for ask in decisions["asks"].as_array().expect("asks") {
-        assert!(ask["reason"].is_string(), "{} has a reason", ask["id"]);
+        let before = whys.len();
+        recommendation_whys(ask, &mut whys);
+        assert!(
+            ask["reason"].is_string() || whys.len() > before,
+            "{} has a reason, or a recommended choice",
+            ask["id"]
+        );
     }
     for why in whys {
         assert!(why.matches(['.', '?']).count() >= 2, "two sentences: {why}");
     }
+}
+
+#[test]
+fn skill_explains_decision_cards() {
+    let section = skill_section("Decision Cards and Draft Picks");
+    for phrase in [
+        "`ifRejected`",
+        "`effect`",
+        "`confirmOnly`",
+        "`unclear_choice`",
+        "only for a change you recommend",
+        "advise against",
+        "argues only for the button it marks",
+        "`recommend`",
+        "`approve` or `skip`",
+        "two or more drafts",
+    ] {
+        assert!(section.contains(phrase), "the section says `{phrase}`");
+    }
+    let text = skill();
+    assert!(
+        !text.to_lowercase().contains("reject or defer"),
+        "no line offers Defer as a button"
+    );
+    for (start, fields) in [
+        (
+            "| decisions |",
+            &["`choices`", "`ifRejected`", "`confirmOnly`"][..],
+        ),
+        ("| draft |", &["\"recommend\"?"][..]),
+    ] {
+        let row = text.lines().find(|l| l.starts_with(start)).expect(start);
+        for field in fields {
+            assert!(row.contains(field), "`{start}` names {field}");
+        }
+    }
+}
+
+/// Agents copy the examples, so they show both kinds of ask, a pick among
+/// named choices, and a draft the agent would skip.
+#[test]
+fn skill_decision_and_draft_examples_show_each_kind() {
+    let example = |name: &str| {
+        repo_json(&format!(
+            "plugin/skills/agent-office/examples/{name}.data.json"
+        ))
+    };
+    let decisions = example("decisions");
+    let asks = decisions["asks"].as_array().expect("asks");
+    assert!(
+        asks.iter().any(|a| a["ifRejected"].is_string()),
+        "one ask is a yes or no"
+    );
+    assert!(
+        asks.iter()
+            .filter_map(|a| a["choices"].as_array())
+            .any(|choices| choices.iter().any(|c| c["recommended"] == true)),
+        "one ask recommends a named choice"
+    );
+    let draft = example("draft");
+    let picks: Vec<&Value> = draft["drafts"]
+        .as_array()
+        .expect("drafts")
+        .iter()
+        .map(|d| &d["recommend"])
+        .collect();
+    assert!(picks.iter().all(|p| p.is_string()), "each draft has a pick");
+    assert!(
+        picks.iter().any(|p| *p == "approve") && picks.iter().any(|p| *p == "skip"),
+        "the drafts show both picks"
+    );
 }
 
 #[test]
