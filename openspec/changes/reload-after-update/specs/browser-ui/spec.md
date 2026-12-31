@@ -45,7 +45,7 @@ The bar SHALL push the page down as it appears rather than cover it. Headings th
 - **THEN** the heading stays in view under the bar
 
 ### Requirement: The Update Bar Warns of Loss and Fits
-While anything was typed or picked since the screen was opened, or anything sent isn't stored yet, the bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
+While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
 
 #### Scenario: Something typed (`update_bar_warns_about_typed_text`)
 - **WHEN** you have typed in the message box of an out-of-date tab
@@ -75,7 +75,7 @@ When you go to another screen in an out-of-date tab, it SHALL reload by itself o
 - **THEN** the tab isn't reloaded, and the message is still there
 
 #### Scenario: Clear Closed Pages under way (`navigation_waits_for_clear_closed`)
-- **WHEN** you go to another screen while Clear Closed Pages is still deleting
+- **WHEN** you go to another screen, and then to a third, while Clear Closed Pages is still deleting
 - **THEN** the tab isn't reloaded, and every page chosen is deleted
 
 ### Requirement: An Out-of-Date Tab Reloads in the Background
