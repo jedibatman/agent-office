@@ -1,6 +1,6 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026), the menu bar app (one Mac app, with the self-update start guard), a wider page column on large windows (boxes spanning it), code and diff blocks, the comment popover on reports (comments on any line, part 1), the spike on waking sessions by messaging them, Open in Claude links from pages, image mock-ups on options, decisions and block pages, GitHub issue forms linked to changes, a reconnect of only the sessions that need it, a layout that fits windows from 320 px wide, a page list that never shows a page you just deleted from its header, comments and Asks on every page type (comments on any line, part 2), a mark on pages whose session isn't listening, a Check Now that keeps the menu bar menu open to show its result, draft edits kept when a new version rewrites them, an Edited tag on drafts whose text is yours, a release flow for stable versions, simpler comment threads (one Comment button, easier closing, wider cards), the Rewriting page state with threads that stay open after Send, hooks that tell a session when its copy of the skill is old, a required reason on every recommended option, open threads that stay beside their words when the page changes, a Linux run of the test suites on every pull request, and a skill that lets the owner's instructions put a small question on a page are done and archived. The menu bar app's hands-on check is still owed. The first stable release, `0.1.0`, came out on 12/24/2026. Planned: one more way to reach a session beside the background `wait` (direct push as an opt-in), resolving a comment and comments on code lines (comments on any line, parts 3 and 4), reporting an issue from inside Agent Office, the rest of the owner's requests of 12/10/2026 (recovery after an agent-host restart, fewer browser tabs), making the Linux check required, named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the full list of work and its status (an issue's label shows only its own stage); each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026), the menu bar app (one Mac app, with the self-update start guard), a wider page column on large windows (boxes spanning it), code and diff blocks, the comment popover on reports (comments on any line, part 1), the spike on waking sessions by messaging them, Open in Claude links from pages, image mock-ups on options, decisions and block pages, GitHub issue forms linked to changes, a reconnect of only the sessions that need it, a layout that fits windows from 320 px wide, a page list that never shows a page you just deleted from its header, comments and Asks on every page type (comments on any line, part 2), a mark on pages whose session isn't listening, a Check Now that keeps the menu bar menu open to show its result, draft edits kept when a new version rewrites them, an Edited tag on drafts whose text is yours, a release flow for stable versions, simpler comment threads (one Comment button, easier closing, wider cards), the Rewriting page state with threads that stay open after Send, hooks that tell a session when its copy of the skill is old, a required reason on every recommended option, open threads that stay beside their words when the page changes, a Linux run of the test suites on every pull request, and a skill that lets the owner's instructions put a small question on a page are done and archived. The menu bar app's hands-on check is still owed. The first stable release, `0.1.0`, came out on 12/24/2026. Planned first: serving Codex beside Claude Code ([steps](#codex-as-a-second-agent-host-owner-12312026)), since the owner's Claude subscription ends on 1/13/2027. Also planned: one more way to reach a session beside the background `wait` (direct push as an opt-in), resolving a comment and comments on code lines (comments on any line, parts 3 and 4), reporting an issue from inside Agent Office, the rest of the owner's requests of 12/10/2026 (recovery after an agent-host restart, fewer browser tabs), making the Linux check required, named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the full list of work and its status (an issue's label shows only its own stage); each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
@@ -8,6 +8,13 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| Serve several agent hosts at once | [`serve-several-agent-hosts`](../openspec/changes/serve-several-agent-hosts/) | Planned, waiting for review and the owner's approval. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 1: each session records its host, and the service looks it up; migration 0012 | None |
+| Codex answers and waking | [`add-codex-answers-and-waking`](../openspec/changes/add-codex-answers-and-waking/) | Planned, waiting for review and the owner's approval. Codex step 2: a Codex session publishes, gets answers during a turn and is woken when idle; plugins added by hand | Codex step 1 |
+| Install and update the Codex plugins | `install-codex-plugins`, not yet proposed | Planned: [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3 | Codex step 2 |
+| A skill written for Codex | `write-codex-skill`, not yet proposed | Planned: Codex step 4 | Codex step 2; `feat/separate-yes-no-from-choices` merged |
+| Open in Codex, and live open or closed status | `show-codex-sessions`, not yet proposed | Planned: Codex step 5 | Codex step 2 |
+| Unattended reopen in Codex | `add-codex-reopen`, not yet proposed | Planned: Codex step 6 | Codex step 2; the owner's pick on permissions |
+| Sandboxed Codex sessions | `allow-codex-sandbox`, not yet proposed | Planned: Codex step 7 | Codex step 2 |
 | Require the Linux check before a merge | Not yet proposed | Planned (owner, 12/30/2026; [`run-suites-on-pull-requests`](../openspec/changes/archive/2026-12-30-run-suites-on-pull-requests/) Q1): once `Linux suites` has run ten times in a row with no false failure (a red run that wasn't the change's fault), make it a required check on `main`. Branches needn't be up to date with `main`. Changing the setting needs the owner's yes | Test every pull request on Linux (done) |
 | Wake by direct push, as an opt-in | Not yet proposed | Planned (owner, 12/21/2026), second route in [0002](decisions/0002-wake-by-session-push.md): the service messages a session's own inbox, off by default; the plan must settle how agent-office knows a push was held by a bypass-mode session | The reconnect change (done) |
 | Report an issue from Agent Office | Not yet proposed | Planned (owner, 12/23/2026): "functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature'", landing in the GitHub issue forms | GitHub issue parity (done) |
@@ -31,8 +38,42 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 1. Pages that agents write themselves, in a sandbox on their own origin (see the open-ended direction above, which prefers blocks).
 2. Phone access over the local network.
-3. Other agent apps, starting with Codex through its app-server. Nothing should block them.
+3. Other agent apps. Codex is now planned [below](#codex-as-a-second-agent-host-owner-12312026), through its hooks and `codex queue` instead of its app-server. After its first step, one more host is a binding and an entry in two lists. None is planned.
 4. An adapter for MCP Apps and elicitation.
+
+### Codex as a Second Agent Host (Owner, 12/31/2026)
+
+The owner's Claude subscription ends on 1/13/2027, so agent-office has to serve Codex, with Claude Code working unchanged beside it. A spike on 12/31/2026 found that Codex's hooks can deliver answers and that `codex queue` wakes an idle session, and the owner saw it work in the desktop app. The owner settled the shape: hooks deliver, the service nudges, and the work ships in steps. Steps 1 and 2 are the useful part and come first. Every later step stands alone after step 2, can be done in any order, and must be workable from this page and the code by a session in either app.
+
+**Step 3: Install and Update the Codex Plugins.** `service install` and the start after an update run `codex plugin` for the owner, so step 2's by-hand commands go away.
+
+- *Scope.* Add the marketplace and both plugins when `codex` is found; after an update, run `codex plugin add` for the skill plugin only. Never touch the hooks plugin once it is installed and its files match. Say clearly when the hooks still need trusting. Name the installed skill in Codex's deliveries, as Claude Code's hooks do. Stop warning about a missing `claude` on a Mac that no longer uses it.
+- *Files.* `host/codex/plugin.rs`, `launchd.rs`, `update/start.rs`; T3.
+- *Open questions.* Should install add the plugins by itself the first time, or only refresh what the owner added, as with Claude Code? How is "no longer uses Claude Code" told: no `claude` on `PATH`, or no plugin registered? Does `codex plugin list --json` show an installed plugin's version reliably?
+
+**Step 4: A Skill Written for Codex.** One source for the rules both hosts share, and a part for each host, in place of step 2's section on top of Claude Code's text.
+
+- *Scope.* Mark the host's parts of `SKILL.md` (session id, deliveries, waiting, unattended runs, reconnecting) and build each host's skill from it. Claude Code's built text stays byte for byte the same in the first commit.
+- *Files.* `plugin/skills/agent-office/SKILL.md`, `codex/skill-section.md`, `host/plugin_files.rs`; T3, since agents follow it.
+- *Open questions.* Did step 2's live check show agents following the wrong text? If so this goes before step 3.
+
+**Step 5: Open in Codex, and Live Open or Closed Status.** The page's open control works for Codex sessions, and a page on screen notices when its session closes or opens.
+
+- *Scope.* The link `codex://threads/<session>`, with the label "Open in Codex": Codex's hooks send the session id as the host reference, which fits today's rule for one. For the status, the service looks at the locks of Codex sessions that own open pages and sends `ListeningChanged` when one changes.
+- *Files.* `host/codex/`, `service/reach.rs`, `docs/guide.md`; T2.
+- *Open questions.* Does the link open the right chat in the desktop app? Not tried. How often should the locks be read, and only while a browser is connected? Is "not listening" the right word for a closed session, or should the page say "closed"?
+
+**Step 6: Unattended Reopen in Codex.** An answer to a closed Codex session can start it again, under the setting there is today.
+
+- *Scope.* `codex exec resume <session> -` as the run command, the lock and the record's age as the guards, Stop and the 15-minute cap, and `--request-unattended` allowed in Codex. The run gets its answers on stdin, never from the queue, since two queued messages lost one in the spike.
+- *Files.* `host/codex/`, `service/runner.rs`; T3.
+- *Open questions.* What may a reopened run do? A resumed session keeps its saved sandbox, and the owner's is full access. The spike recommends workspace-write with only agent-office's socket allowed, because nobody is watching; work that needs more would fail and wait for the owner. Does a run started this way end cleanly on Stop?
+
+**Step 7: Sandboxed Codex Sessions.** For a session that isn't on full access, where `agent-office` can't reach its socket.
+
+- *Scope.* Say how to allow it, and have exit code 4 name the sandbox as a likely cause in Codex. The rule `prefix_rule(pattern=["agent-office"], decision="allow")` worked in the spike for plain commands.
+- *Files.* `docs/operations.md`, `cli/client.rs`; T1.
+- *Open questions.* Can a permission profile allow the socket and still block the internet? One try gave no answer.
 
 ### Owner Request (12/17/2026)
 
