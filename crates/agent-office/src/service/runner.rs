@@ -1475,7 +1475,7 @@ mod tests {
         }
 
         fn label_rule(&self) -> ao_core::sessions::LabelRule {
-            Box::new(|_| None)
+            Box::new(|_, _| None)
         }
 
         fn session_link(&self, _: &str) -> Option<crate::host::SessionLink> {
@@ -1483,7 +1483,7 @@ mod tests {
         }
 
         fn open_label_rule(&self) -> ao_core::sessions::OpenLabelRule {
-            Box::new(|_| None)
+            Box::new(|_, _| None)
         }
     }
 

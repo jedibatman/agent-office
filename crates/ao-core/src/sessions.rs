@@ -19,7 +19,8 @@ use crate::answers::stored;
 use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
-    HostId, OwnerStatus, PageId, PageSummary, QuietPage, QuietSession, SessionId, string_enum,
+    HostId, OwnerStatus, PageHost, PageId, PageSummary, QuietPage, QuietSession, SessionId,
+    string_enum,
 };
 use crate::pages::path_text;
 use crate::store::Store;
@@ -37,13 +38,13 @@ pub const TURN_REFRESH_MS: i64 = 300_000;
 pub const MAX_LABEL_CHARS: usize = 64;
 /// How many characters of the id label a session with no usable folder.
 const ID_LABEL_CHARS: usize = 8;
-/// An agent host's rule for labelling a session by its folder: the label,
-/// or `None` to use the default.
-pub type LabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
-/// An agent host's rule for the control that opens a session, given the
-/// session's host reference: the control's text, or `None` when the host
+/// The rule for labelling a session, given its agent host and its folder:
+/// the label, or `None` to use the default.
+pub type LabelRule = Box<dyn Fn(&HostId, &str) -> Option<String> + Send>;
+/// The rule for the control that opens a session, given the session's agent
+/// host and host reference: the control's text, or `None` when the host
 /// can't open a session from that reference.
-pub type OpenLabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
+pub type OpenLabelRule = Box<dyn Fn(&HostId, &str) -> Option<String> + Send>;
 
 /// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
@@ -101,6 +102,10 @@ string_enum!(
         Idle => "idle",
     }
 );
+
+/// A session's host, its host reference, and the latest hook time of any
+/// session of that host with the same reference.
+type HostRef = (HostId, Option<String>, Option<i64>);
 
 /// A session as the store knows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,8 +214,8 @@ impl Store {
 
     /// What the browser is told about each of `ids`: its label, its turn
     /// with the stale rule applied at `now_ms`, its last hook time, whether
-    /// it has an open run, and the open label the agent host's rule gives
-    /// for its host reference. An id with no row is labelled from its id
+    /// it has an open run, and the open label the rule gives for its host
+    /// and host reference. An id with no row is labelled from its id
     /// and reads idle, with no hook, run or open label. Ids that fail the id
     /// format are refused with `InvalidData{path:"session"}`. The store
     /// can't see connected waits, so `not_listening_since_ms` is `None`.
@@ -226,7 +231,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.folder, s.turn, s.last_hook_ms,
                     EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL),
-                    s.host_ref
+                    s.host, s.host_ref
                FROM sessions s
               WHERE s.id IN (SELECT value FROM json_each(?1))",
         )?;
@@ -237,15 +242,16 @@ impl Store {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<i64>>(3)?,
                 r.get::<_, bool>(4)?,
-                r.get::<_, Option<String>>(5)?,
+                r.get::<_, HostId>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?;
         let mut out = BTreeMap::new();
         for row in rows {
-            let (id, folder, turn, last_hook_ms, run_open, host_ref) = row?;
+            let (id, folder, turn, last_hook_ms, run_open, host, host_ref) = row?;
             let id = SessionId(id);
             let status = OwnerStatus {
-                label: session_label(&folder, &id, self.label_rule.as_ref()),
+                label: session_label(&folder, &id, &host, self.label_rule.as_ref()),
                 turn: read_turn(stored(&turn)?, last_hook_ms, now_ms),
                 last_hook_ms,
                 run_open,
@@ -253,7 +259,7 @@ impl Store {
                     .open_label_rule
                     .as_ref()
                     .zip(host_ref)
-                    .and_then(|(rule, host_ref)| rule(&host_ref)),
+                    .and_then(|(rule, host_ref)| rule(&host, &host_ref)),
                 not_listening_since_ms: None,
             };
             out.insert(id, status);
@@ -271,15 +277,22 @@ impl Store {
         Ok(out)
     }
 
-    /// The host reference of the session that owns the page, `None` when it
-    /// has none. `NotFound` for a page that doesn't exist.
-    pub fn page_host_ref(&self, id: &PageId) -> Result<Option<String>, Error> {
+    /// The host of the session that owns the page and its host reference:
+    /// no reference when it has none, neither when the session has no row.
+    /// `NotFound` for a page that doesn't exist.
+    pub fn page_host(&self, id: &PageId) -> Result<PageHost, Error> {
         self.conn
             .query_row(
-                "SELECT s.host_ref FROM pages p LEFT JOIN sessions s ON s.id = p.session_id
+                "SELECT s.host, s.host_ref
+                   FROM pages p LEFT JOIN sessions s ON s.id = p.session_id
                   WHERE p.id = ?1",
                 [id.as_str()],
-                |r| r.get(0),
+                |r| {
+                    Ok(PageHost {
+                        host: r.get(0)?,
+                        host_ref: r.get(1)?,
+                    })
+                },
             )
             .optional()?
             .ok_or(Error::NotFound)
@@ -333,7 +346,7 @@ impl Store {
         }
         let ids: Vec<SessionId> = owned.keys().cloned().collect();
         let mut owners = self.owner_statuses(&ids, now_ms)?;
-        let mut refs = self.host_refs()?;
+        let mut hosts = self.host_refs()?;
         // A read: there is nothing to keep.
         tx.rollback()?;
         let mut found = Vec::new();
@@ -343,7 +356,11 @@ impl Store {
             if owner.run_open {
                 continue;
             }
-            let (host_ref, ref_last_hook_ms) = refs.remove(&id).unzip();
+            // An owner with no row has no host and no reference.
+            let (host, host_ref, ref_last_hook_ms) = match hosts.remove(&id) {
+                Some((host, host_ref, latest)) => (Some(host), host_ref, latest),
+                None => (None, None, None),
+            };
             found.push(QuietSession {
                 label: owner.label,
                 turn: owner.turn,
@@ -351,9 +368,10 @@ impl Store {
                 // Every page with a Held answer qualifies, so this is all
                 // of the session's.
                 held: pages.iter().map(|p| p.held as usize).sum(),
+                host,
                 host_ref,
                 // `None` is before any time.
-                ref_moved_on: ref_last_hook_ms.flatten() > owner.last_hook_ms,
+                ref_moved_on: ref_last_hook_ms > owner.last_hook_ms,
                 pages: pages
                     .into_iter()
                     .map(|p| QuietPage {
@@ -369,14 +387,19 @@ impl Store {
         Ok(found)
     }
 
-    /// Each session that has a host reference, with that reference and the
-    /// latest hook time of any session sharing it.
-    fn host_refs(&self) -> Result<BTreeMap<SessionId, (String, Option<i64>)>, Error> {
+    /// Every session's host and host reference, and, for one that has a
+    /// reference, the latest hook time of any session of that host sharing
+    /// it.
+    fn host_refs(&self) -> Result<BTreeMap<SessionId, HostRef>, Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, host_ref, max(last_hook_ms) OVER (PARTITION BY host_ref)
-               FROM sessions WHERE host_ref IS NOT NULL",
+            "SELECT id, host, host_ref,
+                    CASE WHEN host_ref IS NOT NULL
+                         THEN max(last_hook_ms) OVER (PARTITION BY host, host_ref) END
+               FROM sessions",
         )?;
-        let rows = stmt.query_map([], |r| Ok((SessionId(r.get(0)?), (r.get(1)?, r.get(2)?))))?;
+        let rows = stmt.query_map([], |r| {
+            Ok((SessionId(r.get(0)?), (r.get(1)?, r.get(2)?, r.get(3)?)))
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 }
@@ -405,14 +428,19 @@ fn read_turn(stored: Turn, last_hook_ms: Option<i64>, now_ms: i64) -> Turn {
     if stale { Turn::Idle } else { stored }
 }
 
-/// The label the browser shows for a session, made from its folder alone
-/// (no file system access): the label `rule` gives for the folder (an
+/// The label the browser shows for a session, made from its host and folder
+/// alone (no file system access): the label `rule` gives for them (an
 /// empty one counts as none), else the
 /// folder's last component, else (a folder with no components) the first 8
 /// characters of the session id. At most [`MAX_LABEL_CHARS`] characters.
-pub fn session_label(folder: &str, id: &SessionId, rule: Option<&LabelRule>) -> String {
+pub fn session_label(
+    folder: &str,
+    id: &SessionId,
+    host: &HostId,
+    rule: Option<&LabelRule>,
+) -> String {
     let label = rule
-        .and_then(|rule| rule(folder))
+        .and_then(|rule| rule(host, folder))
         .filter(|label| !label.is_empty())
         .or_else(|| {
             folder

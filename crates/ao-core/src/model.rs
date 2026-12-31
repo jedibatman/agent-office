@@ -331,6 +331,16 @@ pub struct OwnerStatus {
     pub not_listening_since_ms: Option<i64>,
 }
 
+/// The agent host of the session that owns a page, and the reference that
+/// host gave the session. The service opens the session with it; it never
+/// goes to a browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageHost {
+    /// `None` when the session has no row.
+    pub host: Option<HostId>,
+    pub host_ref: Option<String>,
+}
+
 /// A page as a preview shows it: the page view's fields without the
 /// unattended request or a position of its own, plus `closed`,
 /// `rewriting`, `pinned_ms`, `held` and `claimed` as the listing gives them,
@@ -423,12 +433,16 @@ pub struct QuietSession {
     /// `None` for a session seen only through publishing.
     pub last_hook_ms: Option<i64>,
     pub held: usize,
+    /// The agent host the session runs in; `None` for an owner with no
+    /// session row.
+    pub host: Option<HostId>,
     /// The agent host's opaque reference for the session.
     pub host_ref: Option<String>,
     /// The pages that made it qualify, oldest first.
     pub pages: Vec<QuietPage>,
-    /// Another session with the same `host_ref` was heard from later, so the
-    /// reference now leads to that one (add-session-reconnect D7).
+    /// Another session of the same host with the same `host_ref` was heard
+    /// from later, so the reference now leads to that one
+    /// (add-session-reconnect D7).
     pub ref_moved_on: bool,
 }
 

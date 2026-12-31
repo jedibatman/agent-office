@@ -1660,8 +1660,8 @@ fn quiet_sessions_route_leaves_out_connected_waits() {
         svc.get("/quiet-sessions").body,
         json!({"sessions": [{
             "id": "session-b", "label": "project", "turn": "idle", "last_hook_ms": null,
-            "held": 0, "host_ref": null, "pages": [{"id": "p2", "title": "A Page"}],
-            "ref_moved_on": false,
+            "held": 0, "host": "claude-code", "host_ref": null,
+            "pages": [{"id": "p2", "title": "A Page"}], "ref_moved_on": false,
         }]})
     );
     // An `/events` stream that names no session is no wait.

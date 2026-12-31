@@ -824,9 +824,10 @@ async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionEr
     let key = id.clone();
     let link = app
         .store
-        .call(move |s| s.page_host_ref(&key))
+        .call(move |s| s.page_host(&key))
         .await
         .map_err(OpenSessionError::Store)?
+        .host_ref
         .and_then(|host_ref| app.host.session_link(&host_ref))
         .ok_or(OpenSessionError::NoSessionLink)?;
     // The launcher waits for its program, up to 30 s.

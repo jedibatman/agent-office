@@ -64,7 +64,7 @@ impl AgentHost for ClaudeCode {
     }
 
     fn label_rule(&self) -> LabelRule {
-        Box::new(worktree_label)
+        Box::new(|_, folder| worktree_label(folder))
     }
 
     fn session_link(&self, host_ref: &str) -> Option<SessionLink> {
@@ -72,7 +72,7 @@ impl AgentHost for ClaudeCode {
     }
 
     fn open_label_rule(&self) -> OpenLabelRule {
-        Box::new(|host_ref| desktop_link(host_ref).map(|link| link.label.to_owned()))
+        Box::new(|_, host_ref| desktop_link(host_ref).map(|link| link.label.to_owned()))
     }
 }
 
@@ -109,13 +109,13 @@ mod tests {
 
     #[test]
     fn session_link_only_for_desktop_ids() {
-        let rule = ClaudeCode.open_label_rule();
+        let (rule, host) = (ClaudeCode.open_label_rule(), default_id());
         let longest = format!("local_{}", "a".repeat(64));
         for good in ["local_0f1e2d3c", "local_0F-1e", &longest] {
             let link = ClaudeCode.session_link(good).unwrap();
             assert_eq!(link.url, format!("claude://claude.ai/epitaxy/{good}"));
             assert_eq!(link.label, "Open in Claude");
-            assert_eq!(rule(good).as_deref(), Some("Open in Claude"));
+            assert_eq!(rule(&host, good).as_deref(), Some("Open in Claude"));
         }
         let too_long = format!("local_{}", "a".repeat(65));
         for bad in [
@@ -130,7 +130,7 @@ mod tests {
             &too_long,
         ] {
             assert_eq!(ClaudeCode.session_link(bad), None, "{bad:?}");
-            assert_eq!(rule(bad), None, "{bad:?}");
+            assert_eq!(rule(&host, bad), None, "{bad:?}");
         }
     }
 
@@ -139,7 +139,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
         store.set_label_rule(ClaudeCode.label_rule());
-        let rule = ClaudeCode.label_rule();
+        let (rule, host) = (ClaudeCode.label_rule(), default_id());
         let cases = [
             ("session-plain", "/u/repos/agent-office", "agent-office"),
             (
@@ -175,7 +175,11 @@ mod tests {
         for (session, folder, label) in cases {
             let id = SessionId(session.into());
             assert_eq!(statuses[&id].label, label, "{folder}");
-            assert_eq!(session_label(folder, &id, Some(&rule)), label, "{folder}");
+            assert_eq!(
+                session_label(folder, &id, &host, Some(&rule)),
+                label,
+                "{folder}"
+            );
         }
 
         // A subfolder of a worktree still maps to the repo; `.claude/worktrees`
@@ -187,7 +191,11 @@ mod tests {
             ("/.claude/worktrees/wt", "wt"),
             ("//u//repo//", "repo"),
         ] {
-            assert_eq!(session_label(folder, &id, Some(&rule)), label, "{folder}");
+            assert_eq!(
+                session_label(folder, &id, &host, Some(&rule)),
+                label,
+                "{folder}"
+            );
         }
     }
 }
