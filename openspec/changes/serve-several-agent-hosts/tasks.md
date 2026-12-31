@@ -21,6 +21,7 @@ Review tier: T3 (a migration).
 - [x] 1.4 `crates/ao-core/src/sessions.rs` and `store.rs`: both rules take the host, `page_host` replaces `page_host_ref`, and `host_refs` partitions by host and reference; `model.rs`: `PageHost` and `QuietSession.host`. Tests in `crates/ao-core/tests/sessions.rs`: `label_rule_is_the_sessions_host`, `open_label_uses_the_sessions_host`, `unknown_host_session_keeps_its_pages_and_default_label`, `reference_moves_on_only_within_its_host`; `page_host_ref_reads_the_owning_session` also checks the host
 - [x] 1.5 `crates/ao-core/src/runs.rs`: the host on `RunCandidate` and `OpenRun`. Test in `crates/ao-core/tests/runs.rs`: `run_candidates_and_open_runs_carry_the_host`
 - [x] 1.6 `crates/agent-office/src/host/mod.rs`: `default_id`. `crates/agent-office/src/service/agent_api.rs`, `store_thread.rs` and `browser_api.rs`: the smallest edits that keep the workspace building, passing `host::default_id()` where a host is now needed. Tests: `default_id_is_the_migrations_default` in `crates/agent-office/tests/service.rs` (a row that names no host reads the same id), and `cargo test` passes
+- [x] 1.7 `crates/ao-core/src/sessions.rs`: a signal that changes the host stores its own reference or none (D14). `docs/architecture/flows.md` and `storage.md` say so. Test in `crates/ao-core/tests/sessions.rs`: `host_change_clears_the_host_ref`
 
 ## 2. Socket: Requests Name Their Host
 

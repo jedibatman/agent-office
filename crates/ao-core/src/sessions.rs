@@ -136,7 +136,9 @@ impl Store {
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
     /// `host_ref` is the opaque reference the agent host gives the session;
-    /// a missing one leaves the stored value as it was.
+    /// a missing one leaves the stored value as it was, unless the signal
+    /// changes the host: a reference means nothing without its host
+    /// (serve-several-agent-hosts D14).
     /// A bad id, a relative path or a malformed reference is refused with
     /// `InvalidData` naming `session`, `folder`, `records_dir` or
     /// `host_ref`, and nothing is written.
@@ -191,7 +193,9 @@ impl Store {
                 SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env),
-                    host_ref = coalesce(?7, host_ref), host = excluded.host",
+                    host_ref = CASE WHEN host = excluded.host
+                                    THEN coalesce(?7, host_ref) ELSE ?7 END,
+                    host = excluded.host",
             params![
                 id.as_str(),
                 folder,

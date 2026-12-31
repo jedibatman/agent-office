@@ -802,6 +802,34 @@ fn two_hosts_keep_their_own_pages_and_answers() {
 }
 
 #[test]
+fn host_change_clears_the_host_ref() {
+    let home = Home::new();
+    home.hook_from(
+        &host(HOST_A),
+        SESSION_A,
+        Signal::Start,
+        Some("local_1"),
+        NOW,
+    );
+    let mut rx = home.store.subscribe();
+    // The stored reference after an idle signal, and how many events it sent.
+    let mut after = |from: &str, reference: Option<&str>, now_ms| -> (Option<String>, usize) {
+        home.hook_from(&host(from), SESSION_A, Signal::StopIdle, reference, now_ms);
+        let sent = std::iter::from_fn(|| rx.try_recv().ok()).count();
+        (host_ref(&home, SESSION_A), sent)
+    };
+    // The same host keeps it.
+    assert_eq!(after(HOST_A, None, NOW + 1), (Some("local_1".into()), 0));
+    assert_eq!(after(HOST_B, None, NOW + 2), (None, 1));
+    assert_eq!(after(HOST_B, Some("b_1"), NOW + 3), (Some("b_1".into()), 1));
+    // A new host's own reference takes the old one's place at once.
+    assert_eq!(
+        after(HOST_A, Some("local_2"), NOW + 4),
+        (Some("local_2".into()), 1)
+    );
+}
+
+#[test]
 fn session_status_reports_open_run() {
     let home = Home::new();
     home.hook(SESSION_A, Signal::Start, false, NOW);

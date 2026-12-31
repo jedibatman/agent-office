@@ -61,6 +61,25 @@ The store SHALL report, for a set of session ids, each session's label, its turn
 - **WHEN** sessions of `host-a` and `host-b` both have the reference `local_1`, and only `host-a`'s rule gives a label for it
 - **THEN** only the first has an `open_label`
 
+### Requirement: Signals Record the Host Reference
+`POST /signals` SHALL accept an optional `host_ref`, the agent host's opaque reference for the session, of 1 to 128 of `A-Za-z0-9_-`, and store it. A signal without one SHALL leave the stored value unchanged, or clear it when the signal changes the session's host. Any other value SHALL be refused with `InvalidData` naming `host_ref`, writing nothing. A signal that changes the stored value SHALL send `SessionChanged`.
+
+#### Scenario: Recorded and kept (`signal_records_and_keeps_host_ref`)
+- **WHEN** a signal carries `host_ref: "local_1"`, a later one from the same host carries none, and a later one carries `local_2`
+- **THEN** the stored reference is `local_1` after the first two and `local_2` after the third
+
+#### Scenario: Another host (`host_change_clears_the_host_ref`)
+- **WHEN** a session of `host-a` has the reference `local_1`, a signal from `host-b` carries none, a later one from `host-b` carries `b_1`, and one from `host-a` then carries `local_2`
+- **THEN** the stored reference is none, then `b_1`, then `local_2`, and each of the three signals sends one `SessionChanged`
+
+#### Scenario: Refused (`signal_refuses_bad_host_ref`)
+- **WHEN** signals carry an empty reference, one of 129 characters, and ones holding `/`, a space, a quote and a line break
+- **THEN** each is refused with `InvalidData{path:"host_ref"}` and no row is written or changed
+
+#### Scenario: Browsers hear of it (`host_ref_change_sends_session_changed`)
+- **WHEN** an idle session's `stop_idle` signal carries its first reference, the next `stop_idle` carries the same one, and a `prompt` then carries a new one
+- **THEN** the first sends one `SessionChanged` with `idle`, the second none, and the third exactly one, with `busy`
+
 ### Requirement: The Page's Host Reference
 The store SHALL give the host and the host reference of the session that owns a page: no reference when it has none, neither when the session has no row, and `NotFound` for a page that doesn't exist.
 
