@@ -565,6 +565,7 @@ fn names_session(event: &Event) -> Option<&SessionId> {
         | Event::SessionChanged { session, .. } => Some(session),
         // A reply is not an answer: it never wakes a session.
         Event::SettingChanged { .. }
+        | Event::AskOnPagesChanged { .. }
         | Event::PagePinned { .. }
         | Event::ReplyAdded { .. }
         | Event::UpdateChanged
@@ -1400,6 +1401,17 @@ mod tests {
         };
         assert!(!wakes(&event));
         assert_eq!(names_session(&event), None);
+    }
+
+    /// Keep Questions on Pages, turned on or off, starts no unattended run
+    /// and wakes no session.
+    #[test]
+    fn question_setting_event_wakes_no_run_check() {
+        for on in [true, false] {
+            let event = Event::AskOnPagesChanged { on };
+            assert!(!wakes(&event), "{on}");
+            assert_eq!(names_session(&event), None, "{on}");
+        }
     }
 
     /// A pass already under way when shutdown begins opens no run.

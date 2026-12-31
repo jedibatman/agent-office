@@ -1895,6 +1895,56 @@ fn quiet_sessions_route_logs_a_count_only() {
     }
 }
 
+// ---- Settings ----
+
+#[test]
+fn settings_route_is_read_only_over_socket() {
+    let svc = Service::start();
+    let reply = svc.request("GET", "/settings", None, None);
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(reply.body["code"], "unauthorized");
+
+    for on in [false, true] {
+        // No socket route turns it on, so the test writes the row.
+        db(&svc.home)
+            .execute(
+                "UPDATE settings SET is_on = ?1 WHERE name = 'ask_on_pages'",
+                [on],
+            )
+            .unwrap();
+        let want = json!({"ask_on_pages": {"on": on}});
+        let reply = svc.get("/settings");
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.body, want);
+
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            for path in ["/settings", "/settings/ask-on-pages"] {
+                for body in [
+                    json!({"on": !on}),
+                    json!({"ask_on_pages": !on}),
+                    json!({"ask_on_pages": {"on": !on}}),
+                ] {
+                    let reply = svc.request(method, path, Some(&svc.token()), Some(&body));
+                    assert_eq!(reply.status, 404, "{method} {path}: {}", reply.body);
+                    assert_eq!(reply.body["code"], "not_found", "{method} {path}");
+                }
+            }
+        }
+        assert_eq!(svc.get("/settings").body, want);
+    }
+}
+
+/// A setting that can't be read is an error, never "off": a hook lets the
+/// tool run either way, so only the reply and the log tell the two apart.
+#[test]
+fn settings_route_reports_a_failed_read() {
+    let svc = Service::start();
+    db(&svc.home).execute("DELETE FROM settings", []).unwrap();
+    let reply = svc.get("/settings");
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "db");
+}
+
 // ---- Replies and threads ----
 
 /// An options page with one question, so a Submit can be made on it.

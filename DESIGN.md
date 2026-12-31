@@ -1051,7 +1051,7 @@ When a new version is picked from your last answer, a banner above the form says
 
 ### Skeletons
 
-Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status (below 48 rem the rows stack and the heading row is hidden, as in the list), or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
+Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status (below 48 rem the rows stack and the heading row is hidden, as in the list), or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line in each card. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
 
 ### App Icon
 

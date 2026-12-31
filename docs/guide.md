@@ -19,10 +19,11 @@ Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their
 - **Header.** The version and the service's state: Running; Running · Reconnecting… (the menu lost its live link but the service still runs, so the rest keeps what it last showed); Restarting… while an update install restarts the service; Starting…; or Not Running, when the menu holds only Start Service and Quit Agent Office.
 - **Waiting on You.** The five most recently changed of the pages waiting on you, each with how long ago it changed. Choose one to open it in your browser. Open Waiting on You… and Open All Pages… open those views.
 - **Updates.** Check Now, with when it last checked. Clicking it leaves the menu open: it reads Checking…, and the line under it shows the result. That line reads Up To Date, says what is installing or why the check failed, or becomes Install and the version when there is an update; choose it to install. If an install can't start, or a check fails while an update is known, a second line says why. Then how the last install went, and the Updates (Off, Notify, Install Automatically) and Channel (Stable, Prerelease) submenus, with the current choice checked. While an install runs, Check Now and both submenus are greyed.
+- **Keep Questions on Pages.** Checked while it's on ([Keep Questions on Pages](#keep-questions-on-pages)).
 - **Unattended Reopen.** Checked while it's on ([Unattended Reopen](#unattended-reopen)).
 - **Quit Agent Office** (⌘Q).
 
-**Turning things on asks on your Mac.** Choosing Install Automatically, or turning Unattended Reopen on, shows the same macOS dialog as the command line. The item reads "Confirm on Your Mac…" until you answer, and only the dialog's Turn On switches it on. Turning either off asks nothing.
+**Turning things on asks on your Mac.** Choosing Install Automatically, or turning Unattended Reopen on, shows the same macOS dialog as the command line. The item reads "Confirm on Your Mac…" until you answer, and only the dialog's Turn On switches it on. Turning either off asks nothing. Keep Questions on Pages switches at once either way, since it gives an agent no new power.
 
 **Quit stops Agent Office.** Quit Agent Office asks first, then stops the service along with the menu: agents can't publish pages or get your answers until you open Agent Office again. Open it from Spotlight, Finder or the Dock to start both; `agent-office service start` in a terminal, and the next login, do the same. Opening Agent Office while it runs opens the menu. If the service stops some other way while the menu still runs, choose Start Service.
 
@@ -205,6 +206,24 @@ For most sessions it couldn't reach, open the session and send it any message. T
 - **The app doesn't list it.** You may have deleted it. If you still need something from its pages, tell another session what they were about and ask for a new page. Then delete the old ones.
 
 If the app's own session tools are missing, nothing is sent and every session is reported as not reached.
+
+## Keep Questions on Pages
+
+Off by default. While it's on, an agent in Claude Code can't ask you something through Claude Code's question cards or the desktop app's end-of-turn box. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
+
+**Switching it.** Choose Keep Questions on Pages in the Agent Office menu in the menu bar. It is checked while it's on, and nothing asks you to confirm. Settings, linked from the header, shows On or Off but doesn't change it. Agents have no command that changes it. After you switch it off nothing is refused, but a session that started while it was on may keep asking on pages. Tell it to stop, or start a new session.
+
+**What it refuses.** Every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
+
+**What still gets through.**
+
+- **A question written as text,** in an ordinary chat message or in the end-of-turn recap. Neither is checked.
+- **Plan approvals and permission prompts.** They are left alone, because refusing one would block the work.
+- **Sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there.
+- **Any question while Agent Office can't be reached,** or takes more than 3 seconds to answer. The card or box then shows as usual, so an agent always has a way to ask you.
+- **Other agent apps.** It covers Claude Code only.
+
+**Sessions already open.** A session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing.
 
 ## Unattended Reopen
 
