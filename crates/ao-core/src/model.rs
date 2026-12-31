@@ -3,6 +3,7 @@
 //! Wire names are snake_case. Claim tokens never appear in a view.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -329,6 +330,22 @@ pub struct OwnerStatus {
     /// at least one is. Waits aren't stored, so the store always leaves it
     /// `None` and the service fills it in after the store call.
     pub not_listening_since_ms: Option<i64>,
+    /// The session's host, `None` when it has no row. This field and those
+    /// below are for the service, which works out from them whether anything
+    /// can reach the session; they never go to a browser.
+    #[serde(skip)]
+    pub host: Option<HostId>,
+    /// `None` when the session has no row.
+    #[serde(skip)]
+    pub records_dir: Option<PathBuf>,
+    /// The owner cut the session's last turn short.
+    #[serde(skip)]
+    pub interrupted: bool,
+    /// Since when a Held answer has waited with nothing happening: the
+    /// latest of the time the oldest one was made, the last wake and the
+    /// last signal. `None` with nothing Held.
+    #[serde(skip)]
+    pub waiting_since_ms: Option<i64>,
 }
 
 /// The agent host of the session that owns a page, and the reference that

@@ -69,6 +69,17 @@ An answer SHALL cause at most one wake. While a wake is out, meaning it was sent
 - **WHEN** a woken session sends no signal and a new answer is held 1 minute after the wake
 - **THEN** no wake runs before 2 minutes have passed, and one runs within 30 s after
 
+### Requirement: A Clock That Steps Back Keeps the Count of Wakes
+A wake SHALL be recorded no earlier than the newest answer it covers and the session's last signal, and an answer SHALL be dated after its session's last wake, whatever the clock says. So an answer still causes at most one wake, and a new one still causes its own.
+
+#### Scenario: The clock steps back (`a_clock_that_steps_back_neither_repeats_nor_loses_a_wake`)
+- **WHEN** the clock steps back by 1 minute or by 1 hour, once after an answer was made and once after a wake
+- **THEN** the first answer causes one wake and no second, and an answer made after the wake is due one of its own
+
+#### Scenario: Two at once (`begin_wake_from_two_threads_records_one`)
+- **WHEN** two connections record a wake for the same session at the same moment
+- **THEN** exactly one of them succeeds
+
 ### Requirement: A Hook That Delivered First Wins
 A wake SHALL claim nothing. The service SHALL check again that an answer is still held, in the same transaction that records the wake.
 

@@ -230,6 +230,10 @@ mod tests {
             run_open: false,
             open_label: None,
             not_listening_since_ms: None,
+            host: None,
+            records_dir: None,
+            interrupted: false,
+            waiting_since_ms: None,
         };
         waiters.fill(&sid("a"), &mut owner);
         assert_eq!(owner.not_listening_since_ms, Some(STARTED));

@@ -257,7 +257,8 @@ impl Store {
     /// limits, (3) version, (4) for an `Answer`, that the page isn't being
     /// rewritten, (5) payload shape, and for a message naming `thread`, that
     /// thread (see [`replies::check_reply_back`]); then (6) sets `made_ms`
-    /// from the service clock. Returns the new id, or the existing one for
+    /// from the service clock, or just after the session's last wake if the
+    /// clock is behind that. Returns the new id, or the existing one for
     /// an identical resubmit.
     pub fn submit_answer(&self, input: SubmitInput) -> Result<AnswerId, Error> {
         let anchor = input.anchor.filter(|a| !a.is_null());
@@ -309,14 +310,16 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (current, owner, requested, rewriting): (u32, String, Option<u32>, bool) = tx
+        type Page = (u32, String, Option<u32>, bool, Option<i64>);
+        let (current, owner, requested, rewriting, woken_ms): Page = tx
             .query_row(
                 "SELECT p.current_version, p.session_id, p.unattended_requested_version,
-                        json_type(s.state_json, '$.rewriting') IS 'true'
+                        json_type(s.state_json, '$.rewriting') IS 'true',
+                        (SELECT woken_ms FROM sessions WHERE id = p.session_id)
                    FROM pages p JOIN page_state s ON s.page_id = p.id
                   WHERE p.id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -357,7 +360,11 @@ impl Store {
         }
 
         // 6. The service sets the time, and records whether the answered
-        // version is current and asks for unattended reopen right now.
+        // version is current and asks for unattended reopen right now. The
+        // time is always after the session's last wake, even when the clock
+        // stepped back, or the answer would count as covered by that wake
+        // and cause none.
+        let made_ms = woken_ms.map_or_else(now_ms, |woken| now_ms().max(woken.saturating_add(1)));
         let on_requested = input.version == current && requested == Some(current);
         let id = AnswerId(ulid::Ulid::generate());
         tx.execute(
@@ -372,7 +379,7 @@ impl Store {
                 input.client_id,
                 data_json,
                 anchor_json,
-                now_ms(),
+                made_ms,
                 input.made_by_person,
                 on_requested,
                 page_type.as_str(),
