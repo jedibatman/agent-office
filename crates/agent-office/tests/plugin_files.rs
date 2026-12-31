@@ -646,6 +646,7 @@ fn skill_covers_block_pages() {
 fn skill_says_when_to_use_a_page() {
     assert_skill_says(&[
         "Stay in chat",
+        "unless the owner's instructions say to use a page",
         "agent-office service status",
         "starts with `running`",
         "not It",
