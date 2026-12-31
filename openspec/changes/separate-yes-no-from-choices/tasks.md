@@ -17,7 +17,7 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 - [ ] 2.2 `Decisions.vue`, `OptionCard.vue`, `app.css`: both cards, the mark inside the button, the choices' words marked for comments; browser tests in `web/e2e/pages.spec.ts`, a case in `web/src/comment/marks.test.ts`
 - [x] 2.3 `Draft.vue`: the mark on Approve or Skip, and the label over `why`; browser test in `web/e2e/drafts.spec.ts`, the draft without `recommend` through `page.route`, as in 2.6
 - [ ] 2.4 `web/src/comment/items.ts`: the new parts, against the shared cases
-- [ ] 2.5 `web/src/answer/`: unit tests that staging, carrying over, the payload and the Submitted tag work for both cards, and that an older ask's unsent pick survives the update
+- [x] 2.5 `web/src/answer/`: unit tests that staging, carrying over, the payload and the Submitted tag work for both cards, and that an older ask's unsent pick survives the update
 - [ ] 2.6 A page from before the change draws as before; browser test in `pages.spec.ts`, with `page.route` serving the older data and its Defer answer, since a publish refuses it now (`answer.spec.ts` intercepts page reads the same way)
 - [ ] 2.7 Browser tests that publish the old asks move to the new ones; `a11y.spec.ts` covers both cards
 

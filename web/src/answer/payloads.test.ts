@@ -51,6 +51,24 @@ describe('answer payloads', () => {
     })
   })
 
+  it('decision_holds_the_text_of_its_button', () => {
+    const data = decisionsData({
+      asks: [
+        { id: 'x', name: 'Delete X', change: 'c', reason: 'r', ifRejected: 'It stays.' },
+        { id: 'y', name: 'Post Y', change: 'c', choices: [{ name: 'Post It', effect: 'It shows.' }, { name: 'Ask Me Friday', effect: 'It waits.' }] },
+      ],
+    })
+    const s = pick(pick(fresh(data, 1), 'a:x', 'Reject'), 'a:y', 'Ask Me Friday')
+    expect(buildAnswer('decisions', data, s)).toEqual({
+      ok: true,
+      payload: { decisions: { x: { choice: 'Reject' }, y: { choice: 'Ask Me Friday' } } },
+    })
+    // Neither kind can be deferred, nor takes the other's buttons.
+    for (const [key, name, choice] of [['a:x', 'Delete X', 'Defer'], ['a:y', 'Post Y', 'Approve']] as const) {
+      expect(buildAnswer('decisions', data, pick(s, key, choice))).toEqual({ ok: false, problem: `Decide “${name}” first.` })
+    }
+  })
+
   it('builds_plan_payload', () => {
     let s = fresh(PLAN, 2)
     s = pick(s, 'q:gate', 'app')
