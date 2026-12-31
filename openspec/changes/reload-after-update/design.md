@@ -15,34 +15,41 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 - The CSP, the shell route and the event stream stay as they are (`shell.rs` is a sensitive path).
 - No HTML parsing sink (`web/src/no-html-sinks.test.ts`), so the shell is read as text.
 - No polling (`live-updates`): the check runs when the stream opens, and its retries only follow a failed read.
-- Words: "Agent Office was updated. Reload to use the new version." and "Anything you typed and haven't sent will be lost."
+- Words: "Agent Office was updated. Reload to use the new version." and "Text you typed and haven't sent may be lost."
 - Retry waits: 1 s, doubling to 5 s, as in `live.ts`.
 
 ## Decisions
 
-- **D1: the tab compares asset names; the service says nothing new.** On each stream open the tab fetches `/` and takes every `/assets/*.js` and `/assets/*.css` name in it. It took its own from the document as it started. Different sets mean another web app. Passed over: a version in the event stream or the page read, which touches a contract that `wait`, the hooks and the menu share, and reloads tabs for a release that changed no web code. It costs one small loopback request per tab each time the stream opens.
-- **D2: a bar, not a toast.** A toast goes by itself and stacks with others; the owner asked for a message that persists. It sits under the top bar, in the page's flow and sticky, so it covers nothing.
-- **D3: reload on going to another screen.** A screen change already drops what the old screen held, so a reload there costs nothing more but what the tab keeps in memory across screens: the outbox, and unread answers to your Asks. It runs after the router has changed the address, so Back and Forward keep working. This is the case that bit the owner: an old tab, then a click on a new page.
-- **D4: in the background, only when the tab holds nothing.** "Holds nothing" is judged broadly rather than box by box: any `input` or `change` event since the screen was opened counts as work, whatever it was in, so a text box added later is covered without anyone remembering to register it. A scrolled page counts too, since a reload would lose your place. The cost is that some tabs that could reload show the bar instead. Passed over: reloading a visible tab, which would pull the page from under you.
-- **D5: what lives outside the form registers a hold.** `holdReload(kind, fn)`: the outbox (`unsent`, checked in both cases), unread answers kept across screens (`unsent`), and unseen replies on the page shown (`here`, checked in the background only).
-- **D6: once per web app.** The set of names reloaded for is kept in `sessionStorage`. The same set again shows only the bar.
+- **D1: the tab compares asset names; the service says nothing new.** On each stream open the tab fetches `/` and takes every `/assets/*.js` and `/assets/*.css` name in it. It took its own from the document as `main.ts` started, before any lazily loaded part adds a link. It reads with `cache: 'no-store'`. Different sets mean another web app. Passed over: a version in the event stream or the page read, which touches a contract that `wait`, the hooks and the menu share, and reloads tabs for a release that changed no web code. It costs one small loopback request per tab each time the stream opens.
+- **D2: a bar, not a toast.** A toast goes by itself and stacks with others; the owner asked for a message that persists. It sits under the top bar, in the page's flow and sticky, so it pushes the page down rather than covering it. The two table headings that stick at `top: 0` in `app.css` stick below it.
+- **D3: reload on going to another screen.** A screen change already drops what the old screen held, so a reload there costs only what the tab keeps across screens (D5). It runs after the router has changed the address, so Back and Forward keep working. Only a change of path counts, with no navigation failure: the page list writes its search into the query on every key press, and a link to the page already open changes nothing. This is the case that bit the owner: an old tab, then a click on a new page.
+- **D4: in the background, only when the tab holds nothing.** Judged broadly rather than box by box: any `input`, `change` or `click` since the screen was opened counts, whatever it was on, so a control added later is covered without anyone registering it. A scrolled page counts too, since a reload would lose your place. The cost is that some tabs that could reload show the bar instead. The warning in the bar goes by `input` and `change` alone, so it doesn't cry wolf at every click. Passed over: reloading a visible tab, which would pull the page from under you.
+- **D5: what no event shows registers a hold.** `holdReload(kind, fn)`. `unsent`, checked in both cases: the outbox, Clear Closed Pages while it deletes, and `pageNotes` while it has an entry. `here`, checked in the background only: unseen replies, change marks, and the banner, problem and Stop lines of the page shown. `pageNotes` holds only pages with an Ask from before the page had one Comment button, so holding on any entry is rare. Passed over: keeping it in `sessionStorage`, code that would go when Ask does (roadmap).
+- **D6: once per web app.** Before reloading, the set of names is written to `sessionStorage` (`ao-reloaded-for`); if the write fails there is no reload. Only the latest set is kept, so a later change back and forth still reloads.
+- **D7: only while the stream is up.** Otherwise a reload would replace a working app that says Reconnecting… with the browser's error page.
+- **D8: judged at three moments, not continuously:** going out of date, going to the background, and a check after the stream reopens. A hold that clears in between leaves the bar, which costs one press.
 
 ## Interfaces
 
 - `web/src/update/build.ts`: `assetsIn(html: string): string[]` (sorted, unique names), `ownAssets(doc: Document): string[]`, `differs(own: string[], served: string[]): boolean` (false when either is empty).
-- `web/src/update/reload.ts`: `createUpdateWatch(deps)` with injected `read`, `own`, `reload`, `storage`, `document` and timers; returns `{ outOfDate: Ref<boolean>, atRisk: Ref<boolean>, check(): Promise<void>, onScreenChange(): void, reloadNow(): void, holdReload(kind: 'unsent' | 'here', fn: () => boolean): () => void }`. The app's own instance is exported beside it.
+- `web/src/update/reload.ts`: `createUpdateWatch(deps)` with injected `read`, `own`, `connected`, `reload`, `storage`, `document` and timers; returns `{ outOfDate: Ref<boolean>, atRisk: Ref<boolean>, check(): Promise<void>, onScreenChange(to, from, failure?): void, reloadNow(): void, holdReload(kind: 'unsent' | 'here', fn: () => boolean): () => void }`. The app's own instance is exported beside it.
+- `web/src/live.ts`: `connected: Ref<boolean>`, now exported.
 - `web/src/answer/outbox.ts`: `hasItems(): boolean`.
 - `web/src/main.ts`: `onStreamOpen(check)` and `router.afterEach(onScreenChange)`.
 
 ## Rule Mistakes Out
 
-1. **Mistakes made impossible, and what catches the rest.** A new text box can't be forgotten, because any input counts as work (D4). A reload loop can't happen (D6). What a later change could forget is a hold for new in-memory state outside the form; the browser test with one case per kind of work is where it is added.
+1. **Mistakes made impossible, and what catches the rest.** A new text box can't be forgotten, because any input or click counts as work (D4). A reload loop can't happen (D6). What a later change could forget is a hold for new in-memory state outside the form; the browser test with one case per kind of work is where it is added.
 2. **Is the code it copies worth copying?** The retry copies `live.ts`'s shape, and the sharing copies nothing: each tab hears `open` through `share.ts` already.
 3. **What takes judgment to use safely?** Only `holdReload`'s kind. `unsent` is the safer of the two and the one its comment says to use when in doubt.
 
 ## Review Focus
 
 Losing an answer, a message or half-written text to a reload; reload loops; a false "out of date"; Back and Forward after a reload.
+
+## Open Question
+
+- **Q1: also stop tabs on deleted pages from reading again?** A tab open on a page that was deleted before a restart asks for it again on every event of any page, since the read it still holds has the old `boot` (`Tracker.newer` in `web/src/live.ts`). Harmless, but 736 refused requests in the log in one night. The owner decides on the plan page.
 
 ## Assumptions
 
@@ -52,3 +59,4 @@ Losing an answer, a message or half-written text to a reload; reload loops; a fa
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
+| Plan, 12/31/2026 | Independent subagent | Six: a search or a link to the open page would reload; a reload while the service is down; Clear Closed Pages cut short; clicks not counted as work; change marks and messages lost; an Ask's answer that arrives after you leave | D3 to D5 reworked, D7 and D8 added, five scenarios added, and the minor findings on wording, timing and tests |

@@ -20,11 +20,11 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: seven new requirements on noticing a new web app, saying so, and reloading.
+- `browser-ui`: eight new requirements on noticing a new web app, saying so, and reloading.
 
 ## Impact
 
-- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateBar.vue`; `web/src/main.ts`, `App.vue`, `app.css`, `answer/outbox.ts`, `views/PageView.vue`.
+- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts` and `web/src/update/UpdateBar.vue`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`.
 - **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, new `web/e2e/update.spec.ts`.
 - **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.
