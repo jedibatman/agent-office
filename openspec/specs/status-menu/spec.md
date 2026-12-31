@@ -91,11 +91,11 @@ The status item SHALL show a one-colour template image of the app's desk lamp, w
 - **THEN** the titles are empty, "2", "99+" and empty, and the labels name the count or "not running"
 
 ### Requirement: Menu Sections
-While Running, the menu SHALL hold, in order: a header naming the version and state; the Waiting on You section; the Updates section; Unattended Reopen, checked when on; and Quit Agent Office.
+While Running, the menu SHALL hold, in order: a header naming the version and state; the Waiting on You section; the Updates section; Keep Questions on Pages and Unattended Reopen, each checked when on; and Quit Agent Office.
 
 #### Scenario: Order (`testMenuModelSectionsInOrder`)
-- **WHEN** the model is built for Running with one waiting page, no update and Unattended off
-- **THEN** the entries are the header, the Waiting on You heading, the page, Open Waiting on You…, Open All Pages…, the Updates section, Unattended Reopen unchecked and Quit Agent Office, in that order
+- **WHEN** the model is built for Running with one waiting page, no update and both settings off
+- **THEN** the entries are the header, the Waiting on You heading, the page, Open Waiting on You…, Open All Pages…, the Updates section, Keep Questions on Pages unchecked, Unattended Reopen unchecked and Quit Agent Office, in that order
 
 ### Requirement: Waiting Pages in the Menu
 The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_ms` first, each with its age ("Now" under a minute), then Open Waiting on You… and Open All Pages…, or "Nothing Waiting" and Open All Pages…. A page SHALL run `agent-office open -- <page-id>`, Open Waiting on You… `agent-office open --waiting`, and Open All Pages… `agent-office open`, with the notifier's program and home rules.
@@ -249,3 +249,14 @@ For a check started from the menu, while the menu is open, the menu SHALL ask as
 #### Scenario: Spoken once (manual check, task 2.4)
 - **WHEN** an accessibility observer watches a check from the menu, a check the service runs itself, and one that ends after the menu closed
 - **THEN** it hears each text once for the first, and no outcome for the others
+
+### Requirement: Menu Switches Keep Questions on Pages
+Choosing Keep Questions on Pages SHALL post only `{on}` with the other state to `POST /api/settings/ask-on-pages`, with the standard limit and no dialog, and the item SHALL show the reply's state. While the service's settings don't name the setting, the item SHALL be left out.
+
+#### Scenario: Choose it (`testKeepQuestionsPostsTheOtherState`)
+- **WHEN** the item is chosen while off, then while on
+- **THEN** exactly `{"on":true}` and then `{"on":false}` are posted, and the item is checked, then unchecked
+
+#### Scenario: An older service (`testMenuLeavesOutQuestionsWithoutTheSetting`)
+- **WHEN** the settings read holds only `unattended`
+- **THEN** Unattended Reopen shows and Keep Questions on Pages doesn't

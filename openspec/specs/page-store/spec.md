@@ -603,3 +603,10 @@ A publish SHALL carry the publishing session's host beside its folder and record
 #### Scenario: Folder and host move together (`publish_sets_host_with_the_folder`)
 - **WHEN** a session that never sent a signal publishes from `/q` under `host-a` and then from `/r` under `host-b`
 - **THEN** its folder is `/r` and its host `host-b`; after a signal from `host-a` in `/p`, a third publish from `/r` under `host-b` changes neither
+
+### Requirement: Keep Questions on Pages Setting
+The store SHALL keep one on or off setting, Keep Questions on Pages, off until the owner turns it on. Setting it to the state it is in SHALL change nothing and send no event.
+
+#### Scenario: Off, on, on again (`ask_on_pages_setting_starts_off_and_changes_once`)
+- **WHEN** a new database is opened and the setting is turned on twice
+- **THEN** it reads off, then on, and one event is sent
