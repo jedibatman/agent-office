@@ -3679,3 +3679,50 @@ fn page_without_whys_still_takes_answers_and_comments() {
         assert_eq!(h.status(id), AnswerStatus::Held);
     }
 }
+
+/// Pages published before asks named their choices and drafts their pick
+/// (separate-yes-no-from-choices D8, D9) are still read, answered and
+/// commented on.
+#[test]
+fn decisions_stored_before_named_choices_still_work() {
+    let h = Home::new();
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    let asks = json!({"asks": [
+        {"id": "older", "name": "Older", "change": "c", "reason": "r"},
+        {"id": "plain", "name": "Plain", "change": "c", "choices": ["Ship", "Hold"]}]});
+    h.store_data("d", &asks);
+    h.publish("dr", PageType::Draft, fixture("draft"));
+    let drafts = json!({"drafts": [
+        {"id": "a", "target": "PR", "name": "A", "text": "T"},
+        {"id": "b", "target": "Chat", "name": "B", "text": "T", "why": "w"}]});
+    h.store_data("dr", &drafts);
+
+    let decisions = json!({"decisions": {
+        "older": {"choice": "Defer"}, "plain": {"choice": "Hold"}}});
+    let verdicts = json!({"drafts": {
+        "a": {"verdict": "approve", "edited": false},
+        "b": {"verdict": "skip", "edited": false}}});
+    let item = |kind: &str, id: &str| json!({"kind": kind, "id": id});
+    let ids = [
+        h.submit("d", 1, AnswerKind::Answer, decisions, None),
+        h.submit("dr", 1, AnswerKind::Answer, verdicts, None),
+        h.comment(
+            "d",
+            1,
+            json!({"item": item("ask", "older"), "part": "reason",
+                   "start": 0, "end": 1, "quote": "r"}),
+        ),
+        h.comment(
+            "d",
+            1,
+            json!({"item": item("ask", "plain"), "quote": "Plain"}),
+        ),
+        h.comment("dr", 1, json!({"item": item("draft", "a"), "quote": "A"})),
+    ]
+    .map(Result::unwrap);
+    for id in ids {
+        assert_eq!(h.status(id), AnswerStatus::Held);
+    }
+    let claimed = h.claim_ids(SESSION_A, 10, NOW);
+    assert_eq!(claimed, ids, "all go to their session");
+}

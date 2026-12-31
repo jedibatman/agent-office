@@ -4432,6 +4432,18 @@ impl Home {
     }
 }
 
+/// Publishing the asks fails with `UnclearChoice` at `at`, and writes
+/// nothing.
+#[track_caller]
+fn assert_unclear(home: &Home, page_type: PageType, data: Value, at: &str) {
+    let before = home.dump();
+    match home.store.publish(input("p", page_type, data, None)) {
+        Err(Error::UnclearChoice { path }) => assert_eq!(path, at),
+        other => panic!("expected UnclearChoice at {at}, got {other:?}"),
+    }
+    assert_eq!(home.dump(), before);
+}
+
 #[test]
 fn publishes_a_yes_or_no_ask() {
     let ask = ask(
@@ -4465,4 +4477,254 @@ fn publishes_plain_choices_on_a_confirm_only_page() {
             ask("a", json!({"choices": plain})),
             ask("b", json!({"choices": plain, "reason": "Read from the settings."}))]}),
     );
+}
+
+#[test]
+fn rejects_a_yes_or_no_ask_without_its_reasons() {
+    let home = Home::new();
+    for (fields, at) in [
+        (json!({"ifRejected": "It stays."}), "asks[0].reason"),
+        (
+            json!({"reason": " \n\t", "ifRejected": "It stays."}),
+            "asks[0].reason",
+        ),
+        (json!({"reason": "It is quicker."}), "asks[0].ifRejected"),
+        (
+            json!({"reason": "It is quicker.", "ifRejected": ""}),
+            "asks[0].ifRejected",
+        ),
+    ] {
+        let data = json!({"asks": [ask("a", fields)]});
+        assert_unclear(&home, PageType::Decisions, data, at);
+    }
+}
+
+#[test]
+fn rejects_a_named_choice_whose_why_is_missing_or_stray() {
+    let home = Home::new();
+    let publish = |first: Value, second: Value| {
+        let good = choice("Leave It", "It stays in memory.", None);
+        let data = json!({"asks": [
+            ask("a", json!({"choices": [first, good]})),
+            ask("b", json!({"choices": [good, second]}))]});
+        home.store
+            .publish(input("p", PageType::Decisions, data, None))
+    };
+    let mut bare = choice("Move It", "The cache is cold.", None);
+    let plain = bare.clone();
+    bare["recommended"] = json!(true);
+    let mut blank = bare.clone();
+    blank["why"] = json!(" ");
+    for first in [bare, blank] {
+        match publish(first, plain.clone()) {
+            Err(Error::MissingWhy { path }) => assert_eq!(path, "asks[0].choices[0].why"),
+            other => panic!("expected MissingWhy, got {other:?}"),
+        }
+    }
+    let mut stray = plain.clone();
+    stray["why"] = json!("It is quicker.");
+    match publish(plain, stray) {
+        Err(Error::StrayWhy { path }) => assert_eq!(path, "asks[1].choices[1].why"),
+        other => panic!("expected StrayWhy, got {other:?}"),
+    }
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_unclear_named_choices() {
+    let home = Home::new();
+    let named = |n: usize| -> Vec<Value> {
+        (0..n)
+            .map(|i| choice(&format!("Choice {i}"), &format!("Effect {i}."), None))
+            .collect()
+    };
+    let long = "n".repeat(81);
+    for (choices, at) in [
+        (json!([]), "asks[0].choices"),
+        (json!(named(1)), "asks[0].choices"),
+        (json!(named(5)), "asks[0].choices"),
+        (
+            json!([choice("A", "One.", None), choice("B", " ", None)]),
+            "asks[0].choices[1].effect",
+        ),
+        (
+            json!([choice("A", "One.", None), choice("B", " ONE. ", None)]),
+            "asks[0].choices[1].effect",
+        ),
+        (
+            json!([choice("", "One.", None), choice("B", "Two.", None)]),
+            "asks[0].choices[0].name",
+        ),
+        (
+            json!([
+                choice("Move It", "One.", None),
+                choice("move it ", "Two.", None)
+            ]),
+            "asks[0].choices[1].name",
+        ),
+        (
+            json!([choice(&long, "One.", None), choice("B", "Two.", None)]),
+            "asks[0].choices[0].name",
+        ),
+        (
+            json!([
+                choice("A", "One.", Some("W.")),
+                choice("B", "Two.", Some("W."))
+            ]),
+            "asks[0].choices[1].recommended",
+        ),
+    ] {
+        let data = json!({"asks": [ask("a", json!({"choices": choices}))]});
+        assert_unclear(&home, PageType::Decisions, data, at);
+    }
+    for name in [
+        "approve",
+        "Reject",
+        "DEFER",
+        " Yes",
+        "no",
+        "Later (Recommended)",
+        "Later (recommended) ",
+    ] {
+        let choices = [choice("A", "One.", None), choice(name, "Two.", None)];
+        let data = json!({"asks": [ask("a", json!({"choices": choices}))]});
+        assert_unclear(&home, PageType::Decisions, data, "asks[0].choices[1].name");
+    }
+    for field in ["reason", "ifRejected"] {
+        let data = json!({"asks": [ask("a", json!({"choices": named(2), field: "Text."}))]});
+        assert_unclear(
+            &home,
+            PageType::Decisions,
+            data,
+            &format!("asks[0].{field}"),
+        );
+    }
+    // The longest name, and as many choices as fit.
+    let mut four = named(4);
+    four[3]["name"] = json!("n".repeat(80));
+    home.assert_publishes(
+        PageType::Decisions,
+        json!({"asks": [ask("a", json!({"choices": four}))]}),
+    );
+}
+
+#[test]
+fn takes_a_choice_named_after_recommended_settings() {
+    let choices = [
+        choice("Use the Recommended Settings", "They replace yours.", None),
+        choice("Keep Mine", "Nothing changes.", None),
+    ];
+    Home::new().assert_publishes(
+        PageType::Decisions,
+        json!({"asks": [ask("a", json!({"choices": choices}))]}),
+    );
+}
+
+#[test]
+fn malformed_choices_and_picks_are_unclear() {
+    let home = Home::new();
+    let good = choice("Move It", "The cache is cold.", None);
+    let mut extra = choice("Leave It", "It stays.", None);
+    extra["id"] = json!("leave");
+    for (choices, at) in [
+        (json!(["Leave It", good]), "asks[0].choices"),
+        (json!([good, "Leave It"]), "asks[0].choices"),
+        (
+            json!([good, {"name": "Leave It"}]),
+            "asks[0].choices[1].effect",
+        ),
+        (json!([good, extra]), "asks[0].choices[1].id"),
+        (json!([good, 1]), "asks[0].choices[1]"),
+        (json!("Move It"), "asks[0].choices"),
+        (Value::Null, "asks[0].choices"),
+    ] {
+        let data = json!({"asks": [ask("a", json!({"choices": choices}))]});
+        assert_unclear(&home, PageType::Decisions, data, at);
+    }
+    for pick in [json!("change"), json!(true), Value::Null] {
+        let data = json!({"drafts": [draft("a", json!({"recommend": pick, "why": "W."}))]});
+        assert_unclear(&home, PageType::Draft, data, "drafts[0].recommend");
+    }
+    // Any other field keeps its own error.
+    let data = json!({"asks": [ask("a", json!({"choicesNote": "x"}))]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Decisions, data, None)),
+        "asks[0].choicesNote",
+    );
+}
+
+#[test]
+fn rejects_plain_choices_without_confirm_only() {
+    let home = Home::new();
+    let plain = json!({"choices": ["Ship", "Hold"]});
+    for data in [
+        json!({"asks": [ask("a", plain.clone())]}),
+        json!({"confirmOnly": false, "asks": [ask("a", plain.clone())]}),
+    ] {
+        assert_unclear(&home, PageType::Decisions, data, "asks[0].choices");
+    }
+    let named = [choice("A", "One.", None), choice("B", "Two.", None)];
+    for (fields, at) in [
+        (
+            json!({"reason": "R.", "ifRejected": "N."}),
+            "asks[1].choices",
+        ),
+        (json!({"choices": named}), "asks[1].choices"),
+        (json!({"choices": ["Looks Right"]}), "asks[1].choices"),
+        (
+            json!({"choices": ["Looks Right", "Approve"]}),
+            "asks[1].choices[1]",
+        ),
+        (json!({"choices": ["defer", "Hold"]}), "asks[1].choices[0]"),
+        (json!({"choices": ["Hold", "Hold"]}), "asks[1].choices[1]"),
+        (json!({"choices": ["Hold", " "]}), "asks[1].choices[1]"),
+        (
+            json!({"choices": ["Ship", "Hold"], "ifRejected": "N."}),
+            "asks[1].ifRejected",
+        ),
+    ] {
+        let data =
+            json!({"confirmOnly": true, "asks": [ask("a", plain.clone()), ask("b", fields)]});
+        assert_unclear(&home, PageType::Decisions, data, at);
+    }
+}
+
+/// A draft with `fields` beside its id, target, name and text.
+fn draft(id: &str, fields: Value) -> Value {
+    let mut draft = json!({"id": id, "target": "PR", "name": "N", "text": "T"});
+    for (key, value) in fields.as_object().unwrap() {
+        draft[key] = value.clone();
+    }
+    draft
+}
+
+#[test]
+fn drafts_on_a_page_of_several_name_their_pick() {
+    let home = Home::new();
+    let approve = draft("a", json!({"recommend": "approve", "why": "It is ready."}));
+    let page = |second: Value| json!({"drafts": [approve, draft("b", second)]});
+    for (second, at) in [
+        (
+            json!({"why": "It says nothing new."}),
+            "drafts[1].recommend",
+        ),
+        (json!({"recommend": "skip"}), "drafts[1].why"),
+        (json!({"recommend": "skip", "why": " "}), "drafts[1].why"),
+    ] {
+        assert_unclear(&home, PageType::Draft, page(second), at);
+    }
+    home.assert_publishes(
+        PageType::Draft,
+        page(json!({"recommend": "skip", "why": "It says nothing new."})),
+    );
+}
+
+#[test]
+fn a_single_draft_may_leave_out_its_pick() {
+    let home = Home::new();
+    home.assert_publishes(PageType::Draft, json!({"drafts": [draft("a", json!({}))]}));
+    // One that has it says why.
+    let data = json!({"drafts": [draft("a", json!({"recommend": "approve"}))]});
+    assert_unclear(&home, PageType::Draft, data, "drafts[0].why");
 }

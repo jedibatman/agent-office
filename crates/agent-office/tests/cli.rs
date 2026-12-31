@@ -2254,6 +2254,86 @@ fn publish_refusals_about_a_why_say_what_to_do() {
     }
 }
 
+/// Publishes `data` as page `p1`, as an agent does.
+fn publish_data(svc: &Service, page_type: &str, data: &Value) -> std::process::Output {
+    cli(svc)
+        .args(["publish", "--id", "p1", "--type", page_type])
+        .args(["--title", "Zebra", "--data", "-"])
+        .write_stdin(data.to_string())
+        .output()
+        .unwrap()
+}
+
+/// The refusals alone tell an agent whose skill knows neither kind of ask,
+/// nor `recommend`, what to write, and hold none of the page's text.
+#[test]
+fn publish_refusals_about_unclear_buttons_say_what_to_do() {
+    let svc = Service::start();
+    let asks = json!({"asks": [{"id": "a", "name": "Zebra Ask", "change": "Zebra change.",
+                                "reason": "Zebra reason.", "choices": ["Zebra", "Defer"]}]});
+    let mut older = asks.clone();
+    older["asks"][0].as_object_mut().unwrap().remove("choices");
+    let draft = |id: &str| json!({"id": id, "target": "PR", "name": "Zebra", "text": "Zebra"});
+    let drafts = json!({"drafts": [draft("a"), draft("b")]});
+    let ask_parts = &[
+        "`ifRejected`",
+        "`effect`",
+        "`why`",
+        "`confirmOnly`",
+        "never to skip writing effects",
+        "only for a change you recommend",
+        "never Approve, Reject, Defer, Yes or No, nor ending in \"(Recommended)\"",
+        "put background and what the choice turns on in `change`",
+    ][..];
+    let draft_parts = &["`recommend`", "\"approve\"", "\"skip\"", "`why`"][..];
+    for (page_type, data, path, parts) in [
+        ("decisions", &asks, "asks[0].choices", ask_parts),
+        ("decisions", &older, "asks[0].ifRejected", ask_parts),
+        ("draft", &drafts, "drafts[0].recommend", draft_parts),
+    ] {
+        let out = publish_data(&svc, page_type, data);
+        assert_eq!(out.status.code(), Some(3));
+        let refused = refusal(&out);
+        assert_eq!(refused["code"], "unclear_choice");
+        let detail = refused["detail"].as_str().unwrap();
+        let start = format!("unclear_choice: {path}: ");
+        assert!(detail.starts_with(&start), "{detail}");
+        for part in parts {
+            assert!(detail.contains(part), "{part}: {detail}");
+        }
+        assert!(!detail.contains("Zebra"), "{detail}");
+    }
+}
+
+/// The refused ask, written again with only the fields the refusal names.
+#[test]
+fn cards_written_from_the_refusal_publish() {
+    let svc = Service::start();
+    let ask = |fields: Value| {
+        let mut ask = json!({"id": "a", "name": "Move the Cache", "change": "Move it to disk."});
+        for (key, value) in fields.as_object().unwrap() {
+            ask[key] = value.clone();
+        }
+        json!({"asks": [ask]})
+    };
+    let refused = publish_data(&svc, "decisions", &ask(json!({"reason": "It is quicker."})));
+    assert_eq!(refusal(&refused)["code"], "unclear_choice");
+    for (version, fields) in [
+        json!({"reason": "It is quicker.", "ifRejected": "It stays in memory."}),
+        json!({"choices": [
+            {"name": "Move It", "effect": "The cache is cold for an hour.",
+             "recommended": true, "why": "It is quicker."},
+            {"name": "Leave It", "effect": "It stays in memory."}]}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = publish_data(&svc, "decisions", &ask(fields));
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(one_line(&out.stdout)["version"], version + 1);
+    }
+}
+
 #[test]
 fn publish_help_says_a_plain_publish_withdraws_the_request() {
     let out = Command::new(BIN)

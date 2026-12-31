@@ -559,9 +559,41 @@ impl PageData {
         Ok(())
     }
 
-    /// Checks that every recommended option says why, and no other option
-    /// does. For a publish only: a version stored before this rule has none,
-    /// and is still answered and commented on
+    /// Checks that each ask and draft says what its buttons do and which one
+    /// the agent recommends. For a publish only, as [`PageData::check_whys`]
+    /// is (separate-yes-no-from-choices D8).
+    pub(crate) fn check_buttons(&self) -> Result<(), Error> {
+        match self {
+            PageData::Decisions(d) => d.asks.iter().enumerate().try_for_each(|(i, ask)| {
+                let at = format!("asks[{i}]");
+                if d.confirm_only {
+                    check_confirming_ask(&at, ask)
+                } else {
+                    check_ask(&at, ask)
+                }
+            }),
+            PageData::Draft(d) => d.drafts.iter().enumerate().try_for_each(|(i, draft)| {
+                let at = format!("drafts[{i}]");
+                match draft.recommend {
+                    None if d.drafts.len() > 1 => Err(unclear(format!("{at}.recommend"))),
+                    Some(_) if !is_opt_text(draft.why.as_deref()) => {
+                        Err(unclear(format!("{at}.why")))
+                    }
+                    _ => Ok(()),
+                }
+            }),
+            PageData::Options(_)
+            | PageData::Plan(_)
+            | PageData::Checks(_)
+            | PageData::Work(_)
+            | PageData::Report(_)
+            | PageData::Blocks(_) => Ok(()),
+        }
+    }
+
+    /// Checks that every recommended option or named choice says why, and no
+    /// other does. For a publish only: a version stored before this rule has
+    /// none, and is still answered and commented on
     /// (require-recommendation-reasons D3).
     pub(crate) fn check_whys(&self) -> Result<(), Error> {
         match self {
@@ -572,10 +604,20 @@ impl PageData {
                 .enumerate()
                 .try_for_each(|(i, q)| option_whys(&format!("questions[{i}]"), &q.options)),
             PageData::Blocks(page) => block_whys("blocks", &page.blocks),
-            PageData::Decisions(_)
-            | PageData::Checks(_)
-            | PageData::Work(_)
-            | PageData::Report(_) => Ok(()),
+            PageData::Decisions(d) => {
+                for (i, ask) in d.asks.iter().enumerate() {
+                    let Some(Choices::Named(choices)) = &ask.choices else {
+                        continue;
+                    };
+                    for (k, c) in choices.iter().enumerate() {
+                        check_why(c.recommended, c.why.as_deref(), || {
+                            format!("asks[{i}].choices[{k}].why")
+                        })?;
+                    }
+                }
+                Ok(())
+            }
+            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) => Ok(()),
         }
     }
 
@@ -610,17 +652,25 @@ impl PageData {
 // ---------------------------------------------------------------------------
 // Reasons for recommendations
 
-fn option_whys(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
-    for (k, option) in options.iter().enumerate() {
-        let path = || format!("{at}.options[{k}].why");
-        match (option.recommended, option.why.as_deref()) {
-            (true, Some(why)) if is_display_text(why) => {}
-            (true, _) => return Err(Error::MissingWhy { path: path() }),
-            (false, Some(_)) => return Err(Error::StrayWhy { path: path() }),
-            (false, None) => {}
-        }
+fn check_why(
+    recommended: bool,
+    why: Option<&str>,
+    path: impl FnOnce() -> String,
+) -> Result<(), Error> {
+    match (recommended, why) {
+        (true, Some(why)) if is_display_text(why) => Ok(()),
+        (true, _) => Err(Error::MissingWhy { path: path() }),
+        (false, Some(_)) => Err(Error::StrayWhy { path: path() }),
+        (false, None) => Ok(()),
     }
-    Ok(())
+}
+
+fn option_whys(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
+    options.iter().enumerate().try_for_each(|(k, option)| {
+        check_why(option.recommended, option.why.as_deref(), || {
+            format!("{at}.options[{k}].why")
+        })
+    })
 }
 
 fn block_whys(path: &str, blocks: &[Block]) -> Result<(), Error> {
@@ -642,6 +692,108 @@ fn block_whys(path: &str, blocks: &[Block]) -> Result<(), Error> {
             | Block::Toggle(_)
             | Block::Rows(_) => {}
         }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// What an ask's buttons do
+
+/// How many named choices an ask has.
+const NAMED_CHOICES: std::ops::RangeInclusive<usize> = 2..=4;
+/// Longest name of a choice, in code points.
+const MAX_CHOICE_NAME_CHARS: usize = 80;
+
+fn unclear(path: String) -> Error {
+    Error::UnclearChoice { path }
+}
+
+/// Turns a shape error in an ask's `choices` or a draft's `recommend` into
+/// the refusal that explains them: an agent whose skill is older than the
+/// fields meets it first (separate-yes-no-from-choices D11).
+pub(crate) fn unclear_if_on_buttons(e: Error) -> Error {
+    let on_buttons = |path: &str| {
+        let within = |list: &str, field: &str| {
+            path.strip_prefix(list)
+                .and_then(|rest| rest.split_once("].")?.1.strip_prefix(field))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+        };
+        within("asks[", "choices") || within("drafts[", "recommend")
+    };
+    match e {
+        Error::InvalidData { path } if on_buttons(&path) => unclear(path),
+        e => e,
+    }
+}
+
+/// `text` as two buttons are told apart, and names are looked up: without
+/// its case and the white space at its ends.
+fn folded(text: &str) -> String {
+    text.trim().to_lowercase()
+}
+
+/// A yes-or-no ask gives both its reasons; any other has named choices.
+fn check_ask(at: &str, ask: &Ask) -> Result<(), Error> {
+    let field = |name: &str| unclear(format!("{at}.{name}"));
+    let choices = match &ask.choices {
+        None if !is_opt_text(ask.reason.as_deref()) => return Err(field("reason")),
+        None if !is_opt_text(ask.if_rejected.as_deref()) => return Err(field("ifRejected")),
+        None => return Ok(()),
+        Some(Choices::Plain(_)) => return Err(field("choices")),
+        Some(Choices::Named(choices)) => choices,
+    };
+    if !NAMED_CHOICES.contains(&choices.len()) {
+        return Err(field("choices"));
+    }
+    if ask.reason.is_some() {
+        return Err(field("reason"));
+    }
+    if ask.if_rejected.is_some() {
+        return Err(field("ifRejected"));
+    }
+    let (mut names, mut effects) = (HashSet::new(), HashSet::new());
+    let mut picked = false;
+    for (k, choice) in choices.iter().enumerate() {
+        let field = |name: &str| unclear(format!("{at}.choices[{k}].{name}"));
+        let name = folded(&choice.name);
+        // A name says what its button does, and the mark is `recommended`.
+        let says_nothing = matches!(
+            name.as_str(),
+            "" | "approve" | "reject" | "defer" | "yes" | "no"
+        );
+        if says_nothing
+            || name.ends_with("(recommended)")
+            || !chars_within(&choice.name, 1, MAX_CHOICE_NAME_CHARS)
+            || !names.insert(name)
+        {
+            return Err(field("name"));
+        }
+        if !is_display_text(&choice.effect) || !effects.insert(folded(&choice.effect)) {
+            return Err(field("effect"));
+        }
+        if choice.recommended && std::mem::replace(&mut picked, true) {
+            return Err(field("recommended"));
+        }
+    }
+    Ok(())
+}
+
+/// An ask on a `confirmOnly` page has two or more different plain choices,
+/// none of which approves or rejects a change.
+fn check_confirming_ask(at: &str, ask: &Ask) -> Result<(), Error> {
+    let names = match &ask.choices {
+        Some(Choices::Plain(names)) if names.len() >= 2 => names,
+        _ => return Err(unclear(format!("{at}.choices"))),
+    };
+    let mut seen = HashSet::new();
+    for (k, name) in names.iter().enumerate() {
+        let refused = matches!(folded(name).as_str(), "" | "approve" | "reject" | "defer");
+        if refused || !seen.insert(name) {
+            return Err(unclear(format!("{at}.choices[{k}]")));
+        }
+    }
+    if ask.if_rejected.is_some() {
+        return Err(unclear(format!("{at}.ifRejected")));
     }
     Ok(())
 }
@@ -1846,6 +1998,10 @@ fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
 /// choice: something other than white space.
 pub(crate) fn is_display_text(text: &str) -> bool {
     !text.trim().is_empty()
+}
+
+pub(crate) fn is_opt_text(text: Option<&str>) -> bool {
+    text.is_some_and(is_display_text)
 }
 
 /// A `code` source or `diff` patch (add-code-blocks D9): more than white

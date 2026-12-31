@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::model::PageType;
 use crate::shapes::{
     Block, Cell, Choices, PageData, Question, QuestionOption, chars_within, invalid,
-    is_display_text, objects_only, present, string_choice,
+    is_display_text, is_opt_text, objects_only, present, string_choice,
 };
 
 /// Longest step id a comment may name, in characters.
@@ -321,10 +321,6 @@ fn present_parts<const N: usize>(parts: [(&'static str, bool); N]) -> Vec<&'stat
         .into_iter()
         .filter_map(|(name, there)| there.then_some(name))
         .collect()
-}
-
-fn is_opt_text(text: Option<&str>) -> bool {
-    text.is_some_and(is_display_text)
 }
 
 fn any_text(texts: &[String]) -> bool {
