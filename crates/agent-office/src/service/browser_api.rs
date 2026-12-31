@@ -6,8 +6,8 @@
 //!   were read at.
 //! - `GET /api/pages/{id}`: the page view, its answers, its owner status,
 //!   its unattended status and, for a report, `report_html`.
-//! - `GET /api/pages/{id}/versions/{v}`: `{version, data}` for a version
-//!   the store still keeps. Read-only.
+//! - `GET /api/pages/{id}/versions/{v}`: `{version, page_type, data}` for
+//!   a version the store still keeps. Read-only.
 //! - `GET /api/pages/{id}/assets/{asset}`: the bytes of an image a kept
 //!   version of the page uses. Read-only.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
