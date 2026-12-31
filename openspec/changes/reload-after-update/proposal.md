@@ -20,7 +20,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: eight new requirements on noticing a new web app, saying so, and reloading.
+- `browser-ui`: ten new requirements on noticing a new web app, saying so, and reloading.
 
 ## Impact
 

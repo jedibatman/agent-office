@@ -27,7 +27,7 @@ A shell that names no script or style sheet of the app, or can't be read, SHALL 
 - **THEN** the tab is out of date after the second read
 
 ### Requirement: An Out-of-Date Tab Says So
-An out-of-date tab SHALL show, under the top bar on every screen, a bar that says "Agent Office was updated. Reload to use the new version." with a Reload button. The bar SHALL stay until the tab reloads, with nothing to dismiss it, and stay in view as the page scrolls. It SHALL NOT take focus, and SHALL push the page down as it appears rather than cover it; headings that stick to the top of the window SHALL stick below it. It SHALL be announced once, politely. Reload SHALL load the same address again.
+An out-of-date tab SHALL show, under the top bar on every screen, a bar that says "Agent Office was updated. Reload to use the new version." with a Reload button. The bar SHALL stay until the tab reloads, with nothing to dismiss it, and stay in view as the page scrolls. It SHALL NOT take focus, and SHALL be announced once, politely. Reload SHALL load the same address again.
 
 #### Scenario: It stays until you reload (`update_bar_stays_until_reload`)
 - **WHEN** a visible tab goes out of date, the page is scrolled and an agent publishes a new version of it
@@ -36,6 +36,13 @@ An out-of-date tab SHALL show, under the top bar on every screen, a bar that say
 #### Scenario: Focus and typing are left alone (`update_bar_leaves_focus_and_text`)
 - **WHEN** the tab goes out of date while you type in the message box
 - **THEN** focus, the caret and the text stay as they were, and the tab isn't reloaded
+
+### Requirement: The Update Bar Covers Nothing
+The bar SHALL push the page down as it appears rather than cover it. Headings that stick to the top of the window SHALL stick below it.
+
+#### Scenario: Sticky headings (`sticky_headings_stay_below_the_update_bar`)
+- **WHEN** the bar shows and a page with a heading that sticks to the top of the window is scrolled
+- **THEN** the heading stays in view under the bar
 
 ### Requirement: The Update Bar Warns of Loss and Fits
 While anything was typed or picked since the screen was opened, or anything sent isn't stored yet, the bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
@@ -72,7 +79,7 @@ When you go to another screen in an out-of-date tab, it SHALL reload by itself o
 - **THEN** the tab isn't reloaded, and every page chosen is deleted
 
 ### Requirement: An Out-of-Date Tab Reloads in the Background
-An out-of-date tab in the background SHALL reload by itself when nothing is left in it: nothing typed, picked or clicked since the screen was opened, no dialog open, the page not scrolled, no reply you haven't seen, no change marked, no message about your answer or a Stop showing, and nothing that would hold a reload on a screen change. This SHALL be judged when the tab goes out of date, when it goes to the background, and each time the stream reopens. A tab in view SHALL NOT reload by itself except on a screen change.
+An out-of-date tab in the background SHALL reload by itself when nothing is left in it: nothing typed, picked or clicked since the screen was opened, no dialog open, the page not scrolled, no reply you haven't seen, no change marked, no message about your answer or a Stop showing, and nothing that would hold a reload on a screen change.
 
 #### Scenario: In the background (`background_tab_reloads_itself`)
 - **WHEN** a tab you have left nothing in goes out of date in the background, or goes there once out of date
@@ -81,6 +88,13 @@ An out-of-date tab in the background SHALL reload by itself when nothing is left
 #### Scenario: Something is left in it (`background_tab_with_work_waits`)
 - **WHEN** a tab with a half-written message, an empty comment box, a Replying To chip, a pick made on a card or in the full-size view, an open dialog, a scrolled page, an unseen reply, a card marked Changed, or an answer on its way is out of date in the background
 - **THEN** it isn't reloaded, and shows the bar
+
+### Requirement: When a Background Reload Is Judged
+Whether a background tab can reload SHALL be judged when it goes out of date, when it goes to the background, and each time the stream reopens. A tab in view SHALL NOT reload by itself except on a screen change.
+
+#### Scenario: A tab in view (`tab_in_view_is_not_reloaded`)
+- **WHEN** a tab in view with nothing left in it goes out of date and you stay on its screen
+- **THEN** it shows the bar and isn't reloaded
 
 ### Requirement: No Reload While the Service Is Away
 A tab SHALL reload by itself only while its event stream is up, so an outage never swaps the app for the browser's error page.
