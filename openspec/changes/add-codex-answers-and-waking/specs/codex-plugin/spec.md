@@ -26,6 +26,13 @@ In Codex the session id SHALL be `CODEX_SESSION_ID`, else `CODEX_THREAD_ID`, and
 - **WHEN** a Codex hook runs with no service listening, with stdin that isn't JSON, or with an unknown event or host
 - **THEN** it exits 0 with empty stdout and one stderr line
 
+### Requirement: Codex Hooks Take Their Id From Stdin Only
+A Codex hook SHALL take its session from stdin `session_id` and never from `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, which in a hook can name another session. Without a usable one on stdin it SHALL send nothing and exit 0.
+
+#### Scenario: An inherited id (`codex_hook_takes_its_id_from_stdin_only`)
+- **WHEN** `stop --host codex` runs with both variables naming another session that has an answer held, once with its own id on stdin and once with none
+- **THEN** the first signals for its own id only, the second sends nothing, both exit 0, and the other session's answer is still Held
+
 ### Requirement: Codex Hooks Never Ask for a Wait
 No Codex hook SHALL mention `agent-office wait` as something to start. SessionStart SHALL say how many answers are held, and that they come with the next message, only when some are. Stop with nothing held SHALL record `stop_idle` and print nothing.
 

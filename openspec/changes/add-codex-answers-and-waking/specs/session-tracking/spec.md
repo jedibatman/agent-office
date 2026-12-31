@@ -8,7 +8,7 @@
 - **THEN** its turn is idle and marked, then the same, then busy with no mark, and `SessionChanged` is sent for the first and the last
 
 ### Requirement: Sessions Record the One Outside
-Every signal SHALL set the session's `outer_session`: the session id of another host that the hook found in its environment, or none. Nothing SHALL read it but the inner session route: not who gets an answer, a wake, a label, a reopen or the browser.
+Every signal SHALL set the session's `outer_session`: the session id of another host that the hook found in its environment. A signal without one SHALL clear it, and a hook SHALL leave the field out rather than send null. Nothing SHALL read it but the inner session route: not who gets an answer, a wake, a label, a reopen or the browser.
 
 #### Scenario: Set and cleared (`outer_session_follows_every_signal`)
 - **WHEN** a session's signals carry an outer id, then the same with `keep_turn`, then none

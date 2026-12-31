@@ -26,7 +26,7 @@ The socket SHALL serve `GET /quiet-sessions`, returning `{sessions: [...]}`: the
 ## ADDED Requirements
 
 ### Requirement: Inner Session Route
-`POST /signals` SHALL take an optional `outer_session`; missing and null mean none, and a malformed one SHALL get 422 `invalid_data` naming it. The socket SHALL serve `GET /inner-session?a=&b=`, answering `{"inner": id}`, or `{"inner": null, "reason": "unknown" | "contradiction"}`, per session-tracking "Which of Two Sessions Is Inside". It SHALL change nothing, and SHALL NOT be served on loopback TCP.
+`POST /signals` SHALL take an optional `outer_session`; a signal without it means none, and a malformed one SHALL get 422 `invalid_data` naming it. The socket SHALL serve `GET /inner-session?a=&b=`, answering `{"inner": id}`, or `{"inner": null, "reason": "unknown" | "contradiction"}`, per session-tracking "Which of Two Sessions Is Inside". It SHALL change nothing, and SHALL NOT be served on loopback TCP.
 
 #### Scenario: Recorded, then read (`inner_session_over_socket`)
 - **WHEN** a signal for one session carries another's id as `outer_session`, that one has sent a signal too, and a client asks about the pair, then about two unknown ids, then with a bad id
