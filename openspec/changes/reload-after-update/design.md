@@ -79,6 +79,17 @@ On the plan page, version 3, 12/31/2026: approved, with these picks.
 
 - Vite names every script and style sheet by content, and the entry script or a listed file changes name when any lazily loaded part does, since its importers name it.
 
+## Acceptance Record
+
+**Two real builds swapped under open tabs, 12/31/2026** (headless Chromium, scratch home, both built from 10f423e0, the second with one attribute added to the update bar so that its script has another name). All as designed:
+
+- The same build started again: no update bar.
+- The other build: a background tab with nothing left in it reloaded itself. One with a pick waited, with the bar. The page's hidden state was set by script, since a headless tab is never hidden.
+- A tab in view showed the bar and didn't reload. Going to a page from it loaded the new app on that page, and Back returned to the list.
+- A scrolled page with half a message kept its text and its place, with the warning. Its Reload button loaded the new app.
+
+**WebKit, 12/31/2026** (macOS's own, in a `WKWebView` driven by script, not Safari itself; the same two builds). Passed: the top bar is whole and on top at the top and at the end of a page; a compose box passes behind it and its links can still be pressed; it isn't raised while focus is inside it or a dialog is open, and is raised after; the update bar appears under it with the words, the compose box, its text and its focus where they were; both fit at 320 px with no sideways scroll. Not tried in WebKit: an open thread card, a preview, and a screen reader.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | What Changed |
