@@ -101,7 +101,7 @@ describe('RenderedDiff', () => {
     expect(w.findAll('del').map((d) => d.text())).toEqual(['30'])
     expect(w.findAll('ins').map((d) => d.text())).toEqual(['14'])
     expect(w.findAll('strong')).toHaveLength(1)
-    expect(w.find('strong').text()).toBe('3014 days')
+    expect(w.find('strong').text()).toBe('30 14 days')
   })
 
   it('rendered_leaves_hold_the_patch_text_at_their_offsets', () => {
@@ -114,6 +114,15 @@ describe('RenderedDiff', () => {
       expect(loose).toBe(0)
       w.unmount()
     }
+  })
+
+  it('leaves of a later hunk are at their offsets too', () => {
+    const patch = ['--- a/a.md', '+++ b/a.md', '@@ -1 +1 @@ # Top', '-one old', '+one new', '@@ -40,3 +40,3 @@', ' # Later', ' ', '-two old', '\\ No newline at end of file', '+two new', '\\ No newline at end of file', ''].join('\n')
+    const w = draw(patch)
+    expect(w.findAll('.rendered-hunk')).toHaveLength(2)
+    expect(checkLeaves(w.element, patch)).toMatchObject({ loose: 0 })
+    expect(Number(w.find('h1 [data-ao-at]').attributes('data-ao-at'))).toBe(patch.indexOf('Later'))
+    expect(Number(w.findAll('ins [data-ao-at]').at(-1)!.attributes('data-ao-at'))).toBe(patch.lastIndexOf('new'))
   })
 
   it('rendered_repeated_text_has_its_own_offset', () => {
@@ -199,9 +208,39 @@ describe('RenderedDiff', () => {
     expect(w.findAll('li').map((l) => l.attributes('value'))).toEqual(['3', '4', '5'])
   })
 
+  it('a word and its replacement are two words, whatever their formatting', () => {
+    const w = draw(patchOf(['-See [the guide](https://a.test) and foo now.', '+See [the guide](https://b.test) and `foo` now.', ' ', ' | a | n |', ' |---|---|', '-| kept words | 5 |', '+| kept words | 10 |']))
+    expect(w.find('p').text()).toBe('See the guide the guide and foo foo now.')
+    expect(w.findAll('td').map((c) => c.text())).toEqual(['kept words', '5 10'])
+    // One element still holds what both words are in.
+    const bold = draw(patchOf(['-Lasts **30 days** now.', '+Lasts **14 days** now.']))
+    expect(bold.findAll('strong').map((s) => s.text())).toEqual(['30 14 days'])
+  })
+
+  it('makes room beside long list numbers', () => {
+    const wide = draw(patchOf([' 99. a', ' 100. b', '+101. c']))
+    expect(wide.find('ol').classes()).toContain('rendered-long-numbers')
+    expect(draw(patchOf([' 1. a', '+2. b'])).find('ol').classes()).toEqual([])
+  })
+
+  it('marks a changed address that is not opened', () => {
+    for (const [a, b] of [['[here](docs/a.md)', '[here](docs/b.md)'], ['[here](#one)', '[here](#two)'], ['![here](img/a.png)', '![here](img/b.png)']]) {
+      const w = draw(patchOf([`-Read ${a} first.`, `+Read ${b} first.`]))
+      expect(w.find('.diff-note').exists(), a).toBe(false)
+      expect([w.find('del').text(), w.find('ins').text()], a).toEqual(['here', 'here'])
+    }
+    const w = draw(patchOf([' Read [here][g] first.', ' ', '-[g]: docs/a.md', '+[g]: docs/b.md']))
+    expect([w.find('del').text(), w.find('ins').text()]).toEqual(['here', 'here'])
+  })
+
+  it('says so when only a table is aligned anew', () => {
+    const w = draw(patchOf([' | a | b |', '-|---|---|', '+|:-:|--:|', ' | 1 | 2 |']))
+    expect(w.find('.diff-note').text()).toBe('Only list numbers or table alignment changed')
+  })
+
   it('says so when only list numbers changed', () => {
     const w = draw(patchOf(['-3. one', '-4. two', '+1. one', '+2. two']))
-    expect(w.find('.diff-note').text()).toBe('Only list numbers changed')
+    expect(w.find('.diff-note').text()).toBe('Only list numbers or table alignment changed')
     expect(w.findAll('li').map((l) => l.attributes('value'))).toEqual(['1', '2'])
   })
 

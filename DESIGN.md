@@ -951,8 +951,8 @@ A `diff` or `patch` fence, or a diff block, draws as a diff view: the code view'
   - **Blocks:** a block, list item or table row added or removed whole sits on the tint at 45%. Blocks and items also have a 3 px `working` or `danger` edge and a `+` or `−` in the margin; a row's words are underlined or struck through.
   - **Code:** a changed code block marks its lines with a tint, an edge and `+` or `−`, without syntax colours.
   - **Split:** the old document on the left and the new one on the right, with matching blocks level and a `line` rule between them. A changed block has the tint and edge of its side.
-  - **Notes:** "New file" or "Deleted file", then the document without marks; or "No visible changes when rendered".
-  - It doesn't fold.
+  - **Notes:** "New file" or "Deleted file", then the document without marks; or "No visible changes when rendered", "Only list numbers or table alignment changed" (neither is marked) or "This file can’t be shown rendered".
+  - The document doesn't fold; a long code block in it does.
 - **Folded lines:** past 20 lines of code a file folds behind Show All, as a code view does. A fold inside a run of removed and added lines falls at the same pair on both sides, and a `muted` italic marker says "N more removed lines" where the removed side folds.
 - **Collapsed files:** in a diff of more than five files, files six onward start collapsed to their headers; every file's toggle (`aria-expanded`) opens and closes it.
 - **Not a patch:** text that doesn't parse as a patch draws as a code view coloured as `diff`.

@@ -18,7 +18,7 @@ import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, loc
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
 import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, boxesOf, lineBoxes } from './layer'
-import { newRead, shownRanges } from './rendered'
+import { newRead, pickedIn, renderedOf, shownRanges } from './rendered'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
 import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
@@ -140,6 +140,8 @@ interface Target {
   version: number
   /** Where the box hangs from, in page coordinates. */
   at: { x: number; y: number }
+  /** What was selected, which in a file shown Rendered isn't always all that the quote covers. */
+  picked?: AbstractRange
 }
 /**
  * The comment being written: what it quotes, on the version it was started
@@ -1120,9 +1122,17 @@ function onSelection(): void {
   if (control.value && !sameAnchor(control.value.anchor, selected?.anchor)) control.value = undefined
 }
 
-/** The end of the last line box of a range, where it is shown, in page coordinates. */
-function endOf({ range, text }: { range: Range; text: PartText }): { x: number; y: number; height: number } | undefined {
-  const { ranges, nodes } = shownRanges(range, text.nodes)
+/** Whether what was selected in a file shown Rendered is still there to be selected again. */
+function isDrawnYet(picked: AbstractRange | undefined): picked is AbstractRange {
+  if (!picked || !(renderedOf(picked.startContainer) || renderedOf(picked.endContainer))) return false
+  const holds = (node: Node, offset: number) => node.isConnected && offset <= (node instanceof CharacterData ? node.length : node.childNodes.length)
+  return holds(picked.startContainer, picked.startOffset) && holds(picked.endContainer, picked.endOffset)
+}
+
+/** The end of the last line box of a range, where it is shown, in page coordinates; of the words `picked` for it, where those are. */
+function endOf({ range, text }: { range: Range; text: PartText }, picked?: AbstractRange): { x: number; y: number; height: number } | undefined {
+  const words = isDrawnYet(picked) ? pickedIn(picked) : undefined
+  const { ranges, nodes } = words ? { ranges: [words.range], nodes: words.nodes } : shownRanges(range, text.nodes)
   const lines = lineBoxes(text.root.node, ranges, new DOMRect(), nodes)
   const last = lines.boxes[lines.boxes.length - 1]
   const end = lines.end ?? (last && { x: last.left + last.width, y: last.top, height: last.height })
@@ -1150,7 +1160,7 @@ function onFinish(): void {
     return
   }
   if (isSpent(now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
-  const at = endOf(now)
+  const at = endOf(now, selectedRange())
   if (!at) return
   offer(now, at)
   status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
@@ -1162,7 +1172,7 @@ function onResize(): void {
   const d = draft.value
   if (d) {
     const words = !d.opener && d.version === props.page.version ? find(d.anchor) : undefined
-    const end = words && endOf(words)
+    const end = words && endOf(words, d.picked)
     const now = d.opener ? under(d.opener) : end && { x: end.x, y: end.y + end.height }
     if (now) draft.value = { ...d, at: now }
   }
@@ -1184,12 +1194,12 @@ function onResize(): void {
 function remeasureControl(moved = false): void {
   const c = control.value
   const now: { anchor?: Anchor; range: Range; text: PartText } | undefined = c && (stillOffered() ? find(c.anchor) : readSelection())
-  // Its words are gone, as when their file is shown another way.
-  if (c && !now) {
+  // Its words are gone, as when their file is shown another way, or Rendered has none for them.
+  if (c && (!now || shownRanges(now.range, now.text.nodes).ranges.length === 0)) {
     control.value = undefined
     return
   }
-  const at = now && (!now.anchor || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
+  const at = now && (!now.anchor || sameAnchor(now.anchor, c?.anchor)) ? endOf(now, selectedRange()) : undefined
   if (!c || !at || (moved && Math.hypot(at.x - c.at.x, at.y - c.at.y) < 1)) return
   control.value = { ...c, at }
 }
@@ -1367,7 +1377,7 @@ function start(target: Target, opener?: HTMLElement): void {
 function startOnSelection(): void {
   const c = control.value
   if (!c || c.tooLong) return
-  start({ anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } })
+  start({ anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height }, picked: offeredFor })
 }
 
 /** An item's icon was pressed: on the item as a whole, quoting its name. */
@@ -1535,9 +1545,11 @@ function backToText(d: Draft, sent: boolean): void {
   const last = shown?.[shown.length - 1]
   if (!selection || !shown || !last) return
   if (!sent && d.version === props.page.version) {
-    select(shown)
+    const { picked } = d
+    if (isDrawnYet(picked)) selection.setBaseAndExtent(picked.startContainer, picked.startOffset, picked.endContainer, picked.endOffset)
+    if (!sameAnchor(readSelection()?.anchor, d.anchor)) select(shown)
     const now = readSelection()
-    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
+    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now, selectedRange()) : undefined
     if (now && at) {
       offer(now, at)
       void nextTick(() => controlView.value?.focus())

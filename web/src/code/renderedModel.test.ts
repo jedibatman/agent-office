@@ -220,6 +220,9 @@ describe('renderHunk', () => {
   })
 
   it('offsets of code spans, images, escapes and headings', () => {
+    // The first of two that read the same, where one line continues it without its indent.
+    const lazy = startsOf(['+- foo', '+  bar', '+', '+  foo', '+bar'], 'bar')
+    expect(lazy.starts).toEqual([lazy.patch.indexOf('bar'), lazy.patch.lastIndexOf('bar')])
     const spans = startsOf(['+Use `cargo test', '+--all` now.'], 'cargo')
     expect(spans.starts).toEqual(everyAt(spans.patch, 'cargo'))
     const wrapped = render(['+Use `cargo test', '+--all` now.'])

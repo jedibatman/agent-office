@@ -46,9 +46,10 @@ export class Source {
   }
 
   /** The next `part` of this text, as a text of its own: as it stands, or (inside a list item or a quote) each line as the end of a line here. */
-  take(part: string): Source {
+  take(part: string, block = false): Source {
     const at = this.text.indexOf(part, this.pos)
-    if (at < 0) return new Source(part, this.takeLines(part))
+    // Between blocks there are only blank lines, indents and quote marks, so past other text it is a later twin.
+    if (at < 0 || (block && !/^[\s>]*$/.test(this.text.slice(this.pos, at)))) return new Source(part, this.takeLines(part))
     this.pos = at + part.length
     return this.slice(at, this.pos)
   }
@@ -96,16 +97,16 @@ type Places = Map<object, Source>
 const MARKER = /^\s*(?:[*+-]|\d{1,9}[.)])[ \t]?/
 
 /** Cuts `source` down to each token in it, by nesting. */
-function place(tokens: readonly Token[] | undefined, source: Source, places: Places): void {
+function place(tokens: readonly Token[] | undefined, source: Source, places: Places, inline = false): void {
   for (const token of tokens ?? []) {
     // Blank lines hold no text, and one may be behind already.
     if (token.type === 'space') continue
-    const own = source.take(token.raw)
+    const own = source.take(token.raw, !inline)
     places.set(token, own)
     if (token.type === 'list') {
       const items = own.slice(0, own.text.length)
       for (const item of (token as Tokens.List).items) {
-        const inside = items.take(item.raw)
+        const inside = items.take(item.raw, true)
         places.set(item, inside)
         const body = inside.slice(0, inside.text.length)
         body.pos = MARKER.exec(inside.text)?.[0].length ?? 0
@@ -115,7 +116,7 @@ function place(tokens: readonly Token[] | undefined, source: Source, places: Pla
     else if ('tokens' in token) {
       const body = own.slice(0, own.text.length)
       if (token.type === 'heading') body.pos = /^ {0,3}#{1,6}[ \t]+/.exec(own.text)?.[0].length ?? 0
-      place(token.tokens, body, places)
+      place(token.tokens, body, places, token.type !== 'blockquote')
     }
   }
 }
@@ -491,7 +492,7 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
 
   /** Two texts merged word by word: a word is its text and its formatting (D9). */
   function merge(oldTokens: Token[] | undefined, nowTokens: Token[] | undefined): Word[] {
-    const id = (w: Word) => `${w.br ? 'br' : w.text.trim() === '' ? ' ' : w.text}\0${w.path.map((p) => p.key).join('\0')}`
+    const id = (w: Word) => `${w.br ? 'br' : w.text.trim() === '' ? ' ' : w.text}\0${w.path.map((p) => p.key).join('\0')}\0to ${w.to ?? ''}`
     const keyed = (tokens: Token[] | undefined) => wordsIn(tokens).map((word) => ({ word, id: id(word) }))
     const matches = align(keyed(oldTokens), keyed(nowTokens), (a, b) => a.id === b.id, () => 0, budget)
     const out: Word[] = []
@@ -550,7 +551,8 @@ export function renderHunk(hunk: Hunk, base: number): RenderedHunk {
       const part = nested(old, now, a.rows.map((r) => rowOf(a, r)), b.rows.map((r) => rowOf(b, r)), true)
       const head = pair(rowOf(a, a.header), rowOf(b, b.header))
       if (part.kind !== 'parts') return part
-      return head.kind === 'same' && part.parts.every((p) => p.kind === 'same') ? { kind: 'same', old, now } : { ...part, head }
+      const aligned = JSON.stringify(a.align) === JSON.stringify(b.align)
+      return aligned && head.kind === 'same' && part.parts.every((p) => p.kind === 'same') ? { kind: 'same', old, now } : { ...part, head }
     }
     if (now.type === 'code') {
       const lines = codeLines(old.token as Tokens.Code, now.token as Tokens.Code)

@@ -30,6 +30,8 @@ interface Leaf {
   skip: number
   at?: number
   old?: number
+  /** Whether it is the old version's copy of a line that both have, and the new version's is drawn too. */
+  copy?: boolean
 }
 
 const offsetIn = (el: Element, name: string): number | undefined => {
@@ -66,6 +68,9 @@ function leavesOf(rendered: Element): Leaf[] {
     if (place !== undefined) row.next += length
     out.push({ node, length, skip, [host.getAttribute('data-ao-side') === 'old' ? 'old' : 'at']: place })
   }
+  const drawn = new Uint8Array(out.reduce((most, leaf) => Math.max(most, (leaf.at ?? 0) + leaf.length), 0))
+  for (const { at, skip, length } of out) if (at !== undefined) drawn.fill(1, at + skip, at + length)
+  for (const leaf of out) leaf.copy = leaf.at === undefined && leaf.old !== undefined && drawn[leaf.old + leaf.skip] === 1
   return out
 }
 
@@ -79,8 +84,8 @@ function rowPoint(rendered: Element, at: number, end: boolean): [Text, number] |
   return last && [last[0], last[1] + 1]
 }
 
-/** The stretch of the patch that the part of a selection inside `rendered` is on; an end not given is the view's own. */
-function selectedIn(rendered: Element, from?: [Node, number], to?: [Node, number]): { start: number; end: number } | undefined {
+/** The words of a selection inside `rendered` that have a place in the patch; an end not given is the view's own. */
+function piecesIn(rendered: Element, from?: [Node, number], to?: [Node, number]): { leaf: Leaf; from: number; to: number }[] {
   const range = rendered.ownerDocument.createRange()
   range.selectNodeContents(rendered)
   if (from) range.setStart(...from)
@@ -92,8 +97,31 @@ function selectedIn(rendered: Element, from?: [Node, number], to?: [Node, number
     if (range.comparePoint(node, 0) > 0) break
     const a = Math.max(node === range.startContainer ? range.startOffset : 0, leaf.skip)
     const b = Math.min(node === range.endContainer ? range.endOffset : node.length, leaf.length)
-    if (b > a) pieces.push({ leaf, from: a, to: b })
+    if (b > a && (leaf.at !== undefined || leaf.old !== undefined)) pieces.push({ leaf, from: a, to: b })
   }
+  return pieces
+}
+
+/**
+ * The words of a selection in the Rendered view that it ends in, as they are
+ * drawn. Its quote can take in more, such as the rest of a removed line that
+ * it runs over.
+ */
+export function pickedIn(range: AbstractRange): { range: Range; nodes: readonly Text[] } | undefined {
+  const view = renderedOf(range.endContainer)
+  if (!view) return undefined
+  const pieces = piecesIn(view, renderedOf(range.startContainer) === view ? [range.startContainer, range.startOffset] : undefined, [range.endContainer, range.endOffset])
+  const [first, last] = [pieces[0], pieces[pieces.length - 1]]
+  if (!first || !last) return undefined
+  const words = view.ownerDocument.createRange()
+  words.setStart(first.leaf.node, first.from)
+  words.setEnd(last.leaf.node, last.to)
+  return { range: words, nodes: pieces.map((p) => p.leaf.node) }
+}
+
+/** The stretch of the patch that the part of a selection inside `rendered` is on. */
+function selectedIn(rendered: Element, from?: [Node, number], to?: [Node, number]): { start: number; end: number } | undefined {
+  const pieces = piecesIn(rendered, from, to)
   // The new version's words, wherever there are any; else the removed ones.
   for (const side of ['at', 'old'] as const) {
     const on = pieces.flatMap(({ leaf, from, to }) => (leaf[side] === undefined ? [] : [{ from: leaf[side] + from, to: leaf[side] + to }]))
@@ -169,7 +197,7 @@ function partOf(range: Range, node: Text): [number, number] | undefined {
  * on Rendered's own words where the file it is in is shown Rendered. There it
  * is one range for each unbroken run of its words, so the other version's
  * words between them are left out. A word is the range's when either of its
- * places is.
+ * places is; of a line drawn for both versions, the new version's words are.
  */
 export function shownRanges(range: Range, nodes: readonly Text[], read: Read = newRead()): Shown {
   const top = range.commonAncestorContainer
@@ -206,7 +234,7 @@ export function shownRanges(range: Range, nodes: readonly Text[], read: Read = n
     const { view, start, end } = file
     file = undefined
     for (const leaf of kept(read.leaves, view, () => leavesOf(view))) {
-      const on = [leaf.at, leaf.old].flatMap((place) => {
+      const on = (leaf.copy ? [] : [leaf.at, leaf.old]).flatMap((place) => {
         if (place === undefined) return []
         const from = Math.max(start - place, leaf.skip)
         const to = Math.min(end - place, leaf.length)

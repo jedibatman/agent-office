@@ -25,6 +25,8 @@ export interface Leaf {
   token: Token
   /** The elements around it, outermost first. */
   path: readonly Wrap[]
+  /** The address of a link or an image it is drawn without, since we don't open it. */
+  to?: string
   br?: true
 }
 
@@ -47,6 +49,9 @@ function linked(path: readonly Wrap[], href: string, title: string | null | unde
   if (safe === null) return path
   return [...path, { key: `link ${safe} ${title ?? ''}`, draw: (kids) => h('a', { href: safe, title: title || undefined, ...LINK }, kids) }]
 }
+
+/** What is inside a link or an image, with its address when we don't open it. */
+const pointing = (inside: Leaf[], href: string): Leaf[] => (safeHref(href) === null ? inside.map((leaf) => ({ ...leaf, to: href })) : inside)
 
 /** Inline tokens as runs of text, each with its formatting. */
 export function leaves(tokens: Token[] | undefined, strike: Draw['strike'], path: readonly Wrap[] = []): Leaf[] {
@@ -71,12 +76,12 @@ export function leaves(tokens: Token[] | undefined, strike: Draw['strike'], path
         return [{ text: '\n', token: t, path, br: true }]
       case 'link': {
         const l = t as Tokens.Link
-        return leaves(l.tokens, strike, linked(path, l.href, l.title))
+        return pointing(leaves(l.tokens, strike, linked(path, l.href, l.title)), l.href)
       }
       case 'image': {
         // Never an <img>: a link to the image, labelled with its alt text.
         const img = t as Tokens.Image
-        return [{ text: img.text || img.href, token: t, path: linked(path, img.href, img.title) }]
+        return pointing([{ text: img.text || img.href, token: t, path: linked(path, img.href, img.title) }], img.href)
       }
       default:
         // A task's box, `html` and anything unknown: the source, as text.

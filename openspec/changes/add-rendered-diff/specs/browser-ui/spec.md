@@ -27,7 +27,7 @@ While a file is shown Rendered, its rows SHALL stay in the page, hidden, so that
 - **THEN** the tag shows as text, the link as its text, the image as a link, and no `img` or `script` is drawn
 
 ### Requirement: Changes Marked in Rendered
-Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A paragraph, heading, list item or table row that keeps at least half its old words SHALL be drawn once, with only its changed words marked; any other changed block SHALL be drawn as the removed one, then the added one. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed.
+Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A paragraph, heading, list item or table row that keeps at least half its old words SHALL be drawn once, with only its changed words marked, unless the heading's level, the list's kind or the table's columns changed; any other changed block SHALL be drawn as the removed one, then the added one. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed, whether or not we open that address.
 
 #### Scenario: Words (`rendered_words_are_marked`)
 - **WHEN** `Lasts **30 days**, then ends.` becomes `Lasts **14 days**, then ends.`
@@ -50,7 +50,7 @@ Rendered SHALL show one document, with removed text in `del` and added text in `
 - **THEN** one code block is drawn, with that line removed and added and the other four unmarked
 
 ### Requirement: Whole Files in Rendered
-A new or deleted file SHALL be drawn without marks, under a note saying which it is. A file whose changes don't show when rendered SHALL say "No visible changes when rendered". Front matter at the start of a file SHALL be drawn as a code block.
+A new or deleted file SHALL be drawn without marks, under a note saying which it is. A file whose changes don't show when rendered SHALL say "No visible changes when rendered", and one that only numbers a list or aligns a table anew SHALL say "Only list numbers or table alignment changed". Front matter at the start of a file SHALL be drawn as a code block.
 
 #### Scenario: A new file (`rendered_new_file_draws_clean`)
 - **WHEN** an added Markdown file is shown Rendered

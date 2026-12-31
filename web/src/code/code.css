@@ -508,10 +508,13 @@
   border-top: 1px solid var(--ao-line);
 }
 
+/* A table wider than its column scrolls, as in a Markdown report; its words aren't broken to fit. */
 .diff-view .diff-rendered table {
-  display: table;
+  display: block;
   max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
+  overflow-wrap: break-word;
 }
 
 .diff-view .diff-rendered :is(th, td) {
@@ -556,11 +559,6 @@
   background: var(--ao-change-removed);
   color: inherit;
   text-decoration: line-through;
-}
-
-/* A replaced word and its replacement don't run together. */
-.diff-rendered del + ins:not(.rendered-new, .rendered-line) {
-  margin-left: 3px;
 }
 
 /* The author's own strikethrough isn't a removal. */
@@ -635,6 +633,7 @@
 
 .diff-rendered :is(ins, del, li):is(.rendered-new, .rendered-old)::before {
   position: absolute;
+  top: 2px;
   left: -13px;
   color: var(--ao-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -644,6 +643,20 @@
 /* Left of the bullet or the number. */
 .diff-rendered li:is(.rendered-new, .rendered-old)::before {
   left: -40px;
+}
+
+/* Numbers of three digits or more take the mark's place. */
+.diff-view .diff-rendered .rendered-long-numbers {
+  padding-left: 36px;
+}
+
+.diff-rendered .rendered-long-numbers > li:is(.rendered-new, .rendered-old)::before {
+  left: -52px;
+}
+
+/* A rule is a line: with room around it, the mark is beside it. */
+.diff-view .diff-rendered :is(.rendered-new, .rendered-old) > hr:last-child {
+  margin: 10px 0;
 }
 
 /* At the top of the document an edge stands in the margin, so text lines up with the text around it. */

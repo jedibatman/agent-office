@@ -438,7 +438,7 @@ describe('design tokens', () => {
   it('design_md_covers_rendered_diffs', () => {
     const text = readFileSync(DESIGN_MD, 'utf8')
     const diffs = /\n### Diffs\n([\s\S]*?)(?=\n### |$)/.exec(text)?.[1] ?? ''
-    for (const words of ['**Rendered:**', '`change-added`', '`change-removed`', 'underlined', 'struck through', '`+` or `−` in the margin', 'dotted line']) {
+    for (const words of ['**Rendered:**', '`change-added`', '`change-removed`', 'underlined', 'struck through', '`+` or `−` in the margin', 'dotted line', 'No visible changes when rendered', 'Only list numbers or table alignment changed', 'This file can’t be shown rendered']) {
       expect(diffs, words).toContain(words)
     }
   })

@@ -44,6 +44,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** Text in the element that says it was removed or added. */
 const changed = (state: State, kids: Child[]): Child[] => (state === 'same' ? kids : [h(state === 'old' ? 'del' : 'ins', kids)])
+/** A space, drawn by the UI, between a replaced word and its replacement: as part of whatever holds both. */
+function gapBetween(old: Word | undefined, now: Word): Word[] {
+  if (old?.state !== 'old' || now.state !== 'new' || old.br || now.br || /\s$/.test(old.text) || /^\s/.test(now.text)) return []
+  const apart = now.path.findIndex((wrap, i) => wrap.key !== old.path[i]?.key)
+  return [{ text: ' ', token: now.token, path: apart < 0 ? now.path : now.path.slice(0, apart), state: 'same', at: undefined }]
+}
+
 /** The class of a block, item or row that was removed or added whole. */
 const blockClass = (state: State) => (state === 'same' ? undefined : `rendered-${state}`)
 
@@ -107,7 +114,7 @@ class Drawing {
   private words(words: readonly Word[], view: View): Child[] {
     const shown = words.filter((w) => view === 'both' || w.state === 'same' || w.state === view)
     return nest(
-      shown,
+      shown.flatMap((w, i) => [...gapBetween(shown[i - 1], w), w]),
       (a, b) => a.key === b.key,
       (run) => {
         const out: Child[] = []
@@ -197,7 +204,7 @@ class Drawing {
   part(part: Part, view: View, tag: 'td' | 'th' = 'td'): Child[] {
     switch (part.kind) {
       case 'same':
-        if (view !== 'old') return this.block(part.now, 'same', { twins: view === 'both', tag })
+        if (view !== 'old') return this.block(part.now, 'same', { twins: view === 'both' || tag === 'td', tag })
         // In Split the new side has it too, and it is read once; but a header row names its column's cells.
         return this.block(part.old, 'old', { plain: true, still: tag === 'td', tag })
       case 'old':
@@ -230,7 +237,8 @@ class Drawing {
         }
         if (block.type === 'blockquote') return [h('blockquote', kids)]
         if (block.type === 'table') return [h('table', [h('thead', part.head ? this.part(part.head, view, 'th') : []), h('tbody', kids)])]
-        return [h((block.token as Tokens.List).ordered ? 'ol' : 'ul', kids)]
+        const last = block.type === 'list' ? Math.max(...part.parts.map((p) => (p.now ?? p.old).value ?? 0)) : 0
+        return [h((block.token as Tokens.List).ordered ? 'ol' : 'ul', { class: last > 99 ? 'rendered-long-numbers' : undefined }, kids)]
       }
     }
   }
@@ -310,7 +318,7 @@ export const RenderedDiff = defineComponent({
       if (whole) out.push(note(file.status === 'added' ? 'New file' : 'Deleted file'))
       else if (!list.some((hunk) => hunk.parts.some(isMarked))) {
         const same = list.every((hunk) => hunk.parts.every((p) => p.kind === 'same'))
-        out.push(note(same ? 'No visible changes when rendered' : 'Only list numbers changed'))
+        out.push(note(same ? 'No visible changes when rendered' : 'Only list numbers or table alignment changed'))
       }
       for (const [i, hunk] of list.entries()) {
         const gap = file.hunks[i]!.gapBefore

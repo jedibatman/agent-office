@@ -160,6 +160,26 @@ describe('shownRanges', () => {
     expect(ranges[0]!.startContainer.parentElement!.closest('.rendered-cell-old')).not.toBeNull()
   })
 
+  it('a line that both versions have is highlighted once', async () => {
+    // Split draws it in both columns, and a replaced block has it too.
+    const wrapped = file([' first line', '-second line', '+other words', ' third line'])
+    for (const split of [false, true]) {
+      const view = await draw(wrapped, split)
+      const { ranges, texts } = painted(view, wrapped, 'third line')
+      expect(texts, `${split}`).toEqual(['third line'])
+      expect(ranges[0]!.startContainer.parentElement!.closest('.rendered-cell-old')).toBeNull()
+      document.body.replaceChildren()
+    }
+    const code = file([' ```js', ' let a = 1', '-let b = 2', '+let b = 3', ' ```'])
+    expect(painted(await draw(code, true), code, 'let a').texts).toEqual(['let a'])
+  })
+
+  it('a removed line whose words stay is highlighted in Split', async () => {
+    const patch = file([' | a |', ' |---|', '-| keep me |', '-| x |', '+| keep me   |', '+| y |'])
+    expect(painted(await draw(patch), patch, 'keep me').texts).toEqual(['keep me'])
+    expect(painted(await draw(patch, true), patch, 'keep me').texts).toEqual(['keep me'])
+  })
+
   it('rendered_range_without_words_stays_on_the_rows', async () => {
     const patch = file([' | a |', ' |---|', '-| 1 |', '+| 2 |'])
     const view = await draw(patch)

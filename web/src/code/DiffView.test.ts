@@ -5,22 +5,12 @@ import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CodeView from './CodeView.vue'
+import { textNodes } from '../comment/text'
 import DiffView from './DiffView.vue'
 import { THREE_FILES } from './samples'
 
-/** The text the anchor walker counts under `el`: every text node outside the view's parts. */
-function walkerText(el: Element): string {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
-    node instanceof Element
-      ? ['data-ao-ui', 'data-ao-chart', 'data-ao-rendered'].some((name) => node.hasAttribute(name))
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_SKIP
-      : NodeFilter.FILTER_ACCEPT,
-  )
-  let text = ''
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.nodeValue ?? ''
-  return text
-}
+/** The text that comment anchors count under `el`. */
+const walkerText = (el: Element): string => textNodes(el).map((node) => node.data).join('')
 
 /** Whether `el` shows: neither it nor anything up to the view is `hidden`. */
 const shown = (el: Element) => el.closest('[hidden]') === null

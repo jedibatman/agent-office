@@ -244,6 +244,40 @@ test('cancel_in_rendered_keeps_the_selection', async ({ page }) => {
   await expect(rendered(page)).toBeVisible()
 })
 
+test('cancel_keeps_a_selection_from_another_block', async ({ page }) => {
+  await publishDiff('across', GUIDE)
+  await pair(page, svc, '/pages/across')
+  await button(page, 'Rendered').click()
+  // Its quote takes in the whole removed line, whose last words weren't selected.
+  await select(page, rendered(page), 'Sign In', 'session')
+  const picked = await page.evaluate(() => document.getSelection()!.toString())
+  const end = (await rendered(page).locator('p').filter({ hasText: 'Your' }).boundingBox())!.x + 120
+  const placed = (await commentControl(page).boundingBox())!
+  expect(Math.abs(placed.x - end)).toBeLessThan(60)
+  await comment(page).press('Enter')
+  await expect(page.getByRole('form', { name: /^Comment on / }).getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(comment(page)).toBeFocused()
+  expect(await page.evaluate(() => document.getSelection()!.toString())).toBe(picked)
+  expect(await commentControl(page).boundingBox()).toEqual(placed)
+})
+
+test('rendered_fits_a_narrow_window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const names = Array.from({ length: 7 }, (_, i) => `Heading ${i}`)
+  await publishDiff('narrow', patchOf('a.md', [` | ${names.join(' | ')} |`, ` |${'---|'.repeat(7)}`, `-| ${names.join(' | ')} |`, `+| ${names.join(' words | ')} |`, ' ', '----', ' ', '+***', ' ', ' End.']))
+  await pair(page, svc, '/pages/narrow')
+  await button(page, 'Rendered').click()
+  await button(page, 'Split').click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  // Every table stays in its column, and the mark beside a rule is level with it.
+  const fits = await rendered(page).locator('.rendered-cell').evaluateAll((all) => all.every((el) => [...el.children].every((c) => c.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)))
+  expect(fits).toBe(true)
+  const heights = await rendered(page).locator(':is(.rendered-new, .rendered-old):has(> hr)').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))
+  expect(heights).toHaveLength(2)
+  for (const height of heights) expect(height).toBeGreaterThan(18)
+})
+
 test('comment_shows_in_both_views', async ({ page }) => {
   await publishDiff('both', GUIDE)
   await pair(page, svc, '/pages/both')
@@ -353,6 +387,12 @@ test('switching_views_closes_the_comment_control', async ({ page }) => {
     await button(page, press).click()
     await expect(commentControl(page), press).toHaveCount(0)
   }
+  // Nor does it stay for a line that Rendered has no words for.
+  await expect(page.locator('.diff-view')).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await select(page, files(page).first().locator('.diff-row').filter({ hasText: '|---|---|' }), '|---|---|')
+  await expect(commentControl(page)).toBeVisible()
+  await button(page, 'Rendered').click()
+  await expect(commentControl(page)).toHaveCount(0)
 })
 
 test('new_version_keeps_rendered_on', async ({ page }) => {
