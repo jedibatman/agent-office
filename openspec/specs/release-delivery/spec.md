@@ -98,7 +98,7 @@ The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-offi
 - **THEN** `notices.sh` exits non-zero and leaves `THIRD-PARTY-NOTICES.md` as it was
 
 ### Requirement: Signed Update Feed
-After the release job succeeds, having published or found its release already out on the same commit, a separate `feed` job, the only one given the update signing secret, SHALL rebuild `stable.json` (newest stable release) and `prerelease.json` (newest release of either kind) from the published `v<version>` releases, hashing each tarball, sign what changed in minisign format, verify it against a committed public key, and only then upload it with its `.minisig` to `update-feed`.
+After the release job succeeds, having published or found its release already out on the same commit, a separate `feed` job, on Linux and the only one given the update signing secret, SHALL rebuild `stable.json` (newest stable release) and `prerelease.json` (newest release of either kind) from the published `v<version>` releases, hashing each tarball, sign what changed in minisign format, verify it against a committed public key, and only then upload it with its `.minisig` to `update-feed`.
 
 #### Scenario: Prerelease manifest (`feed_writes_prerelease_manifest`)
 - **WHEN** a prerelease `0.2.0-pre.4` is the newest release
@@ -135,6 +135,14 @@ After the release job succeeds, having published or found its release already ou
 #### Scenario: Version order (`feed_versions_compare_as_semver`)
 - **WHEN** the script compares `0.2.0-pre.10` with `0.2.0-pre.9`, and `0.2.0` with `0.2.0-pre.9`
 - **THEN** the first of each pair is newer
+
+#### Scenario: No Mac needed (`workflow_feed_job_alone_holds_signing_secret`)
+- **WHEN** the release job has succeeded and GitHub has no free Mac
+- **THEN** the feed job still runs, because it asks for a fixed Ubuntu version
+
+#### Scenario: Pinned signing tool (`workflow_feed_job_pins_minisign`)
+- **WHEN** the downloaded minisign archive doesn't match the SHA-256 in the workflow
+- **THEN** the job fails before the archive is unpacked or run, in a step that holds no secret
 
 ### Requirement: Stable Releases Are Tested First
 A tag run SHALL run the Rust, Swift, web, browser and script test suites on the tagged commit, and SHALL publish nothing unless all of them pass. The tests SHALL run in jobs that hold no secret and only read the repo. The owner SHALL be able to start the same tests by hand on any branch. A push to `main` SHALL publish its prerelease without them.
