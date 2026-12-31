@@ -861,7 +861,13 @@ fn hook_unknown_event_exits_0() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
     let id = svc.message("p1", "c1");
-    for args in [&["hook", "pre-tool-use"][..], &["hook"][..]] {
+    for args in [
+        &["hook", "pre-tool-use"][..],
+        &["hook"][..],
+        &["hook", "stop", "extra"][..],
+        // Another host's event.
+        &["hook", "interrupt"][..],
+    ] {
         let mut cmd = Command::new(BIN);
         cmd.current_dir(svc.tmp())
             .env("AGENT_OFFICE_HOME", &svc.home)
@@ -1339,6 +1345,24 @@ fn hook_sends_each_signal_and_keeps_the_turn_only_on_compact_start() {
         fake.run("pre-compact", &stdin("PreCompact", json!({}))),
         Vec::<Value>::new()
     );
+}
+
+/// A helper agent's signal is like any other: nothing here depends on its
+/// parent's turn.
+#[test]
+fn helper_signal_has_no_keep_turn() {
+    let fake = FakeService::start();
+    for (event, name, signal) in [
+        ("post-tool-use", "PostToolUse", "step"),
+        ("stop", "Stop", "stop_idle"),
+    ] {
+        let stdin = json!({"session_id": SESSION, "cwd": fake.tmp.path(),
+                           "hook_event_name": name, "agent_id": "agent-1"});
+        let sent = fake.run(event, &stdin);
+        assert_eq!(sent.len(), 1, "{event}: {sent:?}");
+        assert_eq!(sent[0]["signal"], signal, "{event}");
+        assert!(sent[0].get("keep_turn").is_none(), "{event}: {}", sent[0]);
+    }
 }
 
 /// The version [`install_skill`] gives, and the line hooks name it with.
