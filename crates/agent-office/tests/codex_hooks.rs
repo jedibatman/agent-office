@@ -118,6 +118,8 @@ fn codex_hook_ignores_claude_variables() {
     let stdin = json!({"session_id": SESSION, "cwd": "/work/project"});
     let send = |outer: Option<&str>, event: &str| {
         let mut cmd = fake.cmd();
+        // Codex's own variable names no session outside, whatever it holds.
+        cmd.env("CODEX_SESSION_ID", "session-inherited");
         if let Some(outer) = outer {
             cmd.env("CLAUDE_CODE_SESSION_ID", outer)
                 .env(DESKTOP_ID, "local_1")

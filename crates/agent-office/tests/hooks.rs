@@ -1179,6 +1179,11 @@ fn claude_hook_ignores_codex_variables() {
     let fake = FakeService::start();
     let send = |vars: &[(&str, &str)], event: &str, stdin: &Value| {
         let mut cmd = fake.cmd();
+        // Claude Code's own variable, as its hooks have it, names no session
+        // outside.
+        if stdin["session_id"].is_string() {
+            cmd.env("CLAUDE_CODE_SESSION_ID", SESSION);
+        }
         cmd.envs(vars.iter().copied()).args(["hook", event]);
         fake.sent_by(cmd, stdin)
     };
