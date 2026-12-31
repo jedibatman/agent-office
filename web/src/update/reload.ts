@@ -102,6 +102,12 @@ export function createUpdateWatch(deps: UpdateDeps) {
     }
   }
 
+  /** Reload, pressed. The count starts again here too: a tab that shares another's stream may load without a check. */
+  function reloadNow(): void {
+    forgetReload()
+    deps.reload()
+  }
+
   /** Reloads an out-of-date tab, unless that would lose something that outlasts its screen. */
   function reloadSelf(): void {
     if (!outOfDate.value || !deps.connected.value || deps.sending() || held('unsent')) return
@@ -132,6 +138,8 @@ export function createUpdateWatch(deps: UpdateDeps) {
   function onScreenChange(to: { path: string }, from: { path: string }, failure?: unknown): void {
     if (failure || to.path === from.path) return
     typed.value = touched = false
+    // One asked for before that never came, since you stopped it, mustn't leave this screen undrawn too.
+    reloading.value = false
     reloadSelf()
   }
 
@@ -156,7 +164,7 @@ export function createUpdateWatch(deps: UpdateDeps) {
   window.addEventListener('pagehide', () => (leaving = true))
   window.addEventListener('pageshow', () => (leaving = false))
 
-  return { outOfDate, atRisk, reloading, check, onScreenChange, reloadNow: deps.reload, holdReload }
+  return { outOfDate, atRisk, reloading, check, onScreenChange, reloadNow, holdReload }
 }
 
 /** The app's own. Made as `main.ts` starts, when the document still names only what the shell did. */

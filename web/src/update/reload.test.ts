@@ -322,6 +322,27 @@ describe('any reload by itself', () => {
     expect(t.reload).toHaveBeenCalledTimes(1)
   })
 
+  it('a_reload_you_press_drops_the_record_without_a_check', async () => {
+    const t = tab(shell(2))
+    await t.check()
+    t.onScreenChange(PAGE, LIST)
+    expect(sessionStorage.getItem('ao-reloaded-for')).not.toBeNull()
+    t.reloadNow()
+    expect(t.reload).toHaveBeenCalledTimes(2)
+    expect(sessionStorage.getItem('ao-reloaded-for')).toBeNull()
+  })
+
+  it('a_stopped_reload_leaves_only_its_own_screen_undrawn', async () => {
+    const t = tab(shell(2))
+    await t.check()
+    t.onScreenChange(PAGE, LIST)
+    expect(t.reloading.value).toBe(true)
+    // You stopped it, and go on: it isn't tried again for this web app.
+    t.onScreenChange(LIST, PAGE)
+    expect(t.reload).toHaveBeenCalledTimes(1)
+    expect(t.reloading.value).toBe(false)
+  })
+
   it('no_reload_without_session_storage', async () => {
     const t = tab(shell(2))
     await t.check()

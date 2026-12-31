@@ -141,7 +141,7 @@ When you go to another screen in an out-of-date tab, it SHALL reload by itself o
 - **THEN** the tab isn't reloaded, and every page chosen is deleted
 
 ### Requirement: The Old Web App Draws Nothing More
-Once a tab has started to reload by itself, the web app being replaced SHALL draw no screen, so that it can't use up what the new one should show.
+Once a tab has started to reload by itself, the web app being replaced SHALL draw no screen until the new one loads or, if you stop the reload, until you go to another screen, so that it can't use up what the new one should show.
 
 #### Scenario: The new web app is slow to come (`old_app_draws_nothing_on_the_screen_it_reloads_for`)
 - **WHEN** you go to a page with a changed question you had picked on, in an out-of-date tab, and the shell takes half a second to come
