@@ -12,7 +12,8 @@
 //! asks them one elsewhere. If it can't tell, the tool runs.
 //!
 //! Time: each request has 3 s; everything before the write has 6 s from
-//! the start; after the write, the ack (and Stop's record) has 3 s. The
+//! the start; after the write, the ack (and Stop's record) has 3 s. If
+//! SessionStart's settings read uses up the 6 s, its lines are written then. The
 //! write itself goes at the pace of whoever reads stdout (Claude Code reads
 //! it at once), so apart from the write a hook takes at most 9 s, under the
 //! plugin's 10 s hook timeout.
@@ -42,8 +43,7 @@ use crate::cli::{CliError, folder, warn};
 use crate::paths;
 
 /// `agent-office hook`'s one-line help.
-pub const ABOUT: &str =
-    "Run a Claude Code hook: record it and deliver held answers. Always exits 0";
+pub const ABOUT: &str = "Run a Claude Code hook: record it and deliver held answers, or refuse a question kept on pages. Always exits 0";
 
 /// The limit on each request a hook makes.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
@@ -505,6 +505,11 @@ async fn deliver(
     Ok(written)
 }
 
+/// When a read that may take `limit` has to end: never after `deadline`.
+fn read_until(now: Instant, limit: Duration, deadline: Instant) -> Instant {
+    deadline.min(now + limit)
+}
+
 /// Runs `fut` until the pre-write deadline.
 async fn within<T>(
     deadline: Instant,
@@ -624,7 +629,7 @@ impl Context {
     /// by `deadline`, whichever comes first. A reply that doesn't say on or
     /// off is an error, as is an older service's 404.
     async fn ask_on_pages(&self, limit: Duration, deadline: Instant) -> Result<bool, CliError> {
-        let until = deadline.min(Instant::now() + limit);
+        let until = read_until(Instant::now(), limit, deadline);
         let settings = tokio::time::timeout_at(until, self.client.get("/settings"))
             .await
             .map_err(|_| gave_up("reading the settings"))??;
@@ -770,6 +775,15 @@ impl<W: Write> Write for GateWriter<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_ends_at_its_limit_or_the_deadline() {
+        let now = Instant::now();
+        let second = Duration::from_secs(1);
+        assert_eq!(read_until(now, second, now + 5 * second), now + second);
+        let near = now + Duration::from_millis(400);
+        assert_eq!(read_until(now, second, near), near);
+    }
 
     #[test]
     fn gate_that_gave_up_never_writes() {

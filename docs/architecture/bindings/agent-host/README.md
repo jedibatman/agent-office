@@ -107,13 +107,13 @@ No host is woken by the service yet, so the Office Service has no code that does
 
 **The binding says:** which way the host is woken; how the office can tell that a session can be reached now; and if it can't be, since when.
 
-The next two items matter only to a host that is woken by the Agent.
+Of the next two items, Session Messaging matters only to a host that is woken by the Agent. The Attended Signal matters to the [Question Check](#question-check-optional) too.
 
 #### Attended Signal (Optional)
 
-A way for the Agent Client to tell whether a person is attending the session. In a session nobody attends, a background wait could keep the session running for good. So the Agent Client refuses an endless wait there, and the Host Integration gives no reminder to keep one.
+A way for the Agent Client to tell whether a person is attending the session. In a session nobody attends, a background wait could keep the session running for good. So the Agent Client refuses an endless wait there, the Host Integration gives no reminder to keep one, and the Question Check refuses nothing.
 
-**Without it:** every session reads as attended. One that nobody attends gets reminders it can't use and could be kept running by an endless wait. The Office Service still knows its own unattended runs, so those stay quiet either way.
+**Without it:** every session reads as attended. One that nobody attends gets reminders it can't use and could be kept running by an endless wait. The Office Service still knows its own unattended runs, so those get no reminders either way. But the Question Check goes by this signal alone, so a question in an unattended session would be refused while the owner keeps questions on pages.
 
 **The binding says:** what the signal is, and how a session without it reads.
 

@@ -68,7 +68,7 @@ The reason SHALL say that the owner keeps questions on agent-office pages; to pu
 - **THEN** stdout is empty
 
 ### Requirement: SessionStart Says Questions Go on Pages
-While the setting is on, `hook session-start` SHALL add one line to its context for every attended session with no open run, whether or not it owns pages: the owner keeps questions on agent-office pages, a single yes or no included. While it is off, or can't be read, it SHALL add nothing. The setting SHALL be read last, with a limit of 1 s or the time left before the hook must write, whichever is less, and a failed read SHALL leave the other lines as they are.
+While the setting is on, `hook session-start` SHALL add one line to its context for every attended session with no open run, whether or not it owns pages: the owner keeps questions on agent-office pages, a single yes or no included. While it is off, or can't be read, it SHALL add nothing. The setting SHALL be read last, within 1 s or the time left before the hook must write, whichever is less. A read that fails or runs out of time SHALL leave the other lines as they are.
 
 #### Scenario: Any session (`session_start_says_questions_go_on_pages`)
 - **WHEN** a session that owns nothing starts with the setting on, then one starts with it off
@@ -92,7 +92,7 @@ The skill SHALL say that while Keep Questions on Pages is on, every question to 
 ## MODIFIED Requirements
 
 ### Requirement: Hook Command Never Fails a Turn
-`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `pre-tool-use`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. On any error (service down, bad stdin, bad session id, unknown or missing event) it SHALL write nothing to stdout and one line to stderr.
+`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `pre-tool-use`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. On any error (service down, bad stdin, bad session id, unknown or missing event) it SHALL write nothing to stdout and one line to stderr. The one exception is `session-start` failing to read Keep Questions on Pages: it SHALL still write its other lines, with the one line to stderr.
 
 #### Scenario: Service down (`hook_fails_open_when_service_down`)
 - **WHEN** a hook runs and no service is listening
@@ -164,3 +164,25 @@ Every hook that sends a signal SHALL send `CLAUDE_CODE_HOST_SESSION_ID` as the s
 #### Scenario: Left out (`hook_leaves_out_an_odd_desktop_id`)
 - **WHEN** hooks run with the variable unset, empty, `cloud_1` and `local_a/b`
 - **THEN** each hook exits 0, its signal is recorded, and no host reference is stored
+
+### Requirement: Hook Finishes Within Its Time
+Each socket request a hook makes SHALL time out after 3 s. A hook that hasn't started writing by 6 s SHALL give up and exit 0 with empty stdout (SessionStart Says Questions Go on Pages has the one exception); a claimed answer returns to Held when its lease expires. Once it has written, it SHALL make one ack attempt of at most 3 s, so it finishes within 9 s, under the plugin's 10 s hook timeout; if that ack fails, the output stands and the answer is re-sent after its lease expires.
+
+#### Scenario: Slow service (`hook_gives_up_before_writing_on_slow_service`)
+- **WHEN** the store is held busy for 20 s and `hook post-tool-use` runs
+- **THEN** it exits 0 with empty stdout in under 7 s
+
+#### Scenario: Requests each in time, together too slow (`hook_gives_up_after_claiming_before_release`)
+- **WHEN** each request takes just under 3 s, so the hook has claimed answers when 6 s pass
+- **THEN** it exits 0 with empty stdout in under 7 s, and no answer is Taken
+
+#### Scenario: Slow ack (`hook_ack_gives_up_after_3s`)
+- **WHEN** the hook has written its output and the ack gets no reply
+- **THEN** it exits 0 about 3 s after the write, its stdout holds the answer, and the answer is not Taken
+
+### Requirement: SessionStart Names the Installed Skill
+For a session that owns pages or has answers held, `hook session-start` SHALL return the skill line when there is one: after the wait advice, or alone while a run is open or nobody attends.
+
+#### Scenario: At a start (`session_start_names_the_installed_skill`)
+- **WHEN** a skill with a version is installed and a session that owns pages starts: attended, with an open run, and with nobody attending
+- **THEN** the first gets the wait advice and the skill line, and the other two only the skill line; while Keep Questions on Pages is off, a session that owns nothing gets nothing

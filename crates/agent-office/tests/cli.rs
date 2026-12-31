@@ -351,7 +351,7 @@ fn help_text_is_unchanged() {
         (
             &["hook", "--help"],
             &[
-                "Run a Claude Code hook: record it and deliver held answers. Always exits 0",
+                "Run a Claude Code hook: record it and deliver held answers, or refuse a question kept on pages. Always exits 0",
                 "",
                 "Usage: agent-office hook [EVENT]...",
                 "",
@@ -381,7 +381,7 @@ fn help_text_is_unchanged() {
                 "  wait            Wait until the session has held answers, without taking them",
                 "  answers         Show how many answers the session has held, and on which pages",
                 "  quiet-sessions  List the sessions with open pages or undelivered answers and no wait running",
-                "  hook            Run a Claude Code hook: record it and deliver held answers. Always exits 0",
+                "  hook            Run a Claude Code hook: record it and deliver held answers, or refuse a question kept on pages. Always exits 0",
                 "  open            Open the browser UI, paired, at the page list or one page",
                 "  update          Install the newest release on the update channel, or only check for one",
                 "  service         Manage the service",

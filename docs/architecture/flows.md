@@ -59,8 +59,8 @@ Step by step:
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
 - **PreToolUse** delivers nothing. It runs only for the two tools that can ask the owner something ([The Question Check](#the-question-check)).
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
-- A subagent's hooks send their signal and deliver nothing; answers go to the main agent.
-- Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
+- A subagent's other hooks send their signal and deliver nothing; answers go to the main agent.
+- Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout. If only SessionStart's settings read runs out of that time, the lines it has are still written.
 
 ### The Question Check
 

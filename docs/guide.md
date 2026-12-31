@@ -208,7 +208,7 @@ If the app's own session tools are missing, nothing is sent and every session is
 
 Off by default. While it's on, an agent in Claude Code can't ask you something through Claude Code's question cards or the desktop app's end-of-turn box. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
 
-**Switching it.** Choose Keep Questions on Pages in the Agent Office menu in the menu bar. It is checked while it's on, and nothing asks you to confirm. Settings, linked from the header, shows On or Off but doesn't change it. Agents have no command that changes it.
+**Switching it.** Choose Keep Questions on Pages in the Agent Office menu in the menu bar. It is checked while it's on, and nothing asks you to confirm. Settings, linked from the header, shows On or Off but doesn't change it. Agents have no command that changes it. After you switch it off nothing is refused, but a session that started while it was on may keep asking on pages. Tell it to stop, or start a new session.
 
 **What it refuses.** Every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
 
