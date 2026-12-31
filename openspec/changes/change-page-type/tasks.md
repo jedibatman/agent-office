@@ -49,8 +49,8 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 ## 6. Acceptance
 
 - [ ] 6.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
-- [ ] 6.2 A copy of a real schema 11 database, made with SQLite's backup, opens in a throwaway home with every page, version and answer readable
-- [ ] 6.3 By eye on a throwaway service, in light, dark and a narrow window, in Chromium and WebKit: an open options page with a note becoming a plan, a report and a blocks page, with the line, the kept text and the earlier answer's row
+- [x] 6.2 A copy of a real schema 11 database, made with SQLite's backup, opens in a throwaway home with every page, version and answer readable
+- [x] 6.3 By eye on a throwaway service, in light, dark and a narrow window, in Chromium and WebKit: an open options page with a note becoming a plan, a report and a blocks page, with the line, the kept text and the earlier answer's row
 
 ## Workflow Follow-Up
 

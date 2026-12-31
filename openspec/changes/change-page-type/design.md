@@ -148,3 +148,8 @@
 | Group 4, 12/31/2026 | Fresh, against the code | One: Pick This in the full-size mock-up view, which stays open through a change of type, took the line and the hold away before the line could be seen. One minor: after a failed version read an answer's row showed ids until the page was reopened | A pick made while the view is open leaves both (D12). `pick_in_the_full_size_view_keeps_the_type_line` covers it, and failed before the fix. The minor one taken (D14) |
 
 Plan approved by the owner on 12/31/2026, with the open panel (D11) and the copy icon from their comment.
+
+## Acceptance Record
+
+- **A copy of a real database, 12/31/2026 (6.2):** made with SQLite's backup and opened in a throwaway home by the binary at 1bca8dbb. Schema 11 became 12, with integrity and foreign keys sound. All 48 pages, 121 versions, 96 answers, 48 states and 67 replies were unchanged, and each page, version and answer read back with its type and data.
+- **By eye, 12/31/2026 (6.3):** Chromium and Playwright's WebKit 2248, light, dark and 360 px wide, on a throwaway service at 40214fcb. An open options page with a note became a plan, a report, then a blocks page: the line, the kept text, the copy tooltip and the earlier answer's row were right, and nothing ran off the side. The first look, at 1bca8dbb, led to 40214fcb: the tooltip was far from the words, nothing said to click before you hovered, and an old "Your answer was saved." stood beside "none of this is sent".
