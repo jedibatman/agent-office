@@ -211,6 +211,9 @@ describe('RenderedDiff', () => {
   it('a word and its replacement are two words, whatever their formatting', () => {
     const w = draw(patchOf(['-See [the guide](https://a.test) and foo now.', '+See [the guide](https://b.test) and `foo` now.', ' ', ' | a | n |', ' |---|---|', '-| kept words | 5 |', '+| kept words | 10 |']))
     expect(w.find('p').text()).toBe('See the guide the guide and foo foo now.')
+    // The space is in neither link, and words that have one between them get no other.
+    expect(w.findAll('p a').map((a) => a.element.textContent)).toEqual(['the guide', 'the guide'])
+    expect(draw(patchOf(['-Codes work once.', '+Codes work twice a day.'])).find('p').element.textContent).not.toContain('  ')
     expect(w.findAll('td').map((c) => c.text())).toEqual(['kept words', '5 10'])
     // One element still holds what both words are in.
     const bold = draw(patchOf(['-Lasts **30 days** now.', '+Lasts **14 days** now.']))
@@ -220,7 +223,7 @@ describe('RenderedDiff', () => {
   it('makes room beside long list numbers', () => {
     const wide = draw(patchOf([' 99. a', ' 100. b', '+101. c']))
     expect(wide.find('ol').classes()).toContain('rendered-long-numbers')
-    expect(draw(patchOf([' 1. a', '+2. b'])).find('ol').classes()).toEqual([])
+    expect(draw(patchOf([' 98. a', '+99. b'])).find('ol').classes()).toEqual([])
   })
 
   it('marks a changed address that is not opened', () => {
