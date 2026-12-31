@@ -110,7 +110,7 @@ The message SHALL be one fixed text, the same for every session. No answer, titl
 - **THEN** the arguments, the environment and the log hold none of them, and the message equals the fixed text
 
 ### Requirement: The Wake Command Is Contained
-The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with the session's recorded `PATH`. It SHALL be killed after 20 s, which counts as sent. No session variable of any host SHALL be set for it. A session id its host refuses SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
+The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with the session's recorded `PATH`. It SHALL be killed after 20 s, which counts as sent, and so does a command that a signal ended. No session variable of any host SHALL be set for it. A session id its host refuses SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
 
 #### Scenario: Where it runs (`wake_runs_in_the_home_folder_with_the_sessions_path`)
 - **WHEN** a wake runs, with a fake program that records its folder and environment, from a service that has both hosts' session variables set
@@ -119,6 +119,32 @@ The command SHALL run without a shell, in its own process group, with no input a
 #### Scenario: It hangs (`hanging_wake_is_killed_and_not_retried`)
 - **WHEN** the command and a child of its own don't exit
 - **THEN** both are gone soon after 20 s, the log names `wake_timeout`, and it isn't run again for that answer
+
+### Requirement: An Ordinary Stop Begins No Wake
+Once the service is told to stop, by a signal or by an update's restart, it SHALL begin no wake. One that is recorded and whose command hasn't started SHALL be taken back before the service exits. A crash at that point SHALL stay undetected: the answers then wait for the session's next hook or the next new answer.
+
+#### Scenario: Not begun (`a_stop_begins_no_wake`)
+- **WHEN** the service is told to stop after it picked a session and before it records the wake
+- **THEN** no command runs and nothing is recorded
+
+#### Scenario: Begun, not started (`a_stop_takes_back_a_wake_not_started`)
+- **WHEN** the service is told to stop while a wake is being recorded
+- **THEN** no command runs, and the session is due a wake again when the service has exited
+
+### Requirement: A Wake Running at a Stop Counts as Sent
+A wake whose command is running when the service is told to stop SHALL count as sent. The command SHALL get 2 s to end. An error in that time SHALL be handled as for any wake that fails. One still running then SHALL be killed with its process group. This wait SHALL NOT come on top of the wait for unattended runs.
+
+#### Scenario: Ends by itself (`a_stop_counts_a_running_wake_as_sent`)
+- **WHEN** the service is told to stop while the command runs, and the command then ends without an error
+- **THEN** the service exits after it, and the next start runs no wake for that answer
+
+#### Scenario: Ends with an error (`a_stop_takes_back_a_running_wake_that_fails`)
+- **WHEN** the service is told to stop while the command runs, and the command then ends with an error
+- **THEN** the next start runs it again
+
+#### Scenario: Hangs (`a_stop_ends_a_hanging_wake`)
+- **WHEN** the service is told to stop while the command and a child of its own hang
+- **THEN** both are gone soon after 2 s, the service exits, and the next start runs no wake for that answer
 
 ### Requirement: A Wake That Fails
 When the program is missing, the session SHALL be held back as `no_program` and checked again after 30 s. When the command can't start or exits with an error, its record SHALL be taken back and it SHALL be tried again after 30 s, three times in all, then left. The answers SHALL stay held throughout.
