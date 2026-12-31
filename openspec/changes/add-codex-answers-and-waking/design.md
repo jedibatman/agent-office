@@ -151,7 +151,7 @@ pub struct Profile {
     pub context: Limit,
     pub stop: Limit,
     pub helper_keeps_turn: bool,
-    pub waits: bool,                                   // advice to keep a background wait
+    pub waits: Option<WaitAdvice>,                     // Stop's two texts about a background wait, or None
     pub take: &'static str,                            // the command the "more answers" line names
     pub resolve: fn(&Input) -> Result<Origin, CliError>, // session, folder, records folder, host_ref
     pub unattended: fn() -> bool,
@@ -159,7 +159,11 @@ pub struct Profile {
     pub session_start_text: fn(held: u64) -> Option<String>,
 }
 pub fn run(profile: &'static Profile, event: &str) -> ExitCode;
-// crates/agent-office/src/host/delivery.rs: today's delivery_text, taking a &Limit
+pub struct WaitAdvice { pub start: &'static str, pub restart: &'static str } // the texts stay in the binding
+pub struct Origin { pub session: SessionId, pub folder: PathBuf, pub records_dir: PathBuf, pub host_ref: Option<String> }
+// A signal names `host` only when it isn't `default_id()`, so Claude Code's stays byte for byte today's.
+// crates/agent-office/src/host/delivery.rs: today's delivery_text, taking a &Limit and the host's take command.
+// Limit is defined there, and hooks.rs exports it.
 ```
 
 ### Group 2: Codex Binding

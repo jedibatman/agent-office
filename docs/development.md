@@ -7,7 +7,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | Path | What It Holds |
 |---|---|
 | `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
-| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the hook code and delivery text that hosts share in `src/host/hooks.rs` and `delivery.rs`, and the Claude Code binding in `src/host/claude_code/`: its side of the hooks, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
 | `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |

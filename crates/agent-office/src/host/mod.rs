@@ -11,6 +11,7 @@ pub mod claude_code;
 pub mod delivery;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod hooks;
 
 use std::ffi::OsStr;
 use std::io;

@@ -18,7 +18,7 @@ Review tier: T0 (no code).
 Review tier: T2 (timing and concurrency). Claude Code's behaviour must not move.
 
 - [x] 1.1 `crates/agent-office/src/host/delivery.rs`, moved from `host/claude_code/delivery.rs`: `delivery_text` takes a `Limit`. Tests there: `skill_line_stands_alone` moves along; new `limit_measures_as_told` (the same answers under a UTF-16 and a byte limit), `overflow_line_names_the_hosts_take`
-- [ ] 1.2 `crates/agent-office/src/host/hooks.rs`: the gate, `deliver`, Stop and the context, moved from `host/claude_code/hook.rs`, driven by a `Profile`; `host/claude_code/hook.rs` keeps the profile, the texts and `ABOUT`. Tests: every test in `crates/agent-office/tests/hooks.rs` and `runner.rs` passes with no edit, and `crates/agent-office/tests/seam.rs` passes, so `host/hooks.rs` names no host
+- [x] 1.2 `crates/agent-office/src/host/hooks.rs`: the gate, `deliver`, Stop and the context, moved from `host/claude_code/hook.rs`, driven by a `Profile`; `host/claude_code/hook.rs` keeps the profile, the texts and `ABOUT`. Tests: every test in `crates/agent-office/tests/hooks.rs` and `runner.rs` passes with no edit, and `crates/agent-office/tests/seam.rs` passes, so `host/hooks.rs` names no host
 
 ## 2. Codex Binding
 
