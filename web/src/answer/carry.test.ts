@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decisionsData, draftData, optionsData, planData } from '../pages/defaults'
-import { pick, pickOther, setDraftText, setNote, setVerdict } from '../pages/stage'
+import { blocksData, decisionsData, draftData, optionsData, planData } from '../pages/defaults'
+import { pick, pickOther, setDraftText, setInput, setNote, setVerdict } from '../pages/stage'
+import type { PageType } from '../types'
 import { carryOver } from './carry'
 import { fresh } from './staged'
-import type { Staged } from './types'
+import type { PageData, Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
   id,
@@ -280,5 +281,111 @@ describe('carry-over', () => {
     // A plan with the same question: the type is the work's own, never read off the data.
     const plan = planData({ sections: [], questions: [q('db', 'Database', ['pg', 'my'])] })
     expect(carryOver(fresh('plan', plan, 1), plan, 2).staged.type).toBe('plan')
+  })
+
+  const frame = (asset: string, label: string, more: Record<string, unknown> = {}) => ({ asset: asset.repeat(64), alt: `The ${label} panel`, label, ...more })
+  const shown = (images: unknown[]) => [{ id: 'a', name: 'Alpha', images }, { id: 'b', name: 'Beta' }]
+  const layout = (images: unknown[]) => ({ id: 'q', title: 'Which layout?', options: shown(images) })
+
+  /** An item with `images` on each type of page, by its key, with your work on it. */
+  const framed: { type: PageType; key: string; data: (images: unknown[]) => PageData; work: (s: Staged) => Staged; cover: boolean }[] = [
+    {
+      type: 'options',
+      key: 'q:q',
+      data: (images) => optionsData({ questions: [layout(images)] }),
+      work: (s) => pick(s, 'q:q', 'a'),
+      cover: true,
+    },
+    {
+      type: 'decisions',
+      key: 'a:x',
+      data: (images) => decisionsData({ asks: [{ id: 'x', name: 'Rename It', change: 'As shown.', reason: 'It reads better.', ifRejected: 'It stays.', images }] }),
+      work: (s) => pick(s, 'a:x', 'Approve'),
+      cover: true,
+    },
+    {
+      type: 'plan',
+      key: 'q:q',
+      data: (images) => planData({ sections: [{ heading: 'Layout', body: 'Pick.', questions: ['q'] }], questions: [layout(images)] }),
+      work: (s) => setVerdict(pick(s, 'q:q', 'a'), 'page', 'approve'),
+      cover: true,
+    },
+    {
+      type: 'blocks',
+      key: 'i:c',
+      data: (images) => blocksData({ blocks: [{ type: 'choice', id: 'c', label: 'Which?', options: shown(images) }] }),
+      work: (s) => setInput(s, 'i:c', 'a'),
+      cover: true,
+    },
+    // An image block takes no cover, and a change to it clears the input after it.
+    {
+      type: 'blocks',
+      key: 'c:shot',
+      data: (images) => blocksData({ blocks: [{ type: 'image', id: 'shot', images }, { type: 'field', id: 'why', label: 'Why?' }] }),
+      work: (s) => setInput(s, 'i:why', 'It is clearer.'),
+      cover: false,
+    },
+  ]
+  const TITLE = 'The Title'
+  const kept = ({ values, verdicts, inputs }: Staged) => ({ ...values, ...verdicts, ...inputs })
+
+  it('frame_order_and_cover_are_no_change', () => {
+    for (const { type, key, data, work, cover } of framed) {
+      const [before, after] = [frame('a', 'Before'), frame('b', 'After')]
+      const s = work(fresh(type, data([after, before]), 1, TITLE))
+      const marked = cover ? { ...after, cover: true } : after
+      const orders = [[before, after], ...(cover ? [[after, { ...before, cover: true }], [before, marked]] : [])]
+      for (const images of orders) {
+        const out = carryOver(s, data(images), 2, TITLE)
+        expect(out.marks, key).toEqual({})
+        expect(kept(out.staged), key).toEqual(kept(s))
+      }
+      // Then a real change, with or without the new order: other words, another label, another picture, or the pictures swapped under their labels.
+      const next = carryOver(s, data([before, marked]), 2, TITLE).staged
+      const changes = [
+        [before, { ...marked, alt: 'Another panel' }],
+        [before, { ...marked, label: 'Later' }],
+        [before, { ...marked, asset: 'c'.repeat(64) }],
+        [{ ...before, asset: after.asset }, { ...marked, asset: before.asset }],
+        [before],
+      ]
+      for (const from of [s, next]) {
+        for (const images of changes) {
+          const out = carryOver(from, data(images), 3, TITLE)
+          expect(out.marks, key).toEqual({ [key]: 'changed' })
+          expect(kept(out.staged), key).toEqual({})
+        }
+      }
+    }
+  })
+
+  it('work_saved_before_frame_order_was_ignored_still_carries', () => {
+    // As the code before the rule left it in the browser: the prints are that code's own,
+    // of frames in the order listed, with no word of a cover it didn't know.
+    const header = { 'p:summary': '0076bcf8', 's:0': '9ea37572' }
+    const field = { 'i:why': '05a4549a' }
+    const old: Record<'now' | 'before', Record<string, string>>[] = [
+      { now: { 'q:q': 'ad0a8451' }, before: { 'q:q': 'f506af65' } },
+      { now: { 'a:x': 'ba913e89' }, before: { 'a:x': 'fbf2ea05' } },
+      { now: { ...header, 'q:q': 'ad0a8451' }, before: { ...header, 'q:q': 'f506af65' } },
+      { now: { 'i:c': '62acc5cb' }, before: { 'i:c': '2ddaaae7' } },
+      { now: { ...field, 'c:shot': 'e3f3a391' }, before: { ...field, 'c:shot': '341a1a85' } },
+    ]
+    framed.forEach(({ type, key, data, work, cover }, i) => {
+      const now = [frame('a', 'Now'), frame('b', 'Later')]
+      const laterShown = [now[0], frame('b', 'Later', { cover: true })]
+      const before = [frame('a', 'Before'), frame('b', 'After', cover ? { cover: true } : {})]
+      const moves = [[old[i]!.now, now], ...(cover ? [[old[i]!.now, laterShown] as const] : []), [old[i]!.before, before]] as const
+      for (const [prints, images] of moves) {
+        const s = { ...work(fresh(type, data(images), 1, TITLE)), prints }
+        const out = carryOver(s, data(images), 2, TITLE)
+        expect(out.marks, key).toEqual({})
+        expect(kept(out.staged), key).toEqual(kept(s))
+        // From here on it is kept with the prints of today, so a new order is no change to it either.
+        expect(carryOver(out.staged, data([...images].reverse()), 3, TITLE).marks, key).toEqual({})
+        // Another picture is still a change.
+        expect(carryOver(s, data([images[0], frame('c', 'Later')]), 2, TITLE).marks, key).toEqual({ [key]: 'changed' })
+      }
+    })
   })
 })

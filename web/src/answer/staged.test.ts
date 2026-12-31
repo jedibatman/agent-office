@@ -12,6 +12,7 @@ import {
   clearStagedOf,
   clientIdFor,
   fingerprints,
+  fingerprintsAsListed,
   forgetLateText,
   fresh,
   hasChoices,
@@ -193,6 +194,23 @@ describe('kept staged work', () => {
     await flushPromises()
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
     view.unmount()
+  })
+
+  it('stored_prints_are_refreshed_only_for_work_known_to_be_this_pages', async () => {
+    const data = optionsData(QUESTIONS)
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const older = { 'q:db': '00000000' }
+    // Work with no creation time may be from a deleted page with this id, so its prints stay its own.
+    for (const [created, prints] of [[200, fingerprints(data)], [undefined, older]] as const) {
+      saveStaged('p1', { ...pick(fresh('options', data, 1, undefined, created), 'q:db', 'pg'), prints: older })
+      page.value = undefined
+      const view = mount(PageView)
+      // The page always comes after the view: what it starts with is then saved.
+      page.value = optionsPage(1, {}, 200)
+      await flushPromises()
+      expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ created: 200, values: { 'q:db': 'pg' }, prints })
+      view.unmount()
+    }
   })
 
   it('recreated_page_without_404_drops_staged_work', async () => {
@@ -856,6 +874,14 @@ describe('staged work and its type', () => {
       draft: { 'd:pr': '6edf41f5' },
       blocks: { 'c:root/0': '36993059', 'i:f': 'feb120c7' },
     })
+  })
+
+  it('frames_are_sorted_by_code_unit', () => {
+    // The same in every browser and language: a capital first, and `é` after `z`.
+    const labels = ['é', 'a', 'z', 'B']
+    const of = (list: string[]) => optionsData({ questions: [{ id: 'q', title: 'Q', options: [{ id: 'o', name: 'O', images: list.map((label) => ({ asset: 'a', alt: label, label })) }] }] })
+    expect(fingerprints(of(labels))).toEqual(fingerprintsAsListed(of(['B', 'a', 'z', 'é'])))
+    expect(fingerprintsAsListed(of(labels))).not.toEqual(fingerprints(of(labels)))
   })
 })
 

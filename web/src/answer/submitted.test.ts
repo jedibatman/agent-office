@@ -312,6 +312,17 @@ describe('starting a new version from your answer', () => {
     expect(same.staged.drafts).toEqual({ 'd:pr': { text: 'My edit', base: 'Agent v1' } })
   })
 
+  it('prefill_keeps_a_pick_across_a_new_frame_order', () => {
+    const before = { asset: 'a'.repeat(64), alt: 'The old panel', label: 'Before' }
+    const after = { asset: 'b'.repeat(64), alt: 'The new panel', label: 'After' }
+    const page = (images: unknown[]) => optionsData({ questions: [{ id: 'q', title: 'Which layout?', options: [{ id: 'a', name: 'Alpha', images }] }] })
+    const sent = { version: 1, data: { answers: { q: 'a' }, note: 'Thanks' } }
+    const out = prefill('options', page([after, before]), sent, page([before, { ...after, cover: true }]), 2)!
+    expect(out.marks).toEqual({})
+    expect(out.staged.values).toEqual({ 'q:q': 'a' })
+    expect(out.staged.notes).toEqual({ page: 'Thanks' })
+  })
+
   it('prefill_of_unreadable_answer_is_undefined', () => {
     const o1 = optionsData({ questions: [q('db', 'Database', ['pg'])] })
     expect(prefill('options', o1, { version: 1, data: { text: 'A message' } }, o1, 2)).toBeUndefined()

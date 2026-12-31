@@ -2,7 +2,7 @@
 // and the fingerprints that let a later version say what changed.
 
 import { blockItems, blockOutline } from '../blocks/items'
-import type { BlockValue } from '../pages/shapes'
+import type { BlockValue, ImageRef } from '../pages/shapes'
 import { HEADER, askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
 import type { PageType } from '../types'
 import { type EarlierEdits, dropEarlier, keepEarlier, loadEarlier, withoutEdits } from './earlier'
@@ -51,11 +51,43 @@ function fnv1a(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
-/** Each item's fingerprint: FNV-1a of its JSON with keys sorted. */
-export function fingerprints(data: PageData, title?: string): Record<string, string> {
+/** Frames by label, by code unit, so every browser sorts them alike; the labels of several frames differ. */
+function byLabel(a: ImageRef, b: ImageRef): number {
+  const [x, y] = [a.label ?? '', b.label ?? '']
+  return x < y ? -1 : x > y ? 1 : 0
+}
+
+/**
+ * `item` as its fingerprint covers it: the frames of its `images`, and of
+ * its options', without `cover` and, when `sorted`, by label. Which frame is
+ * shown first or on the card is no change to the item (add-cover-frame D5).
+ */
+function withFrames(item: unknown, sorted: boolean): unknown {
+  const { images, options } = item as { images?: ImageRef[]; options?: { images?: ImageRef[] }[] }
+  const framesOf = (list?: ImageRef[]) => {
+    const frames = list?.map((frame) => ({ ...frame, cover: undefined }))
+    return sorted ? frames?.sort(byLabel) : frames
+  }
+  return { ...(item as object), images: framesOf(images), options: options?.map((o) => ({ ...o, images: framesOf(o.images) })) }
+}
+
+function printsOf(data: PageData, title: string | undefined, sorted: boolean): Record<string, string> {
   const prints: Record<string, string> = {}
-  for (const [key, item] of itemsOf(data, title)) prints[key] = fnv1a(sortedJson(item))
+  for (const [key, item] of itemsOf(data, title)) prints[key] = fnv1a(sortedJson(withFrames(item, sorted)))
   return prints
+}
+
+/** Each item's fingerprint: FNV-1a of its JSON with keys sorted, and its frames in one order however they are listed. */
+export function fingerprints(data: PageData, title?: string): Record<string, string> {
+  return printsOf(data, title, true)
+}
+
+/**
+ * The fingerprints as they were made before frames were sorted, in the order
+ * listed: browsers still hold work with these. Only to compare with, never to store.
+ */
+export function fingerprintsAsListed(data: PageData, title?: string): Record<string, string> {
+  return printsOf(data, title, false)
 }
 
 /** Nothing staged on `version` of a page of `type`, with no item known. */
