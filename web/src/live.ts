@@ -384,7 +384,7 @@ export function createLive(source: Source, request: Request) {
     const error = ref<ApiError>()
     const tracker = track<Settings>({
       load: () => request<Settings>('GET', '/api/settings'),
-      relevant: (e) => e.type === 'setting_changed',
+      relevant: (e) => e.type === 'setting_changed' || e.type === 'ask_on_pages_changed',
       onValue: (value) => {
         settings.value = value
         error.value = undefined

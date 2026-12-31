@@ -26,7 +26,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 
 ## 4. Settings and Menu (T1)
 
-- [ ] 4.1 `web/src/views/Settings.vue`, `web/src/live.ts` and the settings type. `ask_on_pages` is optional in the type, and `useSettings` reads again on the new event. Tests in `web/e2e/unattended.spec.ts`: `settings_view_shows_question_setting_read_only`, `settings_view_leaves_out_an_unknown_setting`.
+- [x] 4.1 `web/src/views/Settings.vue`, `web/src/live.ts` and the settings type. `ask_on_pages` is optional in the type, and `useSettings` reads again on the new event. Tests in `web/e2e/unattended.spec.ts`: `settings_view_shows_question_setting_read_only`, `settings_view_leaves_out_an_unknown_setting`.
 - [ ] 4.2 `macos/notifier/Sources/AgentOfficeKit/{State,OwnerClient,MenuModel}.swift`. Tests in `MenuModelTests.swift` and `VerbTests.swift`: `testMenuModelSectionsInOrder`, `testKeepQuestionsPostsTheOtherState`, `testMenuLeavesOutQuestionsWithoutTheSetting`.
 
 ## 5. Docs

@@ -62,9 +62,10 @@ const MARK = 'Unattended reopen requested'
 const OFF_HINT = '(off in Settings)'
 const STOP_ASK = 'Stop this run? The answers it started with, and any still waiting for this session, are set aside.'
 
-const settingCard = (page: Page) => page.locator('.setting')
-const settingState = (page: Page) => page.locator('.setting-state')
-const settingHint = (page: Page) => page.locator('.setting-hint')
+const settingCard = (page: Page) => page.getByRole('region', { name: 'Unattended reopen', exact: true })
+const settingState = (page: Page) => settingCard(page).locator('.setting-state')
+const settingHint = (page: Page) => settingCard(page).locator('.setting-hint')
+const questionCard = (page: Page) => page.getByRole('region', { name: 'Keep Questions on Pages', exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const pageHead = (page: Page) => page.locator('.page-head')
 const banner = (page: Page) => page.locator('.run-banner')
@@ -123,6 +124,19 @@ function postSetting(page: Page, on: boolean): Promise<{ on: boolean; confirmed:
       body: JSON.stringify({ on }),
     })
     return (await res.json()) as { on: boolean; confirmed: boolean }
+  }, on)
+}
+
+/** `POST /api/settings/ask-on-pages` as the paired browser would send it, the route the menu uses. */
+function postQuestionSetting(page: Page, on: boolean): Promise<{ on: boolean }> {
+  return page.evaluate(async (on) => {
+    const res = await fetch('/api/settings/ask-on-pages', {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ on }),
+    })
+    return (await res.json()) as { on: boolean }
   }, on)
 }
 
@@ -186,6 +200,35 @@ test('settings_view_rereads_on_refocus', async ({ page }) => {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(settingState(page)).toHaveText(`On since ${await onSince(page)}`)
   await expect(settingHint(page)).toHaveText(MENU_HINT)
+})
+
+test('settings_view_shows_question_setting_read_only', async ({ page }) => {
+  await pair(page, svc, '/settings')
+  const state = questionCard(page).locator('.setting-state')
+  const hint = questionCard(page).locator('.setting-hint')
+  const controls = questionCard(page).locator('button, input, select, a, [role="switch"]')
+  await expect(state).toHaveText('Off')
+  await expect(hint).toHaveText(MENU_HINT)
+  await expect(controls).toHaveCount(0)
+  // Above Unattended reopen.
+  await expect(page.locator('.setting h2')).toHaveText(['Keep Questions on Pages', 'Unattended reopen'])
+  await mark(page)
+
+  // Turned on through the route, as the menu does; the other setting stays as it was.
+  expect(await postQuestionSetting(page, true)).toEqual({ on: true })
+  await expect(state).toHaveText('On')
+  await expect(hint).toHaveText(MENU_HINT)
+  await expect(controls).toHaveCount(0)
+  await expect(settingState(page)).toHaveText('Off')
+  expect(await stillMarked(page)).toBe(true)
+})
+
+test('settings_view_leaves_out_an_unknown_setting', async ({ page }) => {
+  // An older service answers with only `unattended`.
+  await page.route('**/api/settings', (route) => route.fulfill({ json: { unattended: { on: false, on_ms: null } } }))
+  await pair(page, svc, '/settings')
+  await expect(settingState(page)).toHaveText('Off')
+  await expect(questionCard(page)).toHaveCount(0)
 })
 
 test('page_shows_unattended_mark_and_off_hint', async ({ page, context }) => {
