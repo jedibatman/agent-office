@@ -777,3 +777,25 @@ How the test suites run on Linux for every pull request, and which files always 
 | D8 | Roboto as the Runner's Default Font |
 | D9 | The Reconnect Test Checks the Words |
 | D10 | No Caches |
+
+### [`add-rendered-diff`](../../openspec/changes/archive/2026-12-31-add-rendered-diff/design.md)
+
+How a Markdown file in a diff is drawn as a formatted document with its changes marked, and how comments stay on the patch's own text in both views.
+
+| Number | Decision |
+|---|---|
+| D1 | The Document With Its Changes Marked (Owner) |
+| D2 | Comments Work in Rendered in This Change (Owner) |
+| D3 | Markdown Files Only, Each File Its Own Toggle, Starting as the Diff |
+| D4 | The Rows Stay, Hidden |
+| D5 | Every Drawn Leaf Knows Its Place in the Patch |
+| D6 | A Selection Is Moved Onto the Rows Before Anything Reads It |
+| D7 | A Comment Is Painted Where the Reader Is |
+| D8 | Blocks Are Matched by Content, Then Words |
+| D9 | A Word Is Its Text and Its Formatting |
+| D10 | Limits |
+| D11 | Front Matter Draws as Code |
+| D12 | New and Deleted Files Draw Clean |
+| D13 | Not by Colour Alone |
+| D14 | Split Is Two Columns in One Grid |
+| D15 | One Mapping From Tokens to Elements |
