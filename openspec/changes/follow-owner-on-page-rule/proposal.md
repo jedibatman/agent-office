@@ -1,6 +1,6 @@
 ## Why
 
-The owner wants every question on a page, small ones included (12/30/2026), and their own instructions say so. The skill still tells agents to keep a single yes or no in chat. The owner's instructions should win, but an agent that reads two opposite rules can follow the wrong one.
+The owner wants questions that wait on them on a page, a single yes or no included (12/30/2026), and their own instructions say so. The skill still tells agents to keep a single yes or no in chat. The owner's instructions should win, but an agent that reads two opposite rules can follow the wrong one.
 
 ## What Changes
 

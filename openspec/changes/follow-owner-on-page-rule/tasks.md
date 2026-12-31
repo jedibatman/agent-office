@@ -6,4 +6,4 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
+- [x] 2.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`

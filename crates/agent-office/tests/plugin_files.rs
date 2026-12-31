@@ -646,12 +646,21 @@ fn skill_covers_block_pages() {
 fn skill_says_when_to_use_a_page() {
     assert_skill_says(&[
         "Stay in chat",
-        "unless the owner's instructions say to use a page",
+        "news that needs no answer, unless the owner's instructions say to use a page",
         "agent-office service status",
         "starts with `running`",
         "not It",
         "never re-ask",
     ]);
+    let text = skill();
+    let description = text
+        .lines()
+        .find(|l| l.starts_with("description:"))
+        .expect("front matter has a description");
+    assert!(
+        description.contains("stay in chat unless the owner's instructions say to use a page"),
+        "the description makes the same exception"
+    );
 }
 
 #[test]
