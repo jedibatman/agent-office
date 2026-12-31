@@ -52,4 +52,4 @@ Review tier: T1.
   - `git diff --exit-code origin/main -- web macos` (nothing changed there)
   - `sh scripts/docs/check-links.sh`
   - `openspec validate show-any-page --strict`
-- [ ] 6.2 On a scratch `AGENT_OFFICE_HOME`, publish a page as one session, answer it in the browser, take the answer, set a `result`, then as a second session run `show`, publish the same id and answer again. Record both outputs. Test: the second session gets only the second answer
+- [ ] 6.2 On a scratch `AGENT_OFFICE_HOME`, publish a page as one session, answer it in the browser, take the answer, set a `result`, and send a second Submit that stays held. Then as a second session run `show`, publish the same id and answer again. Record both outputs. Test: `show` doesn't mark the held Submit taken; the second session never gets the taken one, and gets the held one with its older `version`, so it can be told apart from the new answer
