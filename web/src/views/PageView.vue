@@ -279,6 +279,8 @@ watch(rewriting, (on) => {
 })
 /** What happened to the last answer you sent. */
 const banner = ref('')
+/** Before the code of a refusal that has nothing to do with the page having changed. */
+const REFUSED_FOR = "Your answer wasn't saved ("
 const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
 const TYPE_CHANGED_FIRST = "Your answer wasn't saved: the page changed to another type first."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
@@ -363,6 +365,8 @@ let editedDuringNote = false
  * pre-fill or a Change Answer made while storage holds other work.
  */
 let leaveStorage: Staged | undefined
+/** The last start found stored work from a newer version than the page it had read. */
+let leftNewer = false
 
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
 let disposed = false
@@ -413,18 +417,27 @@ watch(
   { immediate: true },
 )
 
+/**
+ * What is left to say of the last Submit once `p`, drawn after its `version`,
+ * is another type: that the service refused it, if it did. The rest of what
+ * the page said, a saved line included, was about the old type.
+ */
+function refusalLeft(p: PageWithAnswers, version: number): string {
+  // It was refused for the version just left, whether or not you had answered that before.
+  if (caughtOn.value === versionKey(p, version) || problem.value === REFUSED_THEN_CLOSED) return TYPE_CHANGED_FIRST
+  if (problem.value.startsWith(REFUSED_FOR)) return problem.value
+  // These outlive the version it was refused on, but not an answer to a later one, given in another tab say.
+  if (standingOn(p, version)) return ''
+  if (banner.value.startsWith(REFUSED_FOR)) return banner.value
+  return [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(banner.value) ? TYPE_CHANGED_FIRST : ''
+}
+
 /** Deals with a read of the page: `p`, drawn after `old`, the read of the same page before it, if any. */
 function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   const d = data.value
   if (old && old.page_type !== p.page_type) {
     typeChange.value = { page: pageKey.value, from: old.page_type }
-    // A saved line is about the old type, and would stand beside "none of this is sent". An answer the
-    // service refused still isn't saved, whichever line said so, but the rest of that line is out of date.
-    const refused =
-      [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(banner.value) ||
-      caughtOn.value !== undefined ||
-      (problem.value !== '' && problem.value !== unfinished.value)
-    banner.value = refused ? TYPE_CHANGED_FIRST : ''
+    banner.value = refusalLeft(p, old.version)
     problem.value = ''
     caughtOn.value = undefined
   }
@@ -457,6 +470,8 @@ function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   if (!d && !ofAnotherType.value) staged.value = emptyWork(p)
   leaveType(p)
   if (!d || ofAnotherType.value) return
+  // The newer work this tab's late start left alone: caught up, and with nothing of its own, it shows that work.
+  if (leftNewer && staged.value.version < p.version && !hasChoices(staged.value)) start(p)
   if (staged.value.version !== p.version && restoring.value === undefined) {
     moveToVersion(p, d, old?.version === staged.value.version ? answerData(old.page_type, old.data) : undefined)
   }
@@ -493,7 +508,8 @@ function emptyWork(p: PageWithAnswers): Staged {
 function start(p: PageWithAnswers): void {
   restoring.value = undefined
   const kept = loadStaged(p.id, p.created_ms, p.page_type)
-  const own = kept?.type === p.page_type && kept.version <= p.version ? kept : undefined
+  leftNewer = kept?.type === p.page_type && kept.version > p.version
+  const own = kept?.type === p.page_type && !leftNewer ? kept : undefined
   // Work saved before staged work knew its page is this page's from now on.
   let work = own ? { ...own, created: p.created_ms } : emptyWork(p)
   const d = data.value
@@ -568,8 +584,6 @@ function leaveType(p: PageWithAnswers): void {
     if (!heldWaits) {
       if (held.sending !== undefined) noteTakenApart(held.sending)
       keepEdits(p, textsOf(p, held))
-      // From here that text is no longer this tab's to take back.
-      forgetLateText(p.id)
       problem.value = ''
       blockProblem.value = undefined
       start(p)
@@ -1046,7 +1060,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
       else if (reply.code === 'page_rewriting' && now?.version === version) caughtOn.value = versionKey(now, version)
       else banner.value = REVIEW_AGAIN
     } else {
-      problem.value = `Your answer wasn't saved (${reply.code}).`
+      problem.value = `${REFUSED_FOR}${reply.code}).`
     }
     return
   }

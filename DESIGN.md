@@ -867,10 +867,10 @@ When a page you have open becomes another type, a banner at the top, under the p
 
 When a page becomes another type, the picks you hadn't sent go, and the text you had typed is listed in a card above the page, reports included. It is open from the start, so you see at once that nothing was lost.
 
-- **Card:** a page card headed "What You Had Typed", with Dismiss, a plain button, at its right, then one line in `muted`: the page changed type, none of this is sent, and a click on a text copies it.
+- **Card:** a page card headed "What You Had Typed", with Dismiss, a plain button, at its right, then one line in `muted`: the page changed type, none of this is on the new page, and a click on a text copies it. It doesn't say the text wasn't sent: some of it may have been.
 - **Each text:** what it was for in 600 weight ("Note on Ship It"), its version in `muted`, then the text as typed, line breaks and spaces included, on `stripe` with `md` radius, stopping at `text-max`. Newest version first.
 - **Copying:** a click anywhere on a text copies all of it. It takes `stripe-hover` and a pointer cursor under the pointer, and shows the tooltip "Click to copy" at the start of the text, or at the icon when that is under the pointer or has focus. At its right is a Copy icon button, always in view, which does the same from the keyboard and by touch. After a copy the icon is a check for 2 seconds, the tooltip reads "Copied" ("Copy failed" if the copy failed), and a polite status says the same. Dragging across part of a text selects it and copies nothing.
-- **Going away:** all of it goes when an answer sent with it listed is saved, with Dismiss, which moves focus to the page's heading, and when the page is closed.
+- **Going away:** all of it goes when an answer sent with it listed is saved, with Dismiss, which moves focus to the page's heading, and when the page is closed. Another tab that is open lists it until reloaded.
 - Nothing in it can be commented on: it is yours, not the page's.
 
 ### Why It Is Recommended

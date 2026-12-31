@@ -1,7 +1,8 @@
 // What you had typed on a page that has since become another type: listed to
 // copy, never sent (change-page-type D9, D10). It lives with the earlier
-// edits, in the same record, under a key that is `t:` and its label, so all
-// that decides how long an earlier edit lasts decides it here too.
+// edits, in the same record, under a key that is `t:` (or `u:`, with no name to
+// go by) and its label, so all that decides how long an earlier edit lasts
+// decides it here too.
 
 import { rowName } from '../blocks/context'
 import { blockInputs } from '../blocks/values'
@@ -12,11 +13,18 @@ import type { PageData, Staged } from './types'
 
 /** Before a kept text's label in its key. An earlier edit of a draft has `d:`. */
 const KEPT = 't:'
+/** The same for a plain label, so an item that is itself called "Note" isn't taken for one. */
+const UNNAMED = 'u:'
 const DRAFT = draftKey('')
 
-const PAGE_NOTE = 'Page note'
-/** The labels of texts whose version can't be read. A page note needs no more than its own. */
-const PLAIN = { note: 'Note', other: 'Other text', draft: 'Edited draft', answer: 'Answer' }
+const PAGE_NOTE = `${KEPT}Page note`
+/** The keys of texts whose version can't be read. A page note needs no more than its own. */
+const PLAIN = {
+  note: `${UNNAMED}Note`,
+  other: `${UNNAMED}Other text`,
+  draft: `${UNNAMED}Edited draft`,
+  answer: `${UNNAMED}Answer`,
+}
 
 /** What each item you can type on is called, by its key. */
 function namesIn(data: PageData | undefined): Map<string, string> {
@@ -29,15 +37,15 @@ function namesIn(data: PageData | undefined): Map<string, string> {
   return names
 }
 
-type Typed = [label: string, text: string]
+type Typed = [key: string, text: string]
 
-const noteLabel = (name: string | undefined) => (name === undefined ? PLAIN.note : `Note on ${name}`)
-const draftLabel = (name: string | undefined) => (name === undefined ? PLAIN.draft : `Your edit of ${name}`)
+const noteKey = (name: string | undefined) => (name === undefined ? PLAIN.note : `${KEPT}Note on ${name}`)
+const editKey = (name: string | undefined) => (name === undefined ? PLAIN.draft : `${KEPT}Your edit of ${name}`)
 
 /** The notes in a `rows` value, each named by `nameOf` its row. */
 function rowNotes(value: BlockValue, nameOf: (row: string) => string | undefined): Typed[] {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return []
-  return Object.entries(value).map(([row, pick]) => [noteLabel(nameOf(row)), pick.note ?? ''])
+  return Object.entries(value).map(([row, pick]) => [noteKey(nameOf(row)), pick.note ?? ''])
 }
 
 /** What you typed in `input`, whose value is `value`: a pick is none of it. */
@@ -46,7 +54,7 @@ function typedIn(input: BlockInput, value: BlockValue): Typed[] {
     case 'field':
     case 'number':
     case 'date':
-      return typeof value === 'string' || typeof value === 'number' ? [[input.label, String(value)]] : []
+      return typeof value === 'string' || typeof value === 'number' ? [[KEPT + input.label, String(value)]] : []
     case 'rows':
       return rowNotes(value, (id) => {
         const row = input.rows.find((r) => r.id === id)
@@ -78,22 +86,21 @@ export function keptText(work: Staged, data: PageData | undefined): EarlierEdits
   const inputs = new Map(data && 'blocks' in data ? blockInputs(data.blocks).map((i) => [inputKey(i.id), i]) : [])
   const typed: Typed[] = []
   for (const [key, edit] of Object.entries(work.drafts)) {
-    if (edit.text !== edit.base) typed.push([draftLabel(names.get(key)), edit.text])
+    if (edit.text !== edit.base) typed.push([editKey(names.get(key)), edit.text])
   }
   for (const [key, text] of Object.entries(work.other)) {
     const name = names.get(key)
-    typed.push([name === undefined ? PLAIN.other : `Other text for ${name}`, text])
+    typed.push([name === undefined ? PLAIN.other : `${KEPT}Other text for ${name}`, text])
   }
   for (const [key, value] of Object.entries(work.inputs ?? {})) {
     const input = inputs.get(key)
     typed.push(...(input ? typedIn(input, value) : typedUnnamed(value)))
   }
   for (const [key, text] of Object.entries(work.notes)) {
-    typed.push([key === PAGE ? PAGE_NOTE : noteLabel(names.get(key)), text])
+    typed.push([key === PAGE ? PAGE_NOTE : noteKey(names.get(key)), text])
   }
   const kept = new Map<string, EarlierEdit[]>()
-  for (const [label, text] of typed) {
-    const key = KEPT + label
+  for (const [key, text] of typed) {
     const list = kept.get(key) ?? []
     if (text.trim() === '' || list.some((e) => e.text === text)) continue
     const edit: EarlierEdit = { version: work.version, text }
@@ -103,10 +110,11 @@ export function keptText(work: Staged, data: PageData | undefined): EarlierEdits
   return Object.fromEntries(kept)
 }
 
-/** `edits` split by whether they are drafts' earlier edits (`d:`) or kept text (`t:`). */
+/** `edits` split by whether they are drafts' earlier edits (`d:`) or kept text (`t:` and `u:`). */
 export function splitKept(edits: EarlierEdits): { drafts: EarlierEdits; kept: EarlierEdits } {
-  const of = (prefix: string) => Object.fromEntries(Object.entries(edits).filter(([key]) => key.startsWith(prefix)))
-  return { drafts: of(DRAFT), kept: of(KEPT) }
+  const of = (...prefixes: string[]) =>
+    Object.fromEntries(Object.entries(edits).filter(([key]) => prefixes.some((prefix) => key.startsWith(prefix))))
+  return { drafts: of(DRAFT), kept: of(KEPT, UNNAMED) }
 }
 
 /**
@@ -121,12 +129,10 @@ export function movedDrafts(
   const gone = splitKept(edits).drafts
   let kept: EarlierEdits = {}
   for (const [key, list] of Object.entries(gone)) {
-    for (const edit of list) kept = withKept(kept, { [KEPT + draftLabel(namesIn(dataOf(edit.version)).get(key))]: [edit] })
+    for (const edit of list) kept = withKept(kept, { [editKey(namesIn(dataOf(edit.version)).get(key))]: [edit] })
   }
   return { gone, kept }
 }
-
-const PLAIN_KEYS: readonly string[] = Object.values(PLAIN).map((label) => KEPT + label)
 
 /**
  * `held` with `added`, the same text for the same thing once, whichever tab
@@ -135,10 +141,10 @@ const PLAIN_KEYS: readonly string[] = Object.values(PLAIN).map((label) => KEPT +
 export function withKept(held: EarlierEdits, added: EarlierEdits): EarlierEdits {
   const all = withEdits(held, added)
   const named = Object.entries(all)
-    .filter(([key]) => key.startsWith(KEPT) && key !== KEPT + PAGE_NOTE && !PLAIN_KEYS.includes(key))
+    .filter(([key]) => key.startsWith(KEPT) && key !== PAGE_NOTE)
     .flatMap(([, edits]) => edits)
   const left = Object.entries(all).map(([key, edits]): [string, EarlierEdit[]] => {
-    if (!PLAIN_KEYS.includes(key)) return [key, edits]
+    if (!key.startsWith(UNNAMED)) return [key, edits]
     return [key, edits.filter((e) => !named.some((n) => n.text === e.text && n.version === e.version))]
   })
   return Object.fromEntries(left.filter(([, edits]) => edits.length > 0))

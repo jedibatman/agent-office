@@ -333,9 +333,13 @@ test('late_read_leaves_newer_work_on_the_new_type', async ({ page, context }) =>
   expect(await staged(page, 'transit')).toEqual(mine)
   next()
   await shows(late, 'Asks a and b.')
+  // Caught up, the late tab has the note on its form, so a pick there keeps it.
+  await expect(late.getByRole('textbox', { name: 'Note on Step b', exact: true })).toHaveValue('For b')
+  expect(await staged(page, 'transit')).toEqual(mine)
+  await main(late).getByRole('radio', { name: 'Reject', exact: true }).first().check()
+  await expect.poll(async () => Object.values((await staged(page, 'transit'))?.values ?? {})).toEqual(['Reject'])
   await page.reload()
   await expect(noteOnB).toHaveValue('For b')
-  expect(await staged(page, 'transit')).toEqual(mine)
 })
 
 test('work_stored_before_the_update_restores_without_an_error', async ({ page }) => {
@@ -466,7 +470,7 @@ test('late_saved_line_goes_with_the_old_type', async ({ page }) => {
   await expect(line).toHaveCount(0)
 })
 
-test('refused_answer_still_says_so_after_a_type_change', async ({ page }) => {
+test('refused_answer_still_says_so_after_a_type_change', async ({ page, context }) => {
   await become('refused', 'options', 'One.')
   await pair(page, svc, '/pages/refused')
   await pickOn(page, 'options')
@@ -501,6 +505,58 @@ test('refused_answer_still_says_so_after_a_type_change', async ({ page }) => {
     await expect(main(page).getByText(said)).toHaveCount(0)
     await expect(main(page).getByText(/^Your answer wasn't saved: the page changed to another type first\./)).toBeVisible()
   }
+
+  // Refused for a reason of its own: that reason stays, through a second change too.
+  const tooLarge = main(page).getByText("Your answer wasn't saved (too_large).", { exact: true })
+  await become('large', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/large`)
+  await pickOn(page, 'options')
+  await page.route('**/api/pages/large/answers', (route) =>
+    route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ code: 'too_large', detail: 'answer' }) }),
+  )
+  await submitButton(page).click()
+  await expect(tooLarge).toBeVisible()
+  for (const [type, summary] of [['plan', 'Two.'], ['blocks', 'Three.']] as const) {
+    await become('large', type, summary)
+    await shows(page, summary)
+    await expect(tooLarge).toBeVisible()
+    await expect(main(page).getByText(/changed to another type first/)).toHaveCount(0)
+  }
+
+  // Refused here, then answered in another tab: that answer was saved, so nothing says it wasn't.
+  await become('elsewhere', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/elsewhere`)
+  await pickOn(page, 'options')
+  await page.route('**/api/pages/elsewhere/answers', async (route) => {
+    await become('elsewhere', 'options', 'Two.')
+    await route.continue()
+  })
+  await submitButton(page).click()
+  await expect(main(page).getByText(/Review the marked changes/)).toBeVisible()
+  const other = await tabOn(context, 'elsewhere')
+  await pickOn(other, 'options')
+  await submitButton(other).click()
+  await expect(saved(other)).toBeVisible()
+  await become('elsewhere', 'plan', 'Three.')
+  await shows(page, 'Three.')
+  await expect(main(page).getByText(/wasn't saved|Review the marked changes/)).toHaveCount(0)
+
+  // The words about a rewrite end with the version they were about, and a later change of type doesn't bring them back.
+  await become('past', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/past`)
+  await pickOn(page, 'options')
+  await page.route('**/api/pages/past/answers', async (route) => {
+    await patchState(svc, 'past', { rewriting: true })
+    await route.continue()
+  })
+  await submitButton(page).click()
+  await expect(main(page).getByText(/because the agent was rewriting this page/)).toBeVisible()
+  await become('past', 'options', 'Two.')
+  await shows(page, 'Two.')
+  await expect(main(page).getByText(/because the agent was rewriting this page/)).toHaveCount(0)
+  await become('past', 'plan', 'Three.')
+  await shows(page, 'Three.')
+  await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
 
   // What the form itself held back was never sent: the words go with the form.
   await become('unfinished', 'options', 'One.')
@@ -750,6 +806,25 @@ test('submit_saved_before_a_type_change_keeps_no_text', async ({ page }) => {
     expect(await staged(page, way), way).toBeNull()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   }
+})
+
+test('kept_text_never_claims_it_was_not_sent', async ({ page }) => {
+  await pair(page, svc)
+  const draft = (text: string) => ({ summary: text, drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text }] })
+  // An edit you sent, which the agent's rewording then set aside.
+  await publish(svc, 'sent', 'draft', 'Changing', draft('One.'))
+  await page.goto(`${svc.origin}/pages/sent`)
+  await typeOn(page, 'draft', 'My own words')
+  await radio(page, 'Approve').check()
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await publish(svc, 'sent', 'draft', 'Changing', draft('Two.'))
+  await expect(main(page).getByText('Two.', { exact: true }).first()).toBeVisible()
+  await become('sent', 'report', 'Three.')
+  await shows(page, 'Three.')
+  await lists(page, 'Your edit of The PR, Version 1: My own words')
+  await expect(panel(page)).toContainText('none of this is on the new page. Click a text to copy it.')
+  await expect(panel(page)).not.toContainText(/\b(sent|unsent)\b/)
 })
 
 test('kept_text_goes_on_submit_dismiss_and_close', async ({ page }) => {

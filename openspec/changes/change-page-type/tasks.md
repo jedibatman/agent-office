@@ -55,4 +55,5 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 ## Workflow Follow-Up
 
 - At archive: the roadmap row moves to Done, and the decisions go in `docs/decisions/README.md`.
+- The 0.4.0 release notes tell owners to reload open tabs once after the update, and why.
 - After the release installs: one real page changes type on the owner's Mac, with the owner's yes.

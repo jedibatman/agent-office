@@ -202,7 +202,7 @@ When the page shown has another type than your unsent work, stored or in the ope
 
 #### Scenario: A read that arrives late (`late_read_leaves_newer_work_on_the_new_type`)
 - **WHEN** an options page becomes decisions, then gains a second ask you type a note on in one tab, and another tab's read of the decisions page's first version arrives only then
-- **THEN** the note is there after you reload the first tab
+- **THEN** once the other tab has caught up it shows the note too, and a pick made there leaves the note in place after you reload the first tab
 
 #### Scenario: Typing in a late tab (`typing_in_a_late_tab_leaves_the_other_tabs_form`)
 - **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and either tab then reads the page first
@@ -213,11 +213,15 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **THEN** the first tab's pick is there after a reload of it
 
 ### Requirement: Typed Text Is Kept Across a Type Change
-Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
+Text you had typed (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version. It SHALL never be put in the form or sent by itself. An unchanged pre-fill or a saved answer SHALL leave none. The page SHALL say that none of it is on the new page, not that it wasn't sent.
 
 #### Scenario: Listed to copy (`typed_text_is_listed_after_a_type_change`)
 - **WHEN** you type a page note and an Other text on an options page and pick an option, and it becomes a decisions page
 - **THEN** both texts are listed by the names of what they were for, exactly as typed, and the pick isn't
+
+#### Scenario: Sent, then reworded (`kept_text_never_claims_it_was_not_sent`)
+- **WHEN** you submit an edited draft, the agent publishes a reworded one, and then the page becomes a report
+- **THEN** your edit is listed, since you had changed the work it was in, and nothing there says whether it was sent
 
 #### Scenario: From blocks and drafts (`typed_text_from_blocks_and_drafts_is_listed`)
 - **WHEN** you fill a text, a number and a date input and a row note on a blocks page, and separately edit a draft that has an earlier edit, and each page becomes a report
@@ -258,7 +262,7 @@ Clicking a kept text SHALL copy the whole of it, exactly as typed. The pointer o
 - **THEN** the first two and the last each put the whole text on the clipboard and say Copied, and the drag selects the word and leaves the clipboard alone
 
 ### Requirement: How Long Kept Text Lasts
-Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before its text is stored; with no room to store it, that work SHALL stay.
+Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. After a Submit or Dismiss in one tab, another open tab MAY list it until reloaded. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before its text is stored; with no room to store it, that work SHALL stay.
 
 #### Scenario: Cleared (`kept_text_goes_on_submit_dismiss_and_close`)
 - **WHEN** kept text is listed and you reload, then submit; or press Dismiss; or the agent closes the page, a report included
@@ -309,6 +313,10 @@ When an open page changes type, the line saying that an earlier answer was saved
 #### Scenario: Refused, then another type (`refused_answer_still_says_so_after_a_type_change`)
 - **WHEN** an answer is refused because a new version of the same type came first, or because the agent was rewriting the page, closed since or not, and then the page becomes another type
 - **THEN** the page says your answer wasn't saved because the page changed type, and the line shown before is gone; words about an unfinished form go without a line in their place
+
+#### Scenario: Refused for another reason, answered since, or long past (`refused_answer_still_says_so_after_a_type_change`)
+- **WHEN** an answer is refused as too large; or is refused for a newer version that you then answer in another tab; or is refused for a rewrite whose version of the same type then comes; and then the page becomes another type
+- **THEN** the first still says it wasn't saved, with its own reason, and the other two say nothing about a refused answer
 
 ### Requirement: No Type Line on a Page Newly Shown
 A page opened or reloaded after its type changed SHALL show no type line and SHALL NOT hold Submit for it; nor SHALL another page shown next in the same tab, or a page published again under a deleted page's id.

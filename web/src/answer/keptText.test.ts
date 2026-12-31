@@ -155,7 +155,7 @@ describe('kept text', () => {
     const moved = movedDrafts(held, (v) => versions[v])
     expect(moved.gone).toEqual({ 'd:pr': held['d:pr'] })
     expect(moved.kept).toEqual({
-      't:Edited draft': [{ version: 3, text: 'Three' }],
+      'u:Edited draft': [{ version: 3, text: 'Three' }],
       't:Your edit of Second Name': [{ version: 2, text: 'Two', sent: 'C1' }],
       't:Your edit of First Name': [{ version: 1, text: 'One' }],
     })
@@ -163,13 +163,13 @@ describe('kept text', () => {
   })
 
   it('a_name_takes_the_place_of_a_plain_label', () => {
-    const plain: EarlierEdits = { 't:Note': [{ version: 1, text: 'Same' }] }
+    const plain: EarlierEdits = { 'u:Note': [{ version: 1, text: 'Same' }] }
     const named: EarlierEdits = { 't:Note on Ship It': [{ version: 1, text: 'Same' }] }
     expect(withKept(plain, named)).toEqual(named)
     expect(withKept(named, plain)).toEqual(named)
     // Another version, or another text, is another entry.
-    expect(Object.keys(withKept(named, { 't:Note': [{ version: 2, text: 'Same' }] }))).toHaveLength(2)
-    expect(Object.keys(withKept(named, { 't:Note': [{ version: 1, text: 'Other' }] }))).toHaveLength(2)
+    expect(Object.keys(withKept(named, { 'u:Note': [{ version: 2, text: 'Same' }] }))).toHaveLength(2)
+    expect(Object.keys(withKept(named, { 'u:Note': [{ version: 1, text: 'Other' }] }))).toHaveLength(2)
     // The page note's label is its name, and a draft's own earlier edit isn't listed here.
     const note: EarlierEdits = { 't:Page note': [{ version: 1, text: 'Same' }] }
     expect(Object.keys(withKept(named, note))).toHaveLength(2)
@@ -179,6 +179,17 @@ describe('kept text', () => {
     keepEarlier('p', 1, plain, withKept)
     keepEarlier('p', 1, named, withKept)
     expect(loadEarlier('p', 1)).toEqual(named)
+  })
+
+  it('an_item_may_be_called_what_a_plain_label_says', () => {
+    const data = blocksData({
+      blocks: ['Note', 'Name'].map((label, i) => ({ type: 'field', id: `f${i}`, label, multiline: false, maxLength: 4000 })),
+    })
+    const s = setInput(setInput(fresh('blocks', data, 1), 'i:f0', 'Same'), 'i:f1', 'Same')
+    const kept = keptText(s, data)
+    expect(lines(withKept({}, kept))).toEqual(['Note: Same', 'Name: Same'])
+    // The same text kept with no names, by a tab that couldn't read the version, still gives way.
+    expect(withKept(kept, keptText(s, undefined))).toEqual(kept)
   })
 
   it('entries_are_listed_newest_version_first', () => {
