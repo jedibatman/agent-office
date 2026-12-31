@@ -11,7 +11,11 @@ export interface EarlierEdit {
   sent?: string
 }
 
-/** Draft key to that draft's earlier edits, newest version first. */
+/**
+ * Draft key to that draft's earlier edits, newest version first. Text typed on
+ * a type the page has left is kept here too, under a key of its own
+ * (`keptText.ts`).
+ */
 export type EarlierEdits = Record<string, EarlierEdit[]>
 
 /** `held` with `added`: a text a draft already has is kept once, on the newer version, and an emptied box is no edit. */
@@ -98,9 +102,12 @@ function save(pageId: string, created: number, edits: EarlierEdits): void {
   }
 }
 
-/** Adds to the stored edits, which another tab may have added to as well (D5). */
-export function keepEarlier(pageId: string, created: number, added: EarlierEdits): void {
-  if (Object.keys(added).length > 0) save(pageId, created, withEdits(loadEarlier(pageId, created), added))
+/**
+ * Adds to the stored edits, which another tab may have added to as well (D5),
+ * by `merge`: kept text (`keptText.ts`) has a rule of its own.
+ */
+export function keepEarlier(pageId: string, created: number, added: EarlierEdits, merge = withEdits): void {
+  if (Object.keys(added).length > 0) save(pageId, created, merge(loadEarlier(pageId, created), added))
 }
 
 /** Takes `gone` out of the stored edits, leaving any other tab's (D5). */

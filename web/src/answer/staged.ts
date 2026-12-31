@@ -6,6 +6,7 @@ import type { BlockValue } from '../pages/shapes'
 import { HEADER, askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
 import type { PageType } from '../types'
 import { type EarlierEdits, dropEarlier, keepEarlier, loadEarlier, withoutEdits } from './earlier'
+import { withKept } from './keptText'
 import type { OutlineEntry, PageData, Staged, StoredStaged } from './types'
 
 /**
@@ -252,12 +253,12 @@ function mayReplace(pageId: string, created: number, work: Staged, texts: TextsO
   const kept = loadStaged(pageId, created, work.type)
   if (!kept || kept.type === work.type) return true
   if (kept.version <= work.version) {
-    keepEarlier(pageId, created, texts(kept))
+    keepEarlier(pageId, created, texts(kept), withKept)
     return true
   }
   // Only what wasn't kept already is this tab's to take back.
   const edits = withoutEdits(late, loadEarlier(pageId, created))
-  keepEarlier(pageId, created, late)
+  keepEarlier(pageId, created, late, withKept)
   lateText.set(pageId, { created, type: work.type, version: work.version, edits })
   return false
 }
