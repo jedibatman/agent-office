@@ -84,7 +84,7 @@ On the plan page, version 3, 12/31/2026: approved, with these picks.
 
 ## Acceptance Record
 
-**Every suite, 12/31/2026,** on 2d4f66a0, with `main` at d402954a merged in. Clean: typecheck, 567 unit tests, the web and Rust builds, `cargo test` (1,034 passed), `design:lint` (no errors), the link check, and `openspec validate --all --strict`. Browser suite: 637 passed, 3 failed: `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root`. The same three fail without this change on the Chromium used here, which is older than the one the repo pins.
+**Every suite, 12/31/2026,** on d702fdbb, with `main` at 58440ac7 merged in. Clean: typecheck, 635 unit tests, the web and Rust builds, `cargo test` (1,035 passed), `design:lint` (no errors), the link check, and `openspec validate --all --strict`. Browser suite: 661 passed, 3 failed: `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root`. The same three fail without this change on the Chromium used here, which is older than the one the repo pins. An earlier full run, on 2d4f66a0, gave the same three.
 
 **Two real builds swapped under open tabs, 12/31/2026** (headless Chromium, scratch home, both built from 10f423e0, the second with one attribute added to the update bar so that its script has another name). All as designed:
 
