@@ -835,3 +835,26 @@ Which decision cards are a yes or no and which are a choice, and how each shows 
 | D11 | One Error, `unclear_choice`, 422 |
 | D12 | The Mark Sits Inside the Button |
 | D13 | The `choices` Comment Part |
+
+### [`serve-several-agent-hosts`](../../openspec/changes/archive/2026-12-31-serve-several-agent-hosts/design.md)
+
+How one service serves several agent hosts: where a session's host is stored, who sets it, and what happens when a build doesn't know it.
+
+| Number | Decision |
+|---|---|
+| D1 | The Host Is a Column on `sessions`, and the Session Id Stays the Only Key |
+| D2 | Existing Rows Become `claude-code`, in the Migration |
+| D3 | A Signal Always Sets the Host; a Publish Only While No Signal Has Been Heard |
+| D4 | The Wire Field Is Optional and Means `claude-code` When Missing |
+| D5 | An Unknown Host Is Stored, Not Refused |
+| D6 | A Host Program That Isn't Installed Is Not an Error |
+| D7 | Two Traits |
+| D8 | The Lists Are Fixed at Build Time |
+| D9 | Migration 0012 Also Adds `woken_ms`, `interrupted` and `outer_session` |
+| D10 | The Host Id Is a Checked Type, `HostId` |
+| D11 | The Contract Page Is Rewritten Before Codex's Binding |
+| D12 | Pages Stay With Sessions, Not With Topics |
+| D13 | No JSON Field for Each Host's Own Data |
+| D14 | A Signal That Changes the Host Drops the Stored Host Reference |
+| D15 | A Run Doesn't Store Its Host |
+| D16 | This Change Is Released by Itself, Before the Next One (Owner) |

@@ -14,7 +14,7 @@ use ao_core::answers::BatchResult;
 use ao_core::assets::{Added, AssetId, MAX_ASSET_BYTES};
 use ao_core::hash_secret;
 use ao_core::model::{
-    AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, QuietSession, SessionId,
+    AnswerId, AnswerKind, ClaimToken, DeleteBy, HostId, PageId, PageType, QuietSession, SessionId,
 };
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
@@ -43,7 +43,7 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
-use crate::host::AgentHost;
+use crate::host::{self, Hosts};
 use crate::update::Updates;
 use crate::update::install::{self, Caller, Request};
 
@@ -69,7 +69,7 @@ pub struct AppState {
     pub runner: RunnerHandle,
     /// Makes the link that opens a page's session (the browser's
     /// open-session route).
-    pub host: Arc<dyn AgentHost>,
+    pub hosts: Arc<Hosts>,
     /// The program that shows the confirm dialog; none under test hooks
     /// without a stand-in, so every confirm declines.
     pub dialog: Option<PathBuf>,
@@ -364,6 +364,10 @@ struct PublishRequest {
     #[serde(default)]
     unattended_requested: bool,
     session: SessionId,
+    /// The agent host the session runs in; [`host::default_id`] when
+    /// missing or null.
+    #[serde(default)]
+    host: Option<HostId>,
     folder: PathBuf,
     records_dir: PathBuf,
 }
@@ -384,6 +388,7 @@ async fn publish(
         create_only: req.create_only,
         unattended_requested: req.unattended_requested,
         session: req.session,
+        host: req.host.unwrap_or_else(host::default_id),
         folder: req.folder,
         records_dir: req.records_dir,
     };
@@ -819,6 +824,10 @@ async fn held(
 #[serde(deny_unknown_fields)]
 struct SignalRequest {
     session: String,
+    /// The agent host the session runs in; [`host::default_id`] when
+    /// missing or null.
+    #[serde(default)]
+    host: Option<HostId>,
     folder: PathBuf,
     records_dir: PathBuf,
     signal: Signal,
@@ -830,7 +839,7 @@ struct SignalRequest {
     #[serde(default)]
     path: Option<String>,
     /// The agent host's own reference for the session; without one the
-    /// stored reference stays.
+    /// stored reference stays, unless the signal changes the host.
     #[serde(default)]
     host_ref: Option<String>,
 }
@@ -844,10 +853,12 @@ async fn record_signal(
     let req: SignalRequest = parse_body(ROUTE, body)?;
     let fail = |e| ApiError::new(ROUTE, e);
     let session = SessionId::parse(&req.session).map_err(fail)?;
+    let host = req.host.unwrap_or_else(host::default_id);
     app.store
         .call(move |s| {
             s.record_signal(
                 &session,
+                &host,
                 &req.folder,
                 &req.records_dir,
                 req.signal,

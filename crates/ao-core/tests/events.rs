@@ -6,7 +6,7 @@ use std::thread;
 use ao_core::answers::{LEASE_MS, SubmitInput};
 use ao_core::events::{EVENT_BUFFER, Envelope, Event};
 use ao_core::model::{
-    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, PageId, PageType, SessionId,
+    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, HostId, PageId, PageType, SessionId,
 };
 use ao_core::replies::ReplyInput;
 use ao_core::{Error, PublishInput, Store};
@@ -87,6 +87,7 @@ fn input(page: &str, page_type: PageType, session: &str) -> PublishInput {
         session: sid(session),
         folder: PathBuf::from("/work/project"),
         records_dir: PathBuf::from("/work/config"),
+        host: HostId::parse("host-a").unwrap(),
     }
 }
 
@@ -677,6 +678,7 @@ fn run_and_setting_changes_emit_events() {
     home.store
         .record_signal(
             &sid(SESSION_A),
+            &HostId::parse("host-a").unwrap(),
             std::path::Path::new("/work/project"),
             std::path::Path::new("/work/config"),
             ao_core::Signal::Start,
@@ -791,6 +793,7 @@ fn hook(home: &Home, signal: ao_core::Signal, keep_turn: bool, now_ms: i64) {
     home.store
         .record_signal(
             &sid(SESSION_A),
+            &HostId::parse("host-a").unwrap(),
             std::path::Path::new("/work/project"),
             std::path::Path::new("/work/config"),
             signal,

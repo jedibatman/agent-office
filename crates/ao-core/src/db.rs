@@ -64,7 +64,11 @@ const MIGRATIONS: &[Migration] = &[
         rebuild: false,
     },
     Migration {
-        sql: include_str!("migrations/0012_version_types.sql"),
+        sql: include_str!("migrations/0012_session_host.sql"),
+        rebuild: false,
+    },
+    Migration {
+        sql: include_str!("migrations/0013_version_types.sql"),
         rebuild: false,
     },
 ];

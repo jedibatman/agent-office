@@ -378,6 +378,8 @@ pub fn install_refresh(path_var: Option<&OsStr>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::HostTools;
+    use crate::host::claude_code::ClaudeCode;
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -709,7 +711,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         // Nothing installed.
         assert_eq!(installed_version(home.path()), None);
-        assert_eq!(crate::host::integration_version(home.path()), None);
+        assert_eq!(ClaudeCode.integration_version(home.path()), None);
 
         let manifest = home.path().join("claude-plugin/plugin/.claude-plugin");
         fs::create_dir_all(&manifest).unwrap();
@@ -719,9 +721,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            crate::host::integration_version(home.path()).as_deref(),
+            ClaudeCode.integration_version(home.path()).as_deref(),
             Some("0.1.0-pre.9")
         );
+        assert!(ClaudeCode.needs_write(home.path()));
 
         // A manifest without a version, or that isn't JSON, reads as none.
         fs::write(manifest.join("plugin.json"), r#"{"name": "agent-office"}"#).unwrap();
@@ -735,8 +738,9 @@ mod tests {
             installed_version(home.path()).as_deref(),
             Some(crate::version::VERSION)
         );
+        assert!(!ClaudeCode.needs_write(home.path()));
 
         fs::remove_dir_all(home.path().join("claude-plugin")).unwrap();
-        assert_eq!(crate::host::integration_version(home.path()), None);
+        assert_eq!(ClaudeCode.integration_version(home.path()), None);
     }
 }

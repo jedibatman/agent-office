@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Three session-table columns, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Four session-table columns, `host`, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -117,6 +117,10 @@ erDiagram
     int last_hook_ms
     string path_env
     string host_ref
+    string host
+    int woken_ms
+    int interrupted
+    string outer_session
   }
   runs {
     string id PK
@@ -182,7 +186,7 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`page_state`:** live state and its revision, one row per page. A version of another type empties it in the same transaction, since what is left could be a field the new type refuses.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `page_type` is the type of that version, kept here because the answer can outlive it. A comment's `ask` is in `data_json`, and what it is on in `anchor_json`. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
 - **`replies`:** the agent's replies to a person's messages and comments. `to_id` is the answer replied to and `thread_id` the thread's first entry; they differ only when the reply answers a reply-back, a person's message whose `data` names its thread (`thread`, kept in `answers.data_json`, not a column). Both have foreign keys to `answers (id)`, so a prune or delete that would leave a reply pointing nowhere fails instead. Client ids are unique per page among replies. `session_id` is kept for dedupe and never read back out ([replies.rs](../../crates/ao-core/src/replies.rs)).
-- **`sessions`:** what publishing and the agent host's lifecycle signals report. Once a signal has reported a folder, only signals move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `records_dir` and `path_env` come from the agent-host binding: the folder where the host keeps its session records (Claude Code's config dir) and the `PATH` its signals report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)). `host_ref` is the host's own reference for the session, opaque to the store and NULL until a signal carries one; a later signal without one leaves it as it was. The binding makes the link that opens the session from it ([Open a Session](flows.md#open-a-session)). `last_hook_ms` is the last signal's time; the column kept its old name.
+- **`sessions`:** what publishing and the agent host's lifecycle signals report. Once a signal has reported a folder, only signals move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `records_dir` and `path_env` come from the agent-host binding: the folder where the host keeps its session records (Claude Code's config dir) and the `PATH` its signals report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)). `host_ref` is the host's own reference for the session, opaque to the store and NULL until a signal carries one; a later signal without one leaves it as it was, unless it comes from another host, which clears it. The binding makes the link that opens the session from it ([Open a Session](flows.md#open-a-session)). `last_hook_ms` is the last signal's time; the column kept its old name. `host` is the id of the agent host the session runs in ([how it is chosen](runtime.md#a-sessions-host)); every row from before version 12 got `claude-code`. `woken_ms` (when the service last set out to wake the session), `interrupted` (whether its last turn was cut off) and `outer_session` (another host's session that this one runs inside) are there for the next change; nothing writes or reads them yet.
 - **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).
@@ -207,7 +211,8 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0009_updates.sql](../../crates/ao-core/src/migrations/0009_updates.sql) | 9: `update_setting` and `update_state`, one row each; plain |
 | [0010_host_ref.sql](../../crates/ao-core/src/migrations/0010_host_ref.sql) | 10: `sessions.host_ref`; plain |
 | [0011_assets.sql](../../crates/ao-core/src/migrations/0011_assets.sql) | 11: `assets`, `page_version_assets` and its index by image; plain |
-| [0012_version_types.sql](../../crates/ao-core/src/migrations/0012_version_types.sql) | 12: `page_versions.type` and `answers.page_type`, filled from `pages.type`; plain. No page had changed type before it, so the fill is right for every row |
+| [0012_session_host.sql](../../crates/ao-core/src/migrations/0012_session_host.sql) | 12: `sessions.host`, `woken_ms`, `interrupted` and `outer_session`; plain |
+| [0013_version_types.sql](../../crates/ao-core/src/migrations/0013_version_types.sql) | 13: `page_versions.type` and `answers.page_type`, filled from `pages.type`; plain. No page had changed type before it, so the fill is right for every row |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -217,7 +222,7 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, 12 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 13 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
 The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. A branch has to renumber when `main` takes its number first, as `add-self-update` did before landing as 9.
 

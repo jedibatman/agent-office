@@ -4,9 +4,11 @@
 //! One task watches for candidates (on start, on events that can make one,
 //! and at a recheck time while a candidate is held back). For each it
 //! checks, in order: the newest answer has settled, the session's gap since
-//! its last start, a free run slot, the folder, the host's resume program,
-//! the host's session records show no live process, and a quiet transcript;
-//! then the store opens the run and claims its answers in one transaction.
+//! its last start, a free run slot, the session's agent host, the folder,
+//! the host's resume program, the host's session records show no live
+//! process, and a quiet transcript; then the store opens the run and claims
+//! its answers in one transaction. The host found for the guards serves the
+//! whole run.
 //!
 //! Each run then has its own task: it writes the note and the answers to
 //! the resume program's stdin, renews the claims while the process runs,
@@ -37,7 +39,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
-use crate::host::{AgentHost, Liveness};
+use crate::host::{AgentHost, Hosts, Liveness};
 use crate::paths;
 
 /// Most answers one run takes.
@@ -173,6 +175,8 @@ pub enum HoldBack {
     /// The store didn't open the run (a limit changed, or nothing was left
     /// to claim).
     NotOpened,
+    /// Its agent host isn't built into this binary.
+    NoHost,
     /// Its folder isn't a directory.
     NoFolder,
     /// No resume program was found.
@@ -205,6 +209,7 @@ impl HoldBack {
             HoldBack::Gap => "gap",
             HoldBack::Slots => "slots",
             HoldBack::NotOpened => "not_opened",
+            HoldBack::NoHost => "no_host",
             HoldBack::NoFolder => "no_folder",
             HoldBack::NoProgram => "no_program",
             HoldBack::Live => "live",
@@ -227,7 +232,8 @@ impl HoldBack {
             | HoldBack::NoSessionRecords
             | HoldBack::NoTranscript
             | HoldBack::NoProgram
-            | HoldBack::NoFolder => BLOCKED_RECHECK,
+            | HoldBack::NoFolder
+            | HoldBack::NoHost => BLOCKED_RECHECK,
             HoldBack::Settle
             | HoldBack::Gap
             | HoldBack::Slots
@@ -248,10 +254,10 @@ pub fn next_recheck(holds: &[HoldBack]) -> Option<Duration> {
 
 /// For a session last held back at `since` by a guard that waits on the
 /// outside world (live, no session records, no transcript, no program, no
-/// folder): how much longer its guards are left alone, or `None` to check
-/// them now. They are checked again once [`BLOCKED_RECHECK`] has passed, or
-/// at once when an event names the session (`named`), so other sessions'
-/// events don't make it read files and run `ps` each time.
+/// folder, no host): how much longer its guards are left alone, or `None`
+/// to check them now. They are checked again once [`BLOCKED_RECHECK`] has
+/// passed, or at once when an event names the session (`named`), so other
+/// sessions' events don't make it read files and run `ps` each time.
 pub fn blocked_wait(since: Option<Instant>, now: Instant, named: bool) -> Option<Duration> {
     if named {
         return None;
@@ -383,7 +389,7 @@ struct Shared {
     store: StoreHandle,
     config: RunnerConfig,
     user_home: Option<PathBuf>,
-    host: Arc<dyn AgentHost>,
+    hosts: Arc<Hosts>,
     /// The runner's open runs, by session.
     runs: StdMutex<HashMap<SessionId, Arc<Slot>>>,
     shutting_down: AtomicBool,
@@ -409,13 +415,13 @@ pub fn spawn(
     store: StoreHandle,
     bus: EventBus,
     config: RunnerConfig,
-    host: Arc<dyn AgentHost>,
+    hosts: Arc<Hosts>,
 ) -> RunnerHandle {
     let shared = Arc::new(Shared {
         store,
         config,
         user_home: paths::user_home().ok(),
-        host,
+        hosts,
         runs: StdMutex::new(HashMap::new()),
         shutting_down: AtomicBool::new(false),
         hold_new_runs: AtomicBool::new(false),
@@ -740,12 +746,15 @@ impl Shared {
         if *open >= config.max_open {
             return Err(HoldBack::Slots);
         }
+        // From here on the run has this one host, whatever its session's
+        // row says later.
+        let host = Arc::clone(self.hosts.get(&candidate.host).ok_or(HoldBack::NoHost)?);
         let program = {
             let candidate = candidate.clone();
             let program_override = config.program_override.clone();
             let home = self.user_home.clone();
             let quiet_ms = config.quiet_ms;
-            let host = Arc::clone(&self.host);
+            let host = Arc::clone(&host);
             // The checks read files and run `ps`: off the async threads.
             tokio::task::spawn_blocking(move || {
                 outside_guards(
@@ -800,14 +809,15 @@ impl Shared {
         };
         drop(starting);
         *open += 1;
-        tokio::spawn(Arc::clone(self).drive(candidate, slot, opened, program));
+        tokio::spawn(Arc::clone(self).drive(candidate, host, slot, opened, program));
         Ok(())
     }
 
-    /// One run, from its input to its finish.
+    /// One run, from its input to its finish, in the host its guards asked.
     async fn drive(
         self: Arc<Self>,
         candidate: RunCandidate,
+        host: Arc<dyn AgentHost>,
         slot: Arc<Slot>,
         opened: OpenedRun,
         program: PathBuf,
@@ -841,12 +851,12 @@ impl Shared {
         // A full claim may have left more held, as may giving one alone: the
         // text says so where the line fits.
         let full = claimed.len() >= self.config.max_answers;
-        let (mut text, mut included) = self.host.delivery_text(&claimed, full);
+        let (mut text, mut included) = host.delivery_text(&claimed, full);
         if !shows_lead(&included)
             && let Some(alone) = lead
                 .iter()
                 .flat_map(|c| [(c, full || claimed.len() > 1), (c, false)])
-                .map(|(c, more)| self.host.delivery_text(std::slice::from_ref(c), more))
+                .map(|(c, more)| host.delivery_text(std::slice::from_ref(c), more))
                 .find(|(_, included)| !included.is_empty())
         {
             (text, included) = alone;
@@ -914,7 +924,7 @@ impl Shared {
             drop(state);
             return;
         }
-        let mut child = match self.command(&candidate, &program).spawn() {
+        let mut child = match self.command(host.as_ref(), &candidate, &program).spawn() {
             Ok(child) => child,
             Err(_) => {
                 let outcome = Finish::Release(RunOutcome::Failed);
@@ -1094,10 +1104,8 @@ impl Shared {
 
     /// The run's command: the resume command, in the session's folder, in
     /// its own process group, with output discarded.
-    fn command(&self, candidate: &RunCandidate, program: &Path) -> Command {
-        let mut cmd = self
-            .host
-            .resume_command(program, candidate, self.user_home.as_deref());
+    fn command(&self, host: &dyn AgentHost, candidate: &RunCandidate, program: &Path) -> Command {
+        let mut cmd = host.resume_command(program, candidate, self.user_home.as_deref());
         cmd.current_dir(&candidate.folder)
             .process_group(0)
             .stdin(Stdio::piped())
@@ -1289,22 +1297,21 @@ fn end_group(pid: u32, grace: Duration) {
 
 /// At start, before open runs are closed: ends the process group of each
 /// open run whose pid is alive, leads its own process group, has a command
-/// line the host reads as a resume of the session, and started within
-/// `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a start time that
-/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL
-/// after `grace` on a thread of its own). Returns how many it ended.
-/// Blocking: it runs `ps`.
-pub fn end_orphan_runs(
-    store: &Store,
-    grace: Duration,
-    host: &dyn AgentHost,
-) -> Result<usize, Error> {
+/// line the session's own host reads as a resume of the session, and started
+/// within `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a host that isn't
+/// one of `hosts`, or a start time that can't be read or parsed, leaves the
+/// process alone (SIGTERM now, SIGKILL after `grace` on a thread of its
+/// own). Returns how many it ended. Blocking: it runs `ps`.
+pub fn end_orphan_runs(store: &Store, grace: Duration, hosts: &Hosts) -> Result<usize, Error> {
     let mut ended = 0;
     for run in store.open_runs()? {
         let Some(pid) = run.pid else { continue };
+        let Some(host) = run.host.as_ref().and_then(|id| hosts.get(id)) else {
+            continue;
+        };
         if can_signal(pid)
             && leads_own_group(pid)
-            && command_is_run(pid, &run.session, host)
+            && command_is_run(pid, &run.session, host.as_ref())
             && process_started_near(pid, run.started_ms)
         {
             signal_group(pid, libc::SIGTERM);
@@ -1371,10 +1378,14 @@ fn command_is_run(pid: u32, session: &SessionId, host: &dyn AgentHost) -> bool {
 mod tests {
     use std::collections::HashMap;
 
-    use ao_core::Error;
-    use ao_core::model::{AnswerId, ClaimToken};
+    use ao_core::answers::SubmitInput;
+    use ao_core::model::{AnswerId, AnswerKind, ClaimToken, HostId, PageId, PageType};
+    use ao_core::sessions::Signal;
+    use ao_core::{Error, PublishInput};
+    use serde_json::json;
 
     use super::*;
+    use crate::host::fake::{DEFAULT, FakeHost};
 
     fn id() -> AnswerId {
         AnswerId(ulid::Ulid::generate())
@@ -1399,7 +1410,7 @@ mod tests {
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
-            crate::host::default_host(),
+            Hosts::built_in(),
         )
         .await
         .unwrap();
@@ -1407,7 +1418,7 @@ mod tests {
             store: store.clone(),
             config: RunnerConfig::from_vars(|_| None, false),
             user_home: None,
-            host: crate::host::default_host(),
+            hosts: Hosts::built_in(),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(true),
             hold_new_runs: AtomicBool::new(false),
@@ -1415,6 +1426,7 @@ mod tests {
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
+            host: crate::host::default_id(),
             folder: dir.path().to_path_buf(),
             records_dir: dir.path().to_path_buf(),
             path_env: None,
@@ -1442,67 +1454,18 @@ mod tests {
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
 
-    /// A host whose program, liveness verdict and record age the test sets.
-    struct FakeHost {
-        program: StdMutex<Option<PathBuf>>,
-        liveness: StdMutex<Liveness>,
-        quiet_age_ms: StdMutex<Option<i64>>,
-    }
-
-    impl AgentHost for FakeHost {
-        fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
-            self.program.lock().unwrap().clone()
-        }
-
-        fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
-            *self.liveness.lock().unwrap()
-        }
-
-        fn quiet_age_ms(&self, _: &Path, _: &SessionId, _: SystemTime) -> Option<i64> {
-            *self.quiet_age_ms.lock().unwrap()
-        }
-
-        fn resume_command(&self, program: &Path, _: &RunCandidate, _: Option<&Path>) -> Command {
-            Command::new(program)
-        }
-
-        fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
-            false
-        }
-
-        fn delivery_text(&self, _: &[ao_core::Claimed], _: bool) -> (String, Vec<AnswerId>) {
-            (String::new(), Vec::new())
-        }
-
-        fn label_rule(&self) -> ao_core::sessions::LabelRule {
-            Box::new(|_| None)
-        }
-
-        fn session_link(&self, _: &str) -> Option<crate::host::SessionLink> {
-            None
-        }
-
-        fn open_label_rule(&self) -> ao_core::sessions::OpenLabelRule {
-            Box::new(|_| None)
-        }
-    }
-
     /// The runner holds back on the host's verdicts, not on files of its
     /// own: the records folder here is empty, which the real binding
     /// would read as having no session records.
     #[tokio::test]
     async fn runner_obeys_host_verdicts() {
         let dir = tempfile::tempdir().unwrap();
-        let host = Arc::new(FakeHost {
-            program: StdMutex::new(None),
-            liveness: StdMutex::new(Liveness::Closed),
-            quiet_age_ms: StdMutex::new(None),
-        });
+        let host = Arc::new(FakeHost::new("fake"));
         let (store, _bus) = super::super::store_thread::start(
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
-            host.clone(),
+            Hosts::of(vec![host.clone()]),
         )
         .await
         .unwrap();
@@ -1510,7 +1473,7 @@ mod tests {
             store: store.clone(),
             config: RunnerConfig::from_vars(|_| None, false),
             user_home: None,
-            host: host.clone(),
+            hosts: Hosts::of(vec![host.clone()]),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(false),
             hold_new_runs: AtomicBool::new(false),
@@ -1518,6 +1481,7 @@ mod tests {
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
+            host: HostId::parse("fake").unwrap(),
             folder: dir.path().to_path_buf(),
             records_dir: dir.path().to_path_buf(),
             path_env: None,
@@ -1560,6 +1524,272 @@ mod tests {
             assert_eq!(open, 0);
         }
         assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
+    }
+
+    /// Holds an answer that may start a run for a new session of `host`,
+    /// whose folder is `dir`, on a page named after the session.
+    fn hold_answer(store: &Store, session: &str, host: &str, dir: &Path) {
+        let session = SessionId(session.into());
+        let host = HostId::parse(host).unwrap();
+        let page = PageId::parse(session.as_str()).unwrap();
+        store.set_unattended(true, 1).unwrap();
+        store
+            .record_signal(
+                &session,
+                &host,
+                dir,
+                dir,
+                Signal::Start,
+                false,
+                None,
+                None,
+                1,
+            )
+            .unwrap();
+        let published = store
+            .publish(PublishInput {
+                id: page.clone(),
+                page_type: PageType::Options,
+                title: "A Page".into(),
+                data: json!({"questions": [{"id": "q", "title": "Q",
+                                            "options": [{"id": "a", "name": "A"}]}]}),
+                state: None,
+                create_only: false,
+                unattended_requested: true,
+                session,
+                folder: dir.to_path_buf(),
+                records_dir: dir.to_path_buf(),
+                host,
+            })
+            .unwrap();
+        store
+            .submit_answer(SubmitInput {
+                page,
+                version: published.version,
+                kind: AnswerKind::Answer,
+                client_id: ulid::Ulid::generate().to_string(),
+                data: json!({"answers": {"q": "a"}}),
+                anchor: None,
+                made_by_person: true,
+            })
+            .unwrap();
+    }
+
+    /// A program in `dir` that writes `name`, its arguments and its input to
+    /// `ran` in the folder it is started in.
+    fn program(dir: &Path, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        let script = format!("#!/bin/sh\necho \"{name} $*\" > ran\ncat >> ran\n");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A runner's shared state over `hosts`, with no settle time.
+    async fn shared_over(dir: &Path, hosts: Arc<Hosts>) -> Arc<Shared> {
+        let (store, _bus) = super::super::store_thread::start(
+            dir.join("db.sqlite"),
+            false,
+            Duration::from_millis(10),
+            Arc::clone(&hosts),
+        )
+        .await
+        .unwrap();
+        let mut config = RunnerConfig::from_vars(|_| None, false);
+        config.settle_ms = 0;
+        Arc::new(Shared {
+            store,
+            config,
+            user_home: None,
+            hosts,
+            runs: StdMutex::new(HashMap::new()),
+            shutting_down: AtomicBool::new(false),
+            hold_new_runs: AtomicBool::new(false),
+            wake: tokio::sync::Notify::new(),
+        })
+    }
+
+    /// Waits until the runner has no run.
+    async fn runs_end(shared: &Shared) {
+        let done = async {
+            while !shared.runs.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), done)
+            .await
+            .expect("the run ends");
+    }
+
+    #[tokio::test]
+    async fn runner_asks_the_sessions_own_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (FakeHost::new(DEFAULT), FakeHost::new("second"));
+        for host in [&first, &second] {
+            let program = program(dir.path(), &format!("{}-program", host.id));
+            *host.program.lock().unwrap() = Some(program);
+            *host.quiet_age_ms.lock().unwrap() = Some(60_000);
+        }
+        *first.liveness.lock().unwrap() = Liveness::Open;
+        let hosts = Hosts::of(vec![Arc::new(first), Arc::new(second)]);
+        let shared = shared_over(dir.path(), hosts).await;
+        let folders = [dir.path().join("a"), dir.path().join("b")];
+        for folder in &folders {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let [a, b] = folders.clone();
+        shared
+            .store
+            .run(move |s| {
+                hold_answer(s, "session-a", DEFAULT, &a);
+                hold_answer(s, "session-b", "second", &b);
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let pass = shared
+            .check(&mut HashMap::new(), &mut Blocked::default())
+            .await;
+        assert_eq!(pass.holds, [HoldBack::Live], "only the first is held back");
+        runs_end(&shared).await;
+        assert!(!folders[0].join("ran").exists());
+        let ran = std::fs::read_to_string(folders[1].join("ran")).unwrap();
+        assert_eq!(
+            ran,
+            format!("second-program second\n{NOTE}\n\nsecond answers: 1")
+        );
+    }
+
+    /// A lead too long to share the text is asked for again by itself, from
+    /// the same host.
+    #[tokio::test]
+    async fn lead_that_goes_alone_uses_the_sessions_own_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut second = FakeHost::new("second");
+        second.first_goes_alone = true;
+        *second.program.lock().unwrap() = Some(program(dir.path(), "second-program"));
+        *second.quiet_age_ms.lock().unwrap() = Some(60_000);
+        let hosts = Hosts::of(vec![Arc::new(FakeHost::new(DEFAULT)), Arc::new(second)]);
+        let shared = shared_over(dir.path(), hosts).await;
+        let folder = dir.path().to_path_buf();
+        let session = "session-b";
+        shared
+            .store
+            .run(move |s| {
+                hold_answer(s, session, "second", &folder);
+                // A plain comment comes after the Submit, which leads.
+                s.submit_answer(SubmitInput {
+                    page: PageId::parse(session).unwrap(),
+                    version: 1,
+                    kind: AnswerKind::Comment,
+                    client_id: ulid::Ulid::generate().to_string(),
+                    data: json!({"text": "hm"}),
+                    anchor: Some(json!({"item": {"kind": "question", "id": "q"}, "quote": "Q"})),
+                    made_by_person: true,
+                })
+            })
+            .await
+            .unwrap();
+
+        let pass = shared
+            .check(&mut HashMap::new(), &mut Blocked::default())
+            .await;
+        assert_eq!(pass.holds, []);
+        runs_end(&shared).await;
+        let ran = std::fs::read_to_string(dir.path().join("ran")).unwrap();
+        assert!(ran.ends_with("\n\nsecond answers: 1"), "{ran}");
+        // The comment was let go, still held for the next run.
+        let held = shared.store.run(|s| Ok(s.run_candidates()?.len())).await;
+        assert_eq!(held.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn runner_holds_back_an_unknown_host() {
+        let dir = tempfile::tempdir().unwrap();
+        // The host that is built in would let the run start.
+        let known = FakeHost::new(DEFAULT);
+        *known.program.lock().unwrap() = Some(program(dir.path(), "known-program"));
+        *known.quiet_age_ms.lock().unwrap() = Some(60_000);
+        let shared = shared_over(dir.path(), Hosts::of(vec![Arc::new(known)])).await;
+        let folder = dir.path().to_path_buf();
+        shared
+            .store
+            .run(move |s| {
+                hold_answer(s, "session-a", "gone", &folder);
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let pass = shared
+            .check(&mut HashMap::new(), &mut Blocked::default())
+            .await;
+        assert_eq!(pass.holds, [HoldBack::NoHost]);
+        assert_eq!(next_recheck(&pass.holds), Some(Duration::from_secs(30)));
+        assert_eq!(HoldBack::NoHost.code(), "no_host");
+        assert!(shared.runs.lock().unwrap().is_empty());
+        let (open, held) = shared
+            .store
+            .run(|s| Ok((s.open_runs()?.len(), s.run_candidates()?.len())))
+            .await
+            .unwrap();
+        assert_eq!((open, held), (0, 1), "its answer is still held");
+    }
+
+    /// A process that leads its own group, as a run's does.
+    fn sleeper() -> std::process::Child {
+        use std::os::unix::process::CommandExt;
+        std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn orphans_are_recognised_by_their_own_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("db.sqlite");
+        let mut children = Vec::new();
+        {
+            let store = Store::open(&db).unwrap();
+            let limits = RunLimits {
+                max_answers: 1,
+                max_open: 3,
+                gap_ms: 0,
+            };
+            // The third session's host isn't built in: no host speaks for it.
+            for (session, host) in [("a", DEFAULT), ("b", "second"), ("c", "gone")] {
+                hold_answer(&store, session, host, dir.path());
+                let session = SessionId(session.into());
+                let opened = store.open_run(&session, limits, now_ms()).unwrap();
+                let child = sleeper();
+                store.set_run_pid(&opened.unwrap().run, child.id()).unwrap();
+                children.push(child);
+            }
+        }
+        let mut first = FakeHost::new(DEFAULT);
+        first.claims_commands = true;
+        let hosts = Hosts::of(vec![Arc::new(first), Arc::new(FakeHost::new("second"))]);
+        let started =
+            super::super::store_thread::start_counting(db, false, Duration::from_millis(10), hosts)
+                .await;
+        // Long enough for a process that was signalled to be gone.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let ended: Vec<bool> = children
+            .iter_mut()
+            .map(|child| child.try_wait().unwrap().is_some())
+            .collect();
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let (store, _bus, count) = started.unwrap();
+        assert_eq!(ended, [true, false, false]);
+        assert_eq!(count, 1);
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
 

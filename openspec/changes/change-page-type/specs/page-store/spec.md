@@ -80,6 +80,6 @@ Each version SHALL keep the type it was published as, and reading an earlier ver
 - **WHEN** an options page has become a plan
 - **THEN** version 1 reads as options with its data, and version 2 as a plan
 
-#### Scenario: Stored before (`migration_0012_gives_versions_and_answers_their_pages_type`)
-- **WHEN** a database of schema 11 with pages of every type, several versions and answers is opened
+#### Scenario: Stored before (`migration_0013_gives_versions_and_answers_their_pages_type`)
+- **WHEN** a database of schema 12 with pages of every type, several versions and answers is opened
 - **THEN** every version and answer has its page's type, and every other value is unchanged

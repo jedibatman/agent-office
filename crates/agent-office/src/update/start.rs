@@ -9,6 +9,7 @@
 //! in the background when this is the installed binary, and starts the
 //! checker (with its notices) and the automatic loop.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ use super::check;
 use super::error::outcome;
 use super::install::{Installer, ProgramCodesign, Restart, RunHold};
 use super::notice::{self, Noticed};
-use crate::host;
+use crate::host::{self, HostTools};
 use crate::launchd::{self, Targets};
 use crate::paths;
 use crate::service::notify::Notifier;
@@ -253,7 +254,11 @@ pub fn after_notifier(
             tracing::warn!("the LaunchAgent plist is out of date; run service install");
             updates.set_plist_outdated(true);
         }
-        refresh_integration(home);
+        let home = home.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let path_var = std::env::var_os("PATH");
+            refresh_integrations(host::tools(), &home, path_var.as_deref());
+        });
     }
     tokio::spawn(check::run_timer(
         Arc::new(Noticed::new(checker, notifier, dev_build)),
@@ -264,32 +269,103 @@ pub fn after_notifier(
     updates
 }
 
-/// When the installed integration carries another version, writes this
-/// build's and has the agent host refresh it, in the background, logging
-/// any warnings.
-fn refresh_integration(home: &Path) {
-    let Some(installed) = host::integration_version(home) else {
-        return;
-    };
-    if installed == VERSION {
-        return;
-    }
-    let home = home.to_owned();
-    tokio::task::spawn_blocking(move || {
+/// Brings the integration of each of `tools` that needs it
+/// ([`HostTools::needs_write`]) to this build's version, logging any
+/// warnings: writes them all, then has each host whose write went well
+/// refresh its own, with its programs looked for on `path_var`. One that
+/// fails stops no other. Blocking: it runs the hosts' programs.
+fn refresh_integrations(tools: &[&dyn HostTools], home: &Path, path_var: Option<&OsStr>) {
+    let due: Vec<_> = tools
+        .iter()
+        .copied()
+        .filter(|host| host.needs_write(home))
+        .collect();
+    for host in &due {
+        let installed = host.integration_version(home).unwrap_or_default();
         tracing::info!(from = %installed, to = VERSION, "bringing the integration up to date");
-        if let Err(e) = host::write_integration(&home) {
-            tracing::warn!(detail = %e, "writing the integration failed");
-            return;
-        }
-        for warning in host::refresh_integration(std::env::var_os("PATH").as_deref()) {
+    }
+    let (written, warnings) = host::write_all(&due, home);
+    for warning in warnings {
+        tracing::warn!(detail = %warning, "writing the integration failed");
+    }
+    for host in written {
+        for warning in host.refresh_integration(path_var) {
             tracing::warn!(detail = %warning, "refreshing the integration");
         }
-    });
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
+    use crate::host::fake::FakeTools;
+
+    /// A buffer that log lines are written to. No other unit test may log
+    /// from the lines read here: `tracing` settles once, for every thread,
+    /// whether a line is listened to.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Every write comes before any refresh, and one that fails or isn't due
+    /// holds up no other.
+    #[test]
+    fn integrations_are_written_host_by_host() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut first = FakeTools::new("first", &calls);
+        first.fails = true;
+        let mut current = FakeTools::new("current", &calls);
+        current.due = false;
+        let next = FakeTools::new("next", &calls);
+        let last = FakeTools::new("last", &calls);
+        let log = Log::default();
+        let writer = log.clone();
+        let logging = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(logging, || {
+            let tools: [&dyn HostTools; 4] = [&first, &current, &next, &last];
+            refresh_integrations(&tools, Path::new("/home"), None);
+        });
+        assert_eq!(
+            *calls.lock().unwrap(),
+            [
+                "first write",
+                "next write",
+                "last write",
+                "next refresh",
+                "last refresh"
+            ]
+        );
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("first failed"), "{log}");
+    }
+
+    /// The first built-in host's rule: a home without its integration gets
+    /// none. Another host may have a rule of its own.
+    #[test]
+    fn missing_integration_is_left_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let first = host::find_tools(host::tools(), &host::default_id()).unwrap();
+        assert!(!first.needs_write(home.path()));
+        // No program can be found on this path, in case one is looked for.
+        let nowhere = home.path().join("missing");
+        refresh_integrations(&[first], home.path(), Some(nowhere.as_os_str()));
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn prune_updates_keeps_the_newest_versions() {

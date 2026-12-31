@@ -33,7 +33,7 @@ None.
 
 ## Impact
 
-- **Store:** `crates/ao-core` (`pages.rs`, `answers.rs`, `model.rs`, `error.rs`, `db.rs`) and migration `0012`. Schema 12.
+- **Store:** `crates/ao-core` (`pages.rs`, `answers.rs`, `model.rs`, `error.rs`, `db.rs`) and migration `0013`. Schema 13.
 - **Service and CLI:** `crates/agent-office` (`service/agent_api.rs`, `service/browser_api.rs`, `cli/publish.rs`).
 - **Browser UI:** `web/src` (`views/PageView.vue`, `answer/`, `api.ts`, `types.ts`, `app.css`).
 - **Plugin and docs:** `SKILL.md`, `docs/guide.md`, `docs/architecture/`, `DESIGN.md`, `docs/roadmap.md`.

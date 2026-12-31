@@ -20,7 +20,7 @@ use crate::answers::{
 };
 use crate::error::Error;
 use crate::events::Event;
-use crate::model::{AnswerId, AnswerStatus, ClaimToken, SessionId, string_enum};
+use crate::model::{AnswerId, AnswerStatus, ClaimToken, HostId, SessionId, string_enum};
 use crate::store::{Store, WriteTx, stored_json};
 
 /// The set-aside reason for answers a Stop ends.
@@ -86,6 +86,8 @@ pub struct RunLimits {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunCandidate {
     pub session: SessionId,
+    /// The agent host to reopen it with.
+    pub host: HostId,
     /// The hook-recorded project folder.
     pub folder: PathBuf,
     /// Where the agent host keeps its records of the session.
@@ -117,6 +119,8 @@ pub struct OpenedRun {
 pub struct OpenRun {
     pub run: RunId,
     pub session: SessionId,
+    /// The session's agent host; `None` when the session has no row.
+    pub host: Option<HostId>,
     /// The run's process id, once spawned.
     pub pid: Option<u32>,
     pub started_ms: i64,
@@ -146,7 +150,7 @@ pub struct FailedRun {
 const CANDIDATES_SQL: &str = concat!(
     "
 SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
-       (SELECT max(r.started_ms) FROM runs r WHERE r.session_id = s.id)
+       (SELECT max(r.started_ms) FROM runs r WHERE r.session_id = s.id), s.host
   FROM sessions s
   JOIN pages p ON p.session_id = s.id
   JOIN answers a ON a.page_id = p.id
@@ -161,6 +165,17 @@ SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
  GROUP BY s.id
  ORDER BY min(a.seq)"
 );
+
+/// Reads runs (as `r`) with the columns [`open_run_row`] takes.
+macro_rules! open_run_sql {
+    () => {
+        concat!(
+            "SELECT r.id, r.session_id, r.pid, r.started_ms, ",
+            stopped_run_sql!(),
+            ", s.host FROM runs r LEFT JOIN sessions s ON s.id = r.session_id"
+        )
+    };
+}
 
 impl Store {
     /// Sessions a run may start for, as far as the store can tell: the
@@ -180,6 +195,7 @@ impl Store {
                 path_env: r.get(3)?,
                 newest_made_ms: r.get(4)?,
                 last_start_ms: r.get(5)?,
+                host: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -287,9 +303,8 @@ impl Store {
     /// Every open run, oldest first.
     pub fn open_runs(&self) -> Result<Vec<OpenRun>, Error> {
         let mut stmt = self.conn.prepare(concat!(
-            "SELECT r.id, r.session_id, r.pid, r.started_ms, ",
-            stopped_run_sql!(),
-            " FROM runs r WHERE r.ended_ms IS NULL ORDER BY r.started_ms, r.id"
+            open_run_sql!(),
+            " WHERE r.ended_ms IS NULL ORDER BY r.started_ms, r.id"
         ))?;
         let rows = stmt.query_map([], open_run_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -301,9 +316,8 @@ impl Store {
             .conn
             .query_row(
                 concat!(
-                    "SELECT r.id, r.session_id, r.pid, r.started_ms, ",
-                    stopped_run_sql!(),
-                    " FROM runs r WHERE r.session_id = ?1 AND r.ended_ms IS NULL"
+                    open_run_sql!(),
+                    " WHERE r.session_id = ?1 AND r.ended_ms IS NULL"
                 ),
                 [session.as_str()],
                 open_run_row,
@@ -629,5 +643,6 @@ fn open_run_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<OpenRun> {
         pid: r.get(2)?,
         started_ms: r.get(3)?,
         stopped: r.get(4)?,
+        host: r.get(5)?,
     })
 }
