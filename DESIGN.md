@@ -855,6 +855,16 @@ While the agent rewrites a page, the header has the Rewriting tag and a banner s
 
 A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows, you submit again in any tab, or the page closes; if the page closed first, it says only that the answer wasn't saved. Lines that ask you to submit are hidden during the lock, as is what the last Submit found missing: the line by Submit, and on a block page the message and red edge on each input. They come back if the rewrite is dropped, moving nothing into view. What the service refused stays.
 
+### What You Had Typed
+
+When a page becomes another type, the picks you hadn't sent go, and the text you had typed is listed in a card above the page, reports included. It is open from the start, so you see at once that nothing was lost.
+
+- **Card:** a page card headed "What You Had Typed", with Dismiss, a plain button, at its right, then one line in `muted`: the page changed type, and none of this is sent.
+- **Each text:** what it was for in 600 weight ("Note on Ship It"), its version in `muted`, then the text as typed, line breaks and spaces included, on `stripe` with `md` radius, stopping at `text-max`. Newest version first.
+- **Copying:** a click anywhere on a text copies all of it. It takes `stripe-hover` and a pointer cursor under the pointer, and shows the tooltip "Click to copy". At its right is a Copy icon button, always in view, which does the same from the keyboard and by touch. After a copy the icon is a check for 2 seconds, the tooltip reads "Copied" ("Copy failed" if the copy failed), and a polite status says the same. Dragging across part of a text selects it and copies nothing.
+- **Going away:** all of it goes when an answer sent with it listed is saved, with Dismiss, which moves focus to the page's heading, and when the page is closed.
+- Nothing in it can be commented on: it is yours, not the page's.
+
 ### Why It Is Recommended
 
 A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone. The tag describes the card's radio or checkbox, so a screen reader says it with the option, and in a narrow window it goes under a name it doesn't fit beside.
@@ -893,7 +903,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, the live connection down `Unplug` (`reconnecting`), find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
-- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
+- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`, copy what you had typed `Copy` (`copy`), and just copied `Check` (`copied`).
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`, an idle session not listening `Unplug` (`not-listening`), an answer stuck because of that `TriangleAlert` (`undelivered`). `not-listening` shares its picture with `reconnecting` on purpose: each has its own place and words.
 - **Comments:** Comment `MessageSquarePlus` (`comment`), on an item and in the Comment control, a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 - **Mock-ups:** a mock-up in a preview `Image` (`mockup`).
@@ -906,7 +916,7 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 
 A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name, or, on the comment icons, its verb; it never holds the only copy of anything.
 
-It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
+It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, a kept text's at the right edge of its row, under its Copy icon, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
 
 ### Page Card and Preview
 

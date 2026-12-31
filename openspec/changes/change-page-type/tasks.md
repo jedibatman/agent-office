@@ -30,7 +30,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 - [x] 3.4 `web/src/views/PageView.vue`: `leaveType` on every page read, the check in `shown`, every save and clear through `writeStaged` and `clearStagedOf`, and no pre-fill across types (D8); `web/e2e/type-change.spec.ts`: `nothing_staged_crosses_a_type_change`, `nothing_staged_returns_after_a_report`, `stored_work_of_another_type_is_not_restored`, `staged_work_keeps_its_type_through_a_version_and_a_reload`, `late_tab_leaves_the_other_tabs_new_picks`, `typing_in_a_late_tab_leaves_the_other_tabs_form`, `clearing_or_submitting_in_a_late_tab_leaves_the_other_tabs_work`, `no_pre_fill_from_an_answer_of_another_type`
 - [x] 3.5 `web/src/answer/KeptText.vue`, `app.css`, `PageView.vue`: the panel, click to copy with its icon, and Dismiss (D11); in `type-change.spec.ts`: `typed_text_is_listed_after_a_type_change`, `clicking_kept_text_copies_it`, `typed_text_from_blocks_and_drafts_is_listed`, `typed_text_is_listed_when_the_tab_was_closed`, `earlier_edits_are_listed_when_nothing_else_is_unsent`, `submit_saved_before_a_type_change_keeps_no_text`, `kept_text_goes_on_submit_dismiss_and_close`, `two_tabs_keep_typed_text_once`, `closed_tabs_typed_text_survives_a_pick_here`
 - [x] 3.6 `web/src/answer/outbox.ts`, `PageView.vue`: the type a Submit was sent on, and the words after a refusal (D13); in `type-change.spec.ts`: `submit_caught_by_a_type_change_keeps_the_text`, `submit_caught_by_a_rewrite_into_another_type_says_so`, `submit_caught_by_a_change_and_back_says_so`
-- [ ] 3.7 `DESIGN.md`: the kept-text panel; `pnpm --dir web design:lint`
+- [x] 3.7 `DESIGN.md`: the kept-text panel; `pnpm --dir web design:lint`
 
 ## 4. Browser: The Open Page (T2: what can be submitted)
 
