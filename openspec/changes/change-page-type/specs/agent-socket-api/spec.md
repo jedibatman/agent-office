@@ -6,7 +6,7 @@
 Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed. A body that isn't one JSON object, or has bytes after it, SHALL get 422 `invalid_data` at `body`.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
-- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `MissingWhy`, `StrayWhy`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting`, `TypeChangeRefused`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `MissingWhy`, `StrayWhy`, `UnclearChoice`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting`, `TypeChangeRefused`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
 
 #### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
@@ -30,7 +30,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** each gets 422 `{"code": "invalid_data", "detail": "invalid_data: body"}`
 
 ### Requirement: Error to HTTP Status
-Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting` and `TypeChangeRefused` 409; `TooLarge` 413; `InvalidData`, `MissingWhy` and `StrayWhy` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting` and `TypeChangeRefused` 409; `TooLarge` 413; `InvalidData`, `MissingWhy`, `StrayWhy` and `UnclearChoice` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
 
 #### Scenario: Status per error (`error_codes_map_to_http_status`)
 - **WHEN** a request fails with each error variant in turn

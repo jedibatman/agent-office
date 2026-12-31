@@ -112,9 +112,10 @@
 
 ## Order With Other Changes
 
-- **After `separate-yes-no-from-choices`,** being built now: it changes `shapes.rs`, `pages.rs`, `error.rs`, `agent_api.rs`, `web/src/answer/`, `SKILL.md` and the main specs. It also modifies "Error Shape" and "Error to HTTP Status", as this change does, and archiving writes a modified requirement whole, so this change's copies are rebuilt from `main` once it has merged (task 0.2), or they would erase its error.
-- **Beside `reload-after-update`:** both edit `PageView.vue`. That change reloads a tab in the background unless something registers a hold. A reload would take the type line and its hold on Submit away unseen, so whichever merges second registers the line with `holdReload('here', …)`. Kept text needs no hold: it is stored. Tabs loaded before this change don't know how to change type and can fail on a switch; that change reloads them.
-- **Beside `follow-owner-on-page-rule`:** a line of `SKILL.md` only.
+- **After `separate-yes-no-from-choices`,** merged 12/31/2026 and taken in here. It also modified "Error Shape" and "Error to HTTP Status", and archiving writes a modified requirement whole, so this change's copies were rebuilt from `main` with its `UnclearChoice` in them (task 0.2). No other requirement modified here had changed.
+- **After `reload-after-update`,** merged 12/31/2026 and taken in here. It reloads a tab in the background unless something holds that. A reload would take the type line and its hold on Submit away unseen, so the line joins the page's `holdReload('here', …)` in `PageView.vue`. Kept text needs no hold: it is stored. Tabs loaded before this change don't know how to change type and can fail on a switch; the update bar tells you to reload them, or they reload themselves.
+- **Beside `feat/support-codex`,** in progress on 12/31/2026: it also claims migration 12 (`0012_session_host.sql`, columns on `sessions`, none of the tables here). Whichever merges second takes the next number.
+- **Beside `fix/comment-gaps`,** in progress on 12/31/2026: `CommentSurface.vue` and its own browser-ui requirements, none of them modified here.
 
 ## Limits
 
