@@ -5,6 +5,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -101,6 +102,65 @@ impl SessionId {
 impl fmt::Display for SessionId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+/// The id of an agent host: 1 to 32 characters from `[a-z0-9-]`, the first
+/// a letter. Every value has that form, since the field is private and
+/// reading one, from JSON or from the database, checks it. Core knows the
+/// form and no names; a host this build doesn't know is as good as any
+/// other (serve-several-agent-hosts D5, D10).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct HostId(String);
+
+impl HostId {
+    pub const MAX_LEN: usize = 32;
+
+    /// Checks the id format, refusing with `InvalidData{path:"host"}`.
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let ok = s.len() <= Self::MAX_LEN
+            && s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if ok {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(Error::InvalidData {
+                path: "host".into(),
+            })
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for HostId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for HostId {
+    type Error = Error;
+
+    fn try_from(s: String) -> Result<Self, Error> {
+        Self::parse(&s)
+    }
+}
+
+impl From<HostId> for String {
+    fn from(id: HostId) -> Self {
+        id.0
+    }
+}
+
+impl FromSql for HostId {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        Self::parse(value.as_str()?)
+            .map_err(|_| FromSqlError::Other("stored value is unreadable".into()))
     }
 }
 
@@ -385,4 +445,36 @@ pub struct Snapshot {
     pub boot: ulid::Ulid,
     pub seq: u64,
     pub pages: Vec<PageSummary>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn host_id_accepts_only_its_form() {
+        let longest = format!("a{}", "-9z".repeat(10)) + "b";
+        assert_eq!(longest.len(), HostId::MAX_LEN);
+        for good in ["a", "codex", "host-b2", &longest] {
+            let id = HostId::parse(good).unwrap();
+            assert_eq!((id.as_str(), id.to_string().as_str()), (good, good));
+            assert_eq!(serde_json::to_value(&id).unwrap(), json!(good));
+            assert_eq!(serde_json::from_value::<HostId>(json!(good)).unwrap(), id);
+        }
+        let too_long = "a".repeat(33);
+        for bad in [
+            "", &too_long, "Codex", "coDex", "a b", "a/b", "1a", "-a", "a_b", "a\n", "é",
+        ] {
+            assert!(
+                matches!(HostId::parse(bad), Err(Error::InvalidData { path }) if path == "host"),
+                "{bad:?}"
+            );
+            assert!(
+                serde_json::from_value::<HostId>(json!(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+    }
 }
