@@ -5,7 +5,9 @@ use ao_core::model::{
     AnswerKind, AnswerStatus, HostId, OwnerStatus, PageHost, PageId, PageType, QuietPage,
     QuietSession, SessionId,
 };
-use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
+use ao_core::sessions::{
+    Inner, LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label,
+};
 use ao_core::{Error, Event, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -100,6 +102,7 @@ impl Home {
             keep_turn,
             None,
             None,
+            None,
             now_ms,
         )
     }
@@ -128,6 +131,7 @@ impl Home {
                 false,
                 None,
                 host_ref,
+                None,
                 now_ms,
             )
             .unwrap();
@@ -267,6 +271,7 @@ fn hook_event_registers_new_session() {
             false,
             None,
             None,
+            None,
             NOW + 6,
         )
         .unwrap();
@@ -383,6 +388,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
             false,
             None,
             None,
+            None,
             NOW,
         )),
         "records_dir"
@@ -493,6 +499,7 @@ fn hook_with_path(home: &Home, session: &str, path: Option<&str>, now_ms: i64) {
             false,
             path,
             None,
+            None,
             now_ms,
         )
         .unwrap();
@@ -594,6 +601,119 @@ fn interrupt_ends_the_turn_until_the_next_signal() {
     assert!(interrupted(&home, SESSION_B));
 }
 
+/// A `step` of `session`, whose hook found `outer` in its environment.
+fn step_inside(home: &Home, session: &str, outer: Option<&str>, keep_turn: bool) {
+    let outer = outer.map(|id| SessionId(id.into()));
+    home.store
+        .record_signal(
+            &SessionId(session.into()),
+            &host(HOST_A),
+            Path::new(FOLDER),
+            Path::new(CONFIG),
+            Signal::Step,
+            keep_turn,
+            None,
+            None,
+            outer.as_ref(),
+            NOW,
+        )
+        .unwrap();
+}
+
+#[test]
+fn outer_session_follows_every_signal() {
+    let home = Home::new();
+    let stored = || -> Option<String> {
+        home.raw()
+            .query_row(
+                "SELECT outer_session FROM sessions WHERE id = ?1",
+                [SESSION_A],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    step_inside(&home, SESSION_A, None, false);
+    assert_eq!(stored(), None);
+    let mut events = home.store.subscribe();
+    for (outer, keep_turn) in [
+        (Some(SESSION_B), false),
+        (Some(SESSION_B), true),
+        (None, false),
+        (Some("session-c"), true),
+        (None, true),
+    ] {
+        step_inside(&home, SESSION_A, outer, keep_turn);
+        assert_eq!(stored().as_deref(), outer);
+    }
+    assert!(events.try_recv().is_err(), "nothing is told about it");
+
+    // A malformed one is refused, and nothing is written.
+    let bad = SessionId("a b".into());
+    let refused = home.store.record_signal(
+        &SessionId("session-new".into()),
+        &host(HOST_A),
+        Path::new(FOLDER),
+        Path::new(CONFIG),
+        Signal::Step,
+        false,
+        None,
+        None,
+        Some(&bad),
+        NOW,
+    );
+    assert_eq!(invalid(refused), "outer_session");
+    assert!(home.row("session-new").is_none());
+}
+
+#[test]
+fn inner_session_covers_every_record() {
+    let home = Home::new();
+    let is = |id: &str| Inner::Is(SessionId(id.into()));
+    // Whichever order the ids are given in.
+    let inner = |a: &str, b: &str| {
+        let ask = |a: &str, b: &str| {
+            let (a, b) = (SessionId(a.into()), SessionId(b.into()));
+            home.store.inner_session(&a, &b).unwrap()
+        };
+        assert_eq!(ask(a, b), ask(b, a), "{a} and {b}");
+        ask(a, b)
+    };
+    // One names the other.
+    step_inside(&home, "out", None, false);
+    step_inside(&home, "in", Some("out"), false);
+    assert_eq!(inner("in", "out"), is("in"));
+    // Neither does.
+    step_inside(&home, "apart", None, false);
+    assert_eq!(inner("out", "apart"), Inner::Unknown);
+    assert_eq!(inner("in", "apart"), Inner::Unknown);
+    // The one outside has no row, or only published.
+    step_inside(&home, "lone", Some("gone"), false);
+    assert_eq!(inner("lone", "gone"), Inner::Unknown);
+    step_inside(&home, "early", Some(SESSION_A), false);
+    home.publish("p1", SESSION_A);
+    assert_eq!(home.status(SESSION_A, NOW).unwrap().last_hook_ms, None);
+    assert_eq!(inner("early", SESSION_A), Inner::Unknown);
+    step_inside(&home, SESSION_A, None, false);
+    assert_eq!(inner("early", SESSION_A), is("early"));
+    assert_eq!(inner("gone", "gone-too"), Inner::Unknown);
+    // The middle and the last of a chain of three.
+    step_inside(&home, "last", Some("in"), false);
+    assert_eq!(inner("in", "last"), is("last"));
+    assert_eq!(inner("out", "last"), Inner::Unknown);
+    // Each names the other, until one's hook no longer does.
+    step_inside(&home, "out", Some("in"), false);
+    assert_eq!(inner("in", "out"), Inner::Contradiction);
+    step_inside(&home, "in", None, false);
+    assert_eq!(inner("in", "out"), is("out"));
+    // A session is not inside itself, whatever its record says.
+    step_inside(&home, "self", Some("self"), false);
+    let own = SessionId("self".into());
+    assert!(!matches!(
+        home.store.inner_session(&own, &own).unwrap(),
+        Inner::Is(_)
+    ));
+}
+
 fn host_ref(home: &Home, session: &str) -> Option<String> {
     home.raw()
         .query_row(
@@ -620,6 +740,7 @@ fn hook_with_ref(
         false,
         None,
         host_ref,
+        None,
         now_ms,
     )
 }
@@ -742,6 +863,7 @@ fn signal_sets_the_sessions_host() {
                 false,
                 None,
                 None,
+                None,
                 now_ms,
             )
             .unwrap();
@@ -809,6 +931,7 @@ fn malformed_host_is_refused() {
                 Path::new(CONFIG),
                 Signal::Prompt,
                 false,
+                None,
                 None,
                 None,
                 NOW + 1,
@@ -1201,6 +1324,7 @@ fn unknown_host_session_keeps_its_pages_and_default_label() {
             false,
             None,
             Some("local_1"),
+            None,
             NOW,
         )
         .unwrap();

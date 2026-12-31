@@ -1147,8 +1147,8 @@ const CODEX_VARS: [(&str, &str); 3] = [
     ("CODEX_HOME", "/elsewhere"),
 ];
 
-/// Codex's variables change nothing, and never stand in for a missing
-/// session id.
+/// Codex's variables add its session's id to the signals and change nothing
+/// else, and never stand in for a missing session id.
 #[test]
 fn claude_hook_ignores_codex_variables() {
     // The output, with an answer held.
@@ -1190,9 +1190,13 @@ fn claude_hook_ignores_codex_variables() {
         "post-tool-use",
         "stop",
     ] {
-        let sent = send(&CODEX_VARS, event, &stdin);
+        let mut sent = send(&CODEX_VARS, event, &stdin);
         assert_eq!(sent.len(), 1, "{event}: {sent:?}");
+        let outer = sent[0].as_object_mut().unwrap().remove("outer_session");
+        assert_eq!(outer, Some(json!(CODEX_VARS[0].1)), "{event}");
         assert_eq!(sent, send(&[], event, &stdin), "{event}");
+        let malformed = [("CODEX_SESSION_ID", "a b")];
+        assert_eq!(sent, send(&malformed, event, &stdin), "{event}");
         assert_eq!(send(&CODEX_VARS, event, &no_id), Vec::<Value>::new());
     }
 }

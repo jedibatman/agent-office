@@ -105,6 +105,17 @@ string_enum!(
     }
 );
 
+/// Which of two sessions runs inside the other, by their hooks' records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inner {
+    Is(SessionId),
+    /// Neither names the other, or one was never heard, which could be the
+    /// one inside.
+    Unknown,
+    /// Each names the other.
+    Contradiction,
+}
+
 /// A session's host, its host reference, and the latest hook time of any
 /// session of that host with the same reference.
 type HostRef = (HostId, Option<String>, Option<i64>);
@@ -144,9 +155,13 @@ impl Store {
     /// a missing one leaves the stored value as it was, unless the signal
     /// changes the host: a reference means nothing without its host
     /// (serve-several-agent-hosts D14).
+    /// `outer` is another host's session that the hook found in its
+    /// environment, so this one runs inside it. It is stored on every call,
+    /// a missing one included, for [`Self::inner_session`] alone, and sends
+    /// no event.
     /// A bad id, a relative path or a malformed reference is refused with
-    /// `InvalidData` naming `session`, `folder`, `records_dir` or
-    /// `host_ref`, and nothing is written.
+    /// `InvalidData` naming `session`, `folder`, `records_dir`, `host_ref`
+    /// or `outer_session`, and nothing is written.
     // One argument per field a signal carries.
     #[allow(clippy::too_many_arguments)]
     pub fn record_signal(
@@ -159,9 +174,15 @@ impl Store {
         keep_turn: bool,
         path: Option<&str>,
         host_ref: Option<&str>,
+        outer: Option<&SessionId>,
         now_ms: i64,
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
+        if let Some(outer) = outer {
+            SessionId::parse(outer.as_str()).map_err(|_| Error::InvalidData {
+                path: "outer_session".into(),
+            })?;
+        }
         let folder = path_text(folder, "folder")?;
         let records_dir = path_text(records_dir, "records_dir")?;
         check_host_ref(host_ref)?;
@@ -170,12 +191,20 @@ impl Store {
         let interrupted = (!keep_turn).then_some(signal == Signal::Interrupt);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
-        let before: Option<(String, Option<i64>, Option<String>, HostId, bool)> = tx
+        let before = tx
             .query_row(
                 "SELECT turn, last_hook_ms, host_ref, host, interrupted
                    FROM sessions WHERE id = ?1",
                 [id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<i64>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, HostId>(3)?,
+                        r.get::<_, bool>(4)?,
+                    ))
+                },
             )
             .optional()?;
         let (stored_turn, last_hook_ms, stored_ref, stored_host, was_interrupted) = match before {
@@ -200,16 +229,17 @@ impl Store {
         tx.execute(
             "INSERT INTO sessions
                     (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
-                     path_env, host_ref, host, interrupted)
+                     path_env, host_ref, host, interrupted, outer_session)
              VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7, ?8,
-                     coalesce(?9, 0))
+                     coalesce(?9, 0), ?10)
              ON CONFLICT (id) DO UPDATE
                 SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env),
                     host_ref = CASE WHEN host = excluded.host
                                     THEN coalesce(?7, host_ref) ELSE ?7 END,
-                    host = excluded.host, interrupted = coalesce(?9, interrupted)",
+                    host = excluded.host, interrupted = coalesce(?9, interrupted),
+                    outer_session = excluded.outer_session",
             params![
                 id.as_str(),
                 folder,
@@ -219,7 +249,8 @@ impl Store {
                 path,
                 host_ref,
                 host.as_str(),
-                interrupted
+                interrupted,
+                outer.map(SessionId::as_str)
             ],
         )?;
         if turn_changed || mark_changed || refresh || ref_changed || host_changed {
@@ -229,6 +260,35 @@ impl Store {
             });
         }
         tx.commit()
+    }
+
+    /// Which of `a` and `b` runs inside the other: the one whose last hook
+    /// named the other, when the other's didn't name it back and both have
+    /// been heard.
+    pub fn inner_session(&self, a: &SessionId, b: &SessionId) -> Result<Inner, Error> {
+        // The session it names as outside, if it was ever heard.
+        let outer = |id: &SessionId| -> Result<Option<Option<SessionId>>, Error> {
+            Ok(self
+                .conn
+                .query_row(
+                    "SELECT outer_session FROM sessions
+                      WHERE id = ?1 AND last_hook_ms IS NOT NULL",
+                    [id.as_str()],
+                    |r| Ok(r.get::<_, Option<String>>(0)?.map(SessionId)),
+                )
+                .optional()?)
+        };
+        let (Some(outside_a), Some(outside_b)) = (outer(a)?, outer(b)?) else {
+            return Ok(Inner::Unknown);
+        };
+        let a_names_b = outside_a.as_ref() == Some(b);
+        let b_names_a = outside_b.as_ref() == Some(a);
+        Ok(match (a_names_b, b_names_a) {
+            (true, false) => Inner::Is(a.clone()),
+            (false, true) => Inner::Is(b.clone()),
+            (true, true) => Inner::Contradiction,
+            (false, false) => Inner::Unknown,
+        })
     }
 
     /// What the browser is told about each of `ids`: its label, its turn

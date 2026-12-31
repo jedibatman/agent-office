@@ -30,9 +30,9 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::default_id;
 pub use super::delivery::Limit;
 use super::delivery::{MAX_ANSWERS, delivery_text, skill_line};
+use super::{default_id, tools};
 use crate::cli::client::{Client, segment};
 use crate::cli::take::{Rendered, claim_write_ack};
 use crate::cli::{CliError, warn};
@@ -510,7 +510,9 @@ impl Context {
     }
 
     async fn record(&self, signal: Signal, keep_turn: bool) -> Result<(), CliError> {
-        let body = signal_body(self.profile.host, &self.origin, signal, keep_turn);
+        let host = self.profile.host;
+        let outer = outer_session(host);
+        let body = signal_body(host, &self.origin, outer.as_ref(), signal, keep_turn);
         self.client.post("/signals", &body).await.map(|_| ())
     }
 
@@ -533,10 +535,28 @@ impl Context {
     }
 }
 
-/// The body of `POST /signals`. `host`, `keep_turn` and `host_ref` are there
-/// only when they say something: the service takes a signal without a host as
-/// [`default_id`]'s.
-fn signal_body(host: &str, origin: &Origin, signal: Signal, keep_turn: bool) -> Value {
+/// The session id that another host than `own` gives this process. The hook
+/// got its own from its host, so the other was there before its session
+/// began: that session is outside. A malformed one is left out, and the hook
+/// goes on.
+fn outer_session(own: &str) -> Option<SessionId> {
+    let others = tools().iter().filter(|host| host.id() != own);
+    others
+        .filter_map(|host| host.session_from_env())
+        .find_map(|id| SessionId::parse(&id).ok())
+}
+
+/// The body of `POST /signals`. `host`, `keep_turn`, `host_ref` and
+/// `outer_session` are there only when they say something: the service takes a
+/// signal without a host as [`default_id`]'s, and one from before
+/// `outer_session` refuses the field, null too.
+fn signal_body(
+    host: &str,
+    origin: &Origin,
+    outer: Option<&SessionId>,
+    signal: Signal,
+    keep_turn: bool,
+) -> Value {
     let mut body = json!({
         "session": origin.session,
         "folder": origin.folder,
@@ -556,6 +576,9 @@ fn signal_body(host: &str, origin: &Origin, signal: Signal, keep_turn: bool) -> 
     }
     if let Some(host_ref) = &origin.host_ref {
         body["host_ref"] = json!(host_ref);
+    }
+    if let Some(outer) = outer {
+        body["outer_session"] = json!(outer);
     }
     body
 }
@@ -707,7 +730,7 @@ mod tests {
             records_dir: "/records".into(),
             host_ref: None,
         };
-        let body = |host: &str| signal_body(host, &origin, Signal::Step, false);
+        let body = |host: &str| signal_body(host, &origin, None, Signal::Step, false);
         assert_eq!(body(OTHER.host)["host"], "other");
         assert!(body(default_id().as_str()).get("host").is_none());
     }

@@ -17,7 +17,7 @@ use ao_core::model::{
     AnswerId, AnswerKind, ClaimToken, DeleteBy, HostId, PageId, PageType, QuietSession, SessionId,
 };
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
-use ao_core::sessions::Signal;
+use ao_core::sessions::{Inner, Signal};
 use ao_core::updates::UpdateMode;
 use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
@@ -174,6 +174,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/held", get(held))
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
+        .route("/inner-session", get(inner_session))
         .route("/quiet-sessions", get(quiet_sessions))
         .route("/pair-codes", post(pair_codes))
         .route(
@@ -841,6 +842,10 @@ struct SignalRequest {
     /// stored reference stays, unless the signal changes the host.
     #[serde(default)]
     host_ref: Option<String>,
+    /// The session of another agent host that the hook found in its
+    /// environment. Missing means none, and clears the stored one.
+    #[serde(default)]
+    outer_session: Option<String>,
 }
 
 /// Records a lifecycle signal. Replies 204 with no body.
@@ -864,6 +869,7 @@ async fn record_signal(
                 req.keep_turn,
                 req.path.as_deref(),
                 req.host_ref.as_deref(),
+                req.outer_session.map(SessionId).as_ref(),
                 now_ms(),
             )
         })
@@ -901,6 +907,35 @@ async fn session_status(
         .map_err(fail)?;
     let waiting = app.waiters.count(status.id.as_str()) > 0;
     Ok(Json(SessionReply { status, waiting }))
+}
+
+#[derive(Serialize)]
+struct InnerReply {
+    inner: Option<SessionId>,
+    /// Why there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+}
+
+/// Which of the sessions `a` and `b` runs inside the other. Reads only.
+async fn inner_session(
+    State(app): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> ApiResult<InnerReply> {
+    const ROUTE: &str = "inner_session";
+    let fail = |e| ApiError::new(ROUTE, e);
+    let id = |name: &str| {
+        let id = query_param(query.as_deref(), name)?.unwrap_or_default();
+        SessionId::parse(&id).map_err(|_| Error::InvalidData { path: name.into() })
+    };
+    let (a, b) = (id("a").map_err(fail)?, id("b").map_err(fail)?);
+    let inner = app.store.call(move |s| s.inner_session(&a, &b)).await;
+    let (inner, reason) = match inner.map_err(fail)? {
+        Inner::Is(id) => (Some(id), None),
+        Inner::Unknown => (None, Some("unknown")),
+        Inner::Contradiction => (None, Some("contradiction")),
+    };
+    Ok(Json(InnerReply { inner, reason }))
 }
 
 #[derive(Serialize)]

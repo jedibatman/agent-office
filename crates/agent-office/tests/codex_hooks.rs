@@ -116,10 +116,10 @@ fn codex_hook_takes_its_id_from_stdin_only() {
 fn codex_hook_ignores_claude_variables() {
     let fake = FakeService::start();
     let stdin = json!({"session_id": SESSION, "cwd": "/work/project"});
-    let send = |inside: bool, event: &str| {
+    let send = |outer: Option<&str>, event: &str| {
         let mut cmd = fake.cmd();
-        if inside {
-            cmd.env("CLAUDE_CODE_SESSION_ID", "session-a")
+        if let Some(outer) = outer {
+            cmd.env("CLAUDE_CODE_SESSION_ID", outer)
                 .env(DESKTOP_ID, "local_1")
                 .env("CLAUDE_PROJECT_DIR", "/elsewhere")
                 .env(ATTENDED, "0");
@@ -134,7 +134,7 @@ fn codex_hook_ignores_claude_variables() {
         ("stop", "stop_idle"),
         ("interrupt", "interrupt"),
     ] {
-        let sent = send(true, event);
+        let sent = send(Some("session-a"), event);
         assert_eq!(sent.len(), 1, "{event}: {sent:?}");
         let mut body = sent[0].clone();
         assert!(body["path"].is_string(), "{event}: {body}");
@@ -143,10 +143,16 @@ fn codex_hook_ignores_claude_variables() {
             body,
             json!({"session": SESSION, "host": "codex", "folder": "/work/project",
                    "records_dir": fake.tmp.path().join("codex"), "path": null,
-                   "signal": signal}),
+                   "signal": signal, "outer_session": "session-a"}),
             "{event}"
         );
-        assert_eq!(sent, send(false, event), "{event}");
+        // Without them, or with an id no session can have, the field isn't
+        // there: a service from before it refuses it, null too.
+        let mut alone = sent;
+        alone[0].as_object_mut().unwrap().remove("outer_session");
+        for outer in [None, Some(""), Some("a b"), Some("-x")] {
+            assert_eq!(send(outer, event), alone, "{event} {outer:?}");
+        }
     }
 }
 

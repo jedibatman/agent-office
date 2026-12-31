@@ -3164,6 +3164,7 @@ fn update_check_ends_a_leftover_run() {
                 false,
                 None,
                 None,
+                None,
                 1,
             )
             .unwrap();

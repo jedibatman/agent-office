@@ -69,6 +69,7 @@ impl Home {
                 false,
                 Some("/usr/bin:/bin"),
                 None,
+                None,
                 1,
             )
             .unwrap();
@@ -377,6 +378,7 @@ fn run_candidates_and_open_runs_carry_the_host() {
             Path::new(CONFIG),
             Signal::StopIdle,
             false,
+            None,
             None,
             None,
             2,

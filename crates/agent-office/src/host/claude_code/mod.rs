@@ -230,6 +230,7 @@ mod tests {
                     false,
                     None,
                     None,
+                    None,
                     1,
                 )
                 .unwrap();

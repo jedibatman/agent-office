@@ -1755,6 +1755,59 @@ fn first_and_last_wait_send_listening_changed() {
     nothing_more(&mut feed, "none-left");
 }
 
+// ---- Two sessions, one inside the other ----
+
+#[test]
+fn inner_session_over_socket() {
+    let svc = Service::start();
+    let signal = |session: &str, outer: Value| {
+        let mut body = json!({"session": session, "folder": "/work/project",
+                              "records_dir": "/work/config", "signal": "prompt"});
+        if !outer.is_null() {
+            body["outer_session"] = outer;
+        }
+        svc.post("/signals", &body)
+    };
+    assert_eq!(signal("inside", json!("outside")).status, 204);
+    assert_eq!(signal("outside", Value::Null).status, 204);
+    let ask = |query: &str| {
+        let reply = svc.get(&format!("/inner-session?{query}"));
+        (reply.status, reply.body)
+    };
+    let inside = json!({"inner": "inside"});
+    assert_eq!(ask("a=inside&b=outside"), (200, inside.clone()));
+    assert_eq!(ask("a=outside&b=inside"), (200, inside));
+    let unknown = json!({"inner": null, "reason": "unknown"});
+    assert_eq!(ask("a=x&b=y"), (200, unknown));
+    assert_eq!(signal("outside", json!("inside")).status, 204);
+    let contradiction = json!({"inner": null, "reason": "contradiction"});
+    assert_eq!(ask("a=inside&b=outside"), (200, contradiction));
+
+    let refused = |reply: (u16, Value), path: &str| {
+        assert_eq!(reply.0, 422, "{}", reply.1);
+        assert_eq!(reply.1["code"], "invalid_data");
+        assert_eq!(reply.1["detail"], format!("invalid_data: {path}"));
+    };
+    refused(ask("a=-x&b=outside"), "a");
+    refused(ask("a=inside&b=a%20b"), "b");
+    refused(ask("b=outside"), "a");
+    refused(ask("a=inside"), "b");
+    let bad = signal("inside", json!("a b"));
+    refused((bad.status, bad.body), "outer_session");
+    // Asking changed nothing.
+    assert_eq!(svc.get("/sessions/x").status, 404);
+
+    // Not on the browser's side.
+    let cookie = svc.pair_browser();
+    let api = svc.browser(
+        "GET",
+        "/api/inner-session?a=x&b=y",
+        Some(&cookie),
+        &json!({}),
+    );
+    assert_eq!(api.status, 404);
+}
+
 // ---- Quiet sessions ----
 
 /// Publishes an open report for `session`, titled `title`.
