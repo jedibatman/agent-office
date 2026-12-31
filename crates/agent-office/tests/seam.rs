@@ -63,13 +63,11 @@ fn no_host_terms_outside_the_binding() {
 
 /// Whether a line names a host other than through its binding's module
 /// (`claude_code`; `codex::` and `mod codex`) or its type (`ClaudeCode`,
-/// `Codex`). The type `Codex` is also the product's name, so in a comment
-/// it counts only as part of a path. In a string any name counts.
+/// `Codex`). The type `Codex` is also the product's name, so a bare one
+/// passes only in code, between marks a type can stand between, as in
+/// `&Codex]`. A line can't say whether it starts inside a string, so this
+/// looks at the neighbours and not at the quotes.
 fn names_host_outside_binding_paths(line: &str) -> bool {
-    let mut quoted = line.split('"').skip(1).step_by(2);
-    if quoted.any(names_a_host) {
-        return true;
-    }
     let line = line
         .replace("claude_code", "")
         .replace("ClaudeCode", "")
@@ -77,7 +75,14 @@ fn names_host_outside_binding_paths(line: &str) -> bool {
         .replace("codex::", "")
         .replace("mod codex", "");
     let (code, comment) = line.split_once("//").unwrap_or((&line, ""));
-    names_a_host(&code.replace("Codex", "")) || names_a_host(comment)
+    let is_type = |at: usize| {
+        let before = code[..at].trim_end().chars().next_back();
+        let after = code[at + "Codex".len()..].chars().next();
+        before.is_none_or(|c| "&([{,:<=".contains(c)) && after.is_none_or(|c| ",)]};>:".contains(c))
+    };
+    code.match_indices("Codex").any(|(at, _)| !is_type(at))
+        || names_a_host(&code.replace("Codex", ""))
+        || names_a_host(comment)
 }
 
 /// The files directly in `src/host/` are the seam itself: they reach a
@@ -102,6 +107,8 @@ fn host_mod_names_the_binding_only_through_its_module() {
         "// Codex's hooks",
         "let id = \"codex\";",
         "    label: \"Open in Codex\",",
+        "    \"say \\\"Open in Codex\\\" here\",",
+        "     Codex opens it here\",",
     ] {
         assert!(names_host_outside_binding_paths(refused), "{refused}");
     }
