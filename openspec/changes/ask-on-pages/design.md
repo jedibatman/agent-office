@@ -27,12 +27,12 @@ A setting in agent-office that makes Claude Code refuse two question tools and s
 - **D9 Its own event, `AskOnPagesChanged {on}`.** Adding a field to `SettingChanged` would make the runner look for work each time this setting changes.
 - **D10 Nothing in a session nobody attends.** No one would see the card, and a page would wait for a turn that has ended.
 - **D11 A subagent's question is refused too,** and told to go back to the agent that started it. The hook checks before the early return the other hooks make for a subagent.
-- **D12 SessionStart reads the setting last, for at most 1 s,** on its own error path, so it can never cost a session the advice to keep a wait.
-- **Q1 Whether SessionStart says so too:** open, on the plan page. The specs and tasks are written for Yes, the recommended answer. A No takes out the requirement SessionStart Says Questions Go on Pages, its mention in SessionStart Registers Without Taking, D12, task 3.2, the line in Global Constraints and the last bullet of the proposal's What Changes. An agent then learns that the setting is on from its first refusal.
+- **D12 SessionStart reads the setting last, for at most 1 s or the time left before the hook's write limit, whichever is less,** on its own error path, so it can never cost a session the advice to keep a wait.
+- **Q1 Whether SessionStart says so too:** open, on the plan page. The specs and tasks are written for Yes, the recommended answer. A No takes out the requirement SessionStart Says Questions Go on Pages, the whole MODIFIED SessionStart Registers Without Taking, D12, task 3.2, the SessionStart line in Global Constraints and in Interfaces (group 3), and the last bullet of the proposal's What Changes. An agent then learns that the setting is on from its first refusal.
 
 ## Global Constraints
 
-- **Migration.** `crates/ao-core/src/migrations/00NN_settings.sql`, plain. `serve-several-agent-hosts` plans 0012, so take the number from `origin/main` just before merging, and change it in the `service-lifecycle` delta too, which is written for 12. Exactly:
+- **Migration.** `crates/ao-core/src/migrations/00NN_settings.sql`, plain. `serve-several-agent-hosts` plans 0012, so take the number from `origin/main` just before merging. The `service-lifecycle` delta is written for 12. If another migration landed first, renumbering isn't enough, since a MODIFIED requirement replaces the whole text: copy each one again from `openspec/specs/service-lifecycle/spec.md`, change the versions in the copy, and add as MODIFIED any migration requirement added since that names the schema version. Exactly:
 
   ```sql
   CREATE TABLE settings (
@@ -85,7 +85,7 @@ Checked 12/31/2026.
 
 | Branch | Overlap | What to Do |
 |---|---|---|
-| `feat/support-codex` | Migration 0012; `hook.rs`, `host/mod.rs`, the agent-host contract page | Whichever lands second merges `main` and rechecks its number. Codex gets no question check here |
+| `feat/support-codex` | Migration 0012; `hook.rs`, `host/mod.rs`, the agent-host contract page | Whichever lands second merges `main` and follows Migration above, so neither archive undoes the other's text in `service-lifecycle`. Codex gets no question check here |
 | `feat/change-page-type` | `agent_api.rs`, `SKILL.md` | Different sections |
 
 ## Review Focus
@@ -99,3 +99,4 @@ Checked 12/31/2026.
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
 | 1, plan, 12/31/2026 | A fresh reviewer | No `service-lifecycle` delta for the migration; "an agent can't switch it off" was false; subagents left open; a failed read could cost SessionStart its wait advice; `blocked` left open; the hands-on checks couldn't be run as written | The delta added; D4, D7 and Mistakes Ruled Out corrected; D11 and D12 added, each with a test; the setup for both checks written into the tasks. The minor points are taken too |
+| 2, confirmation, 12/31/2026 | The same reviewer | If the agent-hosts change lands first, renumbering alone would delete its columns from the `service-lifecycle` spec | Migration, task 0.2 and the overlap row say to copy the requirements again. Three minor points taken |

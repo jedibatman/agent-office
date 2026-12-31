@@ -5,7 +5,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 ## 0. Before Code
 
 - [ ] 0.1 In a new desktop app session, attended, in bypass permissions mode and opened on a scratch folder: give that folder a `.claude/settings.json` with a `PreToolUse` hook on the two tools that writes its stdin to a file and refuses. Ask for one question card, one `wrap_up` with an `ask` and one with a recap. Record in `design.md` what the assumptions turn out to be, and stop on a "no". The installed plugin has no such hook yet, so nothing else answers.
-- [ ] 0.2 Fetch, merge `origin/main` if it has moved, and take the migration number. Test: `openspec validate ask-on-pages --strict`.
+- [ ] 0.2 Fetch, merge `origin/main` if it has moved, and take the migration number, redoing the `service-lifecycle` delta as Migration in `design.md` says if it changed. Test: `openspec validate ask-on-pages --strict`.
 
 ## 1. Store (T3: Migration)
 

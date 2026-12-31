@@ -68,14 +68,14 @@ The reason SHALL say that the owner keeps questions on agent-office pages; to pu
 - **THEN** stdout is empty
 
 ### Requirement: SessionStart Says Questions Go on Pages
-While the setting is on, `hook session-start` SHALL add one line to its context for every attended session with no open run, whether or not it owns pages: the owner keeps questions on agent-office pages, a single yes or no included. While it is off, or can't be read, it SHALL add nothing. The setting SHALL be read last, with a limit of 1 s, and a failed read SHALL leave the other lines as they are.
+While the setting is on, `hook session-start` SHALL add one line to its context for every attended session with no open run, whether or not it owns pages: the owner keeps questions on agent-office pages, a single yes or no included. While it is off, or can't be read, it SHALL add nothing. The setting SHALL be read last, with a limit of 1 s or the time left before the hook must write, whichever is less, and a failed read SHALL leave the other lines as they are.
 
 #### Scenario: Any session (`session_start_says_questions_go_on_pages`)
 - **WHEN** a session that owns nothing starts with the setting on, then one starts with it off
 - **THEN** the first gets only that line and the second nothing
 
 #### Scenario: The setting can't be read (`session_start_keeps_its_advice_without_the_setting`)
-- **WHEN** a session that owns pages starts and `GET /settings` answers 404, or answers after 5 s
+- **WHEN** a skill with a version is installed, a session that owns pages starts and `GET /settings` answers 404, or answers after 5 s
 - **THEN** its context holds the wait advice and the skill line, and nothing about questions
 
 #### Scenario: With other lines (`session_start_question_line_follows_the_others`)
