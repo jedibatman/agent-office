@@ -300,6 +300,49 @@ describe('live catch-up', () => {
     h.scope.stop()
   })
 
+  /** A tab whose page was deleted before a restart, once it has been told so. */
+  async function toldItIsGone() {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 1, 5, 'b1'))
+    await flush()
+    // The service restarts without the page: the stream reopens, and the tab reads it again.
+    h.state('down')
+    h.state('open')
+    await flush()
+    h.fail('/api/pages/p1', new ApiError(404, 'not_found', 'gone'))
+    await flush()
+    expect(view.error.value?.code).toBe('not_found')
+    return { h, view }
+  }
+
+  it('deleted_page_is_not_read_for_other_pages', async () => {
+    const { h } = await toldItIsGone()
+    h.send({ boot: 'b2', seq: 1, event: changed('p2', 1) })
+    h.send({ boot: 'b2', seq: 2, event: changed('p2', 2) })
+    h.send({ boot: 'b2', seq: 3, event: { type: 'setting_changed', unattended: true } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    // The stream opening again is a reason to look.
+    h.state('open')
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.scope.stop()
+  })
+
+  it('deleted_page_comes_back_when_published_again', async () => {
+    const { h, view } = await toldItIsGone()
+    h.send({ boot: 'b2', seq: 1, event: changed('p2', 1) })
+    h.send({ boot: 'b2', seq: 2, event: changed('p1', 1) })
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 1, 2, 'b2'))
+    await flush()
+    expect(view.page.value?.id).toBe('p1')
+    expect(view.error.value).toBeUndefined()
+    h.scope.stop()
+  })
+
   it('page_deleted_for_other_page_is_ignored', async () => {
     const h = harness()
     const view = h.scope.run(() => h.live.usePage(ref('p1')))!

@@ -1,6 +1,6 @@
 ---
 name: agent-office
-description: Publish agent-office pages (options, decisions, plans, drafts, checks, work status, reports, block pages) for the owner to answer in the browser, and act on the answers that come back. This is the page tool to use instead of It. Use it whenever the owner needs to compare options, approve or reject a set of changes, review a plan with decisions inside it, review drafts before they are posted (PR descriptions, issue or work-item text, comments, chat messages), watch a task's checks, or keep the shared Work Status board current; when agent-office answers show up in your context; when `agent-office wait` exits; when agent-office has reopened the conversation to hand over answers; or when the owner asks to "reconnect my sessions" or a message starting `agent-office reconnect` arrives. Not for a single yes or no or a short answer, which stay in chat.
+description: Publish agent-office pages (options, decisions, plans, drafts, checks, work status, reports, block pages) for the owner to answer in the browser, and act on the answers that come back. This is the page tool to use instead of It. Use it whenever the owner needs to compare options, approve or reject a set of changes, review a plan with decisions inside it, review drafts before they are posted (PR descriptions, issue or work-item text, comments, chat messages), watch a task's checks, or keep the shared Work Status board current; when agent-office answers show up in your context; when `agent-office wait` exits; when agent-office has reopened the conversation to hand over answers; or when the owner asks to "reconnect my sessions" or a message starting `agent-office reconnect` arrives. Not for a single yes or no or a short answer, which stay in chat unless the owner's instructions say to use a page.
 ---
 
 # Agent Office
@@ -12,7 +12,7 @@ Skill version: `unstamped`. A newer skill can be installed while this conversati
 ## When to Use a Page
 
 - **Use a page** when the owner has to compare, review or decide more than one thing, or read something long before saying yes.
-- **Stay in chat** for a single yes or no, a short factual question, or news that needs no answer.
+- **Stay in chat** for a single yes or no, a short factual question, or news that needs no answer, unless the owner's instructions say to use a page.
 - **One tool per page.** New pages go to agent-office, not It. Never ask the same thing in two tools, and never move a page between them: a page already open in It finishes there.
 - **When agent-office is down, ask in chat, but never re-ask a question already on an open page.** Before a task's first page, check that `agent-office service status` prints a `state` that starts with `running`. If it doesn't, or a command exits 4 before the question is on a page, say in one line that agent-office can't be reached and ask in chat instead. If the question is already on an open page (including when publishing its next round fails), tell the owner agent-office can't be reached and wait until it is back; the page and any answers made before it went down are kept.
 
@@ -41,9 +41,9 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
 | options | ask the owner to pick | `--type options` | `questions` (required; an option can carry `images`), `allowNote` (default on) |
-| decisions | get approve, reject or defer per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "reason"?, "risk"?, "url"?, "choices"?, "images"?}` (choices default to Approve, Reject, Defer); `allowPartial`, `notePlaceholder`, `emptyText` |
+| decisions | get a yes or no, or a choice, per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "risk"?, "url"?, "images"?}`, with `reason` and `ifRejected` for a yes or no, or `choices` for anything else (see Decision Cards and Draft Picks); `allowPartial`, `confirmOnly`, `notePlaceholder`, `emptyText` |
 | plan | get a plan approved, with choices inside it | `--type plan` | `sections`: `{"heading", "body", "questions"?: [question ids]}`; `questions` (required, may be `[]`) |
-| draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "why"?, "url"?}`; `questions` (optional) |
+| draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "recommend"?, "why"?, "url"?}` (`recommend`: see Decision Cards and Draft Picks); `questions` (optional) |
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
 | report | share a write-up, with charts | `--type report` | `format` (`markdown` or `html`), `body`; Markdown bodies can hold chart blocks (see Charts in Reports) |
@@ -66,13 +66,35 @@ JSON
 Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json`, `work.state.json` and `report.state.json` are `--state` to start from (live rows, or a report's live chart series).
 
 - **options:** one or more choices side by side, with trade-offs and a recommended pick that says why. For a UI choice, attach a mock-up to each option (see Mock-Ups). Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
-- **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer, and a `reason` that says why you propose it. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
+- **decisions:** a set of steps, each on its own card: a yes or no on a change you recommend, or a choice between named buttons (see Decision Cards and Draft Picks). With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
 - **plan:** a plan with the decisions inside it shown in place, then Approve or Request Changes. A `changes` verdict means revise and publish the next round.
-- **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one. A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
+- **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one, and the verdict you recommend (see Decision Cards and Draft Picks). A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
 - **checks:** one task's checks or read-back steps, filling in as they finish. Nothing to submit.
 - **work:** the shared Work Status board (see Work Status Board).
 - **report:** a write-up to read, with nothing to submit. Put numbers the owner should see as a trend or a comparison in a chart (see Charts in Reports).
 - **blocks:** text, tables and typed inputs answered in one Submit (see Block Pages).
+
+## Decision Cards and Draft Picks
+
+The owner should know what each button does, and which one you recommend, without asking. So an ask on a decisions page is one of two cards:
+
+- **A yes or no, only for a change you recommend.** Leave out `choices`, and give `reason` (shown under "Why I Recommend Approving") and `ifRejected` (under "If You Reject"): what happens then, in plain words. Name the card after the change itself ("Delete the November Backup"), never as a question with two sides ("Keep or Delete the Backup?"), so Approve can mean only one thing. The buttons are Approve, marked Recommended, and Reject.
+- **A choice, for everything else:** two ways to do it, now or later, or something you advise against. `choices` holds 2 to 4 of `{"name", "effect", "recommended"?, "why"?}`. The `name` (up to 80 characters) says what the button does, such as "Leave It Out" or "Ask Me Friday", never Approve, Reject, Defer, Yes or No. The `effect` says what happens when it is picked. Mark your pick, with its `why`. When you advise against something, mark "Leave It Out" beside "Merge It"; don't ask for approval and argue against it. `reason` and `ifRejected` are refused here: background goes in `change`, and so does what the choice turns on when you have no clear pick. This card is for a step you will carry out; when the owner has to weigh pros and cons, use an options page.
+
+```json
+{"id": "upgrade", "name": "Should We Take the Color Library Upgrade?",
+ "change": "A bot opened a pull request for version 5. The tests pass, but it drops older browsers.",
+ "choices": [
+   {"name": "Leave It Out", "recommended": true, "effect": "I close the pull request, and we stay on version 4.",
+    "why": "Version 5 would break pages on your older iPad and adds nothing we need. The cost is a bigger upgrade later. If you no longer use that iPad, I would merge it."},
+   {"name": "Merge It", "effect": "Version 5 goes in, and pages stop opening on the older iPad."}]}
+```
+
+- **A reason argues only for the button it marks.** If your `reason` argues for waiting, or for another way, it is a choice, not a yes or no.
+- **Do what the card said.** After Reject, that is `ifRejected`; after a named choice, its `effect`.
+- **Only confirming facts?** On a page where the owner just checks what you found, set the page's `confirmOnly` to `true` and give every ask its `choices` as plain text, such as "Looks Right", "Question" and "Change Needed". Put the fact in `change`. They carry no mark and no effect, so never use it to skip writing effects.
+- **Drafts:** `recommend` is `approve` or `skip`, with a `why` for that button. On a page with two or more drafts each one needs it, since the owner can't tell which you would post. There is no `change`: if you would change the text, change it before you ask.
+- **Refused:** a publish that leaves any of this out exits 3 with `unclear_choice` (`missing_why` for a marked choice without its `why`) and what to write. Fix the card; don't pick the other kind to get past it.
 
 ## Block Pages
 
@@ -189,7 +211,7 @@ diff --git a/web/app.ts b/web/app.ts
 
 - **Colours:** TypeScript, JavaScript, Rust, Python, Go, Java, C#, JSON, YAML, TOML, Bash, SQL, CSS, HTML, Markdown and Diff, by name or a usual short form (`ts`, `py`, `sh`, `yml` …), in any case. A diff colours each file by its extension. Any other language shows uncoloured, and so does code past 64 KiB or 2,000 lines (a diff counts its whole patch); a single line over 1,000 characters stays plain on its own.
 - **Limits:** a `code` block's `source` and a `diff` block's `patch` are each at most 256 KiB and 5,000 lines, within the page's 512 KiB. Split a bigger change across blocks or pages.
-- **Diffs:** the owner sees each file with its path and counts, Copy per file, and Split for old and new side by side. Hunks show only the lines in the patch, so make it with enough context (`git diff -U10`) when the surrounding code matters. A patch that isn't `git diff` or `diff -u` output shows as one block of code, coloured as a diff.
+- **Diffs:** the owner sees each file with its path and counts, Copy per file, and Split for old and new side by side. Hunks show only the lines in the patch, so make it with enough context (`git diff -U10`) when the surrounding code matters. On a Markdown file the owner can also press Rendered, which draws the lines in the patch as a formatted document with the changes marked, so give a Markdown file's diff the whole file as context (`git diff -U99999`) while it fits the limits. A patch that isn't `git diff` or `diff -u` output shows as one block of code, coloured as a diff.
 - **Fences inside fences:** a line of three backticks in the patch or code, such as a Markdown file's own fence, closes a three-backtick fence early. Open the fence with more backticks than any run inside it (` ````diff `), or use a `diff` or `code` block.
 - **Line numbers and folding:** code blocks number their lines; fences don't. Long code folds after 20 lines, with Show All. An HTML report's code stays plain.
 
@@ -253,7 +275,7 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 `data` by kind and page type:
 
 - `answer` on options: `{"answers": {question: option}, "other"?: {question: text}, "note"?}`
-- `answer` on decisions: `{"decisions": {ask: {"choice", "note"?}}}`
+- `answer` on decisions: `{"decisions": {ask: {"choice", "note"?}}}`, where `choice` is the text of the button: `Approve`, `Reject` or a choice's `name`
 - `answer` on plan: `{"answers", "other"?, "verdict": "approve" | "changes", "note"?}`
 - `answer` on draft: `{"answers"?, "other"?, "drafts": {draft: {"verdict": "approve" | "change" | "skip", "edited", "text"?, "note"?}}}`
 - `answer` on blocks: `{"values": {input: value}, "other"?: {choice: text}, "note"?}`, each value typed as Block Pages says; blank and hidden inputs have no key
@@ -277,7 +299,7 @@ The owner can comment on any page, on selected words or a whole item, with or wi
 | `{"kind": "summary"}` | `summary` |
 | `{"kind": "question", "id"}` | `title`, `why` |
 | `{"kind": "option", "of", "id"}`; `of` is its question or input | `name`, `summary`, `why`, `pros`, `cons`, `cost` |
-| `{"kind": "ask", "id"}`: one of a decisions page's `asks`, not the `ask` flag | `name`, `change`, `reason`, `risk` |
+| `{"kind": "ask", "id"}`: one of a decisions page's `asks`, not the `ask` flag | `name`, `change`, `reason`, `ifRejected`, `risk`, `choices` |
 | `{"kind": "section", "index", "heading"}` | `heading`, `body` |
 | `{"kind": "draft", "id"}` | `name`, `why`, `text` |
 | `{"kind": "input", "id"}` | `label`, `help`, `cells` |

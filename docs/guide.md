@@ -43,6 +43,7 @@ In Cards, each page is a card in a grid, as many across as fit: a small live dra
 The table holds still while the pointer or keyboard focus is on it, and the grid while keyboard focus is in it or its delete confirm step is open: changes are counted on the line above instead of moving anything, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place. Otherwise the grid's cards slide to their new places (they jump when the system asks for reduced motion), and a click on a card that just moved does nothing.
 
 - **Page cards.** Rest the pointer on a row for half a second, or keep keyboard focus on its title as long, and a card beside or below the row shows the page's type, title, state, owner, what its agent is doing, when it changed, answers not yet delivered, whether it's pinned, and a small live drawing of the page. It closes when the pointer or focus leaves, on Escape, on a click elsewhere or when the list scrolls. A click on the type, state or agent cell opens it at once and keeps it open until you close it. Only you open a card: a row that moves under a still pointer opens nothing.
+- **Top bar.** It stays at the top of the window as you scroll, on every screen. Comment cards and previews pass behind it; only a dialog covers it.
 - **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was. On a wide enough window a Preview pane beside the results shows the highlighted page's card.
 - **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you press its Pin toggle again, in every open tab.
 - **Delete from a row.** Opens the same confirm step as the page's own Delete, as a dialog over the list, naming the page.
@@ -60,7 +61,7 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 
 ## Page Types
 
-Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them, though on the Work Status board only on its summary ([Reports and Charts](#reports-and-charts)).
+Agents publish eight types of page: options (pick per question), decisions (a yes or no, or a choice, per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them, though on the Work Status board only on its summary ([Reports and Charts](#reports-and-charts)).
 
 A draft opens as text, just as it would be posted, so you can read it and comment on its words. Edit Text opens it in a text box to change, and Show Text (Show Rendered for a Markdown draft) goes back, keeping what you typed. An edit you haven't sent opens in its box when you come back to the page. While a draft shows your edit, its words take no comments, since they are yours, but the draft as a whole still does. Reset to Agent Text drops the edit. An Edited tag at the top of the card says the text is yours rather than the agent's.
 
@@ -69,6 +70,13 @@ If the agent rewrites a draft you had edited, the draft shows the agent's new te
 A block page mixes text, callouts, tables, code, diffs, images and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue. An image spans the column with its caption under it, and a button per frame, such as Before and After, switches what it shows; click the image to see it full size.
 
 When an agent recommends an option, its card says why under "Why I Recommend This": agent-office refuses a page that recommends one without a reason. It checks that there is a reason, not that it is a good one, so comment on a thin one to get more. Pages published before that rule may have none.
+
+On a decisions page, each card is a yes or no, or a choice:
+
+- **A yes or no** is for a change the agent recommends, so Approve carries the Recommended mark. The card says why, and "If You Reject" says what happens then.
+- **A choice** is for everything else, such as two ways to do something, or something the agent advises against. Each button is named after what it does and says what happens, and the mark is on the agent's pick.
+
+On a page of drafts, the mark is on Approve or Skip, and the heading over the reason names the same button; a page with a single draft may have no mark. Apart from that, agent-office refuses a page that leaves these out. It can't tell whether the agent chose the right kind of card, or whether what it says is true, so comment when a card doesn't add up. A page that only asks you to confirm facts has plain buttons, and pages published before this rule keep Approve, Reject and Defer.
 
 An option can show a mock-up, on options pages, in plan and draft questions, and in a block page's picks; so can each change on a decisions page. It sits small under the name, and "3 frames" in its corner means it has more to show, such as Before and After. Click it, or press Enter on it, to see it full size; that never picks the option or decides the change, and it works on a closed page too. In the full-size view:
 
@@ -82,6 +90,8 @@ If the agent publishes a new version while you look, the view stays where it is 
 Code in any of a page's Markdown, such as a fence in a summary, a plan step or a reply, is coloured by its language, the first word after the opening backticks, in GitHub's light or dark colours to match your mode. Code in a language it doesn't know, or very long code, stays plain. Every piece of code has Copy, and code longer than 20 lines shows its first 20 with Show All; find in page still finds the folded lines and opens them.
 
 A `diff` or `patch` fence holding patch text, as `git diff` or `diff -u` prints it, draws as a diff: file by file, each with its path, its added and removed counts, Copy for that file's part of the patch, and Split, which shows old and new side by side. Each line keeps its `+` or `-`, and its code is coloured by the file's extension. A marker such as "18 unchanged lines" stands where hunks skip lines: those lines aren't in the patch, so they can't be shown. Long files fold after 20 lines of code like other code, and in a diff of more than five files the sixth onward start collapsed. Text that doesn't parse as a patch shows as plain code coloured as a diff.
+
+A Markdown file in a diff also has Rendered, beside Split. It draws the file's lines as a formatted document with the changes marked: removed words struck through, added words underlined, and a whole new or removed block with a coloured edge and a `+` or `−`. With Split it shows the old document beside the new one. A new or deleted file is drawn clean, under a note that says which it is. Only the lines in the patch can be drawn, so a table or list that the patch cuts off can look odd. You can comment in Rendered as in the diff, and a comment made in one shows in the other. A comment on something Rendered doesn't draw, such as a table's `|---|` line, has no highlight there; opening it from the Comments index shows the diff again.
 
 ## Reports and Charts
 
@@ -151,7 +161,16 @@ agent-office update --mode auto   # let updates install on their own
 
 **Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 
-An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+An install restarts the service. Agent sessions and their waits reconnect on their own; open Agent Office tabs notice too ([below](#open-tabs-after-an-update)). Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+
+### Open Tabs After an Update
+
+A tab that was open before an update still runs the old version, which may not show everything a newer agent page holds. Once the service is back, the tab checks, and if its own code was replaced it does one of two things:
+
+- **It reloads by itself when nothing of yours can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it (nothing typed, picked or clicked, not scrolled, no unseen reply). An answer still being sent holds it back. It does this once per update.
+- **Otherwise it tells you:** "Agent Office was updated. Reload to use the new version." stays under the top bar, with a Reload button, until the tab reloads. Once you have typed or picked anything on the screen, it also warns that text you haven't sent may be lost, even if you have sent it since. Send such text or copy it first; your picks are kept.
+
+An update that changed nothing in the browser does neither.
 
 ## Reconnecting Your Sessions
 

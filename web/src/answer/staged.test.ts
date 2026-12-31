@@ -18,6 +18,7 @@ vi.mock('../live', async () => {
   live.error = ref()
   live.newest = ref(0)
   return {
+    connected: ref(true),
     usePage: () => ({ page: live.page, error: live.error, newestVersion: live.newest, reload: () => Promise.resolve() }),
   }
 })

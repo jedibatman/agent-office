@@ -897,6 +897,75 @@ test('a11y_diff_view_light_and_dark', async ({ browser }) => {
   }
 })
 
+/** Column names too wide for a diff at the test's width. */
+const WIDE = Array.from({ length: 12 }, (_, i) => `ConfigurationSetting${i}`)
+
+test('a11y_rendered_diff_light_and_dark', async ({ browser }) => {
+  const body = [
+    ' # Sign In',
+    ' ',
+    '-Your session lasts **30 days**. See [the guide](https://example.com/a).',
+    '+Your session lasts **14 days**. See [the guide](https://example.com/a).',
+    ' ',
+    ' Read [the notes](https://example.com/b) too.',
+    ' ',
+    ' - Pair a browser.',
+    '+- Remove a browser.',
+    '-- [ ] Old task here',
+    '+- [x] Old task here',
+    ' ',
+    ' | Limit | Value |',
+    ' |---|---|',
+    '-| Browsers | 5 |',
+    '+| Browsers | 10 |',
+    ' ',
+    ' ```sh',
+    '-npm test',
+    '+pnpm test',
+    ' ```',
+    ' ',
+    '-A paragraph that goes away.',
+    '+```ts',
+    '+const added = 1',
+    '+```',
+    ' ',
+    ` | ${WIDE.join(' | ')} |`,
+    ` |${'---|'.repeat(WIDE.length)}`,
+    `-| ${WIDE.join(' | ')} |`,
+    `+| ${WIDE.map((name) => `${name} now`).join(' | ')} |`,
+    ' ',
+    `+| ${WIDE.join(' | ')} |`,
+    `+|${'---|'.repeat(WIDE.length)}`,
+  ]
+  const count = (mark: string) => body.filter((line) => line[0] !== mark).length
+  const patch = ['--- a/docs/guide.md', '+++ b/docs/guide.md', `@@ -1,${count('+')} +1,${count('-')} @@`, ...body, ''].join('\n')
+  await publish(svc, 'rendered', 'blocks', 'A Rendered Diff', { blocks: [{ type: 'diff', id: 'diff', patch }] })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/rendered')
+    const toggle = page.getByRole('button', { name: 'Rendered', exact: true })
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.diff-rendered .code-token').first()).toBeAttached({ timeout: 15_000 })
+    // Only a table that scrolls is a tab stop: the short one isn't.
+    expect(await page.locator('.diff-rendered table').evaluateAll((all) => all.map((t) => (t as HTMLElement).tabIndex))).toEqual([-1, 0, 0])
+    await check(page, `a diff shown Rendered (${scheme})`)
+    await page.getByRole('button', { name: 'Split', exact: true }).press('Enter')
+    await expect(page.locator('.rendered-split')).toBeVisible()
+    await check(page, `a diff shown Rendered in Split (${scheme})`)
+    // An unchanged paragraph is on both sides, and its link is reached once.
+    await toggle.focus()
+    const links: string[] = []
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      links.push(await page.evaluate(() => (document.activeElement?.localName === 'a' ? (document.activeElement.textContent ?? '') : '')))
+    }
+    expect(links.filter((text) => text === 'the notes')).toHaveLength(1)
+    await context.close()
+  }
+})
+
 test('split_makes_a_wide_diff_a_tab_stop', async ({ browser }) => {
   // A new file whose lines fit unified but not in Split: Split widens only the
   // code, not its box, and the box must then become a tab stop for axe and the keyboard.
@@ -1433,7 +1502,7 @@ test('a11y_mockups_light_and_dark', async ({ browser }) => {
   await publish(svc, 'shots', 'options', 'Pick A Layout', {
     questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images: frames }, { id: 'b', name: 'Narrow', images: [frames[1]] }, { id: 'c', name: 'Gone', images: [{ asset: blue, alt: 'A blue panel' }] }] }],
   })
-  await publish(svc, 'asks', 'decisions', 'Decide', { asks: [{ id: 'a', name: 'Rename it', change: 'As shown.', images: frames }] })
+  await publish(svc, 'asks', 'decisions', 'Decide', { asks: [{ id: 'a', name: 'Rename it', change: 'As shown.', reason: 'It reads better.', ifRejected: 'The name stays.', images: frames }] })
   await publish(svc, 'figures', 'blocks', 'Figures', {
     blocks: [
       { type: 'image', caption: 'The new panel', images: frames },
@@ -1475,6 +1544,47 @@ test('a11y_mockups_light_and_dark', async ({ browser }) => {
     await main(page).getByRole('button', { name: 'Enlarge mock-up of The new panel' }).click()
     await expect(view.getByRole('img', { name: 'A red panel', exact: true })).toBeVisible()
     await check(page, `an image block's full-size view (${scheme})`)
+    await context.close()
+  }
+})
+
+test('a11y_decision_and_draft_cards_light_and_dark', async ({ browser }) => {
+  await publish(svc, 'calls', 'decisions', 'Two Calls', {
+    asks: [
+      { id: 'x', name: 'Delete X', kind: 'Live Write', change: 'Delete `x`.', reason: 'Nothing uses it.', ifRejected: 'It stays.', risk: 'It is gone for good.' },
+      {
+        id: 'y',
+        name: 'Take the Upgrade?',
+        change: 'Version 5 is out.',
+        choices: [
+          { name: 'Leave It Out', effect: 'We stay on `version 4`.', recommended: true, why: 'It would break your **older** iPad.' },
+          { name: 'Merge It', effect: 'Version 5 goes in.' },
+        ],
+      },
+    ],
+  })
+  await publish(svc, 'texts', 'draft', 'Two Texts', {
+    drafts: [
+      { id: 'a', target: 'Comment', name: 'To Post', text: 'Words.', why: 'It answers the question.', recommend: 'approve' },
+      { id: 'b', target: 'Comment', name: 'To Skip', text: 'Words.', why: 'It only matters later.', recommend: 'skip' },
+    ],
+  })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/calls')
+    await expect(main(page).locator('.tag.recommended')).toHaveCount(2)
+    await check(page, `both kinds of decision (${scheme})`)
+    // Each kind is one group, named for its ask, and its picked look passes too.
+    await page.getByRole('group', { name: 'Decision on Delete X' }).getByRole('radio', { name: 'Approve Recommended', exact: true }).check()
+    await page.getByRole('group', { name: 'Decision on Take the Upgrade?' }).getByRole('radio', { name: 'Leave It Out', exact: true }).check()
+    await check(page, `both kinds of decision, picked (${scheme})`)
+
+    await page.goto(`${svc.origin}/pages/texts`)
+    await expect(main(page).locator('.tag.recommended')).toHaveCount(2)
+    await check(page, `drafts with a verdict recommended (${scheme})`)
+    await page.getByRole('group', { name: 'Verdict on To Skip' }).getByRole('radio', { name: 'Skip Recommended', exact: true }).check()
+    await check(page, `drafts with a verdict picked (${scheme})`)
     await context.close()
   }
 })

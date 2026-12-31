@@ -84,7 +84,7 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed. A body that isn't one JSON object, or has bytes after it, SHALL get 422 `invalid_data` at `body`.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
-- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `MissingWhy`, `StrayWhy`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `MissingWhy`, `StrayWhy`, `UnclearChoice`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `PageRewriting`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
 
 #### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
@@ -108,7 +108,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** each gets 422 `{"code": "invalid_data", "detail": "invalid_data: body"}`
 
 ### Requirement: Error to HTTP Status
-Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending` and `PageRewriting` 409; `TooLarge` 413; `InvalidData`, `MissingWhy` and `StrayWhy` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending` and `PageRewriting` 409; `TooLarge` 413; `InvalidData`, `MissingWhy`, `StrayWhy` and `UnclearChoice` 422; all others 500. Authentication failures SHALL be 401. Update errors SHALL map as `self-update`'s Update Error Codes lists.
 
 #### Scenario: Status per error (`error_codes_map_to_http_status`)
 - **WHEN** a request fails with each error variant in turn
@@ -278,3 +278,14 @@ The socket SHALL serve `GET /quiet-sessions`, returning `{sessions: [...]}`: the
 #### Scenario: Refused publishes (`publish_refusals_about_a_why_say_what_to_do`)
 - **WHEN** `agent-office publish` sends a recommended option with no `why`, then a `why` on an option that isn't recommended
 - **THEN** each exits 3 with its code and the path; the first says `full sentences`, `beats the other options`, `what it costs`, `would change your pick`, `fragment isn't enough` and `don't drop`, the second to set `recommended`, and neither holds the page's text
+
+### Requirement: Refusals About Unclear Buttons Say What to Do
+`UnclearChoice` SHALL map to the code `unclear_choice` and HTTP 422. Its `detail` SHALL be the code, the path and one fixed sentence, one for asks and one for drafts, that is enough for an agent whose skill doesn't know the fields: for asks, both kinds of card, when each is used, their fields, and what `confirmOnly` is for; for drafts, `recommend`, its two values and its `why`. It SHALL hold no page data.
+
+#### Scenario: Refused publishes (`publish_refusals_about_unclear_buttons_say_what_to_do`)
+- **WHEN** `agent-office publish` sends an ask as agents wrote it before the change, then two drafts without `recommend`
+- **THEN** each exits 3 with `unclear_choice` and the path; the first names `ifRejected`, `effect`, `why`, `confirmOnly`, `never to skip writing effects`, `only for a change you recommend`, every refused name and where background goes, the second `recommend`, `approve` and `skip`, and neither holds the page's text
+
+#### Scenario: The refusal is enough (`cards_written_from_the_refusal_publish`)
+- **WHEN** the refused ask is written again as each kind of card the refusal describes, and as a fact to confirm
+- **THEN** all three publish

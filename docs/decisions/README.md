@@ -777,3 +777,61 @@ How the test suites run on Linux for every pull request, and which files always 
 | D8 | Roboto as the Runner's Default Font |
 | D9 | The Reconnect Test Checks the Words |
 | D10 | No Caches |
+
+### [`add-rendered-diff`](../../openspec/changes/archive/2026-12-31-add-rendered-diff/design.md)
+
+How a Markdown file in a diff is drawn as a formatted document with its changes marked, and how comments stay on the patch's own text in both views.
+
+| Number | Decision |
+|---|---|
+| D1 | The Document With Its Changes Marked (Owner) |
+| D2 | Comments Work in Rendered in This Change (Owner) |
+| D3 | Markdown Files Only, Each File Its Own Toggle, Starting as the Diff |
+| D4 | The Rows Stay, Hidden |
+| D5 | Every Drawn Leaf Knows Its Place in the Patch |
+| D6 | A Selection Is Moved Onto the Rows Before Anything Reads It |
+| D7 | A Comment Is Painted Where the Reader Is |
+| D8 | Blocks Are Matched by Content, Then Words |
+| D9 | A Word Is Its Text and Its Formatting |
+| D10 | Limits |
+| D11 | Front Matter Draws as Code |
+| D12 | New and Deleted Files Draw Clean |
+| D13 | Not by Colour Alone |
+| D14 | Split Is Two Columns in One Grid |
+| D15 | One Mapping From Tokens to Elements |
+
+### [`reload-after-update`](../../openspec/changes/archive/2026-12-31-reload-after-update/design.md)
+
+How an open tab notices that its web app was replaced, when it reloads itself, and why the top bar stays in view. The owner's three picks of 12/31/2026 are under Owner's Answers there.
+
+| Number | Decision |
+|---|---|
+| D1 | The Tab Compares Asset Names; the Service Says Nothing New |
+| D2 | The Top Bar Stays in View, With the Message Under It (Owner) |
+| D3 | Reload on Going to Another Screen (Owner) |
+| D4 | In the Background, Only When the Tab Holds Nothing (Owner) |
+| D5 | What No Event Shows Registers a Hold |
+| D6 | Once per Web App |
+| D7 | Only While the Stream Is Up |
+| D8 | Judged at Three Moments, Not Continuously |
+| D9 | A Tab Forgets a Page That Is Gone (Owner) |
+
+### [`separate-yes-no-from-choices`](../../openspec/changes/archive/2026-12-31-separate-yes-no-from-choices/design.md)
+
+Which decision cards are a yes or no and which are a choice, and how each shows what the agent recommends. D1, D3 and D7 are the owner's picks of 12/31/2026.
+
+| Number | Decision |
+|---|---|
+| D1 | Two Kinds of Card on One Page |
+| D2 | A Yes-or-No Card Needs `reason` and `ifRejected` |
+| D3 | No Defer on New Cards |
+| D4 | A Choice Card's `choices` Are Objects |
+| D5 | An Agent That Advises Against Something Uses a Choice Card |
+| D6 | `confirmOnly` on the Page Keeps Plain Buttons for Confirming Facts |
+| D7 | A Draft Takes `recommend`: Approve or Skip |
+| D8 | Checked at Publish Only |
+| D9 | Old and New Cards Are Told Apart by Their Data |
+| D10 | The Answer Keeps Its Shape |
+| D11 | One Error, `unclear_choice`, 422 |
+| D12 | The Mark Sits Inside the Button |
+| D13 | The `choices` Comment Part |

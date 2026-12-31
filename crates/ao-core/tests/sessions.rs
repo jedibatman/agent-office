@@ -937,7 +937,8 @@ fn quiet_candidates_need_an_open_page_or_a_held_answer() {
         (PageType::Options, json!({"questions": questions})),
         (
             PageType::Decisions,
-            json!({"asks": [{"id": "x", "name": "X", "change": "c"}]}),
+            json!({"asks": [{"id": "x", "name": "X", "change": "c", "reason": "r",
+                             "ifRejected": "n"}]}),
         ),
         (
             PageType::Plan,

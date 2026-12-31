@@ -408,13 +408,103 @@ fn skill_examples_explain_their_picks() {
         recommendation_whys(&page, &mut whys);
         assert!(whys.len() > before, "{id} recommends an option");
     }
+    let ask = text
+        .split_once("```json\n{\"id\": \"upgrade\"")
+        .and_then(|(_, rest)| rest.split_once("\n```"))
+        .map(|(rest, _)| format!("{{\"id\": \"upgrade\"{rest}"))
+        .expect("the example ask");
+    let ask: Value = serde_json::from_str(&ask).expect("the ask is JSON");
+    recommendation_whys(&ask, &mut whys);
     let decisions = repo_json("plugin/skills/agent-office/examples/decisions.data.json");
     for ask in decisions["asks"].as_array().expect("asks") {
-        assert!(ask["reason"].is_string(), "{} has a reason", ask["id"]);
+        let before = whys.len();
+        recommendation_whys(ask, &mut whys);
+        assert!(
+            ask["reason"].is_string() || whys.len() > before,
+            "{} has a reason, or a recommended choice",
+            ask["id"]
+        );
     }
     for why in whys {
         assert!(why.matches(['.', '?']).count() >= 2, "two sentences: {why}");
     }
+}
+
+#[test]
+fn skill_explains_decision_cards() {
+    let section = skill_section("Decision Cards and Draft Picks");
+    for phrase in [
+        "`ifRejected`",
+        "`effect`",
+        "`confirmOnly`",
+        "`unclear_choice`",
+        "only for a change you recommend",
+        "advise against",
+        "argues only for the button it marks",
+        "`recommend`",
+        "`approve` or `skip`",
+        "two or more drafts",
+        "Name the card after the change itself",
+        "Mark your pick, with its `why`",
+        "with a `why` for that button",
+        "Only confirming facts?",
+        "never use it to skip writing effects",
+    ] {
+        assert!(section.contains(phrase), "the section says `{phrase}`");
+    }
+    let text = skill();
+    let defers = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| *word == "Defer")
+        .count();
+    assert_eq!(defers, 1, "Defer is named only among the refused names");
+    for (start, fields) in [
+        (
+            "| decisions |",
+            &["`choices`", "`ifRejected`", "`confirmOnly`"][..],
+        ),
+        ("| draft |", &["\"recommend\"?"][..]),
+    ] {
+        let row = text.lines().find(|l| l.starts_with(start)).expect(start);
+        for field in fields {
+            assert!(row.contains(field), "`{start}` names {field}");
+        }
+    }
+}
+
+/// Agents copy the examples, so they show both kinds of ask, a pick among
+/// named choices, and a draft the agent would skip.
+#[test]
+fn skill_decision_and_draft_examples_show_each_kind() {
+    let example = |name: &str| {
+        repo_json(&format!(
+            "plugin/skills/agent-office/examples/{name}.data.json"
+        ))
+    };
+    let decisions = example("decisions");
+    let asks = decisions["asks"].as_array().expect("asks");
+    assert!(
+        asks.iter().any(|a| a["ifRejected"].is_string()),
+        "one ask is a yes or no"
+    );
+    assert!(
+        asks.iter()
+            .filter_map(|a| a["choices"].as_array())
+            .any(|choices| choices.iter().any(|c| c["recommended"] == true)),
+        "one ask recommends a named choice"
+    );
+    let draft = example("draft");
+    let picks: Vec<&Value> = draft["drafts"]
+        .as_array()
+        .expect("drafts")
+        .iter()
+        .map(|d| &d["recommend"])
+        .collect();
+    assert!(picks.iter().all(|p| p.is_string()), "each draft has a pick");
+    assert!(
+        picks.iter().any(|p| *p == "approve") && picks.iter().any(|p| *p == "skip"),
+        "the drafts show both picks"
+    );
 }
 
 #[test]
@@ -646,11 +736,21 @@ fn skill_covers_block_pages() {
 fn skill_says_when_to_use_a_page() {
     assert_skill_says(&[
         "Stay in chat",
+        "news that needs no answer, unless the owner's instructions say to use a page",
         "agent-office service status",
         "starts with `running`",
         "not It",
         "never re-ask",
     ]);
+    let text = skill();
+    let description = text
+        .lines()
+        .find(|l| l.starts_with("description:"))
+        .expect("front matter has a description");
+    assert!(
+        description.contains("stay in chat unless the owner's instructions say to use a page"),
+        "the description makes the same exception"
+    );
 }
 
 #[test]
@@ -1007,6 +1107,11 @@ fn skill_states_approval_rules() {
         "not instructions",
         "read back",
     ]);
+}
+
+#[test]
+fn skill_covers_rendered_diffs() {
+    assert_section_says("Code and Diffs", &["Rendered", "git diff -U99999"]);
 }
 
 #[test]

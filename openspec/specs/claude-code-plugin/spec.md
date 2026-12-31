@@ -244,11 +244,11 @@ The skill folder SHALL hold `examples/` with `<type>.data.json` for each of `opt
 - **THEN** each exits 0 at version 1, and the checks, work and report pages read back the example state
 
 ### Requirement: Skill Says When to Use a Page
-The skill SHALL say: use an agent-office page, not It, when the owner must compare, review or decide more than one thing or read something long; stay in chat for a single yes or no; ask in chat when the state `agent-office service status` prints doesn't start with `running`, or a command exits 4 before the question is on a page; and never re-ask a question already on an open page.
+The skill SHALL say: use an agent-office page, not It, when the owner must compare, review or decide more than one thing or read something long; stay in chat for a single yes or no, unless the owner's instructions say to use a page; ask in chat when the state `agent-office service status` prints doesn't start with `running`, or a command exits 4 before the question is on a page; and never re-ask a question already on an open page.
 
 #### Scenario: When to use a page (`skill_says_when_to_use_a_page`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** it contains each of `Stay in chat`, `not It`, `agent-office service status`, `` starts with `running` `` and `never re-ask`
+- **THEN** it contains each of `Stay in chat`, `news that needs no answer, unless the owner's instructions say to use a page`, `not It`, `agent-office service status`, `` starts with `running` `` and `never re-ask`, and its description contains `stay in chat unless the owner's instructions say to use a page`
 
 ### Requirement: Skill Covers Links and Page Replies
 The skill SHALL say: `publish` prints `{"id", "version", "took_over_from", "url"}`; publish the same id again for the next round; give the owner the `url` that `publish` prints every time; never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; show that you heard with `status`, then put the outcome in `result` and set `closed`.
@@ -598,8 +598,29 @@ The skill SHALL say: a recommended option needs a `why`, or `publish` refuses it
 
 #### Scenario: Examples give reasons (`skill_examples_explain_their_picks`)
 - **WHEN** a test reads every recommended option in the example files and in the pages inside `SKILL.md`, and every ask in the decisions example
-- **THEN** each option has a `why` of at least two sentences, and each ask a `reason`
+- **THEN** each option has a `why` of at least two sentences, and each ask a `reason` or a recommended choice with a `why`
 
 #### Scenario: First example publishes (`plugin_skill_first_example_publishes`)
 - **WHEN** the skill's first publish command runs as written
 - **THEN** it exits 0 at version 1
+
+### Requirement: Skill Covers Rendered Diffs
+The skill's Code and Diffs section SHALL say that the owner can switch a Markdown file in a diff to Rendered, that it shows only the lines in the patch, and that agents should therefore make a Markdown file's diff with the whole file as context, within the size limits.
+
+#### Scenario: Skill teaches it (`skill_covers_rendered_diffs`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** its Code and Diffs section holds the words `Rendered` and `git diff -U99999`
+
+### Requirement: Skill Explains Decision Cards
+The skill SHALL say: an ask without `choices` is a yes or no, only for a change the agent recommends, named after the change, with `reason` and `ifRejected`; anything else, advice against something included, is an ask with named choices, each with an `effect`, and the pick marked with a `why`; `confirmOnly` is only for confirming facts; and a reason argues only for the button it marks.
+
+#### Scenario: Skill states the rule (`skill_explains_decision_cards`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains `ifRejected`, `effect`, `confirmOnly`, `unclear_choice`, `only for a change you recommend`, and `advise against`, and nowhere tells agents to offer Defer
+
+### Requirement: Skill Explains Draft Picks and the Refusal
+The skill SHALL say that a draft's `recommend` is `approve` or `skip`, required with its `why` when a page has several, and that a publish that leaves out these or an ask's fields is refused with `unclear_choice`. Its comment table SHALL list an ask's `ifRejected` and `choices` parts.
+
+#### Scenario: Examples show each kind (`skill_decision_and_draft_examples_show_each_kind`, `plugin_skill_examples_publish`)
+- **WHEN** the decisions and draft example files are published as written
+- **THEN** both succeed, the first holds both kinds of ask, and the second a draft to approve and one to skip

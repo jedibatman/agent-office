@@ -141,6 +141,25 @@ describe('outbox', () => {
     scope.stop()
   })
 
+  it('has_items_until_each_is_stored_or_dismissed', async () => {
+    const { request } = scripted([down, () => ({ id: 'ans-1' }), () => Promise.reject(new ApiError(409, 'stale_version', 'stale'))])
+    const box = createOutbox(request)
+    expect(box.hasItems()).toBe(false)
+    void box.send({ clientId: 'c-1', pageId: 'p1', body: body('c-1') })
+    expect(box.hasItems()).toBe(true)
+    // Waiting to be tried again.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(box.hasItems()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(box.hasItems()).toBe(false)
+    // Refused: yours to deal with still.
+    void box.send({ clientId: 'c-2', pageId: 'p1', body: body('c-2') })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(box.hasItems()).toBe(true)
+    box.forget('c-2')
+    expect(box.hasItems()).toBe(false)
+  })
+
   it('when_settled_gives_a_later_view_the_result', async () => {
     const { request } = scripted([down, () => ({ id: 'ans-1' })])
     const box = createOutbox(request)

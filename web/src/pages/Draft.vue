@@ -24,7 +24,8 @@ import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } 
 // becoming read-only open or close it, never a new version, nor the lock on
 // a page being rewritten, which only disables it. Each has a character
 // counter, Reset to Agent Text when editable, Approve, Change or Skip, and a
-// note once Change is picked.
+// note once Change is picked. The verdict the agent recommends has the
+// Recommended tag inside it, and the draft's why says it argues for that.
 // After a new version changed a draft's agent text, your edit of the old
 // text is an earlier edit (`earlierEdits`, never staged). A draft with any
 // has two tabs, itself and the list of them, each with Restore, which swaps
@@ -59,6 +60,7 @@ const VERDICTS = [
   { value: 'change', label: 'Change' },
   { value: 'skip', label: 'Skip' },
 ]
+const WHY_LABELS = { approve: 'Why I Recommend Approving', skip: 'Why I Recommend Skipping' }
 
 /** The text on screen: your edit, or the agent's, which is all a fixed draft has. */
 const text = (d: Draft) => (d.editable ? props.staged.drafts[draftKey(d.id)]?.text : undefined) ?? d.text
@@ -238,6 +240,7 @@ function typeNote(d: Draft, e: Event): void {
       <h3><SafeLink :href="d.url" v-bind="comments.part('name')">{{ d.name }}</SafeLink></h3>
       <button v-if="d.editable" type="button" :aria-label="toggleName(d)" @click="toggle(d, $event)">{{ toggleLabel(d) }}</button>
     </div>
+    <p v-if="d.why && d.recommend" class="field-label">{{ WHY_LABELS[d.recommend] }}</p>
     <Markdown v-if="d.why" class="why" :text="d.why" v-bind="comments.part('why')" />
     <div v-if="earlier(d).length > 0" class="draft-tabs" role="tablist" :aria-label="`Views of ${d.name}`" @keydown="tabKey(d, $event)">
       <button
@@ -319,6 +322,7 @@ function typeNote(d: Draft, e: Event): void {
                 @change="emit('stage', setVerdict(staged, draftKey(d.id), v.value))"
               />
               {{ v.label }}
+              <span v-if="v.value === d.recommend" class="tag recommended">Recommended</span>
             </label>
             <span
               v-if="submitted?.verdicts[draftKey(d.id)] === v.value"

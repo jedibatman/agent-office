@@ -5,12 +5,12 @@
 // binary, such as `target/release/agent-office`.
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page, Route } from '@playwright/test'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const BIN = process.env.AO_BIN ? resolve(REPO, process.env.AO_BIN) : join(REPO, 'target/debug/agent-office')
@@ -255,6 +255,40 @@ export async function pair(page: Page, svc: Service, path = '/'): Promise<void> 
   if (res.status() !== 204) throw new Error(`pairing failed: ${res.status()}`)
 }
 
+/** The built web app's scripts, and the name each has in the new one. */
+const SCRIPTS = readdirSync(join(REPO, 'web/dist/assets')).filter((name) => name.endsWith('.js'))
+const newName = (name: string) => name.replace(/\.js$/, '.new.js')
+const renamed = (text: string) => SCRIPTS.reduce((t, name) => t.split(name).join(newName(name)), text)
+
+/**
+ * Puts a new web app in the place of the built one, for every load and every
+ * read of the app shell from now on: the same code under other script names,
+ * so a tab that has loaded it is told by its names (`runsNewApp`). `checks`
+ * alone makes only what an open tab reads another app's, so that each tab is
+ * out of date however often it loads. Returns a function that puts the built
+ * one back. A tab reads the shell when its event stream opens: `restart` does that.
+ */
+export async function newWebApp(context: BrowserContext, svc: Service, only?: 'checks'): Promise<() => Promise<void>> {
+  /** Passes on the service's reply to `url` with the scripts renamed; the service may be away. */
+  const rename = async (route: Route, url: string) => {
+    const response = await route.fetch({ url }).catch(() => undefined)
+    if (response) await route.fulfill({ response, body: renamed(await response.text()) })
+    else await route.abort('connectionrefused')
+  }
+  const scripts = (url: URL) => url.origin === svc.origin && url.pathname.endsWith('.new.js')
+  const onScript = (route: Route) => rename(route, route.request().url().replace('.new.js', '.js'))
+  const shells = (url: URL) => url.origin === svc.origin && !/^\/(api|assets)\//.test(url.pathname)
+  const onShell = (route: Route) =>
+    only === 'checks' && route.request().isNavigationRequest() ? route.fallback() : rename(route, route.request().url())
+  await context.route(scripts, onScript)
+  await context.route(shells, onShell)
+  // The new app's scripts stay, for the tabs that have it.
+  return () => context.unroute(shells, onShell)
+}
+
+/** Whether `page` runs the web app `newWebApp` serves. */
+export const runsNewApp = (page: Page) => page.evaluate(() => document.querySelector('script[type="module"]')?.outerHTML.includes('.new.js') ?? false)
+
 /** Runs the CLI against the service, as session `SESSION`'s agent would. */
 export function cli(svc: Service, ...args: string[]): Promise<{ code: number; stdout: string }> {
   return new Promise((done, fail) => {
@@ -361,6 +395,21 @@ export function fixture(name: string): Fixture {
 /** Publishes a fixture under `id`, with its own title unless one is given. */
 export function publishFixture(svc: Service, id: string, f: Fixture, title = f.title): Promise<number> {
   return publish(svc, id, f.type, title, f.data, f.state)
+}
+
+/**
+ * Answers `page`'s reads of page `id` with `data`, and `answers` when given,
+ * in place of the service's own: a page stored before a rule that its publish
+ * would now be refused by (separate-yes-no-from-choices D8). Publish one of
+ * the same type under `id` first, and serve it before the page is opened.
+ */
+export async function serveStored(page: Page, id: string, data: unknown, answers?: unknown[]): Promise<void> {
+  await page.route(`**/api/pages/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const read = (await response.json()) as Record<string, unknown>
+    await route.fulfill({ response, json: { ...read, data, ...(answers ? { answers } : {}) } })
+  })
 }
 
 /**

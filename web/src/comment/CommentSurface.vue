@@ -3,8 +3,9 @@ import { ulid } from 'ulid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
-import { unfoldTouched } from '../code/unfold'
+import { UNFOLD_EVENT, unfoldTouched } from '../code/unfold'
 import { chipQuote, threadDomId } from '../answer/threads'
+import { onTopInset, topInset } from '../top/inset'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
 import CommentBox from './CommentBox.vue'
@@ -14,10 +15,11 @@ import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ThreadCard from './ThreadCard.vue'
 import ToolsTip from './ToolsTip.vue'
-import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
+import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor, textNodes } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
-import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, lineBoxes } from './layer'
+import { type Box, type ItemMark, type Painted, type Placement, type Scrollers, boxesOf, lineBoxes } from './layer'
+import { newRead, pickedIn, renderedOf, shownRanges } from './rendered'
 import type { Drawn, Root } from './roots'
 import { TOOLS, keepStop, makeStop, rove } from './roving'
 import { type CommentThread, type CommentsShown, type Sits, commentThreads, indexOrder, takesReply } from './threads'
@@ -139,6 +141,8 @@ interface Target {
   version: number
   /** Where the box hangs from, in page coordinates. */
   at: { x: number; y: number }
+  /** What was selected, which in a file shown Rendered isn't always all that the quote covers. */
+  picked?: AbstractRange
 }
 /**
  * The comment being written: what it quotes, on the version it was started
@@ -313,16 +317,17 @@ function paint(): Painted[] {
   const now = new Map([...placed.map((p): [string, Sits] => [p.thread.id, p.sits]), ...nowhere])
   if (!sameEntries(now, places.value)) places.value = now
   ready.value = props.page.page_type !== 'report' || reportRoot.value !== undefined
-  const found = placed.flatMap(({ thread, at, text }) => (text ? [{ thread, range: at, text }] : []))
+  const read = newRead()
+  const found = placed.flatMap(({ thread, at, text }) => (text ? [{ thread, range: at, text, ...shownRanges(at, text.nodes, read) }] : []))
   keepMarkerFocus()
   marks.value = marksOf(onItems, now, found)
   const old = painted.value
   // The same text as painted (a state changed, or the stored comment replaced the sent one): the
   // highlight is left as it is, so nothing is drawn again.
-  const same = found.length === old.length && found.every((p, i) => sameRange(p.range, old[i]?.range))
-  painted.value = same ? found.map((p, i) => ({ ...p, range: old[i]?.range ?? p.range })) : found
+  const same = found.length === old.length && found.every((p, i) => sameRange(p.range, old[i]?.range) && sameRanges(p.ranges, old[i]?.ranges))
+  painted.value = same ? found.map((p, i) => ({ ...p, range: old[i]?.range ?? p.range, ranges: old[i]?.ranges ?? p.ranges })) : found
   if (!same) {
-    const ranges = painted.value.map((p) => p.range)
+    const ranges = painted.value.flatMap((p) => p.ranges)
     if (ranges.length > 0) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
     else CSS.highlights.delete(HIGHLIGHT)
   }
@@ -341,6 +346,9 @@ function sameRange(a: AbstractRange | undefined, b: AbstractRange | undefined): 
   )
 }
 
+const sameRanges = (a: readonly Range[], b: readonly Range[] | undefined) =>
+  a.length === b?.length && a.every((range, i) => sameRange(range, b[i]))
+
 /** The threads an element stands for, if it is a marker. */
 const markerThreads = (el: Element | null): string[] =>
   el instanceof HTMLElement && el.matches('.comment-marker, .item-marker') ? (el.dataset.threads ?? el.dataset.thread ?? '').split(' ') : []
@@ -358,20 +366,20 @@ function keepMarkerFocus(): void {
   })
 }
 
-/** The range `ao-comment-pinned` holds now. */
-let pinnedRange: Range | undefined
+/** The ranges `ao-comment-pinned` holds now. */
+let pinnedRanges: readonly Range[] = []
 
-/** Underlines the pinned comment's range, over the others. */
+/** Underlines the pinned comment's words, over the others. */
 function paintPinned(): void {
   if (typeof Highlight === 'undefined') return
-  const range = painted.value.find((p) => p.thread.id === pinned.value)?.range
-  if (range === pinnedRange) return
-  pinnedRange = range
-  if (!range) {
+  const ranges = painted.value.find((p) => p.thread.id === pinned.value)?.ranges ?? []
+  if (ranges.length === pinnedRanges.length && ranges.every((r, i) => r === pinnedRanges[i])) return
+  pinnedRanges = ranges
+  if (ranges.length === 0) {
     CSS.highlights.delete(PINNED)
     return
   }
-  const highlight = new Highlight(range)
+  const highlight = new Highlight(...ranges)
   highlight.priority = 1
   CSS.highlights.set(PINNED, highlight)
 }
@@ -456,7 +464,7 @@ function placeOf(ids: readonly string[]): CardPlace | undefined {
   const boxes: Box[] = []
   for (const p of painted.value) {
     if (!ids.includes(p.thread.id)) continue
-    for (const b of lineBoxes(p.text.root.node, p.range, new DOMRect(), p.text.nodes, scrollers).boxes) {
+    for (const b of boxesOf(p, new DOMRect(), scrollers).boxes) {
       boxes.push({ left: b.left + sx, top: b.top + sy, width: b.width, height: b.height })
     }
   }
@@ -797,8 +805,10 @@ function onClick(e: MouseEvent): void {
   else pinThread(shortest, { focus: false })
 }
 
-/** What lies over the page and isn't part of it: a click there leaves what is open. */
-const OVER_PAGE = 'dialog, [popover], [role="dialog"], [role="alertdialog"], .reply-pill'
+/** What lies over the page and isn't part of it. The pinned top bar is a popover only to be drawn over the others: it counts as the page (reload-after-update D2). */
+const OVERLAYS = 'dialog, [popover]:not(.pinned-top), [role="dialog"], [role="alertdialog"]'
+/** Where a click leaves what is open. */
+const OVER_PAGE = `${OVERLAYS}, .reply-pill`
 const isOutside = (target: EventTarget | null) => target instanceof Element && !inSurface(target) && !target.closest(OVER_PAGE)
 /** Where the last press began, anywhere in the window, if that was outside. */
 let pressedOutside: { x: number; y: number } | undefined
@@ -844,29 +854,45 @@ function onClickOutside(e: MouseEvent): void {
  * marker, and its card pinned with focus inside. With neither (D25), the card
  * opens beside the thread's index row, which is brought into view first if it
  * isn't. The page has opened the folded groups around its item; code closed
- * over its words, by hand or as a collapsed file, opens here first. Says whether
- * its card is open now: none is pinned behind a compose box in the sheet.
+ * over its words, by hand or as a collapsed file, opens here first, and a file
+ * shown Rendered that has none of them goes back to the diff (add-rendered-diff
+ * D7). Says whether its card is open now: none is pinned behind a compose box in
+ * the sheet.
  */
 async function showThread(id: string): Promise<boolean> {
   const drawnNow = () => painted.value.filter((p) => p.thread.id === id)
+  if (leaveRendered(drawnNow())) {
+    await nextTick()
+    if (disposed) return false
+    repaint()
+  }
   if (unfoldFor(drawnNow())) {
     await nextTick()
     if (disposed) return false
   }
-  const range = drawnNow()[0]?.range
+  const range = drawnNow()[0]?.ranges[0]
   const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
   if (r) {
-    // In the middle of the window, or, where the thread opens in the sheet, which may take the
-    // bottom 70% of it, in the middle of the part above.
-    const middle = window.innerHeight * (medium.value ? 0.15 : 0.5)
+    // In the middle of the window below the top bar, or, where the thread opens in the sheet, which
+    // may take the bottom 70% of it, in the part above.
+    const middle = topInset() + (window.innerHeight - topInset()) * (medium.value ? 0.15 : 0.5)
     window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - middle, behavior: 'instant' })
   } else {
     const row = document.getElementById(threadDomId(id))
     const r = row?.getBoundingClientRect()
-    if (row && r && (r.top < 0 || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
+    if (row && r && (r.top < topInset() || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
   }
   pinThread(id, { focus: true })
   return pinned.value === id && pinnedShown.value
+}
+
+/** Shows the diff again for comments whose words Rendered doesn't show. Says whether there were any. */
+function leaveRendered(shown: readonly Painted[]): boolean {
+  const files = new Set(
+    shown.filter((p) => p.rendered && p.ranges.length === 0).map((p) => p.range.startContainer.parentElement?.closest('.diff-raw')),
+  )
+  for (const rows of files) rows?.dispatchEvent(new Event(UNFOLD_EVENT))
+  return files.size > 0
 }
 
 /**
@@ -878,7 +904,7 @@ function unfoldFor(shown: readonly Painted[]): boolean {
   const closed = roots.value.map((root) =>
     unfoldTouched(
       root.node,
-      shown.filter((p) => p.text.root === root).map((p) => p.range),
+      shown.filter((p) => p.text.root === root).flatMap((p) => (p.rendered ? [p.range, ...p.ranges] : p.ranges)),
     ),
   )
   return closed.includes(true)
@@ -887,6 +913,17 @@ function unfoldFor(shown: readonly Painted[]): boolean {
 /** The comments painted on the version in `placedOn` so far, by client id: a repaint opens no fold for them (D20). */
 let placedBefore = new Set<string>()
 let placedOn: number | undefined
+/** How the words of each were last drawn, by client id: a file shown another way draws its code anew, so their folds open (add-rendered-diff D7). */
+let drawnAs = new Map<string, DrawnAs>()
+type DrawnAs = 'rows' | 'unified' | 'split'
+
+/** How a comment's words are drawn; undefined when its file is shown Rendered without them. */
+function drawnAsOf(p: Painted): DrawnAs | undefined {
+  if (!p.rendered) return 'rows'
+  const at = p.ranges[0]?.startContainer.parentElement
+  if (!at) return undefined
+  return at.closest('.rendered-split') ? 'split' : 'unified'
+}
 
 /** The changes to the page's roots that ask for a repaint. */
 let changes: MutationObserver | undefined
@@ -915,7 +952,13 @@ function repaint(): void {
   if (placedOn !== props.page.version) placedBefore = new Set()
   placedOn = props.page.version
   const shown = paint()
-  unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId)))
+  const drawn = new Map(shown.flatMap((p): [string, DrawnAs][] => {
+    const as = drawnAsOf(p)
+    return as ? [[p.thread.clientId, as]] : []
+  }))
+  const switched = (id: string) => drawn.has(id) && drawnAs.has(id) && drawn.get(id) !== drawnAs.get(id)
+  unfoldFor(shown.filter((p) => (refilled && p.text.root.body) || !placedBefore.has(p.thread.clientId) || switched(p.thread.clientId)))
+  drawnAs = drawn
   refilled = false
   for (const p of shown) placedBefore.add(p.thread.clientId)
   // Drawn, so what it hangs from can be measured: a page's first comment has only now its layer.
@@ -969,11 +1012,15 @@ function recoloured(): void {
   if (!report) return
   const anchor = selected?.anchor
   const range = anchor && !anchor.item ? rangeOf(report.node, anchor.start, anchor.end) : null
-  if (range) {
-    document.getSelection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
-  }
+  if (range) select(shownRanges(range, textNodes(report.node)).ranges)
   refilled = true
   repaint()
+}
+
+/** Selects words where they are shown, from the first of them to the last. */
+function select(ranges: readonly Range[]): void {
+  const [first, last] = [ranges[0], ranges[ranges.length - 1]]
+  if (first && last) document.getSelection()?.setBaseAndExtent(first.startContainer, first.startOffset, last.endContainer, last.endOffset)
 }
 
 /** Set once this view is gone: a drawing it was told of just before is left alone. */
@@ -1035,7 +1082,7 @@ function selectedRange(): AbstractRange | undefined {
 }
 
 /** The selection, if a comment can be made on it. */
-function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | undefined {
+function readSelection(): (Picked & { range: Range; text: PartText }) | undefined {
   const range = selectedRange()
   const read = range && !range.collapsed ? selectionAnchor(readTexts(roots.value), items.value, range) : null
   if (!read) return undefined
@@ -1078,9 +1125,18 @@ function onSelection(): void {
   if (control.value && !sameAnchor(control.value.anchor, selected?.anchor)) control.value = undefined
 }
 
-/** The end of a range's last line box, in page coordinates. */
-function endOf({ range, text }: { range: AbstractRange; text: PartText }): { x: number; y: number; height: number } | undefined {
-  const lines = lineBoxes(text.root.node, range, new DOMRect(), text.nodes)
+/** Whether what was selected in a file shown Rendered is still there to be selected again. */
+function isDrawnYet(picked: AbstractRange | undefined): picked is AbstractRange {
+  if (!picked || !(renderedOf(picked.startContainer) || renderedOf(picked.endContainer))) return false
+  const holds = (node: Node, offset: number) => node.isConnected && offset <= (node instanceof CharacterData ? node.length : node.childNodes.length)
+  return holds(picked.startContainer, picked.startOffset) && holds(picked.endContainer, picked.endOffset)
+}
+
+/** The end of the last line box of a range, where it is shown, in page coordinates; of the words `picked` for it, where those are. */
+function endOf({ range, text }: { range: Range; text: PartText }, picked?: AbstractRange): { x: number; y: number; height: number } | undefined {
+  const words = isDrawnYet(picked) ? pickedIn(picked) : undefined
+  const { ranges, nodes } = words ? { ranges: [words.range], nodes: words.nodes } : shownRanges(range, text.nodes)
+  const lines = lineBoxes(text.root.node, ranges, new DOMRect(), nodes)
   const last = lines.boxes[lines.boxes.length - 1]
   const end = lines.end ?? (last && { x: last.left + last.width, y: last.top, height: last.height })
   return end && { x: end.x + window.scrollX, y: end.y + window.scrollY, height: end.height }
@@ -1107,7 +1163,7 @@ function onFinish(): void {
     return
   }
   if (isSpent(now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
-  const at = endOf(now)
+  const at = endOf(now, selectedRange())
   if (!at) return
   offer(now, at)
   status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
@@ -1119,7 +1175,7 @@ function onResize(): void {
   const d = draft.value
   if (d) {
     const words = !d.opener && d.version === props.page.version ? find(d.anchor) : undefined
-    const end = words && endOf(words)
+    const end = words && endOf(words, d.picked)
     const now = d.opener ? under(d.opener) : end && { x: end.x, y: end.y + end.height }
     if (now) draft.value = { ...d, at: now }
   }
@@ -1140,8 +1196,13 @@ function onResize(): void {
 /** Moves the Comment control to its selection's end, where that is now; with `moved`, only if it has moved. */
 function remeasureControl(moved = false): void {
   const c = control.value
-  const now = c && (stillOffered() ? find(c.anchor) : readSelection())
-  const at = now && (!('anchor' in now) || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
+  const now: { anchor?: Anchor; range: Range; text: PartText } | undefined = c && (stillOffered() ? find(c.anchor) : readSelection())
+  // Its words are gone, as when their file is shown another way, or Rendered has none for them.
+  if (c && (!now || shownRanges(now.range, now.text.nodes).ranges.length === 0)) {
+    control.value = undefined
+    return
+  }
+  const at = now && (!now.anchor || sameAnchor(now.anchor, c?.anchor)) ? endOf(now, selectedRange()) : undefined
   if (!c || !at || (moved && Math.hypot(at.x - c.at.x, at.y - c.at.y) < 1)) return
   control.value = { ...c, at }
 }
@@ -1189,10 +1250,13 @@ let settling = 0
 const cardTops = (t: CommentThread) =>
   topsOf(
     t.anchor,
-    painted.value.find((p) => p.thread.id === t.id)?.range,
+    painted.value.find((p) => p.thread.id === t.id)?.ranges[0],
     pinnedPlace.value?.dockTo ? document.getElementById(threadDomId(t.id)) : undefined,
   )
-const boxTops = (d: Draft) => topsOf(d.anchor, find(d.anchor)?.range)
+const boxTops = (d: Draft) => {
+  const found = find(d.anchor)
+  return topsOf(d.anchor, found && shownRanges(found.range, found.text.nodes).ranges[0])
+}
 
 /** Notes what the open card and box are on, once they are placed. */
 function ride(): void {
@@ -1279,6 +1343,8 @@ function onScrolled(): void {
 
 /** The article changed size: a picture came, a fold opened, a font loaded. */
 let sizes: ResizeObserver | undefined
+/** What is pinned at the window's top grew or shrank, and the page moved for it: `scrolled` is still from before (reload-after-update D2). */
+let stopInset: (() => void) | undefined
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
 function closeControl(): void {
@@ -1316,7 +1382,7 @@ function start(target: Target, opener?: HTMLElement): void {
 function startOnSelection(): void {
   const c = control.value
   if (!c || c.tooLong) return
-  start({ anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } })
+  start({ anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height }, picked: offeredFor })
 }
 
 /** An item's icon was pressed: on the item as a whole, quoting its name. */
@@ -1479,19 +1545,23 @@ function closeDraft(sent = false): void {
  */
 function backToText(d: Draft, sent: boolean): void {
   const selection = document.getSelection()
-  const found = find(d.anchor)?.range
-  if (!selection || !found) return
+  const found = find(d.anchor)
+  const shown = found && shownRanges(found.range, found.text.nodes).ranges
+  const last = shown?.[shown.length - 1]
+  if (!selection || !shown || !last) return
   if (!sent && d.version === props.page.version) {
-    selection.setBaseAndExtent(found.startContainer, found.startOffset, found.endContainer, found.endOffset)
+    const { picked } = d
+    if (isDrawnYet(picked)) selection.setBaseAndExtent(picked.startContainer, picked.startOffset, picked.endContainer, picked.endOffset)
+    if (!sameAnchor(readSelection()?.anchor, d.anchor)) select(shown)
     const now = readSelection()
-    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now) : undefined
+    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now, selectedRange()) : undefined
     if (now && at) {
       offer(now, at)
       void nextTick(() => controlView.value?.focus())
       return
     }
   }
-  selection.collapse(found.endContainer, found.endOffset)
+  selection.collapse(last.endContainer, last.endOffset)
 }
 
 /** Hands a comment or a card's reply-back to the outbox, and keeps a copy here until the page lists it (D23). */
@@ -1581,7 +1651,7 @@ function closeFirst(): boolean {
  */
 function tabToControl(e: KeyboardEvent): boolean {
   if (e.key !== 'Tab' || !control.value || control.value.tooLong) return false
-  if (deepActive()?.closest(`${CONTROLS}, [data-comment-surface], dialog, [popover], [role="dialog"], [role="alertdialog"]`)) return false
+  if (deepActive()?.closest(`${CONTROLS}, [data-comment-surface], ${OVERLAYS}`)) return false
   controlView.value?.focus()
   return true
 }
@@ -1622,7 +1692,7 @@ function onKeydown(e: KeyboardEvent): void {
   else if (surface === 'card' && previewCard.value?.hasFocus()) closePreviewToMarker()
   else if (surface === 'card' && pinnedCard.value?.hasFocus()) unpin()
   else if (surface) return
-  else if (focused?.closest('dialog, [popover], [role="dialog"], [role="alertdialog"]') || isTextBox(focused)) return
+  else if (focused?.closest(OVERLAYS) || isTextBox(focused)) return
   else if (!closeFirst()) return
   e.preventDefault()
 }
@@ -1718,6 +1788,7 @@ onMounted(() => {
   scrolled = window.scrollY
   sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onPageMoved)
   if (sizes && articleRoot.value) sizes.observe(articleRoot.value.host)
+  stopInset = onTopInset(onPageMoved)
 })
 
 onBeforeUnmount(() => {
@@ -1736,6 +1807,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   window.removeEventListener('scroll', onScrolled)
   sizes?.disconnect()
+  stopInset?.()
   cancelAnimationFrame(settling)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()

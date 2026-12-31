@@ -14,8 +14,8 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use crate::error::Error;
 use crate::model::PageType;
 use crate::shapes::{
-    Block, Cell, PageData, Question, QuestionOption, chars_within, invalid, is_display_text,
-    objects_only, present, string_choice,
+    Block, Cell, Choices, PageData, Question, QuestionOption, chars_within, invalid,
+    is_display_text, is_opt_text, objects_only, present, string_choice,
 };
 
 /// Longest step id a comment may name, in characters.
@@ -148,7 +148,9 @@ fn parts_of(page_type: PageType, page: &PageData, item: &CommentItem) -> Option<
                 ("name", is_display_text(&ask.name)),
                 ("change", is_display_text(&ask.change)),
                 ("reason", is_opt_text(ask.reason.as_deref())),
+                ("ifRejected", is_opt_text(ask.if_rejected.as_deref())),
                 ("risk", is_opt_text(ask.risk.as_deref())),
+                ("choices", any_named_choice(ask.choices.as_ref())),
             ]))
         }
         CommentItem::Section { index, heading } => {
@@ -321,12 +323,19 @@ fn present_parts<const N: usize>(parts: [(&'static str, bool); N]) -> Vec<&'stat
         .collect()
 }
 
-fn is_opt_text(text: Option<&str>) -> bool {
-    text.is_some_and(is_display_text)
-}
-
 fn any_text(texts: &[String]) -> bool {
     texts.iter().any(|t| is_display_text(t))
+}
+
+/// Whether named choices have any text: plain ones are only buttons, with
+/// nothing to select.
+fn any_named_choice(choices: Option<&Choices>) -> bool {
+    match choices {
+        Some(Choices::Named(choices)) => choices.iter().any(|c| {
+            is_display_text(&c.name) || is_display_text(&c.effect) || is_opt_text(c.why.as_deref())
+        }),
+        Some(Choices::Plain(_)) | None => false,
+    }
 }
 
 fn any_cell<'a>(columns: &[String], mut cells: impl Iterator<Item = &'a Cell>) -> bool {

@@ -1,7 +1,8 @@
-import { type Page, expect, test } from '@playwright/test'
+import { type Locator, type Page, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
+  cli,
   failOpening,
   fixture,
   hook,
@@ -11,6 +12,7 @@ import {
   patchState,
   publish,
   publishFixture,
+  serveStored,
   startService,
   stopService,
   watchForScript,
@@ -114,7 +116,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
     'What should it be instead?',
   )
 
-  // Decisions: each ask with its kind, change, reason and risk, and the default choices.
+  // Decisions: each ask with its kind, change, reasons and risk, and the two buttons of a yes or no.
   await page.goto(`${svc.origin}/pages/fx-decisions`)
   await expect(page.getByRole('heading', { level: 1, name: 'Live Steps After Merge' })).toBeVisible()
   await expect(heading(page, 'Delete CloudConsole Volume on Lab-01')).toBeVisible()
@@ -123,9 +125,11 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(main(page).getByText('Live Write', { exact: true })).toBeVisible()
   await expect(main(page).getByText('Tracker Write', { exact: true })).toHaveCount(2)
   await expect(main(page).getByText('Saved connections are lost; none are in use.')).toBeVisible()
-  for (const choice of ['Approve', 'Reject', 'Defer']) {
+  await expect(main(page).getByText('The volume stays, and so does its monthly cost.')).toBeVisible()
+  for (const choice of ['Approve Recommended', 'Reject']) {
     await expect(page.getByRole('radio', { name: choice, exact: true })).toHaveCount(3)
   }
+  await expect(page.locator('.ask').getByRole('radio')).toHaveCount(6)
   await expect(page.getByRole('textbox', { name: 'Note on Delete CloudConsole Volume on Lab-01' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeVisible()
   await page.goto(`${svc.origin}/pages/fx-empty`)
@@ -171,7 +175,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Reset to Agent Text' })).toHaveCount(2)
   await expect(main(page).getByText('141 / 4000')).toBeVisible()
   await expect(main(page).getByText('Created as a draft only; you send it.')).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'Approve', exact: true })).toHaveCount(2)
+  await expect(page.getByRole('radio', { name: 'Approve Recommended', exact: true })).toHaveCount(2)
   await expect(page.getByRole('radio', { name: 'Change', exact: true })).toHaveCount(2)
   await expect(page.getByRole('radio', { name: 'Skip', exact: true })).toHaveCount(2)
   await expect(heading(page, 'Open the PR As')).toBeVisible()
@@ -264,6 +268,187 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   )
 })
 
+// What a decision's buttons do (separate-yes-no-from-choices).
+
+/** A yes or no, and a choice of three with one recommended. */
+const BOTH = {
+  asks: [
+    {
+      id: 'feed',
+      name: 'Re-Run the Feed Step',
+      change: 'I re-run only the failed part.',
+      reason: 'It is **one** command, safe to repeat.',
+      ifRejected: 'The feed stays behind until the next merge.',
+      risk: 'It may fail again.',
+    },
+    {
+      id: 'colour',
+      name: 'Take the Colour Library Upgrade?',
+      change: 'A bot wants to move it to version 5.',
+      risk: 'Version 5 drops older browsers.',
+      choices: [
+        { name: 'Leave It Out', effect: 'We stay on `version 4`.', recommended: true, why: 'It would break your older iPad.' },
+        { name: 'Merge It', effect: 'Version 5 goes in.' },
+        { name: 'Ask Me Friday', effect: 'I bring it back on [Friday](https://example.com/friday).' },
+      ],
+    },
+  ],
+}
+const askCard = (page: Page, name: string) => main(page).locator('section.ask', { has: named(page, name) })
+const labels = (card: Locator) => card.locator('.field-label')
+const RECOMMENDED = 'Recommended'
+
+test('decision_cards_say_what_each_button_does', async ({ page }) => {
+  await publish(svc, 'both', 'decisions', 'Two Calls', BOTH)
+  await pair(page, svc, '/pages/both')
+
+  const yesNo = askCard(page, 'Re-Run the Feed Step')
+  await expect(labels(yesNo)).toHaveText(['Change', 'Why I Recommend Approving', 'If You Reject', 'Risk'])
+  await expect(yesNo.locator('.field').nth(1).locator('strong')).toHaveText('one')
+  await expect(yesNo.locator('.field').nth(2)).toContainText('The feed stays behind until the next merge.')
+  // The tag is in Approve, so it is heard as part of it and can't be read as Reject's.
+  await expect(yesNo.getByRole('radio')).toHaveCount(2)
+  await expect(yesNo.getByRole('radio', { name: 'Approve Recommended', exact: true })).toBeVisible()
+  await expect(yesNo.getByRole('radio', { name: 'Reject', exact: true })).toBeVisible()
+  await expect(yesNo.getByText(RECOMMENDED, { exact: true })).toHaveCount(1)
+  await expect(yesNo.locator('label.choice').first().locator('.tag.recommended')).toHaveText(RECOMMENDED)
+  // On the button's line, and making it no taller than one without.
+  const [height, middle, tagMiddle] = await yesNo.locator('label.choice').first().evaluate((el) => {
+    const [box, tag] = [el, el.querySelector('.tag')!].map((e) => e.getBoundingClientRect())
+    return [box!.height, box!.top + box!.height / 2, tag!.top + tag!.height / 2]
+  })
+  expect(height).toBeCloseTo(32, 0)
+  expect(Math.abs(tagMiddle! - middle!)).toBeLessThanOrEqual(1)
+
+  const choice = askCard(page, 'Take the Colour Library Upgrade?')
+  await expect(labels(choice)).toHaveText(['The Choice', 'Risk', 'Why I Recommend This'])
+  const cards = choice.locator('.option')
+  await expect(cards.locator('.option-name')).toHaveText(['Leave It Out', 'Merge It', 'Ask Me Friday'])
+  await expect(cards.nth(0)).toContainText('It would break your older iPad.')
+  await expect(cards.nth(0).locator('code')).toHaveText('version 4')
+  await expect(cards.nth(1)).toContainText('Version 5 goes in.')
+  await expect(cards.nth(2)).toContainText('I bring it back on Friday.')
+  await expect(cards.nth(0).locator('.tag.recommended')).toHaveText(RECOMMENDED)
+  await expect(choice.locator('.tag.recommended')).toHaveCount(1)
+  // The tag describes its radio, so it is heard there too, and no other's.
+  await expect(choice.getByRole('radio', { name: 'Leave It Out', exact: true })).toHaveAccessibleDescription(RECOMMENDED)
+  await expect(choice.getByRole('radio', { name: 'Merge It', exact: true })).toHaveAccessibleDescription('')
+  // The choices come after the risk, and before the note.
+  const order = await choice.evaluate((el) =>
+    [...el.querySelectorAll('.field-label, .option-name, textarea')].map((e) => e.textContent?.trim() || 'note'),
+  )
+  expect(order).toEqual(['The Choice', 'Risk', 'Leave It Out', 'Why I Recommend This', 'Merge It', 'Ask Me Friday', 'note'])
+
+  await expect(main(page).getByRole('radio')).toHaveCount(5)
+  await expect(main(page).getByRole('radio', { checked: true })).toHaveCount(0)
+  await expect(main(page).locator('.picked')).toHaveCount(0)
+})
+
+test('both_kinds_of_decision_submit_the_button_picked', async ({ page }) => {
+  await publish(svc, 'both', 'decisions', 'Two Calls', BOTH)
+  await pair(page, svc, '/pages/both')
+  const yesNo = askCard(page, 'Re-Run the Feed Step')
+  const choice = askCard(page, 'Take the Colour Library Upgrade?')
+  await yesNo.getByRole('radio', { name: 'Reject', exact: true }).check()
+  // A link in what a choice does opens, and picks nothing.
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Friday' }))
+  const opened = page.waitForEvent('popup')
+  await choice.getByRole('link', { name: 'Friday' }).click()
+  await (await opened).close()
+  await expect(choice.getByRole('radio', { checked: true })).toHaveCount(0)
+  // Anywhere on a choice's card picks it, as an option's does.
+  await choice.getByText('Version 5 goes in.').click()
+  const merge = choice.getByRole('radio', { name: 'Merge It', exact: true })
+  await expect(merge).toBeChecked()
+  await expect(choice.locator('.option.picked')).toHaveCount(1)
+  // The two kinds are groups of their own, each with the arrow keys.
+  await page.keyboard.press('ArrowDown')
+  await expect(choice.getByRole('radio', { name: 'Ask Me Friday', exact: true })).toBeChecked()
+  await page.keyboard.press('ArrowUp')
+  await expect(merge).toBeChecked()
+  await expect(yesNo.getByRole('radio', { name: 'Reject', exact: true })).toBeChecked()
+  await choice.getByRole('textbox', { name: 'Note on Take the Colour Library Upgrade?' }).fill('Go on')
+
+  await main(page).getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).locator('.lock-line')).toBeVisible()
+  const taken = await cli(svc, 'take', '--session', SESSION, '--max', '5')
+  expect((JSON.parse(taken.stdout) as { data: unknown }).data).toEqual({
+    decisions: { feed: { choice: 'Reject' }, colour: { choice: 'Merge It', note: 'Go on' } },
+  })
+  // Each pick has its tag, which describes its control, and neither can be changed for now.
+  await expect(main(page).locator('.tag.submitted')).toHaveCount(2)
+  await expect(yesNo.getByRole('radio', { name: 'Reject', exact: true })).toHaveAccessibleDescription('Submitted')
+  await expect(merge).toHaveAccessibleDescription('Submitted')
+  await expect(choice.locator('.option.picked .tag.submitted')).toBeVisible()
+  for (const radio of await main(page).getByRole('radio').all()) await expect(radio).toBeDisabled()
+  await choice.getByText('We stay on').click()
+  await expect(merge).toBeChecked()
+})
+
+test('both_tags_leave_a_narrow_cards_name_whole', async ({ page }) => {
+  const options = [{ id: 'a', name: 'Leave It Out', recommended: true, why: 'It is safer.' }, { id: 'b', name: 'Merge It' }]
+  await publish(svc, 'both', 'decisions', 'Two Calls', BOTH)
+  await publish(svc, 'opts', 'options', 'One Question', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await pair(page, svc, '/pages/both')
+  for (const id of ['both', 'opts']) {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`${svc.origin}/pages/${id}`)
+    if (id === 'both') await askCard(page, 'Re-Run the Feed Step').getByRole('radio', { name: 'Reject', exact: true }).check()
+    const radio = main(page).getByRole('radio', { name: 'Leave It Out', exact: true })
+    await radio.check()
+    await main(page).getByRole('button', { name: 'Submit Decisions' }).click()
+    // Both tags describe the radio, in the order they stand.
+    await expect(radio, id).toHaveAccessibleDescription('Recommended Submitted')
+    const name = main(page).locator('.option-name', { hasText: 'Leave It Out' })
+    const height = async () => (await name.boundingBox())!.height
+    const line = await height()
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await height(), `${id} at ${width}: the name stays on one line`).toBe(line)
+      const card = main(page).locator('.option', { hasText: 'Leave It Out' })
+      expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), `${id} at ${width}: nothing sticks out`).toBeLessThanOrEqual(0)
+    }
+  }
+})
+
+test('decisions_from_before_draw_as_they_did', async ({ page }) => {
+  await publish(svc, 'before', 'decisions', 'From Before', BOTH)
+  const answer = {
+    id: '01OLD',
+    client_id: 'c-old',
+    page: 'before',
+    version: 1,
+    kind: 'answer',
+    data: { decisions: { volume: { choice: 'Defer' }, cable: { choice: 'Right' } } },
+    anchor: null,
+    made_ms: Date.now(),
+    made_by_person: true,
+    status: 'delivered',
+    taken_ms: Date.now(),
+    set_aside_ms: null,
+    set_aside_reason: null,
+  }
+  const asks = [
+    { id: 'volume', name: 'Delete the Volume', change: 'Delete it.', reason: 'Nothing mounts it.', risk: 'Data is lost.' },
+    { id: 'cable', name: 'Is It the Blue One?', change: 'The second cable.', reason: 'The label is worn.', choices: ['Right', 'Wrong'] },
+  ]
+  await serveStored(page, 'before', { asks }, [answer])
+  await pair(page, svc, '/pages/before')
+
+  const older = askCard(page, 'Delete the Volume')
+  await expect(labels(older)).toHaveText(['Change', 'Reason', 'Risk'])
+  await expect(older.locator('label.choice')).toHaveText(['Approve', 'Reject', 'Defer'])
+  const defer = older.getByRole('radio', { name: 'Defer', exact: true })
+  await expect(defer).toBeChecked()
+  await expect(defer).toHaveAccessibleDescription('Submitted')
+  const plain = askCard(page, 'Is It the Blue One?')
+  await expect(labels(plain)).toHaveText(['Change', 'Reason'])
+  await expect(plain.locator('label.choice')).toHaveText(['Right', 'Wrong'])
+  await expect(plain.getByRole('radio', { name: 'Right', exact: true })).toBeChecked()
+  // Nobody said which one the agent recommends, so nothing does.
+  await expect(main(page).locator('.tag.recommended, .option')).toHaveCount(0)
+})
+
 /**
  * Elements agent text must never become. On these pages the only SVG the app
  * draws itself is the icons of the page header's Message and Delete, and each
@@ -298,7 +483,24 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   })
   await publish(svc, 'hostile-decisions', 'decisions', 'Hostile Decisions', {
     notePlaceholder: hostile,
-    asks: [{ id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, risk: hostile, choices: [hostile] }],
+    asks: [
+      { id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, ifRejected: hostile, risk: hostile },
+      {
+        id: 'b',
+        name: hostile,
+        kind: hostile,
+        change: hostile,
+        risk: hostile,
+        choices: [
+          { name: hostile, effect: hostile, recommended: true, why: hostile },
+          { name: `Not ${hostile}`, effect: `Not ${hostile}` },
+        ],
+      },
+    ],
+  })
+  await publish(svc, 'hostile-confirm', 'decisions', 'Hostile Confirm', {
+    confirmOnly: true,
+    asks: [{ id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, risk: hostile, choices: [hostile, 'No'] }],
   })
   await publish(svc, 'hostile-plan', 'plan', 'Hostile Plan', {
     sections: [{ heading: hostile, body: hostile, questions: ['q'] }],
@@ -306,9 +508,9 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   })
   await publish(svc, 'hostile-draft', 'draft', 'Hostile Draft', {
     drafts: [
-      { id: 'a', target: hostile, name: hostile, why: hostile, text: hostile },
-      { id: 'b', target: hostile, name: hostile, why: hostile, text: hostile, editable: false },
-      { id: 'c', target: hostile, name: hostile, text: hostile, markdown: true },
+      { id: 'a', target: hostile, name: hostile, why: hostile, recommend: 'approve', text: hostile },
+      { id: 'b', target: hostile, name: hostile, why: hostile, recommend: 'skip', text: hostile, editable: false },
+      { id: 'c', target: hostile, name: hostile, why: hostile, recommend: 'approve', text: hostile, markdown: true },
     ],
   })
   await publish(svc, 'hostile-work', 'work', 'Hostile Work', {}, {
@@ -352,12 +554,14 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   // Every other drawn field, at least once each (fieldset legends repeat some). Last, the comment
   // icons, exactly: one for each item that takes comments.
   const atLeast: [string, string, number, number][] = [
-    // One change.
-    ['hostile-decisions', 'Hostile Decisions', 7, 1],
+    // A yes or no, and one with named choices.
+    ['hostile-decisions', 'Hostile Decisions', 17, 2],
+    // One fact to confirm, with plain choices.
+    ['hostile-confirm', 'Hostile Confirm', 7, 1],
     // A section, a question and its option.
     ['hostile-plan', 'Hostile Plan', 5, 3],
     // Three drafts.
-    ['hostile-draft', 'Hostile Draft', 10, 3],
+    ['hostile-draft', 'Hostile Draft', 11, 3],
     // Rows of the Work Status board take none.
     ['hostile-work', 'Hostile Work', 6, 0],
     // The result.

@@ -5,22 +5,12 @@ import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CodeView from './CodeView.vue'
+import { textNodes } from '../comment/text'
 import DiffView from './DiffView.vue'
 import { THREE_FILES } from './samples'
 
-/** The text the anchor walker counts under `el`: every text node outside the view's parts. */
-function walkerText(el: Element): string {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
-    node instanceof Element
-      ? node.hasAttribute('data-ao-ui') || node.hasAttribute('data-ao-chart')
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_SKIP
-      : NodeFilter.FILTER_ACCEPT,
-  )
-  let text = ''
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.nodeValue ?? ''
-  return text
-}
+/** The text that comment anchors count under `el`. */
+const walkerText = (el: Element): string => textNodes(el).map((node) => node.data).join('')
 
 /** Whether `el` shows: neither it nor anything up to the view is `hidden`. */
 const shown = (el: Element) => el.closest('[hidden]') === null
@@ -392,5 +382,59 @@ describe('DiffView', () => {
     )
     expect(w.findAll('.diff-file')[1]!.find('.code-copy').text()).toBe('Copied')
     expect(w.findAll('.diff-file')[0]!.find('.code-copy').text()).toBe('Copy')
+  })
+
+  it('rendered_button_only_on_markdown_files', () => {
+    const renamed = 'diff --git a/c.md b/d.md\nsimilarity index 100%\nrename from c.md\nrename to d.md\n'
+    const w = draw([file('docs/a.md', ['+a']), file('B.MARKDOWN', ['+b']), file('web/app.ts', ['+c']), renamed].join(''))
+    expect(w.findAll('.diff-file').map((f) => f.find('.diff-rendered-toggle').exists())).toEqual([true, true, false, false])
+    w.unmount()
+    // A preview stays still.
+    const still = draw(file('a.md', ['+a']), false)
+    const button = still.find('.diff-rendered-toggle')
+    expect(button.attributes()).toMatchObject({ disabled: '', tabindex: '-1', 'aria-pressed': 'false' })
+  })
+
+  it('rendered_keeps_the_patch_text', async () => {
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText: write } })
+    const two = ['diff --git a/a.md b/a.md', '--- a/a.md', '+++ b/a.md', '@@ -3,2 +3,2 @@', ' # Title', '-old words', '+new words', '@@ -40 +40 @@', '-x', '+y', ''].join('\n')
+    const other = file('b.md', ['+# Second', '+- item'])
+    const patch = `commit 0123abc\n\n${file('one.ts', [' keep', '+more'])}${two}\n${other}`
+    const w = draw(patch)
+    const view = w.find('.diff-view').element
+    const target = w.findAll('.diff-file')[1]!
+    const press = (name: string) => target.find(`.diff-${name}-toggle`).trigger('click')
+    expect(target.find('.diff-rendered').exists()).toBe(false)
+    await press('rendered')
+    expect(target.find('.diff-rendered-toggle').attributes('aria-pressed')).toBe('true')
+    expect(shown(target.find('.diff-pre').element)).toBe(false)
+    expect(target.find('.diff-rendered h1').text()).toBe('Title')
+    expect(target.findAll('.diff-rendered .diff-gap').map((g) => g.text())).toEqual(['2 unchanged lines', '35 unchanged lines'])
+    expect(w.findAll('.diff-rendered')).toHaveLength(1)
+    expect(walkerText(view)).toBe(patch)
+    const title = target.find('.diff-rendered h1 [data-ao-at]')
+    expect(patch.slice(Number(title.attributes('data-ao-at'))).startsWith('Title\n-old words')).toBe(true)
+    await press('split')
+    expect(target.find('.rendered-split').exists()).toBe(true)
+    expect(walkerText(view)).toBe(patch)
+    await target.find('.code-copy').trigger('click')
+    expect(write).toHaveBeenCalledWith(`${two}\n`)
+    // The third file's offsets count the blank line between the files.
+    const last = w.findAll('.diff-file')[2]!
+    await last.find('.diff-rendered-toggle').trigger('click')
+    expect(patch.slice(Number(last.find('h1 [data-ao-at]').attributes('data-ao-at'))).startsWith('Second')).toBe(true)
+    await press('rendered')
+    expect(target.find('.diff-rendered').exists()).toBe(false)
+    expect(shown(target.find('.diff-pre').element)).toBe(true)
+    expect(walkerText(view)).toBe(patch)
+  })
+
+  it('hidden rows return when a comment asks for them', async () => {
+    const w = draw(file('a.md', ['-| a |', '+| b |']))
+    await w.find('.diff-rendered-toggle').trigger('click')
+    w.find('.diff-raw').element.dispatchEvent(new Event('ao-unfold'))
+    await flushPromises()
+    expect(w.find('.diff-rendered').exists()).toBe(false)
   })
 })
