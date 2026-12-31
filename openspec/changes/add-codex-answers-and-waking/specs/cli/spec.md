@@ -73,7 +73,7 @@ Commands that need a session SHALL take `--host <id>`. The host SHALL be the one
 When several hosts' session variables are set and neither flag settles it, a command that needs a session SHALL ask the service which session is inside the other, and run as that one. When the service can't tell, the command SHALL exit 2, naming the hosts found and `--host`, and write and take nothing.
 
 #### Scenario: Either way round (`both_hosts_present_picks_the_inner_session`)
-- **WHEN** a Codex hook has run with Claude Code's session variable set, and each of `publish`, `take`, `answers`, `answer`, `reply`, `thread`, `delete` and `wait --timeout 1` then runs with both set, and in another run the same the other way round
+- **WHEN** a Codex hook has run with Claude Code's session variable set, and each of `publish`, `take`, `answers`, `reply`, `thread`, `delete` and `wait --timeout 1` then runs with both set, and in another run the same the other way round
 - **THEN** each acts for the Codex session in the first, and for the Claude Code session in the second
 
 #### Scenario: No record (`both_hosts_present_is_refused_without_a_record`)

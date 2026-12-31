@@ -471,6 +471,9 @@ fn hook_exits_0_when_ack_fails() {
         assert!(Instant::now() < deadline, "the hook never claimed");
         thread::sleep(Duration::from_millis(20));
     }
+    // The claim is stored before its reply is sent, so give the reply time to
+    // arrive.
+    thread::sleep(Duration::from_millis(200));
     svc.stop();
     let drain = thread::spawn(move || {
         let mut all = Vec::new();
