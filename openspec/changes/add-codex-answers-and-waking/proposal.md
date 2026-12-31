@@ -47,7 +47,7 @@ Not here: connecting Codex with one click and refreshing its skill after an upda
 ## Impact
 
 - `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `host/skill.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
-- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: its three columns came with `serve-several-agent-hosts`.
+- `crates/ao-core`: wake reads and writes in `sessions.rs`. Migration 0015 adds `answers.woken_ms`, the wake that covered an answer; the three columns on `sessions` came with `serve-several-agent-hosts`.
 - New repo folder `codex/`: the hooks plugin and Codex's parts of the skill. `plugin/skills/agent-office/SKILL.md` gains markers, and no other word of it changes.
 - `.github/workflows/release.yml`: a push that changes only `codex/` starts a build, as one to `plugin/` does.
 - Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.

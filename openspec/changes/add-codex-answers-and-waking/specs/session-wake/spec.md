@@ -51,7 +51,7 @@ A session that is closed, or whose host can't tell, SHALL NOT be woken. Its answ
 - **THEN** no wake runs, and the log names `no_session_records` or `liveness_unknown`
 
 ### Requirement: One Wake per Waiting Batch
-An answer SHALL cause at most one wake. While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
+An answer SHALL cause at most one wake of the session that owns it. While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
 
 #### Scenario: Several answers (`answers_in_a_row_share_one_wake`)
 - **WHEN** three answers become held 1 s apart for an idle open session
@@ -69,16 +69,31 @@ An answer SHALL cause at most one wake. While a wake is out, meaning it was sent
 - **WHEN** a woken session sends no signal and a new answer is held 1 minute after the wake
 - **THEN** no wake runs before 2 minutes have passed, and one runs within 30 s after
 
-### Requirement: A Clock That Steps Back Keeps the Count of Wakes
-A wake SHALL be recorded no earlier than the newest answer it covers and the session's last signal, and an answer SHALL be dated after its session's last wake, whatever the clock says. So an answer still causes at most one wake, and a new one still causes its own.
-
-#### Scenario: The clock steps back (`a_clock_that_steps_back_neither_repeats_nor_loses_a_wake`)
-- **WHEN** the clock steps back by 1 minute or by 1 hour, once after an answer was made and once after a wake
-- **THEN** the first answer causes one wake and no second, and an answer made after the wake is due one of its own
+### Requirement: Each Answer Records Its Wake
+A wake SHALL be recorded on every answer it covers: those held for the session at that moment that no wake has covered. Only an answer with no such mark SHALL cause a wake. Taking back a wake that was never sent SHALL clear its marks and no other's. What the clock says SHALL NOT decide which answers are due.
 
 #### Scenario: Two at once (`begin_wake_from_two_threads_records_one`)
 - **WHEN** two connections record a wake for the same session at the same moment
 - **THEN** exactly one of them succeeds
+
+#### Scenario: Taken back (`cancel_wake_restores_the_earlier_time`)
+- **WHEN** a second wake covers a newer answer and is taken back
+- **THEN** only the newer answer is due again
+
+#### Scenario: The clock steps (`a_clock_that_steps_neither_repeats_nor_loses_a_wake`)
+- **WHEN** the clock steps by 1 minute or 1 hour, back or forward, before a wake and again after it
+- **THEN** the first answer causes one wake and no second, and an answer made after the wake gets its own in under 4 minutes
+
+### Requirement: Claims and Takeovers Keep the Count of Wakes
+An answer whose claim ends without delivery SHALL keep the mark it had, so it is due a wake only if none has covered it. When another session takes over a page, the marks on its answers SHALL be cleared, because the new owner was never woken for them.
+
+#### Scenario: A hook dies with an answer (`an_answer_whose_claim_ends_after_a_wake_gets_its_own`)
+- **WHEN** an answer is claimed, a wake goes out for a newer one, and the first one's lease then ends
+- **THEN** it is due one wake, and no other when that turn's claim ends the same way
+
+#### Scenario: Taken over (`a_takeover_makes_the_answers_due_for_the_new_owner`)
+- **WHEN** a session that was already woken takes over a page with an older held answer and an older claimed one
+- **THEN** the held one is due for the new owner, and the claimed one once its lease ends
 
 ### Requirement: A Hook That Delivered First Wins
 A wake SHALL claim nothing. The service SHALL check again that an answer is still held, in the same transaction that records the wake.

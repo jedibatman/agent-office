@@ -1739,17 +1739,19 @@ impl Home {
         id
     }
 
-    fn made_ms(&self, answer: &str) -> i64 {
-        self.raw()
-            .query_row("SELECT made_ms FROM answers WHERE id = ?1", [answer], |r| {
-                r.get(0)
-            })
-            .unwrap()
-    }
-
     fn set(&self, session: &str, column: &str, value: Option<i64>) {
         let sql = format!("UPDATE sessions SET {column} = ?2 WHERE id = ?1");
         self.raw().execute(&sql, (session, value)).unwrap();
+    }
+
+    /// The wake that covered each answer, in the order they arrived.
+    fn marks(&self) -> Vec<Option<i64>> {
+        let conn = self.raw();
+        let mut stmt = conn
+            .prepare("SELECT woken_ms FROM answers ORDER BY seq")
+            .unwrap();
+        let marks = stmt.query_map([], |r| r.get(0)).unwrap();
+        marks.collect::<Result<_, _>>().unwrap()
     }
 
     fn woken_ms(&self, session: &str) -> Option<i64> {
@@ -1778,7 +1780,7 @@ impl Home {
 #[test]
 fn wake_candidates_follow_the_rules() {
     type Change = fn(&Home);
-    let cases: [(&str, bool, Change); 12] = [
+    let cases: [(&str, bool, Change); 11] = [
         ("idle, never woken", true, |_| {}),
         ("busy", false, |h| h.hook("s", Signal::Step, false, NOW)),
         // It reads idle, but one long command may still be running.
@@ -1802,13 +1804,11 @@ fn wake_candidates_follow_the_rules() {
             h.hook_from(&host(HOST_B), "s", Signal::StopIdle, None, NOW);
         }),
         ("already woken for it", false, |h| {
-            h.set("s", "woken_ms", Some(NOW))
-        }),
-        ("made in the wake's millisecond", false, |h| {
-            h.set("s", "woken_ms", Some(NOW - 5_000));
+            assert!(h.begin("s", NOW - 2 * OUT_MS).is_some());
         }),
         ("a newer one", true, |h| {
-            h.set("s", "woken_ms", Some(NOW - 5_001))
+            assert!(h.begin("s", NOW - 2 * OUT_MS).is_some());
+            h.held_at("p", NOW - 4_000);
         }),
     ];
     for (name, due, change) in cases {
@@ -1841,9 +1841,9 @@ fn wake_candidates_say_what_a_wake_needs() {
     };
     let found = of(&[HOST_B, HOST_A]);
     let ids: Vec<&str> = found.iter().map(|c| c.session.as_str()).collect();
-    assert_eq!(ids, ["early", "late"], "the longest wait first");
+    assert_eq!(ids, ["late", "early"], "as their answers arrived");
     assert_eq!(
-        found[0],
+        found[1],
         WakeCandidate {
             session: Home::id("early"),
             host: host(HOST_A),
@@ -1903,6 +1903,41 @@ fn begin_wake_records_only_when_due() {
     assert!(home.begin("s", at + 5).is_some());
 }
 
+/// The clock steps while answers, signals and wakes are on record, by less
+/// than a wake counts as out and by an hour. Each batch still gets one wake,
+/// whenever the answers seem to have been made.
+#[test]
+fn a_clock_that_steps_neither_repeats_nor_loses_a_wake() {
+    for step in [-3_600_000, -60_000, 60_000, 3_600_000] {
+        // It steps after the answer was made and before the wake.
+        let home = Home::new();
+        home.idle_with_page("s", "p", NOW - 10_000_000);
+        home.held_at("p", NOW);
+        let woken = NOW + step;
+        let mark = home.begin("s", woken).unwrap();
+        assert_eq!(mark.at_ms, woken, "{step}");
+        for later in [1, OUT_MS, 3_600_000, 10_000_000] {
+            assert_eq!(home.begin("s", woken + later), None, "{step}, {later}");
+        }
+
+        // It steps after the wake. The next answer is due, whatever its
+        // time, and gets its wake in under twice the time one counts as out.
+        let now = woken + step;
+        home.held_at("p", now);
+        assert_eq!(home.due(), ["s"], "{step}");
+        let wait = (0..2 * OUT_MS)
+            .step_by(1_000)
+            .find(|wait| home.begin("s", now + wait).is_some());
+        let expected = match step {
+            -60_000 => OUT_MS + 60_000,
+            60_000 => OUT_MS - 60_000,
+            _ => 0,
+        };
+        assert_eq!(wait, Some(expected), "{step}");
+        assert_eq!(home.begin("s", now + 10_000_000), None, "{step}");
+    }
+}
+
 /// A hook claims the only answer after the candidates were read.
 #[test]
 fn begin_wake_sees_a_claim_made_since() {
@@ -1951,59 +1986,65 @@ fn begin_wake_from_two_threads_records_one() {
     }
 }
 
-/// The clock steps back while answers, signals and wakes are on record. Each
-/// batch still gets one wake, and a new answer still gets its own.
+/// A hook claims an answer and dies. Before its lease ends, a wake goes out
+/// for a newer one.
 #[test]
-fn a_clock_that_steps_back_neither_repeats_nor_loses_a_wake() {
-    // By less than a wake counts as out, and by an hour.
-    for back in [60_000, 3_600_000] {
-        // The answer was made before the step, so it is dated ahead.
-        let home = Home::new();
-        home.idle_with_page("s", "p", NOW - 10_000);
-        home.held_at("p", NOW);
-        let mark = home.begin("s", NOW - back).unwrap();
-        assert_eq!(mark.at_ms, NOW, "back {back}: no earlier than the answer");
-        for later in [1, OUT_MS, 2 * back, 2 * back + 2 * OUT_MS] {
-            assert_eq!(
-                home.begin("s", NOW - back + later),
-                None,
-                "back {back}, {later}"
-            );
-        }
-
-        // The step comes after a wake. The next answer is dated by the
-        // service's own clock, which here is behind the wake.
-        let home = Home::new();
-        home.idle_with_page("s", "p", NOW - 10_000);
-        home.held_at("p", NOW - 5_000);
-        let ahead = home.made_ms(&home.message("p").to_string()) + back;
-        home.set("s", "woken_ms", Some(ahead));
-        assert!(home.due().is_empty());
-        let next = home.message("p").to_string();
-        assert_eq!(
-            home.made_ms(&next),
-            ahead + 1,
-            "after the wake, whatever the clock says"
-        );
-        assert_eq!(home.due(), ["s"], "back {back}");
-        // While the wake is out, the step can't let a second one through;
-        // and it is out for no longer than that either side of its time.
-        assert_eq!(home.begin("s", ahead - 1_000), None);
-        assert_eq!(home.begin("s", ahead - OUT_MS + 1), None);
-        let mark = home.begin("s", ahead - OUT_MS).unwrap();
-        assert_eq!((mark.at_ms, mark.before), (ahead + 1, Some(ahead)));
-        assert!(home.due().is_empty());
-    }
-
-    // The last signal is dated ahead of the wake: it doesn't count as one
-    // that came after it.
+fn an_answer_whose_claim_ends_after_a_wake_gets_its_own() {
     let home = Home::new();
-    home.idle_with_page("s", "p", NOW + 5_000);
+    home.idle_with_page("s", "p", NOW - 10_000);
+    let older = home.held_at("p", NOW - 5_000);
+    assert_eq!(home.store.claim(&Home::id("s"), 8, NOW).unwrap().len(), 1);
+    home.held_at("p", NOW + 1);
+    assert!(home.begin("s", NOW + 2).is_some(), "for the newer one");
+    // The woken turn takes the newer one, and then the older one's lease ends.
+    let taken = home.store.claim(&Home::id("s"), 8, NOW + 3).unwrap();
+    let taken: Vec<_> = taken.into_iter().map(|c| (c.id, c.token)).collect();
+    home.store.ack(&taken).unwrap();
+    assert!(home.due().is_empty(), "still claimed");
+    home.store.expire_leases(NOW + OUT_MS).unwrap();
+    assert_eq!(home.due(), ["s"], "{older}");
+    assert!(home.begin("s", NOW + 2 + OUT_MS).is_some());
+    // That was its one: when a hook claims it and dies again, no other comes.
+    home.store
+        .claim(&Home::id("s"), 8, NOW + 3 + OUT_MS)
+        .unwrap();
+    home.store.expire_leases(NOW + 10 * OUT_MS).unwrap();
+    assert_eq!(home.store.held_count(&Home::id("s")).unwrap(), 1);
+    assert_eq!(home.begin("s", NOW + 20 * OUT_MS), None);
+}
+
+/// The page's answers, one held and one claimed, are older than the new
+/// owner's last wake, and the old owner was woken for them.
+#[test]
+fn a_takeover_makes_the_answers_due_for_the_new_owner() {
+    let home = Home::new();
+    home.idle_with_page("old", "p", NOW - 10_000);
+    home.held_at("p", NOW - 6_000);
     home.held_at("p", NOW - 5_000);
-    let mark = home.begin("s", NOW).unwrap();
-    assert_eq!(mark.at_ms, NOW + 5_000);
-    home.held_at("p", mark.at_ms + 1);
-    assert_eq!(home.begin("s", NOW + 1_000), None, "still out");
+    assert!(home.begin("old", NOW - 4_000).is_some());
+    assert_eq!(
+        home.store
+            .claim(&Home::id("old"), 1, NOW - 3_000)
+            .unwrap()
+            .len(),
+        1
+    );
+    home.idle_with_page("new", "q", NOW - 10_000);
+    home.held_at("q", NOW - 2_000);
+    let woken = home.begin("new", NOW).unwrap();
+    assert!(home.due().is_empty());
+
+    // The old owner publishing again changes nothing.
+    home.publish("p", "old");
+    assert!(home.due().is_empty());
+    home.publish("p", "new");
+    assert_eq!(home.due(), ["new"]);
+    // The old owner's wake is no longer this page's.
+    let second = home.begin("new", NOW + OUT_MS).unwrap();
+    assert_eq!(second.before, Some(woken.at_ms));
+    assert!(home.due().is_empty());
+    home.store.expire_leases(NOW + 10 * OUT_MS).unwrap();
+    assert_eq!(home.due(), ["new"], "the one that was claimed");
 }
 
 #[test]
@@ -2018,17 +2059,27 @@ fn cancel_wake_restores_the_earlier_time() {
     assert_eq!(home.woken_ms("s"), None);
     let first = home.begin("s", NOW + 1).expect("due again");
 
-    // Another wake has begun since: its time stands.
-    home.held_at("p", NOW + 2);
+    // A second wake covers only the newer answer. Taking it back leaves the
+    // first one's mark and time.
+    let newer = home.held_at("p", NOW + 2);
+    let second = home.begin("s", NOW + 1 + OUT_MS).unwrap();
+    cancel(&second);
+    assert_eq!(home.woken_ms("s"), Some(first.at_ms));
+    assert_eq!(home.marks(), [Some(first.at_ms), None], "{newer}");
+    assert_eq!(home.due(), ["s"]);
+
+    // Taking the first back after a second has begun: the second's stands.
     let second = home.begin("s", NOW + 1 + OUT_MS).unwrap();
     cancel(&first);
     assert_eq!(home.woken_ms("s"), Some(second.at_ms));
-    // Back to the first wake's, so only the newer answer is due.
+    assert_eq!(home.marks(), [None, Some(second.at_ms)]);
+
+    // Another session's wake at the same moment isn't touched.
+    home.idle_with_page("other", "q", NOW - 10_000);
+    home.held_at("q", NOW);
+    home.begin("other", second.at_ms).unwrap();
     cancel(&second);
-    assert_eq!(home.woken_ms("s"), Some(first.at_ms));
-    cancel(&second);
-    assert_eq!(home.woken_ms("s"), Some(first.at_ms));
-    assert_eq!(home.due(), ["s"]);
+    assert_eq!(home.marks(), [None, None, Some(second.at_ms)]);
 }
 
 #[test]

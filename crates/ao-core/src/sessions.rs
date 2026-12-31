@@ -122,7 +122,7 @@ type HostRef = (HostId, Option<String>, Option<i64>);
 
 /// A session that is due a wake: it has sent a signal, its stored turn is
 /// idle and wasn't interrupted, it has no open run, and it has a Held answer
-/// made after its last wake. The 30-minute rule doesn't apply, since a turn
+/// no wake has covered. The 30-minute rule doesn't apply, since a turn
 /// that only went quiet may still be running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WakeCandidate {
@@ -138,8 +138,8 @@ pub struct WakeCandidate {
 
 impl WakeCandidate {
     /// Whether its last wake is still out: less than `out_ms` from `now_ms`,
-    /// with no signal since. A wake dated further ahead than that means the
-    /// clock stepped back, and holds nothing up.
+    /// with no signal since. One dated further ahead means the clock stepped
+    /// back, and holds nothing up.
     pub fn wake_out(&self, out_ms: i64, now_ms: i64) -> bool {
         self.woken_ms.is_some_and(|woken| {
             self.last_hook_ms <= woken && now_ms.saturating_sub(woken).saturating_abs() < out_ms
@@ -155,34 +155,32 @@ pub struct WakeMark {
     pub before: Option<i64>,
 }
 
-/// The sessions due a wake (see [`WakeCandidate`]), each with the time of
-/// its newest Held answer, those whose answer has waited longest first. `?1`
-/// is a JSON list of hosts, or null for any; `?2` a session, or null for all.
+/// The sessions due a wake (see [`WakeCandidate`]), in the order their
+/// answers arrived. `?1` is a JSON list of hosts, or null for any; `?2` a
+/// session, or null for all.
 const WAKE_SQL: &str = "
-    SELECT s.id, s.host, s.records_dir, s.path_env, s.last_hook_ms, s.woken_ms, max(a.made_ms)
+    SELECT s.id, s.host, s.records_dir, s.path_env, s.last_hook_ms, s.woken_ms
       FROM sessions s
       JOIN pages p ON p.session_id = s.id
-      JOIN answers a ON a.page_id = p.id AND a.status = 'held'
-                    AND (s.woken_ms IS NULL OR a.made_ms > s.woken_ms)
+      JOIN answers a ON a.page_id = p.id AND a.status = 'held' AND a.woken_ms IS NULL
      WHERE (?1 IS NULL OR s.host IN (SELECT value FROM json_each(?1)))
        AND (?2 IS NULL OR s.id = ?2)
        AND s.last_hook_ms IS NOT NULL
        AND s.turn = 'idle' AND NOT s.interrupted
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL)
      GROUP BY s.id
-     ORDER BY min(a.made_ms), s.id";
+     ORDER BY min(a.seq)";
 
-/// A [`WAKE_SQL`] row: the candidate and its newest Held answer's time.
-fn wake_row(r: &Row<'_>) -> rusqlite::Result<(WakeCandidate, i64)> {
-    let candidate = WakeCandidate {
+/// A [`WAKE_SQL`] row.
+fn wake_row(r: &Row<'_>) -> rusqlite::Result<WakeCandidate> {
+    Ok(WakeCandidate {
         session: SessionId(r.get(0)?),
         host: r.get(1)?,
         records_dir: PathBuf::from(r.get::<_, String>(2)?),
         path_env: r.get(3)?,
         last_hook_ms: r.get(4)?,
         woken_ms: r.get(5)?,
-    };
-    Ok((candidate, r.get(6)?))
+    })
 }
 
 /// The hosts as the JSON list the queries take.
@@ -551,25 +549,22 @@ impl Store {
         Ok(found)
     }
 
-    /// The sessions of these hosts that are due a wake, those whose answer
-    /// has waited longest first. Whether a wake is still out is for the
+    /// The sessions of these hosts that are due a wake, in the order their
+    /// answers arrived. Whether a wake is still out is for the
     /// caller to ask ([`WakeCandidate::wake_out`]) and for
     /// [`Self::begin_wake`] to check.
     pub fn wake_candidates(&self, hosts: &[HostId]) -> Result<Vec<WakeCandidate>, Error> {
         let mut stmt = self.conn.prepare(WAKE_SQL)?;
         let rows = stmt.query_map(params![host_list(hosts), None::<&str>], wake_row)?;
-        Ok(rows
-            .map(|row| row.map(|(candidate, _)| candidate))
-            .collect::<Result<_, _>>()?)
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Records a wake of the session, if it is still due one and none is out
-    /// (`out_ms`). `None`, writing nothing, if not. The check and the record
-    /// are one transaction, so of two callers at once only one gets a mark.
-    /// The time recorded is `now_ms`, or that of the newest Held answer or
-    /// of the last signal if it is later, as after the clock stepped back:
-    /// the wake covers every answer held now, and comes after every signal
-    /// so far. [`Self::submit_answer`] dates the next answer after it.
+    /// (`out_ms`). `None`, writing nothing, if not. It marks every Held
+    /// answer no wake has covered yet, so none of them causes another; a
+    /// Claimed one is left out, since a hook is delivering it. The check and
+    /// the record are one transaction, so of two callers at once only one
+    /// gets a [`WakeMark`].
     pub fn begin_wake(
         &self,
         session: &SessionId,
@@ -581,29 +576,41 @@ impl Store {
         let due = tx
             .query_row(WAKE_SQL, params![None::<&str>, session.as_str()], wake_row)
             .optional()?;
-        let Some((candidate, newest_ms)) = due.filter(|(c, _)| !c.wake_out(out_ms, now_ms)) else {
+        let Some(candidate) = due.filter(|c| !c.wake_out(out_ms, now_ms)) else {
             return Ok(None);
         };
-        let at_ms = now_ms.max(newest_ms).max(candidate.last_hook_ms);
         tx.execute(
             "UPDATE sessions SET woken_ms = ?2 WHERE id = ?1",
-            params![session.as_str(), at_ms],
+            params![session.as_str(), now_ms],
+        )?;
+        tx.execute(
+            "UPDATE answers SET woken_ms = ?2
+              WHERE status = 'held' AND woken_ms IS NULL
+                AND page_id IN (SELECT id FROM pages WHERE session_id = ?1)",
+            params![session.as_str(), now_ms],
         )?;
         tx.commit()?;
         Ok(Some(WakeMark {
-            at_ms,
+            at_ms: now_ms,
             before: candidate.woken_ms,
         }))
     }
 
-    /// Takes back a wake that was never sent, so its answers are due one
-    /// again. Does nothing once another wake was recorded.
+    /// Takes back a wake that was never sent: clears the marks it left, so
+    /// its answers are due one again, and restores the session's earlier
+    /// time, unless another wake was recorded since.
     pub fn cancel_wake(&self, session: &SessionId, mark: &WakeMark) -> Result<(), Error> {
         SessionId::parse(session.as_str())?;
         let tx = self.write_tx()?;
         tx.execute(
             "UPDATE sessions SET woken_ms = ?3 WHERE id = ?1 AND woken_ms = ?2",
             params![session.as_str(), mark.at_ms, mark.before],
+        )?;
+        tx.execute(
+            "UPDATE answers SET woken_ms = NULL
+              WHERE woken_ms = ?2
+                AND page_id IN (SELECT id FROM pages WHERE session_id = ?1)",
+            params![session.as_str(), mark.at_ms],
         )?;
         tx.commit()
     }

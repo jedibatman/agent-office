@@ -182,6 +182,15 @@ impl Store {
                         input.page_type.as_str(),
                     ],
                 )?;
+                if owner != input.session.0 {
+                    // The new owner was never woken for them, so they are due
+                    // a wake again, a Claimed one once its lease expires.
+                    tx.execute(
+                        "UPDATE answers SET woken_ms = NULL
+                          WHERE page_id = ?1 AND woken_ms IS NOT NULL",
+                        [id.as_str()],
+                    )?;
+                }
                 if changes_type {
                     empty_state(&tx, &id)?;
                 } else if opens_rounds(input.page_type) {
