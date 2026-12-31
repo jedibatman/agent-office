@@ -177,6 +177,8 @@ pub enum HoldBack {
     NotOpened,
     /// Its agent host isn't built into this binary.
     NoHost,
+    /// Its agent host can't reopen a session unattended.
+    NoResume,
     /// Its folder isn't a directory.
     NoFolder,
     /// No resume program was found.
@@ -210,6 +212,7 @@ impl HoldBack {
             HoldBack::Slots => "slots",
             HoldBack::NotOpened => "not_opened",
             HoldBack::NoHost => "no_host",
+            HoldBack::NoResume => "no_resume",
             HoldBack::NoFolder => "no_folder",
             HoldBack::NoProgram => "no_program",
             HoldBack::Live => "live",
@@ -233,7 +236,8 @@ impl HoldBack {
             | HoldBack::NoTranscript
             | HoldBack::NoProgram
             | HoldBack::NoFolder
-            | HoldBack::NoHost => BLOCKED_RECHECK,
+            | HoldBack::NoHost
+            | HoldBack::NoResume => BLOCKED_RECHECK,
             HoldBack::Settle
             | HoldBack::Gap
             | HoldBack::Slots
@@ -749,6 +753,9 @@ impl Shared {
         // From here on the run has this one host, whatever its session's
         // row says later.
         let host = Arc::clone(self.hosts.get(&candidate.host).ok_or(HoldBack::NoHost)?);
+        if !host.can_resume() {
+            return Err(HoldBack::NoResume);
+        }
         let program = {
             let candidate = candidate.clone();
             let program_override = config.program_override.clone();
@@ -924,14 +931,12 @@ impl Shared {
             drop(state);
             return;
         }
-        let mut child = match self.command(host.as_ref(), &candidate, &program).spawn() {
-            Ok(child) => child,
-            Err(_) => {
-                let outcome = Finish::Release(RunOutcome::Failed);
-                self.finish(&mut guard, None, outcome).await;
-                drop(state);
-                return;
-            }
+        let command = self.command(host.as_ref(), &candidate, &program);
+        let Some(Ok(mut child)) = command.map(|mut command| command.spawn()) else {
+            let outcome = Finish::Release(RunOutcome::Failed);
+            self.finish(&mut guard, None, outcome).await;
+            drop(state);
+            return;
         };
         let Some(pid) = child.id() else {
             // Already reaped: it can't be signalled or waited on.
@@ -1103,15 +1108,21 @@ impl Shared {
     }
 
     /// The run's command: the resume command, in the session's folder, in
-    /// its own process group, with output discarded.
-    fn command(&self, host: &dyn AgentHost, candidate: &RunCandidate, program: &Path) -> Command {
-        let mut cmd = host.resume_command(program, candidate, self.user_home.as_deref());
+    /// its own process group, with output discarded. `None` for a host that
+    /// can't resume, whose candidates the guards hold back.
+    fn command(
+        &self,
+        host: &dyn AgentHost,
+        candidate: &RunCandidate,
+        program: &Path,
+    ) -> Option<Command> {
+        let mut cmd = host.resume_command(program, candidate, self.user_home.as_deref())?;
         cmd.current_dir(&candidate.folder)
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        cmd
+        Some(cmd)
     }
 }
 
@@ -1737,6 +1748,44 @@ mod tests {
         assert_eq!(next_recheck(&pass.holds), Some(Duration::from_secs(30)));
         assert_eq!(HoldBack::NoHost.code(), "no_host");
         assert!(shared.runs.lock().unwrap().is_empty());
+        let (open, held) = shared
+            .store
+            .run(|s| Ok((s.open_runs()?.len(), s.run_candidates()?.len())))
+            .await
+            .unwrap();
+        assert_eq!((open, held), (0, 1), "its answer is still held");
+    }
+
+    /// The owner allowed reopening before this host was there, so its
+    /// sessions wait for its own reopen.
+    #[tokio::test]
+    async fn runner_holds_back_a_host_without_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        // Everything else would let the run start.
+        let mut host = FakeHost::new("fake");
+        host.can_resume = false;
+        *host.program.lock().unwrap() = Some(program(dir.path(), "fake-program"));
+        *host.quiet_age_ms.lock().unwrap() = Some(60_000);
+        let shared = shared_over(dir.path(), Hosts::of(vec![Arc::new(host)])).await;
+        let folder = dir.path().to_path_buf();
+        shared
+            .store
+            .run(move |s| {
+                // Turns the setting on, then hears of the session.
+                hold_answer(s, "session-a", "fake", &folder);
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let pass = shared
+            .check(&mut HashMap::new(), &mut Blocked::default())
+            .await;
+        assert_eq!(pass.holds, [HoldBack::NoResume]);
+        assert_eq!(next_recheck(&pass.holds), Some(Duration::from_secs(30)));
+        assert_eq!(HoldBack::NoResume.code(), "no_resume");
+        assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(!dir.path().join("ran").exists());
         let (open, held) = shared
             .store
             .run(|s| Ok((s.open_runs()?.len(), s.run_candidates()?.len())))

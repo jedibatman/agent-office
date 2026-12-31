@@ -68,14 +68,18 @@ pub trait AgentHost: Send + Sync + 'static {
     /// exists. Negative when it changed after `now`.
     fn quiet_age_ms(&self, records_dir: &Path, session: &SessionId, now: SystemTime)
     -> Option<i64>;
+    /// Whether a session of the host can be reopened with nobody attending
+    /// it. When not, its answers stay held until the session takes them.
+    fn can_resume(&self) -> bool;
     /// Program, args, `PATH` and host environment for a headless resume of
     /// `run`; the caller sets the folder, the process group and the stdio.
+    /// `None` when [`Self::can_resume`] is false.
     fn resume_command(
         &self,
         program: &Path,
         run: &RunCandidate,
         home: Option<&Path>,
-    ) -> tokio::process::Command;
+    ) -> Option<tokio::process::Command>;
     /// Whether a process command line is a resume of `session`.
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool;
     /// Delivery text for a run's input, and the answers it shows. It says

@@ -57,8 +57,12 @@ impl AgentHost for ClaudeCode {
         program: &Path,
         run: &RunCandidate,
         home: Option<&Path>,
-    ) -> tokio::process::Command {
-        resume::resume_command(program, run, home)
+    ) -> Option<tokio::process::Command> {
+        Some(resume::resume_command(program, run, home))
+    }
+
+    fn can_resume(&self) -> bool {
+        true
     }
 
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool {

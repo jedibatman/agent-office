@@ -27,6 +27,8 @@ pub(crate) struct FakeHost {
     pub quiet_age_ms: Mutex<Option<i64>>,
     /// Whether it says every command line is its resume of every session.
     pub claims_commands: bool,
+    /// Whether its sessions can be reopened unattended.
+    pub can_resume: bool,
     /// Whether its delivery text leaves out the first of several answers.
     pub first_goes_alone: bool,
 }
@@ -41,6 +43,7 @@ impl FakeHost {
             liveness: Mutex::new(Liveness::Closed),
             quiet_age_ms: Mutex::new(None),
             claims_commands: false,
+            can_resume: true,
             first_goes_alone: false,
         }
     }
@@ -69,10 +72,14 @@ impl AgentHost for FakeHost {
         program: &Path,
         _: &RunCandidate,
         _: Option<&Path>,
-    ) -> tokio::process::Command {
+    ) -> Option<tokio::process::Command> {
         let mut cmd = tokio::process::Command::new(program);
         cmd.arg(self.id);
-        cmd
+        Some(cmd)
+    }
+
+    fn can_resume(&self) -> bool {
+        self.can_resume
     }
 
     fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
