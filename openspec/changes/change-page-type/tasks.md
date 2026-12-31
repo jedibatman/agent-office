@@ -14,7 +14,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 - [x] 1.3 `pages.rs`: `publish` changes the type, refuses the rest, empties the state, and gives `changed_type_from` (D1, D2, D4, D6); in `tests/pages.rs`: `page_changes_between_every_pair_of_round_types`, `same_type_reports_no_type_change`, `type_change_checks_data_as_the_new_type`, `checks_and_work_pages_keep_their_type`, `other_session_cannot_change_a_type`, `type_change_empties_the_state`; `republish_with_different_type_is_refused` goes
 - [x] 1.4 `pages.rs`: `version_data` gives the type with the data; `earlier_version_reads_with_its_own_type` in `tests/pages.rs`
 - [x] 1.5 `answers.rs`, `model.rs`: a submit is checked as its version's type and stores it, and `AnswerView` carries it; in `tests/answers.rs`: `answers_keep_the_type_they_were_made_on`, `comment_on_the_version_before_a_type_change_is_accepted`, `submit_on_the_version_before_a_type_change_is_stale`
-- [ ] 1.6 `docs/architecture/storage.md`: the two columns, schema 12, and that `pages.type` is the current version's; `sh scripts/docs/check-links.sh`
+- [x] 1.6 `docs/architecture/storage.md`: the two columns, schema 12, and that `pages.type` is the current version's; `sh scripts/docs/check-links.sh`
 
 ## 2. Service and CLI (T2: an HTTP route, an error code and CLI output)
 
