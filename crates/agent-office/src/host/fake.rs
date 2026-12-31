@@ -12,6 +12,7 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
+use super::hooks::Profile;
 use super::{AgentHost, HostTools, Liveness, SessionLink, claude_code};
 use crate::cli::CliError;
 
@@ -152,6 +153,10 @@ impl FakeTools {
 impl HostTools for FakeTools {
     fn id(&self) -> &'static str {
         self.id
+    }
+
+    fn hook_profile(&self) -> &'static Profile {
+        unreachable!("no test runs a stand-in's hook")
     }
 
     fn session_from_env(&self) -> Option<String> {

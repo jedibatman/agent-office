@@ -5,16 +5,14 @@ mod common;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::hooks::*;
 use common::{SESSION, Service, wait_exit};
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
-const RUN_LIMIT: Duration = Duration::from_secs(20);
 const FIRST_LINE_ONE: &str =
     "agent-office: 1 answer(s) arrived. Each is separate; act on each id once.";
 const OVERFLOW: &str = "More answers are held: run agent-office take.";
@@ -26,81 +24,18 @@ fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// What one run printed, and how long it took.
-struct Run {
-    code: i32,
-    out: String,
-    err: String,
-    elapsed: Duration,
-}
-
-/// A hook command for `svc`, run from its temporary folder. The session,
-/// project, desktop id and attended variables the test runner may have are
-/// removed, so each test sets exactly the ones it means.
+/// A hook command for `svc`, run from its temporary folder (see [`cmd_in`]).
 fn hook_cmd(svc: &Service, event: &str) -> Command {
-    let mut cmd = Command::new(BIN);
-    cmd.current_dir(svc.tmp())
-        .env("AGENT_OFFICE_HOME", &svc.home)
-        .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .env_remove("CLAUDE_PROJECT_DIR")
-        .env_remove(DESKTOP_ID)
-        .env_remove(ATTENDED)
-        .args(["hook", event]);
+    let mut cmd = cmd_in(svc.tmp(), &svc.home);
+    cmd.args(["hook", event]);
     cmd
 }
-
-/// The variable Claude Code sets to `0` when nobody attends the session
-/// (`claude -p`) and to `1` in an interactive one.
-const ATTENDED: &str = "CLAUDE_CODE_SESSION_ATTENDED";
-
-/// The variable the desktop app sets to its own id for the session. Tests
-/// run from a desktop session inherit it, so every hook here drops it.
-const DESKTOP_ID: &str = "CLAUDE_CODE_HOST_SESSION_ID";
 
 /// Runs the hook with `CLAUDE_CODE_SESSION_ATTENDED` set to `attended`.
 fn run_attended(svc: &Service, event: &str, input: &Value, attended: &str) -> Run {
     let mut cmd = hook_cmd(svc, event);
     cmd.env(ATTENDED, attended);
     run_with(cmd, &input.to_string())
-}
-
-/// Spawns `cmd` with piped stdio and writes `stdin` to it.
-fn spawn_with(mut cmd: Command, stdin: &str) -> Child {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    // The hook may give up without reading; a broken pipe is fine.
-    let _ = input.write_all(stdin.as_bytes());
-    drop(input);
-    child
-}
-
-/// Waits for a child spawned by `spawn_with` and collects its output.
-fn collect(child: Child, started: Instant) -> Run {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-    let output = rx
-        .recv_timeout(RUN_LIMIT)
-        .expect("the hook did not exit in time")
-        .unwrap();
-    Run {
-        code: output.status.code().unwrap_or(-1),
-        out: String::from_utf8(output.stdout).unwrap(),
-        err: String::from_utf8(output.stderr).unwrap(),
-        elapsed: started.elapsed(),
-    }
-}
-
-fn run_with(cmd: Command, stdin: &str) -> Run {
-    let started = Instant::now();
-    collect(spawn_with(cmd, stdin), started)
 }
 
 fn run(svc: &Service, event: &str, input: &Value) -> Run {
@@ -121,20 +56,6 @@ fn input(svc: &Service, event_name: &str, extra: Value) -> Value {
     v
 }
 
-fn status_of(svc: &Service, id: &str) -> String {
-    common::db(&svc.home)
-        .query_row("SELECT status FROM answers WHERE id = ?1", [id], |r| {
-            r.get(0)
-        })
-        .unwrap()
-}
-
-fn session(svc: &Service, id: &str) -> Value {
-    let reply = svc.get(&format!("/sessions/{id}"));
-    assert_eq!(reply.status, 200, "{}", reply.body);
-    reply.body
-}
-
 /// Sends a lifecycle signal directly, as a hook would.
 fn record(svc: &Service, id: &str, signal: &str) {
     let reply = svc.post(
@@ -143,48 +64,6 @@ fn record(svc: &Service, id: &str, signal: &str) {
                 "records_dir": "/work/config", "signal": signal}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
-}
-
-/// Submits a message with `text` to version 1 of `page`.
-fn message_text(svc: &Service, page: &str, client_id: &str, text: &str) -> String {
-    let reply = svc.post(
-        "/answers",
-        &json!({"page": page, "version": 1, "kind": "message",
-                "client_id": client_id, "data": {"text": text}}),
-    );
-    assert_eq!(reply.status, 200, "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
-/// The one JSON object a hook printed.
-fn printed(run: &Run) -> Value {
-    assert_eq!(run.code, 0, "{}", run.err);
-    let lines: Vec<&str> = run.out.lines().collect();
-    assert_eq!(lines.len(), 1, "expected one line: {}", run.out);
-    serde_json::from_str(lines[0]).unwrap()
-}
-
-/// The `additionalContext` of a hook's output, checking its event name.
-fn context(run: &Run, event_name: &str) -> String {
-    let v = printed(run);
-    assert_eq!(v["hookSpecificOutput"]["hookEventName"], event_name, "{v}");
-    v["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-/// The answer lines in a delivery text (every line that parses as JSON).
-fn answer_lines(text: &str) -> Vec<Value> {
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(Value::is_object)
-        .collect()
-}
-
-fn assert_quiet(run: &Run) {
-    assert_eq!(run.code, 0, "{}", run.err);
-    assert!(run.out.is_empty(), "stdout: {}", run.out);
 }
 
 #[test]
@@ -789,17 +668,6 @@ fn stop_never_nudges_in_print_mode() {
     assert_eq!(printed(&r)["decision"], "block");
 }
 
-/// Delays every socket request (or only those to `path`) by `ms` before
-/// the service handles it. Debug builds with test hooks only.
-#[cfg(debug_assertions)]
-fn delay_requests(svc: &Service, ms: u64, path: Option<&str>) {
-    let reply = svc.post(
-        "/test-hooks/delay-requests",
-        &json!({"ms": ms, "path": path}),
-    );
-    assert_eq!(reply.status, 200, "{}", reply.body);
-}
-
 /// Each request fits its 3 s limit, but the record, the claim and the
 /// release of the answers left out together cross the 6 s pre-write limit.
 #[cfg(debug_assertions)]
@@ -1167,99 +1035,6 @@ fn stop_delivers_without_wait_line_when_status_fails() {
     assert_eq!(session(&svc, SESSION)["turn"], "busy");
 }
 
-/// A stand-in for the service on a temporary home's socket: it keeps the
-/// body of every `POST /signals`, answers a claim with no answers, and
-/// answers anything else 404 `not_found`.
-struct FakeService {
-    tmp: tempfile::TempDir,
-    signals: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
-}
-
-impl FakeService {
-    fn start() -> Self {
-        use std::os::unix::net::UnixListener;
-        let tmp = common::short_tmp();
-        let home = tmp.path().join("h");
-        std::fs::create_dir(&home).unwrap();
-        std::fs::write(agent_office::paths::token_path(&home), "fake-token").unwrap();
-        let listener =
-            UnixListener::bind(agent_office::paths::socket_path(&home).unwrap()).unwrap();
-        let signals = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let kept = signals.clone();
-        // Left blocked on `accept` when the test ends.
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                let (head, body) = read_request(&mut stream);
-                let reply = if head.starts_with("POST /signals ") {
-                    kept.lock()
-                        .unwrap()
-                        .push(serde_json::from_slice(&body).unwrap());
-                    "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n".to_owned()
-                } else {
-                    let (status, body) = if head.starts_with("POST /answers/claim ") {
-                        ("200 OK", r#"{"answers":[]}"#)
-                    } else {
-                        (
-                            "404 Not Found",
-                            r#"{"code":"not_found","detail":"not_found"}"#,
-                        )
-                    };
-                    format!(
-                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
-                         content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                };
-                let _ = stream.write_all(reply.as_bytes());
-            }
-        });
-        Self { tmp, signals }
-    }
-
-    /// Runs `hook <event>` against this stand-in with `stdin`, and returns
-    /// the signal bodies it sent.
-    fn run(&self, event: &str, stdin: &Value) -> Vec<Value> {
-        self.signals.lock().unwrap().clear();
-        let mut cmd = Command::new(BIN);
-        cmd.current_dir(self.tmp.path())
-            .env("AGENT_OFFICE_HOME", self.tmp.path().join("h"))
-            .env("CLAUDE_CONFIG_DIR", self.tmp.path().join("config"))
-            .env_remove("CLAUDE_CODE_SESSION_ID")
-            .env_remove("CLAUDE_PROJECT_DIR")
-            .env_remove(DESKTOP_ID)
-            .env_remove(ATTENDED)
-            .args(["hook", event]);
-        let r = run_with(cmd, &stdin.to_string());
-        assert_eq!(r.code, 0, "{event}: {}", r.err);
-        self.signals.lock().unwrap().clone()
-    }
-}
-
-/// Reads one HTTP/1.1 request: its head, and its body by `content-length`.
-fn read_request(stream: &mut std::os::unix::net::UnixStream) -> (String, Vec<u8>) {
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).unwrap_or(0) == 0 {
-            break;
-        }
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8(head).unwrap();
-    let len = head
-        .lines()
-        .find_map(|l| {
-            let (name, value) = l.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().unwrap())
-        })
-        .unwrap_or(0);
-    let mut body = vec![0; len];
-    stream.read_exact(&mut body).unwrap();
-    (head, body)
-}
-
 /// The hook maps each Claude Code hook to its signal, and sends `keep_turn`
 /// only for a SessionStart from compaction.
 #[test]
@@ -1363,6 +1138,31 @@ fn helper_signal_has_no_keep_turn() {
         assert_eq!(sent[0]["signal"], signal, "{event}");
         assert!(sent[0].get("keep_turn").is_none(), "{event}: {}", sent[0]);
     }
+}
+
+/// A session started from Codex inherits its variables. They change
+/// nothing, and never stand in for a missing session id.
+#[test]
+fn claude_hook_ignores_codex_variables() {
+    let fake = FakeService::start();
+    let send = |inside: bool, stdin: Value| {
+        let mut cmd = fake.cmd();
+        if inside {
+            cmd.env("CODEX_SESSION_ID", "01a2cdd4-fc70-7993-a345-ce9c25805c5d")
+                .env("CODEX_THREAD_ID", "01a2cdd4-fe0c-7310-a9cd-4ea4a9156ae7")
+                .env("CODEX_HOME", "/elsewhere");
+        }
+        cmd.args(["hook", "post-tool-use"]);
+        fake.sent_by(cmd, &stdin)
+    };
+    let stdin = json!({"session_id": SESSION, "cwd": fake.tmp.path()});
+    let sent = send(true, stdin.clone());
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent, send(false, stdin));
+    assert_eq!(
+        send(true, json!({"cwd": fake.tmp.path()})),
+        Vec::<Value>::new()
+    );
 }
 
 /// The version [`install_skill`] gives, and the line hooks name it with.

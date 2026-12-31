@@ -196,7 +196,7 @@ sequenceDiagram
 1. The newest answer that may start a run is at least 3 s old (`settle`).
 2. The session's last run started at least 5 minutes ago (`gap`).
 3. Fewer than 2 runs are open (`slots`).
-4. The session's agent host is built into this version (`no_host`).
+4. The session's agent host is built into this version (`no_host`) and can reopen a session unattended (`no_resume`), which Codex's can't.
 5. The recorded folder is a directory (`no_folder`).
 6. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
 7. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).

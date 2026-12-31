@@ -148,6 +148,7 @@ Consumes `HostTools`. Produces:
 pub struct Limit { pub max: usize, pub measure: fn(&str) -> usize }
 pub struct Profile {
     pub host: &'static str,
+    pub events: &'static [HookName],                   // the hooks it runs; `interrupt` is Codex's alone
     pub context: Limit,
     pub stop: Limit,
     pub helper_keeps_turn: bool,
@@ -184,6 +185,12 @@ pub struct ReachFacts<'a> { pub session: &'a SessionId, pub records_dir: Option<
     pub no_wait_since_ms: Option<i64>,  // None while a wait is connected
     pub last_hook_ms: Option<i64>, pub interrupted: bool, pub stuck_since_ms: Option<i64>, pub started_ms: i64 }
 ```
+
+Group 2 builds `can_resume`. The other three and `wake.rs` come with their first user: `woken_by` in 3.6, `wake_command` in 6.1, `unreachable_since` in 7.1.
+
+`HostTools` gains `hook_profile(&self) -> &'static Profile`. `run_integration_hook` in `host/mod.rs` finds the host by `--host` and runs its profile.
+
+A comment outside `src/host/` can't cite this change by its name, because the seam test finds "codex" in it.
 
 `resume_command` returns an `Option`, `None` for Codex. Codex gives no session label of its own, no link, no message address and no record age. `Liveness` gains `Unknown`, for a check that failed; the runner treats it as `Open`.
 

@@ -22,6 +22,8 @@ use tempfile::TempDir;
 #[path = "../../../ao-core/tests/common/images.rs"]
 pub mod images;
 
+pub mod hooks;
+
 pub const SESSION: &str = "session-a";
 pub const TOKEN_HEADER: &str = "X-Agent-Office-Token";
 const READY_TIMEOUT: Duration = Duration::from_secs(20);

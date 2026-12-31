@@ -18,6 +18,7 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
+use super::hooks::Profile;
 use super::{AgentHost, HostTools, Liveness, SessionLink};
 use crate::cli::CliError;
 use crate::version::VERSION;
@@ -91,6 +92,10 @@ impl AgentHost for ClaudeCode {
 impl HostTools for ClaudeCode {
     fn id(&self) -> &'static str {
         ID
+    }
+
+    fn hook_profile(&self) -> &'static Profile {
+        &hook::PROFILE
     }
 
     fn session_from_env(&self) -> Option<String> {

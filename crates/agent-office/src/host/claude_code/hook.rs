@@ -3,7 +3,6 @@
 //! `wait`. [`hooks`] does the work.
 
 use std::path::PathBuf;
-use std::process::ExitCode;
 
 use ao_core::model::SessionId;
 use clap::Args;
@@ -12,7 +11,7 @@ use super::ID;
 use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
 use super::plugin::installed_skill_version;
 use crate::cli::{CliError, folder};
-use crate::host::hooks::{self, Input, Limit, Origin, Profile, WaitAdvice};
+use crate::host::hooks::{HookName, Input, Limit, Origin, Profile, WaitAdvice};
 
 /// `agent-office hook`'s one-line help.
 pub const ABOUT: &str =
@@ -29,8 +28,14 @@ pub const TAKE: &str = "agent-office take";
 
 /// Claude Code's hooks. A helper agent's hooks set the turn like any other,
 /// since nothing here depends on it.
-static PROFILE: Profile = Profile {
+pub static PROFILE: Profile = Profile {
     host: ID,
+    events: &[
+        HookName::SessionStart,
+        HookName::UserPromptSubmit,
+        HookName::PostToolUse,
+        HookName::Stop,
+    ],
     context: LIMIT,
     stop: LIMIT,
     helper_keeps_turn: false,
@@ -74,17 +79,7 @@ pub struct HookArgs {
         trailing_var_arg = true,
         allow_hyphen_values = true
     )]
-    event: Vec<String>,
-}
-
-/// Runs the hook and exits 0 whatever happens.
-pub fn run(args: HookArgs) -> ExitCode {
-    // None or several is no event's name, and is refused as one.
-    let event = match args.event.as_slice() {
-        [event] => event,
-        _ => "",
-    };
-    hooks::run(&PROFILE, event)
+    pub event: Vec<String>,
 }
 
 /// Session: stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Folder:

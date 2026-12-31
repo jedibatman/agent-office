@@ -27,6 +27,7 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use crate::cli::CliError;
+use hooks::Profile;
 
 /// What the liveness check found for a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +160,8 @@ pub trait HostTools: Sync {
     /// The id its sessions are stored with; the same as
     /// [`AgentHost::id`].
     fn id(&self) -> &'static str;
+    /// What the host's hooks do in their own way.
+    fn hook_profile(&self) -> &'static Profile;
     /// The session id the host gives this process, if any.
     fn session_from_env(&self) -> Option<String>;
     /// The folder where the host keeps the session's records, as an absolute
@@ -253,10 +256,28 @@ pub const HOOK_ABOUT: &str = claude_code::hook::ABOUT;
 
 pub use claude_code::hook::HookArgs;
 
-/// Runs the agent host's integration hook (`agent-office hook`). It always
-/// exits 0, so a hook never fails the host's turn.
+/// Runs an agent host's integration hook: `agent-office hook <event>` is the
+/// default host's, `agent-office hook --host <id> <event>` the one's it
+/// names. Anything else is refused with a warning. It always exits 0, so a
+/// hook never fails the host's turn.
 pub fn run_integration_hook(args: HookArgs) -> ExitCode {
-    claude_code::hook::run(args)
+    let args: Vec<&str> = args.event.iter().map(String::as_str).collect();
+    let default = default_id();
+    let (id, event) = match args[..] {
+        ["--host", id, ref event @ ..] => (id, event),
+        ["--host"] => ("", &[][..]),
+        ref event => (default.as_str(), event),
+    };
+    let Some(host) = tools().iter().find(|host| host.id() == id) else {
+        let known: Vec<_> = tools().iter().map(|host| host.id()).collect();
+        return hooks::refuse("host", &known);
+    };
+    // None or several is no event's name, and is refused as one.
+    let event = match event {
+        [event] => event,
+        _ => "",
+    };
+    hooks::run(host.hook_profile(), event)
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@
 //! the start; after the write, the ack (and Stop's record) has 3 s. The
 //! write itself goes at the pace of whoever reads stdout (a host reads it at
 //! once), so apart from the write a hook takes at most 9 s, under the
-//! 10 s that the hosts' plugins give a hook.
+//! 10 s that the hosts' plugins give a hook. An interruption's hook, which
+//! gets 3 s, only sends its signal and has 2 s in all.
 
 use std::future::Future;
 use std::io::{Read, Write};
@@ -43,6 +44,8 @@ pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 /// After the write: the time for the one ack attempt.
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
+/// All the time an interruption's hook has.
+pub const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
 /// How long Stop waits before reading the session's status again, so a
 /// `wait` started just before the stop isn't started twice.
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
@@ -51,6 +54,8 @@ const NUDGE_RECHECK: Duration = Duration::from_millis(500);
 pub struct Profile {
     /// The host's id.
     pub host: &'static str,
+    /// The hooks the host runs. Any other is refused.
+    pub events: &'static [HookName],
     /// The limit on text the agent reads as additional context.
     pub context: Limit,
     /// The limit on the reason that keeps a stopping turn going.
@@ -92,12 +97,14 @@ pub struct Origin {
     pub host_ref: Option<String>,
 }
 
+/// A hook, named on the command line in kebab case.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum HookName {
+pub enum HookName {
     SessionStart,
     UserPromptSubmit,
     PostToolUse,
     Stop,
+    Interrupt,
 }
 
 impl HookName {
@@ -108,6 +115,7 @@ impl HookName {
             HookName::UserPromptSubmit => "UserPromptSubmit",
             HookName::PostToolUse => "PostToolUse",
             HookName::Stop => "Stop",
+            HookName::Interrupt => "Interrupt",
         }
     }
 
@@ -118,6 +126,7 @@ impl HookName {
             HookName::UserPromptSubmit => Signal::Prompt,
             HookName::PostToolUse => Signal::Step,
             HookName::Stop => Signal::StopIdle,
+            HookName::Interrupt => Signal::Interrupt,
         }
     }
 
@@ -166,13 +175,11 @@ impl Input {
 
 /// Runs the hook for `event` and exits 0 whatever happens.
 pub fn run(profile: &'static Profile, event: &str) -> ExitCode {
-    let Ok(name) = HookName::from_str(event, false) else {
+    let known = profile.events.iter().copied();
+    let Some(name) = known.clone().find(|name| arg_name(*name) == event) else {
         // The name is not echoed: it may hold a line break.
-        warn(
-            "error: the hook event must be one of session-start, user-prompt-submit, \
-             post-tool-use and stop",
-        );
-        return ExitCode::SUCCESS;
+        let names: Vec<_> = known.map(arg_name).collect();
+        return refuse("event", &names);
     };
     match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -191,8 +198,29 @@ pub fn run(profile: &'static Profile, event: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The event's name on the command line.
+fn arg_name(name: HookName) -> String {
+    let value = name.to_possible_value().expect("no hook is hidden");
+    value.get_name().to_owned()
+}
+
+/// Says that the hook's `what` is none of `known`, and exits 0.
+pub fn refuse(what: &str, known: &[impl AsRef<str>]) -> ExitCode {
+    let known: Vec<&str> = known.iter().map(AsRef::as_ref).collect();
+    let (last, rest) = known.split_last().expect("one at least is known");
+    warn(&format!(
+        "error: the hook {what} must be one of {} and {last}",
+        rest.join(", ")
+    ));
+    ExitCode::SUCCESS
+}
+
 async fn hook(profile: &'static Profile, name: HookName) -> Result<(), CliError> {
-    let deadline = Instant::now() + PRE_WRITE_LIMIT;
+    let limit = match name {
+        HookName::Interrupt => INTERRUPT_LIMIT,
+        _ => PRE_WRITE_LIMIT,
+    };
+    let deadline = Instant::now() + limit;
     let (input, ctx) = within(deadline, async {
         let input = read_input().await?;
         let ctx = Context::resolve(profile, &input)?;
@@ -202,8 +230,9 @@ async fn hook(profile: &'static Profile, name: HookName) -> Result<(), CliError>
     let keep_turn = name.keeps_turn(&input, profile);
     let unattended = (profile.unattended)();
 
-    if input.is_helper() {
-        // Answers go to the main agent: send the signal, deliver nothing.
+    if input.is_helper() || name == HookName::Interrupt {
+        // Answers go to the main agent, in a turn that goes on: send the
+        // signal, deliver nothing.
         return within(deadline, ctx.record(name.quiet_signal(), keep_turn)).await;
     }
     match name {
@@ -242,6 +271,7 @@ async fn hook(profile: &'static Profile, name: HookName) -> Result<(), CliError>
             within(deadline, ctx.record(Signal::StopIdle, false)).await
         }
         HookName::Stop => stop(&ctx, unattended, deadline).await,
+        HookName::Interrupt => unreachable!("it only sends its signal"),
     }
 }
 
@@ -649,6 +679,7 @@ mod tests {
     /// say.
     const OTHER: Profile = Profile {
         host: "other",
+        events: &[HookName::Stop, HookName::Interrupt],
         context: Limit {
             max: 100,
             measure: str::len,
