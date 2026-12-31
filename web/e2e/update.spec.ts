@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import AxeBuilder from '@axe-core/playwright'
 import { type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import {
@@ -306,8 +308,30 @@ test('update_bar_warns_about_typed_text', async ({ page }) => {
   await page.locator('.page-head h1').click()
   await messageBox(page).click()
   await expect(updateBar(page)).not.toContainText(WARNING)
+  await expect(reloadButton(page)).toHaveAccessibleDescription('')
   await page.keyboard.type('H')
   await expect(updateBar(page)).toContainText(`${WORDS} ${WARNING}`)
+  // Heard with the button, however you come to it.
+  await expect(reloadButton(page)).toHaveAccessibleDescription(WARNING)
+})
+
+test('update_bar_keeps_the_box_you_type_in_still', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await pair(page, svc, '/pages/pick')
+  await expect(heading(page, 'Pick a Database')).toBeVisible()
+  // Room to scroll, as a longer page has.
+  await main(page).evaluate((el) => (el.style.minHeight = '1400px'))
+  await update(page)
+  await messageBox(page).click()
+  await frames(page)
+  expect(await scrolled(page)).toBe(0)
+  const [box, bar] = [await rectOf(messageBox(page)), await rectOf(updateBar(page))]
+  await page.keyboard.type('H')
+  await expect(updateBar(page)).toContainText(WARNING)
+  await frames(page)
+  expect((await rectOf(updateBar(page))).bottom, 'the warning takes another line').toBeGreaterThan(bar.bottom + 10)
+  expect((await rectOf(messageBox(page))).top).toBeCloseTo(box.top, 0)
 })
 
 test('update_bar_fits_320', async ({ page }) => {
@@ -404,6 +428,58 @@ test('back_reloads_an_out_of_date_tab_where_it_leads', async ({ page }) => {
   await page.goForward()
   await expect(page).toHaveURL(`${svc.origin}/pages/pick`)
   await expect(heading(page, 'Pick a Database')).toBeVisible()
+})
+
+// From a list, and from another page, which the same view goes on to show.
+for (const from of ['a_list', 'a_page']) {
+  test(`old_app_draws_nothing_on_the_screen_it_reloads_for_from_${from}`, async ({ page }) => {
+    await publish(svc, 'other', 'report', 'Other Report', { format: 'markdown', body: 'A short report.' })
+    await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+    await pair(page, svc, '/pages/pick')
+    await page.getByRole('radio', { name: 'Postgres' }).check()
+    await topBar(page).getByRole('link', { name: 'All Pages' }).click()
+    await expect(heading(page, 'Pages')).toBeVisible()
+    await publish(svc, 'pick', 'options', 'Pick a Database', { questions: [{ ...OPTIONS.questions[0], title: 'Which Database?' }] })
+    if (from === 'a_page') {
+      await main(page).getByRole('link', { name: 'Other Report', exact: true }).first().click()
+      await expect(heading(page, 'Other Report')).toBeVisible()
+    }
+    await update(page)
+    // The new web app takes a while to come.
+    await page.route('**/pages/pick', async (route) => {
+      if (route.request().isNavigationRequest()) await new Promise((r) => setTimeout(r, 500))
+      await route.fallback()
+    })
+    if (from === 'a_list') await main(page).getByRole('link', { name: 'Pick a Database', exact: true }).first().click()
+    else {
+      await page.keyboard.press('ControlOrMeta+k')
+      await finder(page).getByRole('combobox').fill('Pick a Database')
+      await expect(finder(page).getByRole('option')).toHaveCount(1)
+      await page.keyboard.press('Enter')
+    }
+    await expectReloaded(page)
+    await expect(heading(page, 'Pick a Database')).toBeVisible()
+    await expect(main(page).getByText('Changed', { exact: true })).toBeVisible()
+  })
+}
+
+test('leaving_for_another_site_is_not_the_background', async ({ page }) => {
+  // On the same host, where the browser keeps one process for both.
+  const other = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end('<h1>Elsewhere</h1>'))
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve))
+  const elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}/`
+  try {
+    await pair(page, svc)
+    await expect(heading(page, 'Pages')).toBeVisible()
+    await update(page)
+    await page.evaluate((to) => location.assign(to), elsewhere)
+    await page.waitForTimeout(1_000)
+    await expect(page).toHaveURL(elsewhere)
+    await expect(heading(page, 'Elsewhere')).toBeVisible()
+  } finally {
+    other.closeAllConnections()
+    other.close()
+  }
 })
 
 test('navigation_waits_for_the_outbox', async ({ page }) => {

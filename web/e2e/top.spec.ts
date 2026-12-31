@@ -208,6 +208,44 @@ function clearOfTheBars(name: string, scenario: (page: Page, loaded: () => Promi
   })
 }
 
+// 1280 by 1024 px at 400% zoom.
+clearOfTheBars('text_boxes_stay_in_view_in_a_low_window', async (page, loaded) => {
+  await openReport(page, `${FILLER}\n\nThe phrase to note is here.\n\n${FILLER}`)
+  await page.setViewportSize({ width: 320, height: 256 })
+  await loaded()
+  const updated = (await updateBar(page).count()) > 0
+  await page.locator('.page-head .message').click()
+  await expect(messageBox(page)).toBeFocused()
+  await expectClear(page, messageBox(page), 'Message')
+  // Typing brings up the update bar's warning.
+  await page.keyboard.type('H')
+  await frames(page)
+  await expectClear(page, messageBox(page), 'Message, typed in')
+  if (updated) {
+    // The low window's bar still says what happened, what may be lost and what to press.
+    await expect(updateBar(page).getByText('Agent Office was updated.')).toBeVisible()
+    await expect(updateBar(page).getByText("Text you typed and haven't sent may be lost.")).toBeVisible()
+    await expect(updateBar(page).getByRole('button', { name: 'Reload', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(updateBar(page).getByText('Reload to use the new version.')).toBeHidden()
+  }
+
+  await page.setViewportSize({ width: 320, height: 600 })
+  await bringTo(page, 'phrase to note', 200)
+  await selectInReport(page, 'phrase to note')
+  await expect(commentControl(page)).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 256 })
+  await bringTo(page, 'phrase to note', (await under(page)) + 10)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const box = composeBox(page).getByRole('textbox', { name: 'Comment' })
+  await expect(box).toBeFocused()
+  // The sheet slides in.
+  await edges(page.locator('.comment-sheet'))
+  await expectClear(page, box, 'a new comment')
+  await page.keyboard.type('H')
+  await frames(page)
+  await expectClear(page, box, 'a new comment, typed in')
+})
+
 /** Opens a popover over the top of the window, as a card scrolled there would be. */
 async function coverTheTop(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -370,6 +408,37 @@ test('click_on_the_top_bar_closes_a_thread', async ({ page }) => {
   await barLinks(page).first().focus()
   await page.keyboard.press('Escape')
   await expect(pinnedCard(page)).toHaveCount(0)
+})
+
+test('selecting_up_to_the_top_bar_keeps_the_selection', async ({ page }) => {
+  const long = 'and says enough about it to run on over most of the line it is on'
+  await publish(svc, 'many', 'options', 'Many Questions', {
+    questions: Array.from({ length: 30 }, (_, i) => ({ ...OPTIONS.questions[0], id: `q${i}`, title: `Question ${i + 1}`, why: `Reason ${i + 1} ${long}.` })),
+  })
+  await openReport(page, Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} ${long}.`).join('\n\n'))
+  await page.setViewportSize({ width: 1280, height: 600 })
+  for (const id of ['rep', 'many']) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await expect(page.locator('.page-head h1')).toBeVisible()
+    await expect(page.locator('article')).toContainText(long)
+    await scrollTo(page, 1200)
+    await page.mouse.move(400, 180)
+    await page.mouse.down()
+    await page.mouse.move(380, 48, { steps: 12 })
+    await page.mouse.up()
+    await expect(commentControl(page), id).toBeVisible()
+    const top = await page.evaluate(() => {
+      const root = document.querySelector('.report-host')?.shadowRoot
+      const at = document.getSelection()?.getComposedRanges({ shadowRoots: root ? [root] : [] })[0]
+      if (!at) throw new Error('no selection')
+      const range = document.createRange()
+      range.setStart(at.startContainer, at.startOffset)
+      range.setEnd(at.endContainer, at.endOffset)
+      return range.getBoundingClientRect().top
+    })
+    // Where the drag ended, give or take a line and the space between two.
+    expect(Math.abs(top - 48), `${id}: the selection starts at ${top}`).toBeLessThan(60)
+  }
 })
 
 clearOfTheBars('focus_stops_below_the_top_bar', async (page, loaded) => {

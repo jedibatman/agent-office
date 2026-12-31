@@ -90,6 +90,15 @@ describe('ThreadCard', () => {
     await again.setProps({ anchorBoxes: [{ left: 100, top: 540, width: 200, height: 40 }] })
     expect((again.element as HTMLElement).style.top).toBe('540px')
     again.unmount()
+    // So does one of which only a strip behind the bar was left in the window.
+    const behind = cardOn([[540, 20], [560, 20]], true)
+    await nextTick()
+    vi.stubGlobal('scrollY', 561 + 200 - 30)
+    window.dispatchEvent(new Event('scroll'))
+    vi.stubGlobal('scrollY', 500)
+    await behind.setProps({ anchorBoxes: [{ left: 100, top: 540, width: 200, height: 40 }] })
+    expect((behind.element as HTMLElement).style.top).toBe('540px')
+    behind.unmount()
     // Of which only the last few pixels show.
     expect(await styleOf(cardOn([[536, 20]], true))).toMatchObject({ top: '561px' })
     // Words that start below it: level with them.
