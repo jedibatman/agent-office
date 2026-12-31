@@ -168,7 +168,9 @@ export const askInfo = (a: Ask) =>
     name: a.name,
     change: markdown(a.change),
     reason: markdown(a.reason),
+    ifRejected: markdown(a.ifRejected),
     risk: markdown(a.risk),
+    choices: a.named?.map((c) => `${c.name}${markdownText(c.effect)}${markdown(c.why) ?? ''}`).join(''),
   })
 
 export const draftInfo = (d: Draft) =>

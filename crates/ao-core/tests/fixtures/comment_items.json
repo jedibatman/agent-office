@@ -135,9 +135,24 @@
           "kind": "Live Write",
           "change": "Delete the data claim.",
           "reason": "Nothing mounts it.",
+          "ifRejected": "It stays, and so does its **monthly** cost.",
           "risk": "Saved data is lost."
         },
-        {"id": "evidence", "name": "Post the Evidence", "change": "Post one comment.", "risk": " "}
+        {
+          "id": "evidence",
+          "name": "Post the Evidence",
+          "change": "Post one comment.",
+          "risk": " ",
+          "choices": [
+            {
+              "name": "Post It Now",
+              "effect": "The issue shows the `readback` today.",
+              "recommended": true,
+              "why": "It is the **only** proof the issue asks for."
+            },
+            {"name": "Leave It Out", "effect": "The issue stays open."}
+          ]
+        }
       ]
     },
     "state": {"result": {"heading": " ", "text": "Both steps are done.", "rows": []}},
@@ -151,13 +166,18 @@
           "name": "Delete the Old Volume",
           "change": "Delete the data claim.",
           "reason": "Nothing mounts it.",
+          "ifRejected": "It stays, and so does its monthly cost.",
           "risk": "Saved data is lost."
         }
       },
       {
         "item": {"kind": "ask", "id": "evidence"},
         "name": "Post the Evidence",
-        "parts": {"name": "Post the Evidence", "change": "Post one comment."}
+        "parts": {
+          "name": "Post the Evidence",
+          "change": "Post one comment.",
+          "choices": "Post It NowThe issue shows the readback today.It is the only proof the issue asks for.Leave It OutThe issue stays open."
+        }
       }
     ],
     "refused": [
@@ -234,9 +254,17 @@
           "target": "PR Description",
           "name": "Lower the Sampling",
           "text": "Drops sampling to one in ten.",
-          "why": "Opens the pull request."
+          "why": "Opens the pull request.",
+          "recommend": "approve"
         },
-        {"id": "chat", "target": "Chat", "name": "Heads-Up", "text": "Sampling drops today."}
+        {
+          "id": "chat",
+          "target": "Chat",
+          "name": "Heads-Up",
+          "text": "Sampling drops today.",
+          "why": "The team already knows.",
+          "recommend": "skip"
+        }
       ],
       "questions": [
         {
@@ -285,7 +313,7 @@
       {
         "item": {"kind": "draft", "id": "chat"},
         "name": "Heads-Up",
-        "parts": {"name": "Heads-Up", "text": "Sampling drops today."}
+        "parts": {"name": "Heads-Up", "why": "The team already knows.", "text": "Sampling drops today."}
       }
     ],
     "refused": [

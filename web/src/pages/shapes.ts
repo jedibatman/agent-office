@@ -51,16 +51,35 @@ export interface Question {
   options: QuestionOption[]
 }
 
+/** One button of an ask, with what happens when you pick it. */
+export interface NamedChoice {
+  name: string
+  /** Markdown. */
+  effect: string
+  recommended: boolean
+  /** Markdown: why it is recommended. */
+  why?: string
+}
+
+/**
+ * One decision. With `ifRejected` it is a yes or no whose Approve the agent
+ * recommends; with `named` each choice says what it does; with neither
+ * nothing is recommended.
+ */
 export interface Ask {
   id: string
   name: string
   url?: string
   kind?: string
-  /** Markdown, as are `reason` and `risk`. */
+  /** Markdown, as are `reason`, `ifRejected` and `risk`. */
   change: string
   reason?: string
+  ifRejected?: string
   risk?: string
+  /** The text of each button, which is what an answer holds. */
   choices: string[]
+  /** The same choices as the agent wrote them, when it said what each does. */
+  named?: NamedChoice[]
   /** As an option's. */
   images?: ImageRef[]
 }
@@ -84,6 +103,8 @@ export interface Draft {
   markdown?: boolean
   /** Markdown. */
   why?: string
+  /** The verdict the agent recommends. */
+  recommend?: 'approve' | 'skip'
 }
 
 export interface OptionsData extends Common {

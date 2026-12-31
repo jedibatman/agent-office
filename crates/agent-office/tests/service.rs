@@ -1099,6 +1099,18 @@ fn long_path_in_detail_is_capped() {
         "{} chars",
         detail.chars().count()
     );
+
+    // A field a choice doesn't have is named in the path of `unclear_choice`.
+    let choice = json!({"name": "A", "effect": "B", ("k".repeat(1000)): 1});
+    let ask = json!({"id": "a", "name": "A", "change": "c", "choices": [choice]});
+    let reply = svc.publish_page("d", "decisions", json!({"asks": [ask]}), SESSION);
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    let detail = reply.body["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("unclear_choice: asks[0].choices[0].kkk"),
+        "{detail}"
+    );
+    assert!(!detail.contains(&"k".repeat(200)), "{detail}");
 }
 
 /// Run as a child process by `concurrent_claimers_get_each_answer_once`:
@@ -2146,6 +2158,12 @@ fn error_codes_map_to_http_status() {
         (
             E::StrayWhy {
                 path: "questions[0].options[1].why".into(),
+            },
+            422,
+        ),
+        (
+            E::UnclearChoice {
+                path: "asks[0].choices".into(),
             },
             422,
         ),

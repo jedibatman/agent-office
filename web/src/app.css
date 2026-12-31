@@ -870,6 +870,12 @@ button.open-session:hover:not([aria-disabled='true']) {
   padding: var(--ao-spacing-xs) var(--ao-spacing-md);
 }
 
+/* The Recommended tag inside the choice it marks, centred on its first line (22px), so the choice is as tall as one without. */
+.choice > .tag {
+  margin: 1px 0 0 var(--ao-spacing-xs);
+  vertical-align: top;
+}
+
 .option:hover,
 .choice:hover {
   background: var(--ao-stripe);
@@ -894,6 +900,13 @@ button.open-session:hover:not([aria-disabled='true']) {
 
 .option-head:not(:last-child) {
   margin-bottom: var(--ao-spacing-sm);
+}
+
+/* Narrow: tags that don't fit beside the name go under it, as on touch, rather than squeeze it. */
+@media (width < 40rem) {
+  .option-head {
+    flex-wrap: wrap;
+  }
 }
 
 .option-label,

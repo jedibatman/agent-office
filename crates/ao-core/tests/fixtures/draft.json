@@ -13,14 +13,17 @@
         "target": "PR Description",
         "name": "Lower Trace Sampling on Lab-02",
         "limit": 4000,
-        "text": "## Summary\n\nDrops lab-02 head sampling from 100% to 10%.\n\n## Before merge\n\n- None\n\n## After merge\n\n- Read back the collector config on lab-02"
+        "text": "## Summary\n\nDrops lab-02 head sampling from 100% to 10%.\n\n## Before merge\n\n- None\n\n## After merge\n\n- Read back the collector config on lab-02",
+        "why": "The change is tested, and lab-02 stores ten times what anyone reads.",
+        "recommend": "approve"
       },
       {
         "id": "slack",
         "target": "Slack Draft · #platform",
         "name": "Heads-Up to Systematic",
         "text": "Heads up: lab-02 trace sampling drops to 10% after today's merge. Shout if that hurts any dashboards.",
-        "why": "Created as a draft only; you send it."
+        "why": "Created as a draft only; you send it.",
+        "recommend": "approve"
       }
     ],
     "questions": [

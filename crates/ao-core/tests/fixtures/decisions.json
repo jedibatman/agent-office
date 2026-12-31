@@ -14,6 +14,7 @@
         "kind": "Live Write",
         "change": "Delete the `cloudconsole-data` claim, guarded on its UID.",
         "reason": "Nothing mounts it since the merge.",
+        "ifRejected": "The volume stays, and so does its monthly cost.",
         "risk": "Saved connections are lost; none are in use."
       },
       {
@@ -21,14 +22,17 @@
         "name": "Post the Evidence Comment",
         "url": "https://example.com/",
         "kind": "Tracker Write",
-        "change": "Post the readback evidence on the work item. The item moves to Closed on its own once the readback passes."
+        "change": "Post the readback evidence on the work item. The item moves to Closed on its own once the readback passes.",
+        "reason": "The item asks for proof before it closes.",
+        "ifRejected": "The item stays open."
       },
       {
         "id": "split",
         "name": "Split Metrics Clean-up Into Its Own Item",
         "kind": "Tracker Write",
         "change": "Create a Task for the leftover dashboard panel.",
-        "reason": "Unrelated to this PR."
+        "reason": "Unrelated to this PR.",
+        "ifRejected": "The panel stays as it is, with nothing to track it."
       }
     ]
   }
