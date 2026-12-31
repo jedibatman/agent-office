@@ -72,6 +72,8 @@ A scratch session finds out before any code. It has to be a desktop app session,
 1. A `PreToolUse` hook gets the whole `tool_input` of an MCP tool. The docs only imply it. If not, the end-of-turn box can't be told from a plain recap: stop and ask the owner.
 2. A refusal of either tool holds in bypass permissions mode, which the owner uses. The [hooks guide](https://code.claude.com/docs/en/hooks-guide) says so for every mode. If not, stop and ask the owner.
 
+**Result, 12/31/2026: both hold.** A desktop app session in bypass permissions mode ran the three calls in a scratch folder. The hook got the whole `tool_input` each time: the card's questions and options; `recap`, `ask` and `actions`; and `recap` alone. The card and the `wrap_up` with an `ask` were refused, and the agent read the reason (after `PreToolUse:<tool> hook error: `). The recap alone went through.
+
 Known from the docs: a session that is already open loads the plugin's new hook only after `/reload-plugins` or in a new session. The guide and the release notes say so (task 5.1).
 
 ## Risks
