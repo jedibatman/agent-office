@@ -27,7 +27,7 @@ While a file is shown Rendered, its rows SHALL stay in the page, hidden, so that
 - **THEN** the tag shows as text, the link as its text, the image as a link, and no `img` or `script` is drawn
 
 ### Requirement: Changes Marked in Rendered
-Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A paragraph, heading, list item or table row that keeps at least half its words SHALL be drawn once, with only its changed words marked; any other changed block SHALL be drawn as the removed one, then the added one. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed.
+Rendered SHALL show one document, with removed text in `del` and added text in `ins`, told apart without colour. A paragraph, heading, list item or table row that keeps at least half its old words SHALL be drawn once, with only its changed words marked; any other changed block SHALL be drawn as the removed one, then the added one. A changed code fence SHALL be marked line by line. A word whose formatting or link address changed SHALL count as changed.
 
 #### Scenario: Words (`rendered_words_are_marked`)
 - **WHEN** `Lasts **30 days**, then ends.` becomes `Lasts **14 days**, then ends.`
@@ -40,6 +40,10 @@ Rendered SHALL show one document, with removed text in `del` and added text in `
 #### Scenario: Lists and tables (`rendered_lists_and_tables_pair_their_parts`)
 - **WHEN** a list gains an item and changes another, and a table changes a cell and gains a row
 - **THEN** one list and one table are drawn, with only those parts marked
+
+#### Scenario: The author's strikethrough (`rendered_strikethrough_is_not_a_removal`)
+- **WHEN** an unchanged line holds `~~old~~`
+- **THEN** it is drawn in `s`, not `del`
 
 #### Scenario: Code (`rendered_code_merges_by_line`)
 - **WHEN** one line of a five-line fence changes
@@ -87,7 +91,7 @@ Words selected in Rendered SHALL take a comment as words in the diff do, anchore
 - **THEN** its offsets over the report's text hold its quote, and it is highlighted in Rendered and in the diff
 
 ### Requirement: Comments Show in Both Views
-A comment on a diff file SHALL be highlighted in whichever view the file shows. One whose words aren't drawn in Rendered SHALL have no highlight there and stay in the Comments index, and opening it SHALL return its file to the diff. A comment already on the page SHALL NOT undo a press of Rendered.
+A comment on a diff file SHALL be highlighted in whichever view the file shows, on its own words only. One whose words aren't drawn in Rendered SHALL have no highlight there and stay in the Comments index, and opening it SHALL return its file to the diff. Nothing else SHALL turn Rendered off: not a new version that keeps the diff, nor late colouring. Going back to the diff SHALL open the fold of a comment that was highlighted in Rendered.
 
 #### Scenario: Both views (`comment_shows_in_both_views`)
 - **WHEN** a comment made in the diff is on the page and its file is switched to Rendered and back
@@ -96,3 +100,23 @@ A comment on a diff file SHALL be highlighted in whichever view the file shows. 
 #### Scenario: Words that aren't drawn (`opening_a_comment_without_words_returns_to_the_diff`)
 - **WHEN** a comment sits on a table's `|---|---|` line, its file is switched to Rendered, and the comment is opened from the Comments index
 - **THEN** the file stays Rendered until then, and opening it shows the diff with the line highlighted
+
+#### Scenario: Its own words (`rendered_ranges_skip_the_other_version`)
+- **WHEN** a comment on a whole added line is shown in Rendered, where a removed word stands between two of its words
+- **THEN** its highlight covers the line's words and not the removed one
+
+#### Scenario: An old line's unchanged words (`rendered_ranges_find_unchanged_words_of_the_old_line`)
+- **WHEN** a comment sits on a word of a removed line that the new line keeps
+- **THEN** that word is highlighted in Rendered
+
+#### Scenario: A new version (`new_version_keeps_rendered_on`)
+- **WHEN** a file with a comment on its `|---|---|` line is shown Rendered and the page gets a new version with the same diff
+- **THEN** the file stays Rendered
+
+#### Scenario: Back past the fold (`leaving_rendered_opens_the_fold_of_a_comment`)
+- **WHEN** a comment made in Rendered is on line 60 of a file whose diff folds after line 20, and Rendered is pressed again
+- **THEN** the diff shows that line, highlighted
+
+#### Scenario: Cancel keeps the selection (`cancel_in_rendered_keeps_the_selection`)
+- **WHEN** words are selected in Rendered, Comment is pressed from the keyboard, and the box is cancelled
+- **THEN** the same words are selected in Rendered
