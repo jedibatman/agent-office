@@ -44,7 +44,7 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 ## Interfaces
 
 - `web/src/update/build.ts`: `assetsIn(html: string): string[]` (sorted, unique names), `ownAssets(doc: Document): string[]`, `differs(own: string[], served: string[]): boolean` (false when either is empty).
-- `web/src/update/reload.ts`: `createUpdateWatch(deps)` with injected `read`, `own`, `connected`, `reload`, `storage`, `document` and timers; returns `{ outOfDate: Ref<boolean>, atRisk: Ref<boolean>, check(): Promise<void>, onScreenChange(to, from, failure?): void, reloadNow(): void, holdReload(kind: 'unsent' | 'here', fn: () => boolean): () => void }`. The app's own instance is exported beside it.
+- `web/src/update/reload.ts`: `createUpdateWatch(deps)` with injected `read`, `own`, `connected`, `reload`, `storage`, `document` and `sending` (the outbox's `hasItems`: it holds every reload, and counts for the bar's warning); returns `{ outOfDate: Ref<boolean>, atRisk: Ref<boolean>, check(): Promise<void>, onScreenChange(to, from, failure?): void, reloadNow(): void, holdReload(kind: 'unsent' | 'here', fn: () => boolean): () => void }`. The app's own instance is exported beside it.
 - `web/src/top/raise.ts`: `keepOnTop(block: HTMLElement): { recheck(): void; stop(): void }` (shows the block as a popover, raises it by the rules in D2; `recheck` runs after each screen change).
 - `web/src/top/inset.ts`: `topInset(): number` (the pinned block's height in px, 0 without one), `onTopInset(fn: () => void): () => void`, and `trackTopInset(block: HTMLElement): () => void`, which publishes `--ao-top-inset` and keeps your place on a scrolled page.
 - `web/src/live.ts`: `connected: Ref<boolean>`, now exported.

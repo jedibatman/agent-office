@@ -86,6 +86,7 @@ import ReportView from '../report/ReportView.vue'
 import { clockTime } from '../text/format'
 import { onTopInset, topInset } from '../top/inset'
 import Skeleton from '../ui/Skeleton.vue'
+import { holdReload } from '../update/reload'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
 const route = useRoute()
@@ -1198,6 +1199,20 @@ function onBox(inSheet: boolean): void {
 function onAsked(): void {
   if (pageKey.value !== undefined) pillHidden.delete(pageKey.value)
 }
+
+// What a reload in the background would lose of this page, which no event shows (reload-after-update D5):
+// replies you haven't seen (nothing reports on a new one's row while the tab is in the background), change
+// marks, and what the page says of your answer or a Stop.
+onScopeDispose(
+  holdReload(
+    'here',
+    () =>
+      (notes.value !== undefined && notes.value.candidates.length + notes.value.waiting.length > 0) ||
+      Object.keys(marks.value).length > 0 ||
+      [banner, problem, stopResult, stopProblem].some((line) => line.value !== '') ||
+      caught.value,
+  ),
+)
 
 /** Threads with a reply waiting for you: the dot on a comment's marker and index row (add-comment-popover D22). */
 const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? waitingThreads(notes.value) : []))
