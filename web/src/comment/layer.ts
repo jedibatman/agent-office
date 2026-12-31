@@ -8,6 +8,7 @@
 // the box that scrolls it (a code view scrolled sideways).
 
 import { type PartText, textNodes } from './anchor'
+import { topInset } from '../top/inset'
 import type { CommentThread } from './threads'
 
 /** A comment drawn on its words: their range, and the text they are in. */
@@ -69,14 +70,15 @@ export type Carried = { top: number; edge?: undefined } | { edge: 'head' | 'foot
  * the page (keep-threads-beside-their-words D1, D2): as far as that. One that
  * was in the window and is somewhere else in it now stays whole inside it, so
  * it stops at the edge; one scrolled away, or as much in sight as before, is
- * left where that takes it.
+ * left where that takes it. The window starts below the pinned top bar
+ * (reload-after-update D2).
  */
 export function carriedTo(was: Stood, by: number, now: { scroll: number; window: number }): Carried {
   const top = was.top + by
-  const away = was.top + was.height <= was.scroll || was.top >= was.scroll + now.window
+  const away = was.top + was.height <= was.scroll + topInset() || was.top >= was.scroll + now.window
   const still = Math.abs(top - now.scroll - (was.top - was.scroll)) < 1
   if (away || still) return { top }
-  if (top < now.scroll + MARGIN) return { edge: 'head' }
+  if (top < now.scroll + topInset() + MARGIN) return { edge: 'head' }
   if (top + was.height > now.scroll + now.window - MARGIN) return { edge: 'foot' }
   return { top }
 }

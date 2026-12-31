@@ -5,6 +5,7 @@ import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
 import { chipQuote, threadDomId } from '../answer/threads'
+import { onTopInset, topInset } from '../top/inset'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
 import CommentBox from './CommentBox.vue'
@@ -797,8 +798,10 @@ function onClick(e: MouseEvent): void {
   else pinThread(shortest, { focus: false })
 }
 
-/** What lies over the page and isn't part of it: a click there leaves what is open. */
-const OVER_PAGE = 'dialog, [popover], [role="dialog"], [role="alertdialog"], .reply-pill'
+/** What lies over the page and isn't part of it. The pinned top bar is a popover only to be drawn over the others: it counts as the page (reload-after-update D2). */
+const OVERLAYS = 'dialog, [popover]:not(.pinned-top), [role="dialog"], [role="alertdialog"]'
+/** Where a click leaves what is open. */
+const OVER_PAGE = `${OVERLAYS}, .reply-pill`
 const isOutside = (target: EventTarget | null) => target instanceof Element && !inSurface(target) && !target.closest(OVER_PAGE)
 /** Where the last press began, anywhere in the window, if that was outside. */
 let pressedOutside: { x: number; y: number } | undefined
@@ -856,14 +859,14 @@ async function showThread(id: string): Promise<boolean> {
   const range = drawnNow()[0]?.range
   const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
   if (r) {
-    // In the middle of the window, or, where the thread opens in the sheet, which may take the
-    // bottom 70% of it, in the middle of the part above.
-    const middle = window.innerHeight * (medium.value ? 0.15 : 0.5)
+    // In the middle of the window below the top bar, or, where the thread opens in the sheet, which
+    // may take the bottom 70% of it, in the part above.
+    const middle = topInset() + (window.innerHeight - topInset()) * (medium.value ? 0.15 : 0.5)
     window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - middle, behavior: 'instant' })
   } else {
     const row = document.getElementById(threadDomId(id))
     const r = row?.getBoundingClientRect()
-    if (row && r && (r.top < 0 || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
+    if (row && r && (r.top < topInset() || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
   }
   pinThread(id, { focus: true })
   return pinned.value === id && pinnedShown.value
@@ -1279,6 +1282,8 @@ function onScrolled(): void {
 
 /** The article changed size: a picture came, a fold opened, a font loaded. */
 let sizes: ResizeObserver | undefined
+/** What is pinned at the window's top grew or shrank, and the page moved for it: `scrolled` is still from before (reload-after-update D2). */
+let stopInset: (() => void) | undefined
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
 function closeControl(): void {
@@ -1581,7 +1586,7 @@ function closeFirst(): boolean {
  */
 function tabToControl(e: KeyboardEvent): boolean {
   if (e.key !== 'Tab' || !control.value || control.value.tooLong) return false
-  if (deepActive()?.closest(`${CONTROLS}, [data-comment-surface], dialog, [popover], [role="dialog"], [role="alertdialog"]`)) return false
+  if (deepActive()?.closest(`${CONTROLS}, [data-comment-surface], ${OVERLAYS}`)) return false
   controlView.value?.focus()
   return true
 }
@@ -1622,7 +1627,7 @@ function onKeydown(e: KeyboardEvent): void {
   else if (surface === 'card' && previewCard.value?.hasFocus()) closePreviewToMarker()
   else if (surface === 'card' && pinnedCard.value?.hasFocus()) unpin()
   else if (surface) return
-  else if (focused?.closest('dialog, [popover], [role="dialog"], [role="alertdialog"]') || isTextBox(focused)) return
+  else if (focused?.closest(OVERLAYS) || isTextBox(focused)) return
   else if (!closeFirst()) return
   e.preventDefault()
 }
@@ -1718,6 +1723,7 @@ onMounted(() => {
   scrolled = window.scrollY
   sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onPageMoved)
   if (sizes && articleRoot.value) sizes.observe(articleRoot.value.host)
+  stopInset = onTopInset(onPageMoved)
 })
 
 onBeforeUnmount(() => {
@@ -1736,6 +1742,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   window.removeEventListener('scroll', onScrolled)
   sizes?.disconnect()
+  stopInset?.()
   cancelAnimationFrame(settling)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()

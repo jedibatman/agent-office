@@ -5,6 +5,7 @@ import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
+import { topInset } from '../top/inset'
 import CardQuote from './CardQuote.vue'
 import CommentBox from './CommentBox.vue'
 import { type CommentEntry, type CommentThread, stateWord, takesReply } from './threads'
@@ -22,7 +23,8 @@ import { type Box, MARGIN, type Placement, carriedTo } from './layer'
 //
 // As a hover preview it has no role, lists every thread under the pointer,
 // each with its own pin, and hangs below the highlight's last line, or above
-// its first when there is more room there, never over it. Pinned, it holds
+// its first when there is more room there, never over it. The window's top is
+// the pinned top bar's lower edge here (reload-after-update D2). Pinned, it holds
 // one thread, is a labelled non-modal dialog, and docks at the report
 // column's right edge, level with the highlight's first line, or below the
 // highlight if it would cover it (or level with `dockTo`, a thread with no
@@ -180,9 +182,9 @@ function fitAt(side: 'head' | 'foot', left: number, width: number, clear: readon
   const sy = window.scrollY
   const vh = window.innerHeight
   const tallest = vh * TALLEST
-  const [head, foot] = [sy + MARGIN, sy + vh - MARGIN]
+  const [head, foot] = [sy + topInset() + MARGIN, sy + vh - MARGIN]
   const start = side === 'head' ? head : foot - tallest
-  const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy)
+  const shown = clear.filter((b) => b.top < sy + vh && b.top + b.height > sy + topInset())
   const first = Math.min(...shown.map((b) => b.top)) - GAP
   const end = Math.max(...shown.map((b) => b.top + b.height)) + GAP
   const room = Math.max(first - head, foot - end)
@@ -219,12 +221,14 @@ function position(): void {
     // Scrolled away before the window changed, a sent card isn't brought back (rewriting-state-and-sent-threads
     // D6): it is placed as any pinned card is, and without its words it stays where it was.
     const was = last && (last.held ? last.edge - height : last.edge)
-    const away = last !== undefined && was !== undefined && (was + height <= last.scroll || was >= last.scroll + last.height)
+    const away = last !== undefined && was !== undefined && (was + height <= last.scroll + topInset() || was >= last.scroll + last.height)
     if (from) at = away && was !== undefined ? was : from.y + GAP
+    const head = sy + topInset() + MARGIN
+    // As it opens, one whose words start behind the top bar, or above the window, starts below the bar.
+    if (!last && !props.sentFrom && at < head && bottom !== undefined && bottom > sy + topInset()) at = head
     const tallest = vh * TALLEST
     // A sent card is kept off its words at the greatest height its reply can give it.
     if (covers(clear, left, width, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP
-    const head = sy + MARGIN
     if (!props.sentFrom || away || (at >= head && sy + vh - at >= tallest)) put(`${left}px`, at)
     // Out of the window, or too low for its reply (rewriting-state-and-sent-threads D6).
     else fitAt(at < head ? 'head' : 'foot', left, width, clear)
@@ -232,14 +236,14 @@ function position(): void {
   }
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
   const below = sy + vh - MARGIN - (bottom + GAP)
-  const above = top - GAP - (sy + MARGIN)
+  const above = top - GAP - (sy + topInset() + MARGIN)
   if (height <= below || below >= above) {
     place.value = { left: `${clampLeft(lastLine.left)}px`, top: `${bottom + GAP}px` }
     return
   }
   // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
-  // from the highlight.
-  place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP) }
+  // from the highlight, as far as the top bar.
+  place.value = { left: `${clampLeft(firstLine.left)}px`, ...heldAt(top - GAP), maxHeight: `${Math.min(above, vh * TALLEST)}px` }
 }
 
 /**

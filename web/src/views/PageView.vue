@@ -84,6 +84,7 @@ import { answerData, commonData, questionState, submitLabel } from '../pages/def
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
 import { clockTime } from '../text/format'
+import { onTopInset, topInset } from '../top/inset'
 import Skeleton from '../ui/Skeleton.vue'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
@@ -981,8 +982,21 @@ const boxed = ref(false)
 watch(pageKey, () => (boxed.value = false))
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
 const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
-const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS })
+/** Watches the window below the pinned top bar: a row behind that isn't in view (reload-after-update D2). */
+const newSight = () =>
+  typeof IntersectionObserver === 'undefined'
+    ? undefined
+    : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS, rootMargin: `${-topInset()}px 0px 0px` })
+let sight = newSight()
 onScopeDispose(() => sight?.disconnect())
+// An observer keeps the margin it was made with.
+onScopeDispose(
+  onTopInset(() => {
+    sight?.disconnect()
+    sight = newSight()
+    for (const el of [...watched.values(), ...watchedThreads.values()]) sight?.observe(el)
+  }),
+)
 
 /** The thread of each reply on the page. */
 const replyThreads = computed(() => new Map((page.value?.replies ?? []).map((r) => [r.id, r.thread])))
@@ -1034,8 +1048,8 @@ function lookInCards(): void {
 function onSight(entries: IntersectionObserverEntry[]): void {
   for (const e of entries) {
     const { replyId, commentThread } = (e.target as HTMLElement).dataset
-    if (replyId !== undefined) inView.set(replyId, inViewEntry(e, window.innerHeight))
-    else if (commentThread !== undefined) threadInView.set(commentThread, inViewEntry(e, window.innerHeight))
+    if (replyId !== undefined) inView.set(replyId, inViewEntry(e, window.innerHeight - topInset()))
+    else if (commentThread !== undefined) threadInView.set(commentThread, inViewEntry(e, window.innerHeight - topInset()))
   }
   let n = notes.value
   if (!n) return
@@ -1190,8 +1204,8 @@ const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? 
 
 /**
  * Show was pressed: scroll the oldest waiting reply's row into view (centred,
- * or its end if it is taller than the window), so the reply itself shows
- * even in a thread taller than the window, and focus its thread. Without
+ * or its end if it is taller than the window below the top bar), so the reply
+ * itself shows even in a thread taller than that, and focus its thread. Without
  * the row, the thread is centred instead. A comment's thread opens behind
  * its highlight instead, with focus in its card (add-comment-popover D22),
  * scrolled to the reply (rewriting-state-and-sent-threads D8).
@@ -1208,7 +1222,7 @@ function showReply(): void {
   const row = reply === undefined ? undefined : replyRow(reply)
   const el = document.getElementById(threadDomId(thread))
   if (row) {
-    const tall = row.getBoundingClientRect().height > window.innerHeight
+    const tall = row.getBoundingClientRect().height > window.innerHeight - topInset()
     row.scrollIntoView({ block: tall ? 'end' : 'center', behavior: 'instant' })
   } else el?.scrollIntoView({ block: 'center', behavior: 'instant' })
   el?.focus({ preventScroll: true })
