@@ -76,6 +76,18 @@ A scratch session finds out before any code. It has to be a desktop app session,
 
 Known from the docs: a session that is already open loads the plugin's new hook only after `/reload-plugins` or in a new session. The guide and the release notes say so (task 5.1).
 
+## Hands-On Check (Task 6.2)
+
+**Passed, 12/31/2026,** in the desktop app, attended, in bypass permissions mode. The scratch folder's hook ran this branch's binary against a throwaway service. The setting was switched in that service's database; the browser route that the menu uses has its own tests.
+
+| Service | Question Card | `wrap_up` With a Question | `wrap_up` With a Recap Alone |
+|---|---|---|---|
+| On | Refused, live | Refused, live | Went through, live |
+| Off | Let through, from a replay of the live call | Went through, live | Not tried again |
+| Stopped | Let through, from a replay of the live call | Went through, live | Went through, live |
+
+With the setting off or the service stopped, a live card would have waited for the owner, so the hook was given the recorded call. The agent read the refusal and called `wrap_up` again with the recap alone, as it had been told to. Not covered: the menu item in the real menu bar, and the plugin as installed. Both wait on a release.
+
 ## Risks
 
 - **An update with a migration can't be put back by itself.** If a new build can't start after the migration ran, the start guard can't bring the old app back, and says so. (A migration that itself fails changes nothing, and then the old app does come back.) Releasing this together with `serve-several-agent-hosts`, which also has a migration, makes that one release and not two.
