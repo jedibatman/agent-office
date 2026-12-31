@@ -1,9 +1,11 @@
 // Reads page data and state from the service into the shapes in
 // `shapes.ts`, applying the it-pages defaults M1 stores unapplied: `other`
-// and `allowNote` true, choices Approve, Reject and Defer, `doneDays` 14,
+// and `allowNote` true, an ask's buttons (`buttons`), `doneDays` 14,
 // `staleHours` 48, and the block defaults (`blocksData`). The service has
-// already checked the shapes; these
-// readers still treat a missing or null field as absent.
+// already checked the shapes; these readers still treat a missing or null
+// field as absent. A field added to a shape is undefined where the data has
+// none: unsent work is kept with a hash of each item as read here, and any
+// other value would mark an older page's items Changed and drop their picks.
 
 import type { PageData } from '../answer/types'
 import { MAX_FIELD_CHARS } from '../blocks/constants'
@@ -20,6 +22,7 @@ import type {
   DraftData,
   ImageRef,
   Link,
+  NamedChoice,
   OptionsData,
   PlanData,
   Question,
@@ -35,7 +38,6 @@ import type {
   WorkState,
 } from './shapes'
 
-export const DEFAULT_CHOICES = ['Approve', 'Reject', 'Defer']
 export const DEFAULT_DONE_DAYS = 14
 export const DEFAULT_STALE_HOURS = 48
 
@@ -95,8 +97,32 @@ function question(v: unknown): Question {
   }
 }
 
+/** An ask's choices that say what they do; none when they are plain text or left out. */
+function namedChoices(v: unknown): NamedChoice[] | undefined {
+  const named = list(v)
+    .filter((c) => typeof c !== 'string')
+    .map((c) => {
+      const o = obj(c)
+      return { name: text(o.name), effect: text(o.effect), recommended: flag(o.recommended, false), why: str(o.why) }
+    })
+  return named.length > 0 ? named : undefined
+}
+
+/**
+ * The text of each button of an ask, as the store has them
+ * (separate-yes-no-from-choices D9). One with neither `choices` nor
+ * `ifRejected` was published before the latter, and can still be deferred.
+ */
+function buttons(choices: unknown, named: NamedChoice[] | undefined, ifRejected: string | undefined): string[] {
+  if (named) return named.map((c) => c.name)
+  if (Array.isArray(choices)) return strings(choices)
+  return ifRejected === undefined ? ['Approve', 'Reject', 'Defer'] : ['Approve', 'Reject']
+}
+
 function ask(v: unknown): Ask {
   const o = obj(v)
+  const ifRejected = str(o.ifRejected)
+  const named = namedChoices(o.choices)
   return {
     id: text(o.id),
     name: text(o.name),
@@ -104,8 +130,10 @@ function ask(v: unknown): Ask {
     kind: str(o.kind),
     change: text(o.change),
     reason: str(o.reason),
+    ifRejected,
     risk: str(o.risk),
-    choices: Array.isArray(o.choices) ? strings(o.choices) : [...DEFAULT_CHOICES],
+    choices: buttons(o.choices, named, ifRejected),
+    named,
     images: images(o.images),
   }
 }
@@ -127,6 +155,7 @@ function draft(v: unknown): Draft {
     editable: flag(o.editable, true),
     markdown: typeof o.markdown === 'boolean' ? o.markdown : undefined,
     why: str(o.why),
+    recommend: o.recommend === 'approve' || o.recommend === 'skip' ? o.recommend : undefined,
   }
 }
 

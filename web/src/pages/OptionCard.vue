@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
 import { nameOf, optionInfo } from '../comment/items'
@@ -14,10 +14,14 @@ import { Markdown } from '../text/Markdown'
 // picks. A slot after the body holds more, such as Other's text box. Not
 // `interactive` (a preview): no listeners at all. `of`, the question or input
 // it answers, marks its words for comments; Other has none, being no item.
+// One of an ask's named choices is no item either: `partOf` names the part of
+// the ask that all its words belong to, and a comment's highlight can run from
+// one to the next, so what stands between them is `data-ao-ui`, never painted.
 const props = withDefaults(
   defineProps<{
     option: QuestionOption
     of?: string
+    partOf?: string
     kind: 'radio' | 'checkbox'
     /** The radio group's name; unused for a checkbox. */
     name?: string
@@ -25,21 +29,26 @@ const props = withDefaults(
     /** Whether your submitted answer picked it: a Submitted tag with id `sentId` describes the control. */
     sent?: boolean
     sentId?: string
-    /** More ids describing the control, before the Submitted tag. */
+    /** More ids describing the control, before its tags. */
     describedBy?: string
     disabled?: boolean
     interactive?: boolean
   }>(),
-  { of: undefined, name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
+  { of: undefined, partOf: undefined, name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
 )
 const emit = defineEmits<{ pick: [id: string, on: boolean]; enlarge: [id: string] }>()
 const control = ref<HTMLInputElement>()
 const thumb = ref<InstanceType<typeof MockupThumb>>()
 const comments = useComments()
-const part = (name: string) => (props.of === undefined ? {} : comments.part(name))
+/** The Recommended tag's id: it describes the control, so it is heard with it. One per card, even where two draw the same option. */
+const recommendedId = useId()
+function part(name: string) {
+  if (props.partOf !== undefined) return comments.part(props.partOf)
+  return props.of === undefined ? {} : comments.part(name)
+}
 
 function describedBy(): string | undefined {
-  const ids = [props.describedBy, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
+  const ids = [props.describedBy, props.option.recommended ? recommendedId : undefined, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
   return ids.length > 0 ? ids.join(' ') : undefined
 }
 
@@ -85,8 +94,8 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
         />
         <span class="option-name" v-bind="part('name')">{{ option.name }}</span>
       </label>
-      <span v-if="option.recommended" class="tag recommended">Recommended</span>
-      <span v-if="sent" :id="sentId" class="tag submitted">Submitted</span>
+      <span v-if="option.recommended" :id="recommendedId" class="tag recommended" data-ao-ui>Recommended</span>
+      <span v-if="sent" :id="sentId" class="tag submitted" data-ao-ui>Submitted</span>
       <CommentTools
         v-if="of !== undefined && comments.on"
         :item="{ kind: 'option', of, id: option.id }"
@@ -96,7 +105,7 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
     <MockupThumb v-if="option.images" ref="thumb" :name="option.name" :images="option.images" @open="emit('enlarge', option.id)" />
     <Markdown v-if="option.summary" :text="option.summary" v-bind="part('summary')" />
     <div v-if="option.recommended && option.why" class="pick-why">
-      <p class="field-label">Why I Recommend This</p>
+      <p class="field-label" data-ao-ui>Why I Recommend This</p>
       <Markdown :text="option.why" v-bind="part('why')" />
     </div>
     <div v-if="option.pros.length > 0 || option.cons.length > 0" class="pros-cons">

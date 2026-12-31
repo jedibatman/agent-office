@@ -94,9 +94,10 @@ pub fn status_for(e: &Error) -> StatusCode {
         | Error::AnswersPending { .. }
         | Error::PageRewriting => StatusCode::CONFLICT,
         Error::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
-        Error::InvalidData { .. } | Error::MissingWhy { .. } | Error::StrayWhy { .. } => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
+        Error::InvalidData { .. }
+        | Error::MissingWhy { .. }
+        | Error::StrayWhy { .. }
+        | Error::UnclearChoice { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         Error::SocketPathTooLong { .. } | Error::AlreadyRunning | Error::Io(_) | Error::Db(_) => {
             StatusCode::INTERNAL_SERVER_ERROR
         }

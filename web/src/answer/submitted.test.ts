@@ -169,6 +169,26 @@ describe('reading an answer back', () => {
     expect(readAnswer('options', noNote, { answers: { db: 'pg' }, note: 'Hi' }, 1)!.notes).toEqual({})
   })
 
+  it('answers_to_each_kind_of_ask_read_back', () => {
+    const data = decisionsData({
+      asks: [
+        { id: 'x', name: 'Delete X', change: 'c', reason: 'r', ifRejected: 'It stays.' },
+        { id: 'y', name: 'Post Y', change: 'c', choices: [{ name: 'Post It', effect: 'It shows.' }, { name: 'Ask Me Friday', effect: 'It waits.' }] },
+        { id: 'z', name: 'From Before', change: 'c' },
+      ],
+    })
+    const s = pick(pick(pick(fresh(data, 1), 'a:x', 'Approve'), 'a:y', 'Post It'), 'a:z', 'Defer')
+    const sent = payloadOf('decisions', data, s)
+    // What the Submitted tags go by.
+    expect(readAnswer('decisions', data, sent, 1)?.values).toEqual({ 'a:x': 'Approve', 'a:y': 'Post It', 'a:z': 'Defer' })
+    expect(sameAsAnswer('decisions', data, s, sent)).toBe(true)
+    expect(prefill('decisions', data, { version: 1, data: sent }, data, 2)?.staged.values).toEqual(s.values)
+    expect(answerLines('decisions', data, sent)).toEqual(['Delete X: Approve', 'Post Y: Post It', 'From Before: Defer'])
+    // A button the ask doesn't have picks nothing.
+    const stray = { decisions: { x: { choice: 'Defer' }, y: { choice: 'Approve' }, z: { choice: 'Defer' } } }
+    expect(readAnswer('decisions', data, stray, 1)?.values).toEqual({ 'a:z': 'Defer' })
+  })
+
   it('read_answer_ignores_unreadable_data', () => {
     // Not an answer of the type: nothing to show.
     const notOptions = [null, 'text', 3, [], { text: 'A message' }, { answers: 'db' }, { answers: { db: 1 } }, { answers: {}, note: 4 }]

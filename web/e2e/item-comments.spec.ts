@@ -607,10 +607,10 @@ const CORNERS: Record<string, { type: string; data: unknown; state?: unknown }> 
     state: { result: { heading: title, text: long, rows: [{ name: title, outcome: 'ok' }] } },
   },
   plan: { type: 'plan', data: { summary: 'Short.', sections: [{ heading: title, body: long }, { heading: 'Short', body: long }, { heading: `One ${'x'.repeat(90)}`, body: 'Short.' }], questions: [] } },
-  decisions: { type: 'decisions', data: { asks: [{ id: 'a', name: title, kind: 'Kind', change: long, reason: long }] } },
+  decisions: { type: 'decisions', data: { asks: [{ id: 'a', name: title, kind: 'Kind', change: long, reason: long, ifRejected: long, risk: long }, { id: 'b', name: title, kind: 'Kind', change: long, choices: [{ name: title.slice(0, 80), effect: long, recommended: true, why: long }, { name: 'B', effect: 'Short.' }] }] } },
   draft: {
     type: 'draft',
-    data: { drafts: [{ id: 'a', target: title, name: title, why: long, text: long, markdown: true, url: 'https://example.com/d' }, { id: 'b', target: 'T', name: 'Short', text: long, editable: false }] },
+    data: { drafts: [{ id: 'a', target: title, name: title, why: long, recommend: 'approve', text: long, markdown: true, url: 'https://example.com/d' }, { id: 'b', target: 'T', name: 'Short', why: long, recommend: 'skip', text: long, editable: false }] },
   },
   checks: {
     type: 'checks',
@@ -1366,7 +1366,7 @@ test('comment_on_selected_words_on_every_page_type', async ({ page }) => {
     },
     {
       type: 'decisions',
-      data: { asks: [{ id: 'volume', name: 'Delete the Old Volume', change: 'Delete the data claim.', risk: 'Saved data is lost.' }] },
+      data: { asks: [{ id: 'volume', name: 'Delete the Old Volume', change: 'Delete the data claim.', reason: 'Nothing mounts it.', ifRejected: 'It stays.', risk: 'Saved data is lost.' }] },
       scope: '.ask .field:last-of-type',
       quote: 'data is lost',
       form: 'Comment on Delete the Old Volume',
@@ -1829,8 +1829,8 @@ test('draft_opens_as_text_with_edit_text', async ({ page }) => {
 test('edited_draft_text_offers_no_comment', async ({ page }) => {
   await publish(svc, 'mine', 'draft', 'Mine', {
     drafts: [
-      { id: 'pr', target: 'PR Description', name: 'Lower It', text: 'Drops sampling to one in ten.' },
-      { id: 'md', target: 'Comment', name: 'Say So', markdown: true, text: 'Drops **sampling** to one in ten.' },
+      { id: 'pr', target: 'PR Description', name: 'Lower It', text: 'Drops sampling to one in ten.', why: 'It is tested.', recommend: 'approve' },
+      { id: 'md', target: 'Comment', name: 'Say So', markdown: true, text: 'Drops **sampling** to one in ten.', why: 'It is tested.', recommend: 'approve' },
     ],
   })
   await pair(page, svc, '/pages/mine')
@@ -1932,6 +1932,52 @@ test('selecting_words_in_a_label_never_picks', async ({ page }) => {
   await send(page, 'Comment on On Disk', 'Which disk?')
   await expect.poll(() => highlighted(page)).toEqual(['On Disk'])
   await expect(page.getByRole('radio', { name: 'On Disk', exact: true })).not.toBeChecked()
+})
+
+test('selecting_words_in_a_named_choice_never_picks', async ({ page }) => {
+  const choices = [
+    { name: 'Leave It Out', effect: 'We stay on **version 4** for now.', recommended: true, why: 'Nothing in version 5 is needed.' },
+    { name: 'Merge It', effect: 'Version 5 goes in.' },
+  ]
+  await publish(svc, 'choices', 'decisions', 'Choices', { asks: [{ id: 'up', name: 'Take the Upgrade?', change: 'A bot asks.', choices }] })
+  await pair(page, svc, '/pages/choices')
+  const cards = article(page).locator('.option')
+  const picked = page.getByRole('radio', { checked: true })
+  // The words are the ask's, as one part: each choice's name, effect and why, choice by choice.
+  const ask = { kind: 'ask', id: 'up' }
+  const text = 'Leave It OutWe stay on version 4 for now.Nothing in version 5 is needed.Merge ItVersion 5 goes in.'
+  const quotes: [Locator, string][] = [
+    [cards.nth(0).locator('.option-name'), 'Leave It Out'],
+    [cards.nth(0), 'version 4'],
+    [cards.nth(0).locator('.pick-why'), 'version 5 is needed'],
+    [cards.nth(1), 'goes in'],
+  ]
+  for (const [scope, quote] of quotes) {
+    await select(page, scope, quote)
+    await expect(commentControl(page), quote).toBeVisible()
+    await expect(picked).toHaveCount(0)
+    await send(page, 'Comment on Take the Upgrade?', `About ${quote}`)
+    expect((await take())[0]?.anchor).toEqual(on(ask, 'choices', quote, text.indexOf(quote)))
+    await expect(picked).toHaveCount(0)
+  }
+  // A highlight can run over the tags and the label between a choice's words, and they stay unpainted.
+  await select(page, cards.nth(0).locator('.option-name'), 'Leave It Out', { scope: cards.nth(1), words: 'Merge It' })
+  await send(page, 'Comment on Take the Upgrade?', 'Which?')
+  expect((await take())[0]?.anchor?.quote).toBe(text.slice(0, text.indexOf('Version 5 goes')))
+  await expect.poll(async () => (await highlighted(page)).length).toBe(5)
+  const wash = (scope: Locator) => scope.evaluate((el) => getComputedStyle(el, '::highlight(ao-comment)').backgroundColor)
+  for (const between of ['.tag.recommended', '.pick-why .field-label']) {
+    expect(await wash(cards.nth(0).locator(between)), between).toBe('rgba(0, 0, 0, 0)')
+  }
+  expect(await wash(cards.nth(0).locator('.option-name'))).not.toBe('rgba(0, 0, 0, 0)')
+
+  // A click on a highlight opens its thread; one beside it picks the card.
+  await clickWords(page, cards.nth(1), 'goes in')
+  await expect(pinnedCard(page)).toContainText('About goes in')
+  await expect(picked).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await clickWords(page, cards.nth(1), 'Version 5')
+  await expect(page.getByRole('radio', { name: 'Merge It', exact: true })).toBeChecked()
 })
 
 test('comments_work_on_locked_and_closed_pages', async ({ page }) => {
@@ -2163,12 +2209,13 @@ const paragraphs = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph
 /** Two long drafts, `lines` paragraphs each, over a short one that is commented on, and `below` it one more. */
 const review = (lines: number, lead = 'before this runs at a venue:', below = 0) => {
   const long = paragraphs(lines)
+  const verdict = { why: 'It answers the thread.', recommend: 'approve' }
   return {
     drafts: [
-      { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true },
-      { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true },
-      { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true },
-      ...(below > 0 ? [{ id: 'below', target: 'PR Comment', name: 'Third Comment', text: paragraphs(below), markdown: true }] : []),
+      { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true, ...verdict },
+      { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true, ...verdict },
+      { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true, ...verdict },
+      ...(below > 0 ? [{ id: 'below', target: 'PR Comment', name: 'Third Comment', text: paragraphs(below), markdown: true, ...verdict }] : []),
     ],
   }
 }

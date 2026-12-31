@@ -3,6 +3,7 @@ import { decisionsData, draftData, optionsData, planData } from '../pages/defaul
 import { pick, pickOther, setDraftText, setNote, setVerdict } from '../pages/stage'
 import { carryOver } from './carry'
 import { fresh } from './staged'
+import type { Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
   id,
@@ -54,6 +55,58 @@ describe('carry-over', () => {
     const kept = carryOver(d, decisionsData({ summary: 'New', asks: [{ id: 'x', name: 'X', change: 'c' }] }), 2)
     expect(kept.staged.values).toEqual({ 'a:x': 'Reject' })
     expect(kept.staged.notes).toEqual({ 'a:x': 'Not now' })
+  })
+
+  const yesNo = { id: 'x', name: 'X', change: 'c', reason: 'r', ifRejected: 'It stays.' }
+  const choices = [{ name: 'Go', effect: 'It goes.', recommended: true, why: 'Ready.' }, { name: 'Wait', effect: 'It waits.' }]
+  const named = { id: 'y', name: 'Y', change: 'c', choices }
+
+  it('picks_on_both_kinds_of_ask_carry_and_clear', () => {
+    let s = pick(fresh(decisionsData({ asks: [yesNo, named] }), 1), 'a:x', 'Approve')
+    s = pick(s, 'a:y', 'Wait')
+    const same = carryOver(s, decisionsData({ summary: 'New', asks: [yesNo, named] }), 2)
+    expect(same.marks).toEqual({})
+    expect(same.staged.values).toEqual({ 'a:x': 'Approve', 'a:y': 'Wait' })
+
+    // What a button does is what you picked: with other words you pick again.
+    const reworded = decisionsData({
+      asks: [{ ...yesNo, ifRejected: 'It goes too.' }, { ...named, choices: [choices[0], { name: 'Wait', effect: 'It waits a week.' }] }],
+    })
+    const cleared = carryOver(s, reworded, 2)
+    expect(cleared.marks).toEqual({ 'a:x': 'changed', 'a:y': 'changed' })
+    expect(cleared.staged.values).toEqual({})
+    // So is a recommendation that moved, on an ask or a draft.
+    const moved = decisionsData({ asks: [yesNo, { ...named, choices: [{ name: 'Go', effect: 'It goes.' }, { ...choices[1], recommended: true, why: 'Not ready.' }] }] })
+    expect(carryOver(s, moved, 2).marks).toEqual({ 'a:y': 'changed' })
+    // A card of the other kind asks again; your note stays.
+    const swapped = carryOver(setNote(s, 'a:x', 'Why now?'), decisionsData({ asks: [{ ...named, id: 'x' }, { ...yesNo, id: 'y' }] }), 2)
+    expect(swapped.marks).toEqual({ 'a:x': 'changed', 'a:y': 'changed' })
+    expect(swapped.staged.values).toEqual({})
+    expect(swapped.staged.notes).toEqual({ 'a:x': 'Why now?' })
+    const draft = (recommend: string) => draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 't', why: 'w', recommend }] })
+    const verdict = setVerdict(fresh(draft('approve'), 1), 'd:pr', 'approve')
+    expect(carryOver(verdict, draft('approve'), 2).staged.verdicts).toEqual({ 'd:pr': 'approve' })
+    expect(carryOver(verdict, draft('skip'), 2).staged.verdicts).toEqual({})
+  })
+
+  it('an_older_asks_unsent_pick_survives_the_update', () => {
+    // As the code before the update left it in the browser: the prints are that code's own.
+    const kept: Staged = {
+      version: 1,
+      prints: { 'a:old': 'f45b770e', 'a:plain': '5ab438c7' },
+      values: { 'a:old': 'Defer', 'a:plain': 'Wrong' },
+      other: {},
+      notes: {},
+      verdicts: {},
+      drafts: {},
+    }
+    const asks = [
+      { id: 'old', name: 'Delete the Volume', kind: 'Live Write', change: 'Delete it.', reason: 'Nothing mounts it.', risk: 'Data is lost.' },
+      { id: 'plain', name: 'Is It the Blue One?', change: 'The second cable.', choices: ['Right', 'Wrong'] },
+    ]
+    const out = carryOver(kept, decisionsData({ summary: 'A new version.', asks }), 2)
+    expect(out.marks).toEqual({})
+    expect(out.staged.values).toEqual({ 'a:old': 'Defer', 'a:plain': 'Wrong' })
   })
 
   it('drops_picks_whose_option_is_gone', () => {

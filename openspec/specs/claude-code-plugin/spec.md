@@ -598,7 +598,7 @@ The skill SHALL say: a recommended option needs a `why`, or `publish` refuses it
 
 #### Scenario: Examples give reasons (`skill_examples_explain_their_picks`)
 - **WHEN** a test reads every recommended option in the example files and in the pages inside `SKILL.md`, and every ask in the decisions example
-- **THEN** each option has a `why` of at least two sentences, and each ask a `reason`
+- **THEN** each option has a `why` of at least two sentences, and each ask a `reason` or a recommended choice with a `why`
 
 #### Scenario: First example publishes (`plugin_skill_first_example_publishes`)
 - **WHEN** the skill's first publish command runs as written
@@ -610,3 +610,17 @@ The skill's Code and Diffs section SHALL say that the owner can switch a Markdow
 #### Scenario: Skill teaches it (`skill_covers_rendered_diffs`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
 - **THEN** its Code and Diffs section holds the words `Rendered` and `git diff -U99999`
+
+### Requirement: Skill Explains Decision Cards
+The skill SHALL say: an ask without `choices` is a yes or no, only for a change the agent recommends, named after the change, with `reason` and `ifRejected`; anything else, advice against something included, is an ask with named choices, each with an `effect`, and the pick marked with a `why`; `confirmOnly` is only for confirming facts; and a reason argues only for the button it marks.
+
+#### Scenario: Skill states the rule (`skill_explains_decision_cards`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains `ifRejected`, `effect`, `confirmOnly`, `unclear_choice`, `only for a change you recommend`, and `advise against`, and nowhere tells agents to offer Defer
+
+### Requirement: Skill Explains Draft Picks and the Refusal
+The skill SHALL say that a draft's `recommend` is `approve` or `skip`, required with its `why` when a page has several, and that a publish that leaves out these or an ask's fields is refused with `unclear_choice`. Its comment table SHALL list an ask's `ifRejected` and `choices` parts.
+
+#### Scenario: Examples show each kind (`skill_decision_and_draft_examples_show_each_kind`, `plugin_skill_examples_publish`)
+- **WHEN** the decisions and draft example files are published as written
+- **THEN** both succeed, the first holds both kinds of ask, and the second a draft to approve and one to skip
