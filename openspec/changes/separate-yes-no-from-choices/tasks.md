@@ -13,7 +13,7 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 
 ## 2. Browser UI (T1)
 
-- [ ] 2.1 `web/src/pages/shapes.ts`, `defaults.ts`: the new fields and the buttons of each kind; unit tests in `defaults.test.ts`, one of them pinning the hash of an older ask and an older draft as literals taken from the code before this change
+- [x] 2.1 `web/src/pages/shapes.ts`, `defaults.ts`: the new fields and the buttons of each kind; unit tests in `defaults.test.ts`, one of them pinning the hash of an older ask and an older draft as literals taken from the code before this change
 - [ ] 2.2 `Decisions.vue`, `OptionCard.vue`, `app.css`: both cards, the mark inside the button, the choices' words marked for comments; browser tests in `web/e2e/pages.spec.ts`, a case in `web/src/comment/marks.test.ts`
 - [ ] 2.3 `Draft.vue`: the mark on Approve or Skip, and the label over `why`; browser test in `web/e2e/drafts.spec.ts`, the draft without `recommend` through `page.route`, as in 2.6
 - [ ] 2.4 `web/src/comment/items.ts`: the new parts, against the shared cases

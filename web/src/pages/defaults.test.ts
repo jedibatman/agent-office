@@ -35,6 +35,7 @@ describe('it-pages defaults', () => {
         { id: 'b', name: 'B', change: 'y', choices: ['Go', 'Stop'] },
       ],
     })
+    // From before a card said what its buttons do, so it can still be deferred.
     expect(decisions.asks[0]?.choices).toEqual(['Approve', 'Reject', 'Defer'])
     expect(decisions.asks[1]?.choices).toEqual(['Go', 'Stop'])
     expect(decisions.allowPartial).toBe(false)
@@ -170,5 +171,64 @@ describe('it-pages defaults', () => {
     }).blocks
     expect(full).toEqual({ type: 'image', id: 'shot', caption: 'The panel', images, showIf: { input: 'k', equals: 'a' } })
     expect(bare).toEqual({ type: 'image', images: [images[0]] })
+  })
+
+  it('asks_have_the_buttons_of_their_kind', () => {
+    const [yesNo, named, plain, older] = decisionsData({
+      asks: [
+        { id: 'a', name: 'A', change: 'x', reason: 'Because.', ifRejected: 'It stays.' },
+        {
+          id: 'b',
+          name: 'B',
+          change: 'y',
+          choices: [
+            { name: 'Leave It Out', effect: 'It stays on 4.', recommended: true, why: 'Nothing needs 5.' },
+            { name: 'Merge It', effect: 'It moves to 5.' },
+          ],
+        },
+        { id: 'c', name: 'C', change: 'z', choices: ['Right', 'Wrong'] },
+        { id: 'd', name: 'D', change: 'w', reason: 'Because.', ifRejected: null, choices: null },
+      ],
+    }).asks
+    expect(yesNo).toMatchObject({ choices: ['Approve', 'Reject'], ifRejected: 'It stays.' })
+    expect(yesNo?.named).toBeUndefined()
+    // The buttons are the names, as a decision holds them.
+    expect(named?.choices).toEqual(['Leave It Out', 'Merge It'])
+    expect(named?.named).toEqual([
+      { name: 'Leave It Out', effect: 'It stays on 4.', recommended: true, why: 'Nothing needs 5.' },
+      { name: 'Merge It', effect: 'It moves to 5.', recommended: false },
+    ])
+    expect(plain?.choices).toEqual(['Right', 'Wrong'])
+    expect(older?.choices).toEqual(['Approve', 'Reject', 'Defer'])
+    for (const ask of [plain, older]) {
+      expect(ask?.named).toBeUndefined()
+      expect(ask?.ifRejected).toBeUndefined()
+    }
+  })
+
+  it('drafts_keep_the_recommended_verdict', () => {
+    const picks = (values: unknown[]) =>
+      draftData({ drafts: values.map((recommend, i) => ({ id: `${i}`, target: 'T', name: 'N', text: 'x', recommend })) }).drafts.map((d) => d.recommend)
+    expect(picks(['approve', 'skip', undefined, null, 'change'])).toEqual(['approve', 'skip', undefined, undefined, undefined])
+  })
+
+  it('older_asks_and_drafts_keep_their_fingerprints', () => {
+    // Taken from the code before asks and drafts named the agent's pick. Unsent work is kept with
+    // these, so an older page that hashed differently would drop it as Changed.
+    const asks = decisionsData({
+      asks: [
+        { id: 'old', name: 'Delete the Volume', kind: 'Live Write', change: 'Delete it.', reason: 'Nothing mounts it.', risk: 'Data is lost.' },
+        { id: 'bare', name: 'Post the Comment', change: 'Post it.' },
+        { id: 'plain', name: 'Is It the Blue One?', change: 'The second cable.', choices: ['Right', 'Wrong'] },
+      ],
+    })
+    expect(fingerprints(asks)).toEqual({ 'a:old': 'f45b770e', 'a:bare': '166535ea', 'a:plain': '5ab438c7' })
+    const drafts = draftData({
+      drafts: [
+        { id: 'pr', target: 'PR', name: 'The PR', text: 'Words.', why: 'Opens it.' },
+        { id: 'chat', target: 'Chat', name: 'Heads-Up', text: 'It drops today.', editable: false },
+      ],
+    })
+    expect(fingerprints(drafts)).toEqual({ 'd:pr': '27591241', 'd:chat': '1b1db0a5' })
   })
 })
