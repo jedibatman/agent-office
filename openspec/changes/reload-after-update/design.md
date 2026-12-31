@@ -21,7 +21,7 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 ## Decisions
 
 - **D1: the tab compares asset names; the service says nothing new.** On each stream open the tab fetches `/` and takes every `/assets/*.js` and `/assets/*.css` name in it. It took its own from the document as `main.ts` started, before any lazily loaded part adds a link. It reads with `cache: 'no-store'`. Different sets mean another web app. Passed over: a version in the event stream or the page read, which touches a contract that `wait`, the hooks and the menu share, and reloads tabs for a release that changed no web code. It costs one small loopback request per tab each time the stream opens.
-- **D2: the top bar stays in view, and the message is attached under it (owner, 12/31/2026).** The path here: a bar that stuck to the top of the window by itself; then, as that didn't seem sure to be seen, a floating toast; then the owner's pivot: "the top bar should just float as it scrolls out of view on the page so that it always stays visible... which seems like a cleaner design anyways". Today the top bar scrolls away with the page. Read as the whole top bar staying put; Q2 lets the owner say otherwise. How:
+- **D2: the top bar stays in view, and the message is attached under it (owner, 12/31/2026).** The path here: a bar that stuck to the top of the window by itself; then, as that didn't seem sure to be seen, a floating toast; then the owner's pivot: "the top bar should just float as it scrolls out of view on the page so that it always stays visible... which seems like a cleaner design anyways". Today the top bar scrolls away with the page. Read as the whole top bar staying put, which the owner confirmed. How:
   - **One block, always in the window:** a `pinned-top` block in `App.vue` holds the top bar and, under it, the update bar, so the two can't drift apart. It isn't there on the Not Paired screen.
   - **In the top layer.** Comment cards, compose boxes and page previews are popovers there, and `z-index` can't beat them. They are placed on the page and scroll with it, so a bar that was only `position: sticky` would have them slide over it, and the Reload button sits at the right, where a docked card is. The block is a `popover="manual"`, with the browser's popover styles reset (`inset`, `margin`, `border`, `padding`, `background`, `color`, `overflow`, `width`). `overflow` is `visible`, for the tips. Any `display` of its own applies only while `:popover-open`, or it would undo the browser's hiding of a closed popover. `<header class="top">` stays inside it as it is, and the update bar sits beside that header, in a labelled region.
   - **Raised when a popover opens** (`web/src/top/raise.ts`): on a `toggle` event heard on the document as it is captured, only when its `newState` is `open` and its target is a `[popover]` other than the block itself, it is hidden and shown again in one step, which puts it last. Not while focus is in it, so focus is never dropped: that raise is made on the `focusout` that leaves it. Not while `dialog:modal` matches anything, since over a dialog it would be inert and could hide the dialog's buttons: that raise is made on the `close` that leaves none, and looked at again after each screen change, as a dialog taken away while open fires no `close`.
@@ -38,6 +38,7 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 - **D6: once per web app.** Before reloading, the set of names is written to `sessionStorage` (`ao-reloaded-for`); if the write fails there is no reload. Only the latest set is kept, so a later change back and forth still reloads.
 - **D7: only while the stream is up.** Otherwise a reload would replace a working app that says Reconnecting… with the browser's error page.
 - **D8: judged at three moments, not continuously:** going out of date, going to the background, and a check after the stream reopens. A hold that clears in between leaves the bar, which costs one press.
+- **D9: a tab forgets a page that is gone (owner, 12/31/2026).** A tab open on a page deleted before a restart asked for it again on every event of any page: 736 refused requests in the log in one night. `Tracker` in `web/src/live.ts` still held the last read, whose `boot` differs from every event's after a restart, and a different `boot` counts as a change whatever the event is about. On `not_found` it now drops that read. Then only an event about the page itself, or the stream opening again, reads it, so a page published again under the same id still comes back.
 
 ## Interfaces
 
@@ -59,10 +60,13 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 
 Losing an answer, a message or half-written text to a reload; reload loops; a false "out of date"; Back and Forward after a reload; the top layer (clicks, Escape and focus around comment cards and dialogs); anything that still takes the window's top as 0.
 
-## Open Question
+## Owner's Answers
 
-- **Q1: also stop tabs on deleted pages from reading again?** A tab open on a page that was deleted before a restart asks for it again on every event of any page, since the read it still holds has the old `boot` (`Tracker.newer` in `web/src/live.ts`). Harmless, but 736 refused requests in the log in one night. The owner decides on the plan page.
-- **Q2: does the whole top bar stay in view, or only the update message?** D2 is written for the whole top bar. With the message alone, the top bar scrolls away as today, the pinned block holds only the update bar, and it is in the page's flow until the top bar has gone.
+On the plan page, version 3, 12/31/2026: approved, with these picks.
+
+- **What stays in view:** the whole top bar (D2).
+- **How much a tab reloads by itself:** when nothing can be lost (D3, D4).
+- **Tabs left open on deleted pages:** fixed here (D9).
 
 ## Assumptions
 

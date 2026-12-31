@@ -12,6 +12,7 @@ The owner asked that "the frontend should auto reload or at the very least have 
 - **The top bar stays in view** as the page scrolls, above everything but a dialog. Today it scrolls away with the page.
 - **An out-of-date tab says so,** in an update bar attached under the top bar, with a Reload button, that stays until the tab reloads.
 - **It reloads by itself when nothing can be lost:** when you go to another screen, or while the tab is in the background and you have left nothing in it.
+- **A tab on a deleted page stays quiet** instead of asking for the page again on every change to any other page.
 
 ## Capabilities
 
@@ -21,7 +22,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: twelve new requirements on keeping the top bar in view, noticing a new web app, saying so, and reloading. Three modified for the pinned top bar: Nothing an Agent Does Moves the Screen, A Click Outside Closes a Thread, and A Sent Thread Fits the Window.
+- `browser-ui`: thirteen new requirements on keeping the top bar in view, noticing a new web app, saying so, reloading, and leaving deleted pages alone. Three modified for the pinned top bar: Nothing an Agent Does Moves the Screen, A Click Outside Closes a Thread, and A Sent Thread Fits the Window.
 
 ## Impact
 

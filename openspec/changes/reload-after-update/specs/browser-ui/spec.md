@@ -160,6 +160,17 @@ A tab SHALL reload by itself at most once for the same new web app, so a shell t
 - **WHEN** a tab has reloaded by itself and the shell still names another script than the tab loaded
 - **THEN** it isn't reloaded again by itself for that web app
 
+### Requirement: A Deleted Page Is Left Alone
+Once a tab has been told that its page doesn't exist, it SHALL ask for that page again only when an event is about that page, or the event stream opens again.
+
+#### Scenario: Other pages change (`deleted_page_is_not_read_for_other_pages`)
+- **WHEN** a tab's page was deleted, the service has restarted, the tab has read `not_found`, and another page is then published twice
+- **THEN** the tab sends no request for its own page
+
+#### Scenario: Published again (`deleted_page_comes_back_when_published_again`)
+- **WHEN** the same tab's page is then published again under its id
+- **THEN** the tab reads it and shows it without a refresh
+
 ## MODIFIED Requirements
 
 ### Requirement: Nothing an Agent Does Moves the Screen
