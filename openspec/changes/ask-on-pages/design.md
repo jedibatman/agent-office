@@ -32,7 +32,7 @@ A setting in agent-office that makes Claude Code refuse two question tools and s
 
 ## Global Constraints
 
-- **Migration.** `crates/ao-core/src/migrations/00NN_settings.sql`, plain. `serve-several-agent-hosts` plans 0012, so take the number from `origin/main` just before merging. The `service-lifecycle` delta is written for 12. If another migration landed first, renumbering isn't enough, since a MODIFIED requirement replaces the whole text: copy each one again from `openspec/specs/service-lifecycle/spec.md`, change the versions in the copy, and add as MODIFIED any migration requirement added since that names the schema version. Exactly:
+- **Migration.** `crates/ao-core/src/migrations/0013_settings.sql`, plain. `serve-several-agent-hosts` merged 12/31/2026 with 0012, so this is 0013, and the `service-lifecycle` delta is written for 13. `feat/change-page-type` also adds one, so take the number from `origin/main` again just before merging. If another migration landed first, renumbering isn't enough, since a MODIFIED requirement replaces the whole text: copy each one again from `openspec/specs/service-lifecycle/spec.md`, change the versions in the copy, and add as MODIFIED any migration requirement added since that names the schema version. Exactly:
 
   ```sql
   CREATE TABLE settings (
@@ -87,7 +87,7 @@ Checked 12/31/2026.
 
 | Branch | Overlap | What to Do |
 |---|---|---|
-| `feat/support-codex` | Migration 0012; `hook.rs`, `host/mod.rs`, the agent-host contract page | Whichever lands second merges `main` and follows Migration above, so neither archive undoes the other's text in `service-lifecycle`. Codex gets no question check here |
+| `feat/support-codex` | Merged 12/31/2026 with migration 0012 | Merged into this branch; the `service-lifecycle` delta was copied again. Codex gets no question check here |
 | `feat/change-page-type` | A migration too; `agent_api.rs`, `browser_api.rs`, `SKILL.md` | Different sections. Whichever lands later takes the next number, as Migration above says |
 
 ## Review Focus

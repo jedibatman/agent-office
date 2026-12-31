@@ -9,7 +9,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 
 ## 1. Store (T3: Migration)
 
-- [ ] 1.1 `crates/ao-core/src/migrations/00NN_settings.sql` and `db.rs`. Tests in `crates/ao-core/tests/db.rs`: `migration_adds_settings_table`, and every version check there and in the `service-lifecycle` delta.
+- [ ] 1.1 `crates/ao-core/src/migrations/0013_settings.sql` and `db.rs`. Tests in `crates/ao-core/tests/db.rs`: `migration_adds_settings_table`, and every version check there and in the `service-lifecycle` delta.
 - [ ] 1.2 `crates/ao-core/src/settings.rs` and `events.rs`: the setting and its event. Tests in `crates/ao-core/tests/events.rs`: `ask_on_pages_setting_starts_off_and_changes_once`, `ask_on_pages_change_emits_after_commit`.
 - [ ] 1.3 `crates/agent-office/src/service/runner.rs`: `wakes` and `names_session` leave the event out. Test: the unit test beside `wakes`.
 
