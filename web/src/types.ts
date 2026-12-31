@@ -166,9 +166,13 @@ export interface PreviewsReply {
   missing: string[]
 }
 
-/** `GET /api/settings`. `on_ms` is when the setting was last turned on. */
+/**
+ * `GET /api/settings`. `on_ms` is when the setting was last turned on. An older service doesn't send
+ * `ask_on_pages` (Keep Questions on Pages).
+ */
 export interface Settings {
   unattended: { on: boolean; on_ms: number | null }
+  ask_on_pages?: { on: boolean }
 }
 
 /** `POST /api/pages/{id}/stop`: whether a run was open, how many answers were set aside, and the stopped run. */
@@ -185,6 +189,7 @@ export type Event =
   | { type: 'page_deleted'; page: string; version: number; session: string }
   | { type: 'run_changed'; session: string; run: string; open: boolean }
   | { type: 'setting_changed'; unattended: boolean }
+  | { type: 'ask_on_pages_changed'; on: boolean }
   | { type: 'session_changed'; session: string; turn: Turn }
   | { type: 'listening_changed'; session: string }
   | { type: 'page_pinned'; page: string; pinned: boolean }

@@ -241,16 +241,23 @@ private struct PagesReply: Decodable {
     }
 }
 
-/// `GET /api/settings`: `{unattended: {on, on_ms}}`.
+/// `GET /api/settings`: `{unattended: {on, on_ms}, ask_on_pages: {on}}`, the
+/// second left out by an older service.
 private struct SettingsReply: Decodable {
-    struct Unattended: Decodable { let on: Bool }
-    let unattended: Unattended
+    struct Setting: Decodable { let on: Bool }
+    let unattended: Setting
+    let askOnPages: Setting?
 }
 
 /// `POST /api/settings/unattended`: `{on, confirmed}`.
 private struct UnattendedReply: Decodable {
     let on: Bool
     let confirmed: Bool
+}
+
+/// `POST /api/settings/ask-on-pages`: `{on}`.
+private struct AskOnPagesReply: Decodable {
+    let on: Bool
 }
 
 // MARK: - Menu state
@@ -265,6 +272,9 @@ public struct MenuState: Equatable, Sendable {
     public var bundleVersion: String?
     public var waiting: [WaitingPage]?
     public var unattended: Bool?
+    /// Keep Questions on Pages: also nil when the service's settings don't
+    /// name it.
+    public var askOnPages: Bool?
     public var updates: UpdatesView?
     /// The service's `version` from the last read of `GET /api/updates`,
     /// even one whose full view didn't decode: what `shouldRelaunch` gets as
@@ -304,7 +314,10 @@ public struct MenuState: Equatable, Sendable {
     @discardableResult
     public mutating func absorb(_ snapshot: Snapshot) -> Bool {
         if let pages = decode(PagesReply.self, snapshot.pages) { waiting = pages.waitingPages }
-        if let settings = decode(SettingsReply.self, snapshot.settings) { unattended = settings.unattended.on }
+        if let settings = decode(SettingsReply.self, snapshot.settings) {
+            unattended = settings.unattended.on
+            askOnPages = settings.askOnPages?.on
+        }
         guard let service = decode(ServiceVersion.self, snapshot.updates) else { return false }
         serviceVersion = service.version
         if let view = decode(UpdatesView.self, snapshot.updates) {
@@ -391,6 +404,8 @@ public struct MenuState: Equatable, Sendable {
             installRefusal = nil
         case (.unattended, .success(let reply)):
             if let answer = decode(UnattendedReply.self, reply.body) { unattended = answer.on }
+        case (.askOnPages, .success(let reply)):
+            if let answer = decode(AskOnPagesReply.self, reply.body) { askOnPages = answer.on }
         case (.updateMode, .success(let reply)), (.updateChannel, .success(let reply)):
             if let view = decode(UpdatesView.self, reply.body) { take(view) }
         default:

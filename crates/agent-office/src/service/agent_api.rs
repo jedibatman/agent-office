@@ -176,6 +176,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
         .route("/quiet-sessions", get(quiet_sessions))
+        .route("/settings", get(get_settings))
         .route("/pair-codes", post(pair_codes))
         .route(
             "/assets",
@@ -927,6 +928,34 @@ async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
         "quiet sessions read"
     );
     Ok(Json(QuietReply { sessions }))
+}
+
+// ---- Settings ----
+
+/// `{on}`: an on or off setting.
+#[derive(Serialize)]
+pub(crate) struct OnReply {
+    pub(crate) on: bool,
+}
+
+/// `GET /settings`.
+#[derive(Serialize)]
+struct SettingsReply {
+    ask_on_pages: OnReply,
+}
+
+/// The owner's settings an agent host's hooks go by. Read only: no socket
+/// route changes them (ask-on-pages D4).
+async fn get_settings(State(app): State<AppState>) -> ApiResult<SettingsReply> {
+    app.store
+        .call(|s| s.ask_on_pages())
+        .await
+        .map(|on| {
+            Json(SettingsReply {
+                ask_on_pages: OnReply { on },
+            })
+        })
+        .map_err(|e| ApiError::new("settings", e))
 }
 
 // ---- Pairing ----

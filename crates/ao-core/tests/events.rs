@@ -786,6 +786,54 @@ fn run_and_setting_changes_emit_events() {
     );
 }
 
+#[test]
+fn ask_on_pages_setting_starts_off_and_changes_once() {
+    let home = Home::new();
+    let stored = || -> (i64, i64) {
+        home.raw()
+            .query_row(
+                "SELECT is_on, changed_ms FROM settings WHERE name = 'ask_on_pages'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    let mut rx = home.store.subscribe();
+    assert!(!home.store.ask_on_pages().unwrap());
+    // Already off: nothing changes.
+    assert!(!home.store.set_ask_on_pages(false, 5).unwrap());
+    assert_eq!(stored(), (0, 0));
+
+    assert!(home.store.set_ask_on_pages(true, 10).unwrap());
+    // Already on: nothing changes, not even the change time.
+    assert!(home.store.set_ask_on_pages(true, 20).unwrap());
+    assert!(home.store.ask_on_pages().unwrap());
+    assert_eq!(stored(), (1, 10));
+    assert_eq!(events(&mut rx), [Event::AskOnPagesChanged { on: true }]);
+    // The other setting is its own.
+    assert!(!home.store.unattended_setting().unwrap().on);
+}
+
+#[test]
+fn ask_on_pages_change_emits_after_commit() {
+    let home = Home::new();
+    for (on, now_ms) in [(true, 10), (false, 20)] {
+        let (event, stored) = event_then_read(
+            &home,
+            "SELECT is_on * 100 + changed_ms FROM settings WHERE name = 'ask_on_pages'",
+            || {
+                home.store.set_ask_on_pages(on, now_ms).unwrap();
+            },
+        );
+        assert_eq!(event, Event::AskOnPagesChanged { on });
+        assert_eq!(stored, i64::from(on) * 100 + now_ms);
+    }
+    assert_eq!(
+        serde_json::to_value(Event::AskOnPagesChanged { on: true }).unwrap(),
+        json!({"type": "ask_on_pages_changed", "on": true})
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Session and pin events
 

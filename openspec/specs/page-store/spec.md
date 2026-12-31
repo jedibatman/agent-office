@@ -640,3 +640,10 @@ Each version SHALL keep the type it was published as, and reading an earlier ver
 #### Scenario: Stored before (`migration_0013_gives_versions_and_answers_their_pages_type`)
 - **WHEN** a database of schema 12 with pages of every type, several versions and answers is opened
 - **THEN** every version and answer has its page's type, and every other value is unchanged
+
+### Requirement: Keep Questions on Pages Setting
+The store SHALL keep one on or off setting, Keep Questions on Pages, off until the owner turns it on. Setting it to the state it is in SHALL change nothing and send no event.
+
+#### Scenario: Off, on, on again (`ask_on_pages_setting_starts_off_and_changes_once`)
+- **WHEN** a new database is opened and the setting is turned on twice
+- **THEN** it reads off, then on, and one event is sent

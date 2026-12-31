@@ -73,6 +73,20 @@ At session start, at a prompt, after a tool step, or at a turn's stop, a way for
 
 **The binding says:** the host's size and time limits, the budgets kept below them, and at which of the four moments text can be added.
 
+### Question Check (Optional)
+
+A way for the Host Integration to see a tool call before it runs, and to refuse it with a reason the Agent reads. While the owner has Keep Questions on Pages on, it refuses the host's own tools for asking the owner something, so the question goes on a page ([Contracts](../../concepts.md#agent-host-to-office-service)).
+
+- Where one tool both asks and reports, the integration must see enough of the call to tell which it is. A report goes through.
+- It only ever refuses. For any other call it says nothing, so the host's own permission rules still decide.
+- It reads the setting for each question. If it can't, the tool runs, so the Agent always has a way to ask.
+- A helper agent's question is refused too. In a session nobody attends, nothing is refused.
+- No refusal reaches a question typed as ordinary text. So while the setting is on, the integration also says at session start that questions go on pages, where the host lets it add text then (**In-Turn Delivery**).
+
+**Without it:** Keep Questions on Pages refuses nothing in that host, and the Agent may still ask through the host's own tools.
+
+**The binding says:** which of the host's tools can ask the owner something; how each is recognised, and what happens if the host renames it; whether a refusal holds in every permission mode; and which questions still get through.
+
 ### Wake (Optional)
 
 A way for an outside event to start a new turn in an Agent Session that is open but idle, with nobody typing. Waking must not claim answers itself, so it can never race **In-Turn Delivery**.
@@ -93,13 +107,13 @@ No host is woken by the service yet, so the Office Service has no code that does
 
 **The binding says:** which way the host is woken; how the office can tell that a session can be reached now; and if it can't be, since when.
 
-The next two items matter only to a host that is woken by the Agent.
+Of the next two items, Session Messaging matters only to a host that is woken by the Agent. The Attended Signal matters to the [Question Check](#question-check-optional) too.
 
 #### Attended Signal (Optional)
 
-A way for the Agent Client to tell whether a person is attending the session. In a session nobody attends, a background wait could keep the session running for good. So the Agent Client refuses an endless wait there, and the Host Integration gives no reminder to keep one.
+A way for the Agent Client to tell whether a person is attending the session. In a session nobody attends, a background wait could keep the session running for good. So the Agent Client refuses an endless wait there, the Host Integration gives no reminder to keep one, and the Question Check refuses nothing.
 
-**Without it:** every session reads as attended. One that nobody attends gets reminders it can't use and could be kept running by an endless wait. The Office Service still knows its own unattended runs, so those stay quiet either way.
+**Without it:** every session reads as attended. One that nobody attends gets reminders it can't use and could be kept running by an endless wait. The Office Service still knows its own unattended runs, so those get no reminders either way. But the Question Check goes by this signal alone, so a question in an unattended session would be refused while the owner keeps questions on pages.
 
 **The binding says:** what the signal is, and how a session without it reads.
 
@@ -182,7 +196,7 @@ A binding is one module under [`crates/agent-office/src/host/`](../../../../crat
 
 Every method has to be written, but an optional item can answer that the host doesn't have it: no program to resume with, a liveness check that can't tell, no link, no address, nothing to install.
 
-Lifecycle Signals and In-Turn Delivery have no method. The Host Integration runs an Agent Client command that belongs to the binding, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)). Agent Instructions are files that the installer writes.
+Lifecycle Signals and In-Turn Delivery have no method. The Host Integration runs an Agent Client command that belongs to the binding, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)). The Question Check has none either: the same command reads `GET /settings`, and sends no signal. Agent Instructions are files that the installer writes.
 
 **What isn't ready for a second host yet.** The commands take their own session, their help texts and the integration's command from the first host in the list. A second host needs a way to choose there. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
 

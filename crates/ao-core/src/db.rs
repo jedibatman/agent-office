@@ -71,6 +71,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0013_version_types.sql"),
         rebuild: false,
     },
+    Migration {
+        sql: include_str!("migrations/0014_settings.sql"),
+        rebuild: false,
+    },
 ];
 
 /// The schema version this build creates and expects.

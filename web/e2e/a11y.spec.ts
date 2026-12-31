@@ -372,7 +372,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
 
     // The Settings view, read-only.
     await page.goto(`${svc.origin}/settings`)
-    await expect(page.locator('.setting-state')).toHaveText(/^On since /)
+    await expect(page.getByRole('region', { name: 'Unattended reopen' }).locator('.setting-state')).toHaveText(/^On since /)
     await check(page, at('the Settings view'))
 
     await page.context().close()

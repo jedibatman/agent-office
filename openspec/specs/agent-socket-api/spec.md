@@ -307,3 +307,10 @@ The socket SHALL serve `GET /quiet-sessions`, returning `{sessions: [...]}`: the
 #### Scenario: Refused publishes (`type_change_refusals_say_what_to_do`)
 - **WHEN** `agent-office publish` sends a work page as options, and another session's options page as a plan
 - **THEN** each exits 3 with `type_change_refused`; the first names `work` and says `new id`, the second names `options` and says `publish it as` and `another id`, and neither holds the page's title or text
+
+### Requirement: Settings Route
+The socket SHALL serve `GET /settings`, returning `{ask_on_pages: {on}}`, with the same authentication and error shape as the other routes. It SHALL serve no route that changes the setting.
+
+#### Scenario: Read only (`settings_route_is_read_only_over_socket`)
+- **WHEN** a client reads `GET /settings`, then posts to `/settings` and `/settings/ask-on-pages`
+- **THEN** the first gets the setting, the others are refused, and the setting is unchanged

@@ -880,3 +880,23 @@ How a page becomes another type at the same address: who may do it, what stays, 
 | D13 | What a Submit Refused Because the Page Changed Type First Says |
 | D14 | Earlier Answers Are Drawn by Their Own Type |
 | D15 | A Report's Comments Need Its Body |
+
+### [`ask-on-pages`](../../openspec/changes/archive/2026-12-31-ask-on-pages/design.md)
+
+How a setting keeps agents' questions on pages: what it refuses, who switches it, and what happens when it can't be read.
+
+| Number | Decision |
+|---|---|
+| D1 | It Covers Both Tools (Owner) |
+| D2 | It Starts Off (Owner) |
+| D3 | The Menu Switches It, and Settings Shows It |
+| D4 | No Agent Route or Command Changes It |
+| D5 | It Fails Open |
+| D6 | Which Tools Ask Is a Fact About Claude Code, so It Lives in `host/claude_code/` |
+| D7 | The End-of-Turn Box Is Refused Only When It Asks |
+| D8 | A Table Keyed by Name, `settings`, Not Another One-Row Table |
+| D9 | Its Own Event, `AskOnPagesChanged {on}` |
+| D10 | Nothing in a Session Nobody Attends |
+| D11 | A Subagent's Question Is Refused Too |
+| D12 | SessionStart Reads the Setting Last, in at Most 1 s or the Time Left |
+| D13 | SessionStart Says So Too (Owner) |
