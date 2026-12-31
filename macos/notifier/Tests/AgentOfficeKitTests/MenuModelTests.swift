@@ -480,6 +480,8 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(item?.title, "Confirm on Your Mac…")
         XCTAssertEqual(item?.isEnabled, false)
         XCTAssertEqual(item?.isChecked, false)
+        // Keep Questions on Pages has no dialog, so it can still be chosen.
+        XCTAssertEqual(MenuModel.build(state, now: now).entry("Keep Questions on Pages")?.isEnabled, true)
         state.finished(.unattended(on: true), .success(OwnerReply(status: 200, body: Data(#"{"on":false,"confirmed":false}"#.utf8))))
         XCTAssertFalse(state.pendingUnattended)
         item = MenuModel.build(state, now: now).first { $0.action == .setUnattended(true) }

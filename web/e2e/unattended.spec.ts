@@ -208,6 +208,7 @@ test('settings_view_shows_question_setting_read_only', async ({ page }) => {
   const hint = questionCard(page).locator('.setting-hint')
   const controls = questionCard(page).locator('button, input, select, a, [role="switch"]')
   await expect(state).toHaveText('Off')
+  await expect(questionCard(page)).toContainText('even for a single yes or no')
   await expect(hint).toHaveText(MENU_HINT)
   await expect(controls).toHaveCount(0)
   // Above Unattended reopen.
