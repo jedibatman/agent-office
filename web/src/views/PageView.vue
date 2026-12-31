@@ -84,7 +84,9 @@ import { answerData, commonData, questionState, submitLabel } from '../pages/def
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
 import { clockTime } from '../text/format'
+import { onTopInset, topInset } from '../top/inset'
 import Skeleton from '../ui/Skeleton.vue'
+import { holdReload } from '../update/reload'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
 const route = useRoute()
@@ -330,6 +332,8 @@ onScopeDispose(() => {
 window.addEventListener('storage', onStorage)
 /** The answers whose reply this view is waiting for, by client id. */
 const following = new Set<string>()
+/** How many replies are being dealt with: out of the outbox, and what became of the answer not on the page yet. */
+let dealing = 0
 
 // A new page id starts afresh; any answer still on its way for that page
 // (sent from an earlier view of it) is followed here.
@@ -779,7 +783,14 @@ function follow(item: OutItem): void {
   const result = whenSettled(item.clientId)
   if (!result) return
   following.add(item.clientId)
-  void result.then((reply) => handleReply(item, reply))
+  void result.then(async (reply) => {
+    dealing++
+    try {
+      await handleReply(item, reply)
+    } finally {
+      dealing--
+    }
+  })
 }
 
 /**
@@ -981,8 +992,21 @@ const boxed = ref(false)
 watch(pageKey, () => (boxed.value = false))
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
 const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
-const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS })
+/** Watches the window below the pinned top bar: a row behind that isn't in view (reload-after-update D2). */
+const newSight = () =>
+  typeof IntersectionObserver === 'undefined'
+    ? undefined
+    : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS, rootMargin: `${-topInset()}px 0px 0px` })
+let sight = newSight()
 onScopeDispose(() => sight?.disconnect())
+// An observer keeps the margin it was made with.
+onScopeDispose(
+  onTopInset(() => {
+    sight?.disconnect()
+    sight = newSight()
+    for (const el of [...watched.values(), ...watchedThreads.values()]) sight?.observe(el)
+  }),
+)
 
 /** The thread of each reply on the page. */
 const replyThreads = computed(() => new Map((page.value?.replies ?? []).map((r) => [r.id, r.thread])))
@@ -1034,8 +1058,8 @@ function lookInCards(): void {
 function onSight(entries: IntersectionObserverEntry[]): void {
   for (const e of entries) {
     const { replyId, commentThread } = (e.target as HTMLElement).dataset
-    if (replyId !== undefined) inView.set(replyId, inViewEntry(e, window.innerHeight))
-    else if (commentThread !== undefined) threadInView.set(commentThread, inViewEntry(e, window.innerHeight))
+    if (replyId !== undefined) inView.set(replyId, inViewEntry(e, window.innerHeight - topInset()))
+    else if (commentThread !== undefined) threadInView.set(commentThread, inViewEntry(e, window.innerHeight - topInset()))
   }
   let n = notes.value
   if (!n) return
@@ -1185,13 +1209,29 @@ function onAsked(): void {
   if (pageKey.value !== undefined) pillHidden.delete(pageKey.value)
 }
 
+// What a reload in the background would lose of this page, which no event shows (reload-after-update D5):
+// replies you haven't seen (nothing reports on a new one's row while the tab is in the background), change
+// marks, and what the page says of your answer or a Stop, or is about to say of an answer. Why a Stop failed
+// shows only in its open dialog, which holds one already.
+onScopeDispose(
+  holdReload(
+    'here',
+    () =>
+      (notes.value !== undefined && notes.value.candidates.length + notes.value.waiting.length > 0) ||
+      Object.keys(marks.value).length > 0 ||
+      dealing > 0 ||
+      [banner, problem, stopResult].some((line) => line.value !== '') ||
+      caught.value,
+  ),
+)
+
 /** Threads with a reply waiting for you: the dot on a comment's marker and index row (add-comment-popover D22). */
 const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? waitingThreads(notes.value) : []))
 
 /**
  * Show was pressed: scroll the oldest waiting reply's row into view (centred,
- * or its end if it is taller than the window), so the reply itself shows
- * even in a thread taller than the window, and focus its thread. Without
+ * or its end if it is taller than the window below the top bar), so the reply
+ * itself shows even in a thread taller than that, and focus its thread. Without
  * the row, the thread is centred instead. A comment's thread opens behind
  * its highlight instead, with focus in its card (add-comment-popover D22),
  * scrolled to the reply (rewriting-state-and-sent-threads D8).
@@ -1208,7 +1248,7 @@ function showReply(): void {
   const row = reply === undefined ? undefined : replyRow(reply)
   const el = document.getElementById(threadDomId(thread))
   if (row) {
-    const tall = row.getBoundingClientRect().height > window.innerHeight
+    const tall = row.getBoundingClientRect().height > window.innerHeight - topInset()
     row.scrollIntoView({ block: tall ? 'end' : 'center', behavior: 'instant' })
   } else el?.scrollIntoView({ block: 'center', behavior: 'instant' })
   el?.focus({ preventScroll: true })

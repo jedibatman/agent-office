@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { pinForTest } from '../top/pinForTest'
 import ThreadCard from './ThreadCard.vue'
 import type { CommentEntry, CommentThread } from './threads'
 
@@ -37,7 +38,81 @@ function card(threads: CommentThread[], pinned = false) {
 
 const MADE = Date.UTC(2026, 11, 17, 14, 14)
 
+/** Pins the top bar in a window 1,000 px high, scrolled to 500, where a card is 400 by 200 px. */
+function pinnedWindow() {
+  const pinned = pinForTest(53)
+  vi.stubGlobal('scrollY', 500)
+  vi.stubGlobal('innerHeight', 1000)
+  const size = (name: 'offsetWidth' | 'offsetHeight', px: number) => vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(px)
+  size('offsetWidth', 400)
+  size('offsetHeight', 200)
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280)
+  vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(1000)
+  return () => {
+    vi.restoreAllMocks()
+    pinned.stop()
+  }
+}
+
+/** A card on words whose line boxes are `boxes`, given by their top and height on the page. */
+function cardOn(boxes: [top: number, height: number][], pinned: boolean, sentFrom?: { x: number; y: number }) {
+  return mount(ThreadCard, {
+    props: {
+      threads: [thread([])],
+      pinned,
+      sentFrom,
+      anchorBoxes: boxes.map(([top, height]) => ({ left: 100, top, width: 200, height })),
+      column: new DOMRect(100, 0, 1000, 3000),
+      sheet: false,
+    },
+    attachTo: document.body,
+  })
+}
+
 describe('ThreadCard', () => {
+  it('cards_start_below_the_pinned_top_bar', async () => {
+    const stop = pinnedWindow()
+    const styleOf = async (w: ReturnType<typeof cardOn>) => {
+      await nextTick()
+      const { top, bottom, maxHeight } = (w.element as HTMLElement).style
+      w.unmount()
+      return { top, bottom, maxHeight }
+    }
+    // Words that start behind the bar and end below it: the window is 553 to 1,500 on the page there.
+    expect(await styleOf(cardOn([[540, 20], [560, 20]], true))).toMatchObject({ top: '561px' })
+    // Still so once it is placed again, as a resize does; one scrolled out of sight stays there.
+    const again = cardOn([[540, 20], [560, 20]], true)
+    await again.setProps({ anchorBoxes: [[540, 20], [560, 20]].map(([top, height]) => ({ left: 100, top: top!, width: 200, height: height! })) })
+    expect((again.element as HTMLElement).style.top).toBe('561px')
+    vi.stubGlobal('scrollY', 900)
+    window.dispatchEvent(new Event('scroll'))
+    vi.stubGlobal('scrollY', 500)
+    await again.setProps({ anchorBoxes: [{ left: 100, top: 540, width: 200, height: 40 }] })
+    expect((again.element as HTMLElement).style.top).toBe('540px')
+    again.unmount()
+    // So does one of which only a strip behind the bar was left in the window.
+    const behind = cardOn([[540, 20], [560, 20]], true)
+    await nextTick()
+    vi.stubGlobal('scrollY', 561 + 200 - 30)
+    window.dispatchEvent(new Event('scroll'))
+    vi.stubGlobal('scrollY', 500)
+    await behind.setProps({ anchorBoxes: [{ left: 100, top: 540, width: 200, height: 40 }] })
+    expect((behind.element as HTMLElement).style.top).toBe('540px')
+    behind.unmount()
+    // Of which only the last few pixels show.
+    expect(await styleOf(cardOn([[536, 20]], true))).toMatchObject({ top: '561px' })
+    // Words that start below it: level with them.
+    expect(await styleOf(cardOn([[700, 20]], true))).toMatchObject({ top: '700px' })
+    // Words scrolled away, as when a wider window docks the sheet's thread: at them, wherever that is.
+    expect(await styleOf(cardOn([[300, 20]], true))).toMatchObject({ top: '300px' })
+    // Sent, and its words behind the bar: against the bar.
+    expect(await styleOf(cardOn([[520, 20]], true, { x: 100, y: 540 }))).toMatchObject({ top: '561px' })
+    // A hover card with no room under its words goes above them, no taller than up to the bar.
+    vi.stubGlobal('innerHeight', 400)
+    expect(await styleOf(cardOn([[760, 20]], false))).toMatchObject({ bottom: '244px', maxHeight: '195px' })
+    stop()
+  })
+
   it('pending_entries_show_their_state_not_a_time', () => {
     // A comment and a reply-back still in the outbox have no time yet (`madeMs` is Infinity).
     const pending = thread(

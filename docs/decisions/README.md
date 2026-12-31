@@ -799,3 +799,19 @@ How a Markdown file in a diff is drawn as a formatted document with its changes 
 | D13 | Not by Colour Alone |
 | D14 | Split Is Two Columns in One Grid |
 | D15 | One Mapping From Tokens to Elements |
+
+### [`reload-after-update`](../../openspec/changes/archive/2026-12-31-reload-after-update/design.md)
+
+How an open tab notices that its web app was replaced, when it reloads itself, and why the top bar stays in view. The owner's three picks of 12/31/2026 are under Owner's Answers there.
+
+| Number | Decision |
+|---|---|
+| D1 | The Tab Compares Asset Names; the Service Says Nothing New |
+| D2 | The Top Bar Stays in View, With the Message Under It (Owner) |
+| D3 | Reload on Going to Another Screen (Owner) |
+| D4 | In the Background, Only When the Tab Holds Nothing (Owner) |
+| D5 | What No Event Shows Registers a Hold |
+| D6 | Once per Web App |
+| D7 | Only While the Stream Is Up |
+| D8 | Judged at Three Moments, Not Continuously |
+| D9 | A Tab Forgets a Page That Is Gone (Owner) |

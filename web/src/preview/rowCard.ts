@@ -5,12 +5,13 @@
 // pointer starts the rest: a row that arrives under a still pointer (an agent
 // published a page) opens nothing. It closes when the pointer has left the row
 // and the card for a moment (unless kept open), when focus leaves both, on
-// Escape, on a click outside, when the list scrolls, and from its close
+// Escape, on a click outside, when you scroll the list, and from its close
 // button. One card is open at a time, app-wide. Nothing here moves focus,
 // except putting it back on the title link when Escape or the close button
 // shuts a card that held it.
 
 import { type Ref, computed, onScopeDispose, shallowRef, useId, watch } from 'vue'
+import { onTopInset, topInset } from '../top/inset'
 import { realMove, trackPointer } from '../ui/pointer'
 
 /** Rest before a card opens (design.md Global Constraints). */
@@ -27,6 +28,27 @@ export const cardPlace = shallowRef(0)
 /** Rows were redrawn (a held list released): the open card follows its row. */
 export function cardMoved(): void {
   if (openCard.value) cardPlace.value += 1
+}
+
+/** The scroll and the height pinned at the window's top, as they were when the card opened or last followed them. */
+let stood = { scroll: 0, inset: 0 }
+/** The scroll was moved for what is pinned at the top, and its event hasn't come yet: that one isn't yours. */
+let ours = false
+
+function stand(): void {
+  stood = { scroll: window.scrollY, inset: topInset() }
+}
+
+/**
+ * What is pinned at the window's top changed height (reload-after-update D2).
+ * The card is placed again only when that moved its row in the window: on a
+ * scrolled page it didn't, and the card could flip to the row's other side.
+ */
+function followInset(): void {
+  const { scroll, inset } = stood
+  stand()
+  if (stood.scroll !== scroll) ours = true
+  if (Math.abs(stood.inset - inset - (stood.scroll - scroll)) >= 1) cardMoved()
 }
 
 /** Whether the open card belongs to a row inside `el` (a list holds still while it does). */
@@ -96,6 +118,10 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
     pointerTimer = stop(pointerTimer)
     focusTimer = stop(focusTimer)
     closeTimer = stop(closeTimer)
+    if (!open.value) {
+      stand()
+      ours = false
+    }
     openCard.value = { key, pinned: pin || pinned.value, row: row.value }
   }
 
@@ -176,9 +202,16 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
   }
   function onScroll(e: Event): void {
     const t = e.target
+    if (t === document && ours) {
+      ours = false
+      return
+    }
     if (t === document || (t instanceof Node && row.value && t.contains(row.value))) close()
   }
+  let stopInset: (() => void) | undefined
   function listen(on: boolean): void {
+    stopInset?.()
+    stopInset = on ? onTopInset(followInset) : undefined
     if (on) {
       document.addEventListener('keydown', onKey)
       document.addEventListener('pointerdown', onPress, true)

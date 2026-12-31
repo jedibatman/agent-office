@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pinForTest } from '../top/pinForTest'
 import { type Box, carriedTo, clipBox, hitTest, lineBoxes, mergeLines, placeItemMarker, spreadMarkers } from './layer'
 
 // jsdom lays nothing out, so `Range.getClientRects` is stubbed: each text
@@ -351,5 +352,18 @@ describe('carriedTo', () => {
     expect(carriedTo({ ...card, scroll: 1500 }, -300, at(1500))).toEqual({ top: 900 })
     // Its lower half was past the window's edge, and still is.
     expect(carriedTo({ ...card, scroll: 300 }, 50, at(350))).toEqual({ top: 1250 })
+  })
+
+  it('takes the window to start below the pinned top bar', () => {
+    const pinned = pinForTest(53)
+    // 30 px down the window: clear of its edge, but behind the bar.
+    expect(carriedTo(card, -670, at(500))).toEqual({ edge: 'head' })
+    expect(carriedTo(card, -639, at(500))).toEqual({ top: 561 })
+    // Wholly behind the bar before: out of sight, so not brought back.
+    expect(carriedTo({ top: 510, height: 40, scroll: 500 }, 10, at(500))).toEqual({ top: 520 })
+    // The bar grew by 50 on a scrolled page, and the scroll with it: nothing moved in the window.
+    pinned.grow(103)
+    expect(carriedTo({ ...card, top: 560 }, 50, at(550))).toEqual({ top: 610 })
+    pinned.stop()
   })
 })

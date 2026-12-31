@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { messageKey } from '../answer/messageKeys'
+import { topInset } from '../top/inset'
 import { MARGIN, carriedTo } from './layer'
 
 // The compose box (add-comment-popover D3, D4, D19): written in place, under
@@ -121,7 +122,8 @@ function carried(y: number, by: number, scroll: number): number {
   const height = el.value?.offsetHeight ?? 0
   const to = carriedTo({ top: y + GAP, height, scroll }, by, { scroll: window.scrollY, window: window.innerHeight })
   if (!to.edge) return y + by
-  return window.scrollY + MARGIN - GAP + (to.edge === 'head' ? 0 : Math.max(0, window.innerHeight - 2 * MARGIN - height))
+  const room = window.innerHeight - topInset() - 2 * MARGIN
+  return window.scrollY + topInset() + MARGIN - GAP + (to.edge === 'head' ? 0 : Math.max(0, room - height))
 }
 
 /** The text box, for the view to give focus back to after a new window width moved the box. */

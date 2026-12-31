@@ -120,12 +120,17 @@ export function createOutbox(request: Request) {
     if (i >= 0) items.splice(i, 1)
   }
 
+  /** Whether anything, of any page, is still on its way or was refused. */
+  function hasItems(): boolean {
+    return items.length > 0
+  }
+
   /** This page's items, live. */
   function useOutbox(pageId: MaybeRefOrGetter<string>): ComputedRef<OutItem[]> {
     return computed(() => items.filter((i) => i.pageId === toValue(pageId)))
   }
 
-  return { send, whenSettled, retryNow, forget, useOutbox }
+  return { send, whenSettled, retryNow, forget, hasItems, useOutbox }
 }
 
 const outbox = createOutbox(api)
@@ -134,4 +139,5 @@ export const send = outbox.send
 export const whenSettled = outbox.whenSettled
 export const retryNow = outbox.retryNow
 export const forget = outbox.forget
+export const hasItems = outbox.hasItems
 export const useOutbox = outbox.useOutbox

@@ -734,6 +734,10 @@ The bar stays one line high and gives way in steps as the window narrows, the ra
 
 The Waiting count never gives way. Hidden words stay for assistive technology, so every link keeps its name and the status is still announced.
 
+The bar stays at the top of the window as the page scrolls, above everything on the page, comment cards and page previews included; only a modal dialog covers it. Nothing is left behind it: whatever is placed, measured or scrolled to against the top of the window starts from `topInset()` in `web/src/top/inset.ts` (`--ao-top-inset` in CSS), never from 0. Its words can't be selected: a selection dragged up onto it would jump to the start of the page.
+
+**Update bar.** In a tab whose web app has been replaced, a bar is attached under the top bar: `surface`, a 1 px `line` bottom edge, "Agent Office was updated." in bold, "Reload to use the new version.", and a primary Reload button at the right. Once anything was typed, or picked in the form, on the screen, and while anything sent isn't stored yet, it adds "Text you typed and haven't sent may be lost." in `muted`, which also describes the button. It stays until the tab reloads, takes no focus, and has nothing to dismiss it. At the top of a page it pushes the page down; on a scrolled page, or while you type in one, what you are reading stays where it is. Below about 24 rem the button wraps under the words. In a window less than 25 rem high, such as one zoomed to 400%, it is compact: it leaves out "Reload to use the new version.", its text is 12 px, its padding is tighter, and the button stays beside the words.
+
 ### Buttons
 
 - **Primary:** `primary` fill, `on-primary` text, `md` radius. One per view, for the action the view is for.
