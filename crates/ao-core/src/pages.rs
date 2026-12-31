@@ -390,26 +390,27 @@ impl Store {
         })
     }
 
-    /// The data of one version of a page, as published. Read-only. A page
-    /// that doesn't exist is `NotFound`; a version the store no longer
-    /// keeps, or never had, is `VersionGone`.
-    pub fn version_data(&self, id: &PageId, version: u32) -> Result<Value, Error> {
+    /// The data of one version of a page with the type it was published as,
+    /// which may not be the page's type now. Read-only. A page that doesn't
+    /// exist is `NotFound`; a version the store no longer keeps, or never
+    /// had, is `VersionGone`.
+    pub fn version_data(&self, id: &PageId, version: u32) -> Result<(PageType, Value), Error> {
         self.conn
             .query_row("SELECT 1 FROM pages WHERE id = ?1", [id.as_str()], |_| {
                 Ok(())
             })
             .optional()?
             .ok_or(Error::NotFound)?;
-        let data: String = self
+        let (page_type, data): (String, String) = self
             .conn
             .query_row(
-                "SELECT data_json FROM page_versions WHERE page_id = ?1 AND version = ?2",
+                "SELECT type, data_json FROM page_versions WHERE page_id = ?1 AND version = ?2",
                 params![id.as_str(), version],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
             .ok_or(Error::VersionGone)?;
-        stored_json(&data)
+        Ok((stored(&page_type)?, stored_json(&data)?))
     }
 
     /// Every page, oldest first.

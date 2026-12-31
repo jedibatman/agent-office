@@ -434,7 +434,10 @@ async fn get_version(
     let (version, data) = app
         .store
         .call(move |s| match version {
-            Some(v) => Ok((v, s.version_data(&key, v)?)),
+            Some(v) => {
+                let (_, data) = s.version_data(&key, v)?;
+                Ok((v, data))
+            }
             // The page must still exist, so a missing one stays `not_found`.
             None => s.page(&key).and(Err(Error::VersionGone)),
         })

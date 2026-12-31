@@ -755,11 +755,17 @@ fn version_data_reads_kept_versions_only() {
     let oldest_kept = total - ao_core::pages::VERSIONS_KEPT + 1;
     assert_eq!(
         home.store.version_data(&id("p"), oldest_kept).unwrap(),
-        json!({"summary": format!("round {oldest_kept}")})
+        (
+            PageType::Checks,
+            json!({"summary": format!("round {oldest_kept}")})
+        )
     );
     assert_eq!(
         home.store.version_data(&id("p"), total).unwrap(),
-        json!({"summary": format!("round {total}")})
+        (
+            PageType::Checks,
+            json!({"summary": format!("round {total}")})
+        )
     );
     // Pruned, never published, and no version 0.
     for gone in [1, oldest_kept - 1, total + 1, 0] {
@@ -1687,6 +1693,30 @@ fn other_session_cannot_change_a_type() {
     let page = home.store.page(&id("p")).unwrap();
     assert_eq!(page.page_type, PageType::Plan);
     assert_eq!(page.session, SessionId(SESSION_B.into()));
+}
+
+#[test]
+fn earlier_version_reads_with_its_own_type() {
+    let home = Home::new();
+    let options = as_type(PageType::Options, SESSION_A);
+    let plan = as_type(PageType::Plan, SESSION_A);
+    let want = [
+        (PageType::Options, options.data.clone()),
+        (PageType::Plan, plan.data.clone()),
+    ];
+    home.store.publish(options).unwrap();
+    home.store.publish(plan).unwrap();
+    for (version, want) in (1..).zip(want) {
+        let read = home.store.version_data(&id("p"), version).unwrap();
+        assert_eq!(read, want, "version {version}");
+    }
+
+    // The store never writes an empty type, and reading one fails.
+    home.raw()
+        .execute("UPDATE page_versions SET type = '' WHERE version = 1", [])
+        .unwrap();
+    let read = home.store.version_data(&id("p"), 1);
+    assert!(matches!(read, Err(Error::Db(_))), "{read:?}");
 }
 
 #[test]
