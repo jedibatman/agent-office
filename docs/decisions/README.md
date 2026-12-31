@@ -900,3 +900,16 @@ How a setting keeps agents' questions on pages: what it refuses, who switches it
 | D11 | A Subagent's Question Is Refused Too |
 | D12 | SessionStart Reads the Setting Last, in at Most 1 s or the Time Left |
 | D13 | SessionStart Says So Too (Owner) |
+
+### [`add-cover-frame`](../../openspec/changes/archive/2026-12-31-add-cover-frame/design.md)
+
+How a mock-up's pictures are listed in order while the card shows the most useful one.
+
+| Number | Decision |
+|---|---|
+| D1 | The Mark Is `"cover": true` on a Frame (Owner) |
+| D2 | The Full-Size View Opens on the First Frame (Owner) |
+| D3 | The Card Names a Marked Cover (Owner) |
+| D4 | An `image` Block Takes No Cover (Owner) |
+| D5 | Order and Cover Are No Change (Owner) |
+| D6 | The Skill Says It Once |
