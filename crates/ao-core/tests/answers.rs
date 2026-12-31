@@ -225,6 +225,18 @@ impl Home {
             .version
     }
 
+    /// Puts `data` in place of what the page's versions hold, for data from
+    /// before a check that a publish now makes.
+    fn store_data(&self, page: &str, data: &Value) {
+        self.raw()
+            .execute(
+                "UPDATE page_versions SET data_json = ?2 WHERE page_id = ?1",
+                params![page, data.to_string()],
+            )
+            .unwrap();
+        assert_eq!(&self.store.page(&pid(page)).unwrap().data, data);
+    }
+
     /// Patches the page's `rewriting`.
     fn rewriting(&self, page: &str, value: Value) {
         self.store
@@ -1333,6 +1345,44 @@ fn decision_choice_must_be_listed() {
         None,
     )
     .unwrap();
+}
+
+#[test]
+fn each_kind_of_ask_takes_its_own_choices() {
+    let h = Home::new();
+    let mut data = json!({"allowPartial": true, "asks": [
+        {"id": "yes-no", "name": "A", "change": "c", "reason": "r", "ifRejected": "n"},
+        {"id": "named", "name": "B", "change": "c", "choices": [
+            {"name": "Ship It", "effect": "It goes out today."},
+            {"name": "Hold It", "effect": "It waits for Friday."}]}
+    ]});
+    h.publish("d", PageType::Decisions, data.clone());
+    // One from before `ifRejected`, which a publish no longer takes.
+    let older = json!({"id": "older", "name": "C", "change": "c", "reason": "r"});
+    data["asks"].as_array_mut().unwrap().push(older);
+    h.store_data("d", &data);
+
+    for (ask, offered) in [
+        ("yes-no", &["Approve", "Reject"][..]),
+        ("older", &["Approve", "Reject", "Defer"]),
+        ("named", &["Ship It"]),
+    ] {
+        for choice in [
+            "Approve",
+            "Reject",
+            "Defer",
+            "Ship It",
+            "It goes out today.",
+        ] {
+            let answer = json!({"decisions": {ask: {"choice": choice}}});
+            let result = h.submit("d", 1, AnswerKind::Answer, answer, None);
+            if offered.contains(&choice) {
+                result.unwrap_or_else(|e| panic!("{ask} takes {choice}: {e:?}"));
+            } else {
+                assert_invalid(result, &format!("decisions[{ask:?}].choice"));
+            }
+        }
+    }
 }
 
 #[test]
@@ -3608,13 +3658,7 @@ fn page_without_whys_still_takes_answers_and_comments() {
     h.publish("p", PageType::Options, options_data());
     let data = json!({"questions": [{"id": "q1", "title": "Pick One", "options": [
         {"id": "a", "name": "A", "recommended": true}, {"id": "b", "name": "B"}]}]});
-    h.raw()
-        .execute(
-            "UPDATE page_versions SET data_json = ?1 WHERE page_id = 'p'",
-            [data.to_string()],
-        )
-        .unwrap();
-    assert_eq!(h.store.page(&pid("p")).unwrap().data, data);
+    h.store_data("p", &data);
     let picked = h
         .submit(
             "p",

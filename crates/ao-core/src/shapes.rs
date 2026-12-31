@@ -268,11 +268,103 @@ pub struct Ask {
     pub kind: Option<String>,
     pub change: String,
     pub reason: Option<String>,
+    /// Light Markdown: what happens if the owner rejects. A yes-or-no ask
+    /// has it, and one published before the field doesn't.
+    pub if_rejected: Option<String>,
     pub risk: Option<String>,
-    #[serde(default = "default_choices")]
-    pub choices: Vec<String>,
+    /// Left out of a yes-or-no ask. See [`Ask::buttons`].
+    #[serde(default, deserialize_with = "present")]
+    pub choices: Option<Choices>,
     /// 1 to [`MAX_IMAGES`] frames when given.
     pub images: Option<Vec<ImageRef>>,
+}
+
+impl Ask {
+    /// The text of each button, which is what a decision's `choice` holds.
+    /// An ask with neither `choices` nor `ifRejected` was published before
+    /// the latter, when every ask could be deferred
+    /// (separate-yes-no-from-choices D9).
+    pub fn buttons(&self) -> Vec<&str> {
+        match &self.choices {
+            Some(Choices::Plain(names)) => names.iter().map(String::as_str).collect(),
+            Some(Choices::Named(choices)) => choices.iter().map(|c| c.name.as_str()).collect(),
+            None if self.if_rejected.is_some() => vec!["Approve", "Reject"],
+            None => vec!["Approve", "Reject", "Defer"],
+        }
+    }
+}
+
+/// An ask's `choices`: all strings or all objects. An empty list is plain.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choices {
+    Plain(Vec<String>),
+    Named(Vec<NamedChoice>),
+}
+
+/// One button of an ask, with what happens when it is picked.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NamedChoice {
+    pub name: String,
+    /// Light Markdown.
+    pub effect: String,
+    #[serde(default)]
+    pub recommended: bool,
+    /// As an option's `why`.
+    pub why: Option<String>,
+}
+
+/// Read by hand because an untagged enum loses the path of a fault inside
+/// a choice.
+impl<'de> Deserialize<'de> for Choices {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        enum Choice {
+            Plain(String),
+            Named(NamedChoice),
+        }
+
+        impl<'de> Deserialize<'de> for Choice {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                struct ChoiceVisitor;
+                impl<'de> Visitor<'de> for ChoiceVisitor {
+                    type Value = Choice;
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("a string or an object")
+                    }
+                    fn visit_str<E: de::Error>(self, text: &str) -> Result<Choice, E> {
+                        Ok(Choice::Plain(text.to_owned()))
+                    }
+                    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Choice, A::Error> {
+                        NamedChoice::deserialize(MapAccessDeserializer::new(map)).map(Choice::Named)
+                    }
+                }
+                d.deserialize_any(ChoiceVisitor)
+            }
+        }
+
+        struct ChoicesVisitor;
+        impl<'de> Visitor<'de> for ChoicesVisitor {
+            type Value = Choices;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of strings or of objects")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Choices, A::Error> {
+                let (mut plain, mut named) = (Vec::new(), Vec::new());
+                while let Some(choice) = seq.next_element()? {
+                    match choice {
+                        Choice::Plain(text) => plain.push(text),
+                        Choice::Named(choice) => named.push(choice),
+                    }
+                }
+                match (plain.is_empty(), named.is_empty()) {
+                    (_, true) => Ok(Choices::Plain(plain)),
+                    (true, false) => Ok(Choices::Named(named)),
+                    (false, false) => Err(de::Error::custom("strings and objects mixed")),
+                }
+            }
+        }
+        d.deserialize_seq(ChoicesVisitor)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -298,7 +390,15 @@ pub struct Draft {
     pub editable: Option<bool>,
     pub markdown: Option<bool>,
     pub why: Option<String>,
+    /// The verdict the agent recommends.
+    #[serde(default, deserialize_with = "present")]
+    pub recommend: Option<DraftPick>,
 }
+
+string_choice!(DraftPick {
+    Approve => "approve",
+    Skip => "skip",
+});
 
 string_choice!(ReportFormat {
     Markdown => "markdown",
@@ -315,6 +415,9 @@ data_shape!(DecisionsData {
     asks: Vec<Ask>,
     #[serde(default)]
     allow_partial: bool,
+    /// The page only confirms facts, so its asks have plain choices.
+    #[serde(default)]
+    confirm_only: bool,
     note_placeholder: Option<String>,
     empty_text: Option<String>,
 });
@@ -350,6 +453,7 @@ objects_only!(
     QuestionOption,
     ImageRef,
     Ask,
+    NamedChoice,
     Section,
     Draft,
     OptionsData,
@@ -2475,7 +2579,7 @@ fn check_decisions(page: &DecisionsData, answer: &DecisionsAnswer) -> Result<(),
         let Some(ask) = page.asks.iter().find(|a| &a.id == id) else {
             return Err(invalid(key_path("decisions", id)));
         };
-        if !ask.choices.contains(&decision.choice) {
+        if !ask.buttons().contains(&decision.choice.as_str()) {
             return Err(invalid(key_path("decisions", id) + ".choice"));
         }
     }
@@ -2772,10 +2876,6 @@ fn only_true<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> 
 
 fn yes() -> bool {
     true
-}
-
-fn default_choices() -> Vec<String> {
-    ["Approve", "Reject", "Defer"].map(String::from).to_vec()
 }
 
 fn default_done_days() -> u32 {

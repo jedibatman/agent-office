@@ -4,7 +4,7 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 
 ## 1. Store and Service (T1)
 
-- [ ] 1.1 `crates/ao-core/src/shapes.rs`: `ifRejected`, `choices` as strings or objects, `confirmOnly`, `recommend`; the buttons an ask has (D9), used by `check_decisions`; tests in `crates/ao-core/tests/pages.rs` and `answers.rs`
+- [x] 1.1 `crates/ao-core/src/shapes.rs`: `ifRejected`, `choices` as strings or objects, `confirmOnly`, `recommend`; the buttons an ask has (D9), used by `check_decisions`; tests in `crates/ao-core/tests/pages.rs` and `answers.rs`
 - [ ] 1.2 `shapes.rs`, `pages.rs`: the publish-only checks of D2 to D7, called beside `check_whys`; choices join `check_whys`; `publish` turns a parse error under `asks[i].choices` or `drafts[i].recommend` into `unclear_choice` (D11), and a choice is read by a string-or-object visitor that keeps the field in the path; tests in `pages.rs`
 - [ ] 1.3 `error.rs`, `crates/agent-office/src/service/agent_api.rs`: `unclear_choice`, 422, its two sentences; tests in `db.rs`, `service.rs`, `cli.rs`
 - [ ] 1.4 `comment_items.rs`, `fixtures/comment_items.json`: the ask's `ifRejected` and `choices` parts (D13), and their row in the comment table of `SKILL.md`, which a Rust test reads

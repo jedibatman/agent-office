@@ -1242,7 +1242,10 @@ fn defaults_are_applied_in_validation_not_stored() {
     let options = json!({"questions": [{
         "id": "q", "title": "Q", "options": [{"id": "a", "name": "A"}]
     }]});
-    let decisions = json!({"asks": [{"id": "a", "name": "A", "change": "c"}]});
+    let decisions = json!({"asks": [
+        {"id": "a", "name": "A", "change": "c", "reason": "r", "ifRejected": "n"}]});
+    // Published before `ifRejected`.
+    let older = json!({"asks": [{"id": "a", "name": "A", "change": "c"}]});
     let work = json!({"summary": "s"});
 
     match shapes::parse_data(PageType::Options, &options).unwrap() {
@@ -1252,9 +1255,14 @@ fn defaults_are_applied_in_validation_not_stored() {
         }
         other => panic!("{other:?}"),
     }
-    match shapes::parse_data(PageType::Decisions, &decisions).unwrap() {
-        PageData::Decisions(d) => assert_eq!(d.asks[0].choices, ["Approve", "Reject", "Defer"]),
-        other => panic!("{other:?}"),
+    for (data, buttons) in [
+        (&decisions, &["Approve", "Reject"][..]),
+        (&older, &["Approve", "Reject", "Defer"]),
+    ] {
+        match shapes::parse_data(PageType::Decisions, data).unwrap() {
+            PageData::Decisions(d) => assert_eq!(d.asks[0].buttons(), buttons),
+            other => panic!("{other:?}"),
+        }
     }
     match shapes::parse_data(PageType::Work, &work).unwrap() {
         PageData::Work(d) => assert_eq!((d.done_days, d.stale_hours), (14, 48)),
@@ -4386,4 +4394,70 @@ fn rejects_a_why_on_an_option_not_recommended() {
             assert!(matches!(home.store.page(&id("p")), Err(Error::NotFound)));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Yes-or-no asks, named choices and draft picks
+
+/// A choice of an ask, recommended when it has a `why`.
+fn choice(name: &str, effect: &str, why: Option<&str>) -> Value {
+    let mut choice = json!({"name": name, "effect": effect});
+    if let Some(why) = why {
+        choice["recommended"] = json!(true);
+        choice["why"] = json!(why);
+    }
+    choice
+}
+
+/// An ask with `fields` beside its id, name and change.
+fn ask(id: &str, fields: Value) -> Value {
+    let mut ask = json!({"id": id, "name": "Move the Cache", "change": "Move it to **disk**."});
+    for (key, value) in fields.as_object().unwrap() {
+        ask[key] = value.clone();
+    }
+    ask
+}
+
+impl Home {
+    fn assert_publishes(&self, page_type: PageType, data: Value) {
+        self.store
+            .publish(input("p", page_type, data.clone(), None))
+            .unwrap_or_else(|e| panic!("{data}: {e:?}"));
+        assert_eq!(self.store.page(&id("p")).unwrap().data, data);
+    }
+}
+
+#[test]
+fn publishes_a_yes_or_no_ask() {
+    let ask = ask(
+        "a",
+        json!({"reason": "It is **quicker**.", "ifRejected": "Nothing changes."}),
+    );
+    Home::new().assert_publishes(PageType::Decisions, json!({"asks": [ask]}));
+}
+
+#[test]
+fn publishes_an_ask_with_named_choices() {
+    let three = json!({"choices": [
+        choice("Move It Today", "The cache is cold for an hour.", Some("It is **quicker**.")),
+        choice("Move It Friday", "Nothing changes until then.", None),
+        choice("Leave It", "It stays in memory.", None)]});
+    let two = json!({"choices": [
+        choice("One File", "One file holds it all.", None),
+        choice("A File Per Page", "Each page has its own.", None)]});
+    Home::new().assert_publishes(
+        PageType::Decisions,
+        json!({"asks": [ask("a", three), ask("b", two)]}),
+    );
+}
+
+#[test]
+fn publishes_plain_choices_on_a_confirm_only_page() {
+    let plain = json!(["Looks Right", "Question", "Change Needed"]);
+    Home::new().assert_publishes(
+        PageType::Decisions,
+        json!({"confirmOnly": true, "asks": [
+            ask("a", json!({"choices": plain})),
+            ask("b", json!({"choices": plain, "reason": "Read from the settings."}))]}),
+    );
 }
