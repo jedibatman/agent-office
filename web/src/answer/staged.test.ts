@@ -213,6 +213,18 @@ describe('kept staged work', () => {
     }
   })
 
+  it('stored_work_from_an_older_version_keeps_its_prints_to_compare', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    saveStaged('p1', pick(fresh('options', optionsData(QUESTIONS), 1, undefined, 200), 'q:db', 'pg'))
+    page.value = undefined
+    const view = mount(PageView)
+    // With version 2's prints in place of its own, the pick would stay on a question that changed.
+    page.value = { ...optionsPage(2, {}, 200), data: { questions: [{ ...QUESTIONS.questions[0], title: 'Another question' }] } }
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
   it('recreated_page_without_404_drops_staged_work', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1, {}, 100)
