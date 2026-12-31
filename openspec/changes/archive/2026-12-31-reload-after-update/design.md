@@ -48,6 +48,7 @@ Proof from the owner's Mac (12/31/2026): the update to 0.3.0 went in at 04:22 UT
 
 - A reply stored in the seconds between the service coming back and a hidden tab reconnecting can lose its "The agent replied" cue, if that tab reloads before it has read the page. The reply is on the page. Waiting for the page's read first would add a state that could get stuck.
 - A pin, Stop or Delete on its way doesn't hold a reload on a screen change. The service has it by then; only its message could go unseen.
+- Going to a second screen before a self-reload's shell has come lets the old web app draw that screen, so its Changed marks can go with the reload. It can't tell a slow reload from one you stopped, which would otherwise leave every later screen empty.
 - In the moment the service goes down, the tab still counts its stream as up, so a screen change then, or hiding the tab, could reload into the browser's error page.
 
 ## Interfaces
