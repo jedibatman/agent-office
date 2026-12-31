@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
 use ao_core::assets::AssetId;
+use ao_core::error::TypeChangeRefusal;
 use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
 use ao_core::replies::ReplyInput;
 use ao_core::shapes::{self, MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LANGUAGE_CHARS, PageData};
-use ao_core::{Error, PublishInput, Store};
+use ao_core::{Error, Event, PublishInput, Store};
 use rusqlite::Connection;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
@@ -1487,21 +1488,255 @@ fn patch_state_rejecting_bad_shape_writes_nothing() {
     assert_eq!(page.revision, 1);
 }
 
+/// The types whose new version opens a round, which a page may change
+/// between.
+const ROUND_TYPES: [PageType; 6] = [
+    PageType::Options,
+    PageType::Decisions,
+    PageType::Plan,
+    PageType::Draft,
+    PageType::Report,
+    PageType::Blocks,
+];
+
+/// A publish of page `p` as `page_type`, with its fixture's data and no
+/// state.
+fn as_type(page_type: PageType, session: &str) -> PublishInput {
+    let data = fixture(page_type.as_str())["data"].clone();
+    let mut i = input("p", page_type, data, None);
+    i.session = SessionId(session.into());
+    i
+}
+
+/// The publish fails with `TypeChangeRefused`, writes no row and sends no
+/// event.
+#[track_caller]
+fn assert_type_refused(
+    home: &Home,
+    input: PublishInput,
+    want: PageType,
+    want_why: TypeChangeRefusal,
+) {
+    let mut rx = home.store.subscribe();
+    let before = home.dump();
+    match home.store.publish(input) {
+        Err(Error::TypeChangeRefused { current, why }) => {
+            assert_eq!((current, why), (want, want_why));
+        }
+        other => panic!("expected TypeChangeRefused, got {other:?}"),
+    }
+    assert_eq!(home.dump(), before);
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}
+
 #[test]
-fn republish_with_different_type_is_refused() {
+fn page_changes_between_every_pair_of_round_types() {
+    for from in ROUND_TYPES {
+        for to in ROUND_TYPES.into_iter().filter(|to| *to != from) {
+            let home = Home::new();
+            home.store.publish(as_type(from, SESSION_A)).unwrap();
+            let next = as_type(to, SESSION_A);
+            let data = next.data.clone();
+            let published = home
+                .store
+                .publish(next)
+                .unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
+            assert_eq!(published.version, 2, "{from} to {to}");
+            assert_eq!(published.changed_type_from, Some(from), "{from} to {to}");
+            assert_eq!(published.took_over_from, None);
+
+            let page = home.store.page(&id("p")).unwrap();
+            assert_eq!((page.page_type, page.version), (to, 2));
+            assert_eq!(page.data, data);
+            let listed = home.store.pages().unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!((listed[0].page_type, listed[0].version), (to, 2));
+        }
+    }
+}
+
+#[test]
+fn same_type_reports_no_type_change() {
+    for page_type in ROUND_TYPES {
+        let home = Home::new();
+        // The first version, the owner's next one, and a take-over.
+        for session in [SESSION_A, SESSION_A, SESSION_B] {
+            let published = home.store.publish(as_type(page_type, session)).unwrap();
+            assert_eq!(published.changed_type_from, None, "{page_type}");
+        }
+        assert_eq!(home.store.page(&id("p")).unwrap().page_type, page_type);
+    }
+}
+
+#[test]
+fn type_change_checks_data_as_the_new_type() {
     let home = Home::new();
     home.store
         .publish(input("p", PageType::Options, options_data(), None))
         .unwrap();
-    assert_invalid(
-        home.store
-            .publish(input("p", PageType::Checks, json!({}), None)),
-        "type",
+    home.assert_publish_writes_nothing(
+        input("p", PageType::Plan, options_data(), None),
+        "sections",
     );
+    // The checks only a publish makes run as the new type too.
+    let no_reason = ask("a", json!({"ifRejected": "It stays."}));
+    assert_unclear(
+        &home,
+        PageType::Decisions,
+        json!({"asks": [no_reason]}),
+        "asks[0].reason",
+    );
+    let mut no_why = as_type(PageType::Plan, SESSION_A);
+    no_why.data["questions"][0]["options"][0]["why"] = Value::Null;
+    let before = home.dump();
+    match home.store.publish(no_why) {
+        Err(Error::MissingWhy { path }) => assert_eq!(path, "questions[0].options[0].why"),
+        other => panic!("expected MissingWhy, got {other:?}"),
+    }
+    assert_eq!(home.dump(), before);
+
     let page = home.store.page(&id("p")).unwrap();
-    assert_eq!(page.page_type, PageType::Options);
-    assert_eq!(page.version, 1);
-    assert_eq!(home.count("page_versions"), 1);
+    assert_eq!((page.page_type, page.version), (PageType::Options, 1));
+    assert_eq!(page.data, options_data());
+}
+
+#[test]
+fn checks_and_work_pages_keep_their_type() {
+    let live = [PageType::Checks, PageType::Work];
+    for from in PageType::ALL.iter().copied() {
+        let home = Home::new();
+        let f = fixture(from.as_str());
+        home.store
+            .publish(input("p", from, f["data"].clone(), f.get("state").cloned()))
+            .unwrap();
+        for to in PageType::ALL.iter().copied().filter(|to| *to != from) {
+            if !live.contains(&from) && !live.contains(&to) {
+                continue;
+            }
+            // The same answer whoever asks, and whatever the owner is doing.
+            assert_type_refused(
+                &home,
+                as_type(to, SESSION_A),
+                from,
+                TypeChangeRefusal::LiveRows,
+            );
+            assert_type_refused(
+                &home,
+                as_type(to, SESSION_B),
+                from,
+                TypeChangeRefusal::LiveRows,
+            );
+        }
+        let page = home.store.page(&id("p")).unwrap();
+        assert_eq!((page.page_type, page.version), (from, 1));
+        assert_eq!(page.state, f.get("state").cloned().unwrap_or(json!({})));
+    }
+
+    // An id that must be new is refused for that first.
+    let home = Home::new();
+    home.store
+        .publish(as_type(PageType::Work, SESSION_A))
+        .unwrap();
+    let mut create_only = as_type(PageType::Options, SESSION_A);
+    create_only.create_only = true;
+    assert!(matches!(
+        home.store.publish(create_only),
+        Err(Error::Exists)
+    ));
+}
+
+#[test]
+fn other_session_cannot_change_a_type() {
+    let home = Home::new();
+    home.store
+        .publish(as_type(PageType::Options, SESSION_A))
+        .unwrap();
+    let refuse = || {
+        assert_type_refused(
+            &home,
+            as_type(PageType::Plan, SESSION_B),
+            PageType::Options,
+            TypeChangeRefusal::NotOwner,
+        );
+    };
+    refuse();
+    // The type is checked before the owner's open run.
+    open_run(&home, SESSION_A);
+    refuse();
+    home.store.close_open_runs(5).unwrap();
+    assert_eq!(
+        home.store.page(&id("p")).unwrap().session,
+        SessionId(SESSION_A.into())
+    );
+
+    let taken = home
+        .store
+        .publish(as_type(PageType::Options, SESSION_B))
+        .unwrap();
+    assert_eq!(taken.version, 2);
+    assert_eq!(taken.took_over_from, Some(SessionId(SESSION_A.into())));
+    assert_eq!(taken.changed_type_from, None);
+
+    let changed = home
+        .store
+        .publish(as_type(PageType::Plan, SESSION_B))
+        .unwrap();
+    assert_eq!(changed.version, 3);
+    assert_eq!(changed.took_over_from, None);
+    assert_eq!(changed.changed_type_from, Some(PageType::Options));
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.page_type, PageType::Plan);
+    assert_eq!(page.session, SessionId(SESSION_B.into()));
+}
+
+#[test]
+fn type_change_empties_the_state() {
+    let home = Home::new();
+    let patch = |patch: Value| home.store.patch_state(&id("p"), patch, None).unwrap();
+    let read = || {
+        let page = home.store.page(&id("p")).unwrap();
+        (page.page_type, page.state, page.revision)
+    };
+    home.store
+        .publish(as_type(PageType::Options, SESSION_A))
+        .unwrap();
+    assert_eq!(patch(json!({"updated": "2026-12-31T10:00:00Z"})), 2);
+
+    // `updated` belongs to question pages: left behind, it would make every
+    // later patch of the report fail.
+    let mut rx = home.store.subscribe();
+    home.store
+        .publish(as_type(PageType::Report, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Report, json!({}), 3));
+    match rx.try_recv().unwrap().event {
+        Event::PageChanged {
+            version, revision, ..
+        } => assert_eq!((version, revision), (2, 3)),
+        other => panic!("expected PageChanged, got {other:?}"),
+    }
+    patch(json!({"status": "Read", "closed": true}));
+    let charts = json!({"loss": {"series": [{"name": "train", "y": [2, 1]}]}});
+    assert_eq!(patch(json!({"charts": charts})), 5);
+
+    // And `charts` to reports. State given with a later version is ignored,
+    // as for any page that exists.
+    let mut decisions = as_type(PageType::Decisions, SESSION_A);
+    decisions.state = Some(json!({"status": "Seed"}));
+    home.store.publish(decisions).unwrap();
+    assert_eq!(read(), (PageType::Decisions, json!({}), 6));
+    patch(json!({"status": "Waiting", "closed": true}));
+
+    // Every field goes, those a new version clears anyway included.
+    home.store
+        .publish(as_type(PageType::Plan, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Plan, json!({}), 8));
+    // With nothing to empty, the revision stays.
+    home.store
+        .publish(as_type(PageType::Blocks, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Blocks, json!({}), 8));
 }
 
 #[test]

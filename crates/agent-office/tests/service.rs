@@ -267,7 +267,7 @@ fn publish_then_get_over_socket() {
     assert_eq!(reply.status, 200, "{}", reply.body);
     assert_eq!(
         reply.body,
-        json!({"id": "lab-03", "version": 1, "took_over_from": null})
+        json!({"id": "lab-03", "version": 1, "took_over_from": null, "changed_type_from": null})
     );
     let page = svc.get("/pages/lab-03");
     assert_eq!(page.status, 200);

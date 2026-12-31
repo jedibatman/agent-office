@@ -7,8 +7,9 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::answers::stored;
 use crate::assets::{self, MAX_PAGE_ASSET_BYTES};
-use crate::error::Error;
+use crate::error::{Error, TypeChangeRefusal};
 use crate::events::Event;
 use crate::model::{
     AnswerStatus, DeleteBy, Deleted, PageId, PagePreview, PageSummary, PageType, PageView,
@@ -21,7 +22,8 @@ use crate::store::{Store, WriteTx, now_ms, stored_json};
 pub const VERSIONS_KEPT: u32 = 10;
 
 /// State keys a new version of a question page or report clears, reopening
-/// it and ending a rewrite (rewriting-state-and-sent-threads D9).
+/// it and ending a rewrite (rewriting-state-and-sent-threads D9). A version
+/// of another type clears them all ([`empty_state`]).
 const ROUND_KEYS: [&str; 4] = ["status", "result", "closed", "rewriting"];
 
 #[derive(Debug, Clone)]
@@ -50,6 +52,8 @@ pub struct Published {
     pub version: u32,
     /// The previous owner, when this publish took the page over.
     pub took_over_from: Option<SessionId>,
+    /// The page's previous type, when this publish changed it.
+    pub changed_type_from: Option<PageType>,
 }
 
 impl Store {
@@ -58,6 +62,9 @@ impl Store {
     /// version 1, or, for an id that was deleted, at the version after its
     /// last one; publishing it clears the deleted record. An image that only
     /// the versions this prunes used goes with them.
+    ///
+    /// The owner may publish the next version as another type, which empties
+    /// the page's state; [`check_type_change`] says when that is refused.
     pub fn publish(&self, input: PublishInput) -> Result<Published, Error> {
         let id = PageId::parse(input.id.as_str())?;
         if input.title.chars().count() > MAX_TITLE_CHARS {
@@ -94,7 +101,7 @@ impl Store {
             )
             .optional()?;
 
-        let (version, took_over_from) = match existing {
+        let (version, took_over_from, changed_type_from) = match existing {
             None => {
                 // Owner decision 12/4/2026: a deleted id keeps counting, so
                 // nothing aimed at the old page can land on the new one.
@@ -125,16 +132,16 @@ impl Store {
                     "INSERT INTO page_state (page_id, state_json, revision) VALUES (?1, ?2, 1)",
                     params![id.as_str(), seed_json.as_deref().unwrap_or("{}")],
                 )?;
-                (version, None)
+                (version, None, None)
             }
             Some((page_type, owner, current)) => {
                 if input.create_only {
                     return Err(Error::Exists);
                 }
-                if page_type != input.page_type.as_str() {
-                    return Err(Error::InvalidData {
-                        path: "type".into(),
-                    });
+                let page_type: PageType = stored(&page_type)?;
+                let changes_type = page_type != input.page_type;
+                if changes_type {
+                    check_type_change(page_type, input.page_type, owner == input.session.0)?;
                 }
                 // Owner decision 12/3/2026: no take-over while the owning
                 // session has an open run. The owner may still republish.
@@ -157,7 +164,7 @@ impl Store {
                 // new owner.
                 tx.execute(
                     "UPDATE pages
-                        SET title = ?2, session_id = ?3, current_version = ?4,
+                        SET title = ?2, session_id = ?3, current_version = ?4, type = ?7,
                             unattended_requested_version = CASE WHEN ?5 THEN ?4 ELSE NULL END,
                             updated_ms = ?6
                       WHERE id = ?1",
@@ -168,13 +175,16 @@ impl Store {
                         version,
                         input.unattended_requested,
                         now,
+                        input.page_type.as_str(),
                     ],
                 )?;
-                if opens_rounds(input.page_type) {
+                if changes_type {
+                    empty_state(&tx, &id)?;
+                } else if opens_rounds(input.page_type) {
                     reopen(&tx, &id)?;
                 }
                 let took_over = (owner != input.session.0).then_some(SessionId(owner));
-                (version, took_over)
+                (version, took_over, changes_type.then_some(page_type))
             }
         };
 
@@ -237,6 +247,7 @@ impl Store {
             id,
             version,
             took_over_from,
+            changed_type_from,
         })
     }
 
@@ -684,9 +695,39 @@ fn emit_repointed(tx: &WriteTx<'_>, page: &PageId, owner: &SessionId) -> Result<
 }
 
 /// Whether a new version starts a new round: true for the types that ask
-/// something (options, decisions, plan, draft, blocks) and for reports.
+/// something (options, decisions, plan, draft, blocks) and for reports. A
+/// page may change between these and no others.
 fn opens_rounds(page_type: PageType) -> bool {
     !matches!(page_type, PageType::Checks | PageType::Work)
+}
+
+/// Refuses to change a page's type to or from checks or work, whose rows are
+/// live state that the change would erase, and then for anyone but its owner:
+/// a session that means to take the page over publishes in the page's own
+/// type first (change-page-type D1, D2, D5).
+fn check_type_change(current: PageType, next: PageType, is_owner: bool) -> Result<(), Error> {
+    let why = if !(opens_rounds(current) && opens_rounds(next)) {
+        TypeChangeRefusal::LiveRows
+    } else if !is_owner {
+        TypeChangeRefusal::NotOwner
+    } else {
+        return Ok(());
+    };
+    Err(Error::TypeChangeRefused { current, why })
+}
+
+/// Empties the state of a page that changes type, bumping the revision only
+/// if there was any. What is left after [`ROUND_KEYS`] (`updated`, `charts`)
+/// belongs to the old type, and the new one would refuse every later patch
+/// over it (change-page-type D4).
+fn empty_state(tx: &Transaction<'_>, id: &PageId) -> Result<(), Error> {
+    // State is always stored as compact JSON, so an empty one is `{}`.
+    tx.execute(
+        "UPDATE page_state SET state_json = '{}', revision = revision + 1
+          WHERE page_id = ?1 AND state_json <> '{}'",
+        [id.as_str()],
+    )?;
+    Ok(())
 }
 
 /// Clears the last round's [`ROUND_KEYS`], bumping the revision only if one
