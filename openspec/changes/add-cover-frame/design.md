@@ -29,9 +29,9 @@ See the proposal for why. How it works on `feat/change-page-type` at `d2331d02`,
 
 ## Decisions
 
-The owner decides D1 to D5 on the plan page. Each is written as recommended; the Owner's Answers section records what was picked.
+The owner decided D1 to D5 on the plan page (12/31/2026); see Owner's Answers.
 
-### D1. The Mark Is `"cover": true` on a Frame
+### D1. The Mark Is `"cover": true` on a Frame (Owner, 12/31/2026)
 
 As an album's cover is one of its pictures, out of order and still in its place. It sits on the frame it is about, so it moves with the frame when the list is reordered, and all three places that take `images` read one shape.
 
@@ -39,21 +39,21 @@ Passed over: a field beside `images` naming the shown frame, such as `"cover": "
 
 A second cover is refused at its own path. A cover on an only frame is accepted and does nothing, since the card shows that frame anyway. `false` is accepted and means nothing, as `recommended: false` does.
 
-### D2. The Full-Size View Opens on the First Frame
+### D2. The Full-Size View Opens on the First Frame (Owner, 12/31/2026)
 
 Always, whichever frame the card shows, on opening and on stepping. So the reader sees Before, then After, which is what the owner asked for. The cost: the picture you press isn't the first you see. D3 makes up for it, the frame buttons show where you are, and pressing 2 or After gets there.
 
 Passed over: opening on the frame you pressed. It is what a picture button does elsewhere, but the reader then starts at the end and has to go back, which is most of what bothered the owner.
 
-### D3. The Card Names a Marked Cover
+### D3. The Card Names a Marked Cover (Owner, 12/31/2026)
 
 "After, 2 of 2" in the corner, in place of "2 frames". It says which picture this is and that another comes before it, so D2 is no surprise. Only on a card with a mark, so other cards don't change. A long label (up to 40 characters) is cut short with an ellipsis; the place never is. The words stay part of the button's description, not its name (`add-option-mockups` D19), and carry `data-ao-ui`. Cutting only the label short takes two boxes, which browsers read out as "After , 2 of 2". So the button is described by one hidden copy of the whole words, and the visible ones are hidden from screen readers. A card with no cover keeps today's markup.
 
-### D4. An `image` Block Takes No Cover
+### D4. An `image` Block Takes No Cover (Owner, 12/31/2026)
 
 Its frame buttons are on the page, so listed in order it shows Before with After one press away: the reading order wanted. A mark would start it at the end. It is refused rather than ignored, so an agent that sets one learns it does nothing. Allowing it later breaks no page; taking it back would.
 
-### D5. Order and Cover Are No Change
+### D5. Order and Cover Are No Change (Owner, 12/31/2026)
 
 The hash of an item leaves out `cover` and takes the frames of each `images` list sorted by label, compared by code unit. The labels of two or more frames differ, so the order is always settled. The pictures, their `alt` and their `label` still count: another picture or another word clears the pick, as today.
 
@@ -124,7 +124,17 @@ Whether anything can lose or wrongly keep a pick: the two hashes, frames that sh
 
 ## Owner's Answers
 
-Waiting on the plan page.
+On the plan page, version 1, 12/31/2026: **Approve Plan**, with every choice as recommended.
+
+| Question | Answer | Decision |
+|---|---|---|
+| How Should an Agent Mark the Picture? | A Mark on the Picture | D1 |
+| Which Picture Should Open First? | The First One, Before | D2 |
+| Should the Card Say Which Picture It Shows? | Name It | D3 |
+| Can a Picture That Stands Alone Be Marked Too? | No, Refuse It | D4 |
+| Should a New Order Clear Your Pick? | Keep My Pick | D5 |
+
+The approval covers building the change and archiving it on its branch once review is clean. The push, the pull request and the merge get their own page.
 
 ## Acceptance Record
 
