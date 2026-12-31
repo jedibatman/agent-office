@@ -632,7 +632,7 @@ test('pick_this_hidden_when_not_answerable', async ({ page }) => {
   await expect(press(anyView(page), 'Pick This')).toHaveCount(0)
 
   // An ask's choices are another question: never, though the page is open. Nor once it is closed.
-  const asks = options('Rename it', 'Drop it').map((o) => ({ ...o, change: 'As shown.' }))
+  const asks = options('Rename it', 'Drop it').map((o) => ({ ...o, change: 'As shown.', reason: 'It reads better.', ifRejected: 'It stays.' }))
   await publish(svc, 'asks', 'decisions', 'Asks', { asks })
   await page.goto(`${svc.origin}/pages/asks`)
   for (const closed of [false, true]) {
@@ -894,7 +894,7 @@ test('thumbnails_draw_on_options_asks_and_block_inputs', async ({ page }) => {
   const pages = [
     ['on-options', 'options', { questions }, '.option', 1],
     ['on-plan', 'plan', { sections: [{ heading: 'Layout', body: 'Pick.', questions: ['q'] }], questions }, '.option', 1],
-    ['on-asks', 'decisions', { asks: items({ change: 'As shown.' }) }, '.ask', 1],
+    ['on-asks', 'decisions', { asks: items({ change: 'As shown.', reason: 'It reads better.', ifRejected: 'It stays.' }) }, '.ask', 1],
     [
       'on-blocks',
       'blocks',
@@ -935,12 +935,13 @@ test('thumbnails_draw_on_options_asks_and_block_inputs', async ({ page }) => {
 
 test('ask_thumbnail_opens_the_view_without_deciding', async ({ page }) => {
   const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]
+  const why = { reason: 'It reads better.', ifRejected: 'It stays.' }
   await publish(svc, 'asks', 'decisions', 'Asks', {
     asks: [
-      { id: 'a', name: 'Rename it', change: 'One.', images: [frame(red, 'Red')] },
-      { id: 'b', name: 'Leave it', change: 'Two.' },
-      { id: 'c', name: 'Drop it', change: 'Three.', images: [frame(green, 'Green')] },
-      { id: 'd', name: 'Lose it', change: 'Four.', images: [frame(blue, 'Blue')] },
+      { id: 'a', name: 'Rename it', change: 'One.', ...why, images: [frame(red, 'Red')] },
+      { id: 'b', name: 'Leave it', change: 'Two.', ...why },
+      { id: 'c', name: 'Drop it', change: 'Three.', ...why, images: [frame(green, 'Green')] },
+      { id: 'd', name: 'Lose it', change: 'Four.', ...why, images: [frame(blue, 'Blue')] },
     ],
   })
   await page.route(`**/api/pages/asks/assets/${blue}`, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
@@ -1190,7 +1191,7 @@ test('mockup_pages_report_no_csp_violation', async ({ page }) => {
   const [red, gold] = [await image(RED), await image(GOLD)]
   const images = [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')]
   await publish(svc, 'csp-options', 'options', 'Options', oneQuestion([{ id: 'a', name: 'Shown', images }]))
-  await publish(svc, 'csp-asks', 'decisions', 'Asks', { asks: [{ id: 'a', name: 'Shown', change: 'x', images }] })
+  await publish(svc, 'csp-asks', 'decisions', 'Asks', { asks: [{ id: 'a', name: 'Shown', change: 'x', reason: 'y', ifRejected: 'z', images }] })
   await publish(svc, 'csp-blocks', 'blocks', 'Blocks', {
     blocks: [
       { type: 'image', caption: 'Shown', images },

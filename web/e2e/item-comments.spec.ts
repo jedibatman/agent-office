@@ -607,10 +607,10 @@ const CORNERS: Record<string, { type: string; data: unknown; state?: unknown }> 
     state: { result: { heading: title, text: long, rows: [{ name: title, outcome: 'ok' }] } },
   },
   plan: { type: 'plan', data: { summary: 'Short.', sections: [{ heading: title, body: long }, { heading: 'Short', body: long }, { heading: `One ${'x'.repeat(90)}`, body: 'Short.' }], questions: [] } },
-  decisions: { type: 'decisions', data: { asks: [{ id: 'a', name: title, kind: 'Kind', change: long, reason: long }] } },
+  decisions: { type: 'decisions', data: { asks: [{ id: 'a', name: title, kind: 'Kind', change: long, reason: long, ifRejected: long, risk: long }, { id: 'b', name: title, kind: 'Kind', change: long, choices: [{ name: title.slice(0, 80), effect: long, recommended: true, why: long }, { name: 'B', effect: 'Short.' }] }] } },
   draft: {
     type: 'draft',
-    data: { drafts: [{ id: 'a', target: title, name: title, why: long, text: long, markdown: true, url: 'https://example.com/d' }, { id: 'b', target: 'T', name: 'Short', text: long, editable: false }] },
+    data: { drafts: [{ id: 'a', target: title, name: title, why: long, recommend: 'approve', text: long, markdown: true, url: 'https://example.com/d' }, { id: 'b', target: 'T', name: 'Short', why: long, recommend: 'skip', text: long, editable: false }] },
   },
   checks: {
     type: 'checks',
@@ -1366,7 +1366,7 @@ test('comment_on_selected_words_on_every_page_type', async ({ page }) => {
     },
     {
       type: 'decisions',
-      data: { asks: [{ id: 'volume', name: 'Delete the Old Volume', change: 'Delete the data claim.', risk: 'Saved data is lost.' }] },
+      data: { asks: [{ id: 'volume', name: 'Delete the Old Volume', change: 'Delete the data claim.', reason: 'Nothing mounts it.', ifRejected: 'It stays.', risk: 'Saved data is lost.' }] },
       scope: '.ask .field:last-of-type',
       quote: 'data is lost',
       form: 'Comment on Delete the Old Volume',
@@ -1829,8 +1829,8 @@ test('draft_opens_as_text_with_edit_text', async ({ page }) => {
 test('edited_draft_text_offers_no_comment', async ({ page }) => {
   await publish(svc, 'mine', 'draft', 'Mine', {
     drafts: [
-      { id: 'pr', target: 'PR Description', name: 'Lower It', text: 'Drops sampling to one in ten.' },
-      { id: 'md', target: 'Comment', name: 'Say So', markdown: true, text: 'Drops **sampling** to one in ten.' },
+      { id: 'pr', target: 'PR Description', name: 'Lower It', text: 'Drops sampling to one in ten.', why: 'It is tested.', recommend: 'approve' },
+      { id: 'md', target: 'Comment', name: 'Say So', markdown: true, text: 'Drops **sampling** to one in ten.', why: 'It is tested.', recommend: 'approve' },
     ],
   })
   await pair(page, svc, '/pages/mine')
@@ -2209,12 +2209,13 @@ const paragraphs = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph
 /** Two long drafts, `lines` paragraphs each, over a short one that is commented on, and `below` it one more. */
 const review = (lines: number, lead = 'before this runs at a venue:', below = 0) => {
   const long = paragraphs(lines)
+  const verdict = { why: 'It answers the thread.', recommend: 'approve' }
   return {
     drafts: [
-      { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true },
-      { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true },
-      { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true },
-      ...(below > 0 ? [{ id: 'below', target: 'PR Comment', name: 'Third Comment', text: paragraphs(below), markdown: true }] : []),
+      { id: 'one', target: 'PR Comment', name: 'First Comment', text: long, markdown: true, ...verdict },
+      { id: 'two', target: 'PR Comment', name: 'Second Comment', text: long, markdown: true, ...verdict },
+      { id: 'reply', target: 'Slack', name: 'Reply to the Thread', text: `Thanks for this.\n\nQuestions to answer ${lead}\n\n1. How does it catch up?`, markdown: true, ...verdict },
+      ...(below > 0 ? [{ id: 'below', target: 'PR Comment', name: 'Third Comment', text: paragraphs(below), markdown: true, ...verdict }] : []),
     ],
   }
 }

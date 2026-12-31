@@ -19,7 +19,7 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 - [ ] 2.4 `web/src/comment/items.ts`: the new parts, against the shared cases
 - [x] 2.5 `web/src/answer/`: unit tests that staging, carrying over, the payload and the Submitted tag work for both cards, and that an older ask's unsent pick survives the update
 - [ ] 2.6 A page from before the change draws as before; browser test in `pages.spec.ts`, with `page.route` serving the older data and its Defer answer, since a publish refuses it now (`answer.spec.ts` intercepts page reads the same way)
-- [ ] 2.7 Browser tests that publish the old asks move to the new ones; `a11y.spec.ts` covers both cards
+- [x] 2.7 Browser tests that publish the old asks move to the new ones; `a11y.spec.ts` covers both cards
 
 ## 3. Skill and Docs (T1)
 

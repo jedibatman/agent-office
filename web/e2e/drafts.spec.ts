@@ -19,7 +19,7 @@ const cardOf = (page: Page, name: string) => main(page).locator('section.draft',
 const boxOf = (page: Page, name: string) => page.getByRole('textbox', { name: `Text of ${name}`, exact: true })
 const edit = (card: Locator) => card.getByRole('button', { name: 'Edit Text' })
 const show = (card: Locator) => card.getByRole('button', { name: /^Show (Text|Rendered) / })
-const approve = (card: Locator) => card.getByRole('radio', { name: 'Approve', exact: true })
+const approve = (card: Locator) => card.getByRole('radio', { name: /^Approve( Recommended)?$/ })
 const submit = (page: Page) => page.getByRole('button', { name: 'Submit Review' })
 const lockLine = (page: Page) => main(page).locator('.lock-line')
 /** The element's text exactly, white space and all. */
@@ -37,6 +37,8 @@ async function take(): Promise<unknown[]> {
 
 const AGENTS = 'The agent wrote this.'
 const pr = { id: 'pr', target: 'PR Description', name: 'The PR', text: AGENTS, limit: 80 }
+/** `pr` on a page of several, where each says which verdict the agent recommends. */
+const oneOfMany = { ...pr, why: 'It says what changed.', recommend: 'approve' }
 /** Yours, with the white space a careless step would lose. */
 const MINE = '  My   words,\n\n\tkept *exactly*  \nas typed. '
 
@@ -171,7 +173,7 @@ test('draft_edit_survives_every_path', async ({ page }) => {
 
 test('draft_only_looked_at_is_not_edited', async ({ page }) => {
   // Opening the box, and typing back to the agent's own words, is no edit.
-  await publish(svc, 'look', 'draft', 'Look', { drafts: [pr, { ...pr, id: 'two', name: 'Second' }] })
+  await publish(svc, 'look', 'draft', 'Look', { drafts: [oneOfMany, { ...oneOfMany, id: 'two', name: 'Second' }] })
   await pair(page, svc, '/pages/look')
   const [first, second] = [cardOf(page, 'The PR'), cardOf(page, 'Second')]
   await edit(first).click()
@@ -194,8 +196,8 @@ test('plain_draft_is_drawn_as_written', async ({ page }) => {
   const text = `# Not a heading\n\n  indented,  with   runs\tand a tab\n<b>raw</b> **stars**\n${long}\nlast line`
   await publish(svc, 'plain', 'draft', 'Plain', {
     drafts: [
-      { id: 'a', target: 'T', name: 'Editable', text },
-      { id: 'b', target: 'T', name: 'Fixed', text, editable: false, markdown: false },
+      { id: 'a', target: 'T', name: 'Editable', text, why: 'It says what changed.', recommend: 'approve' },
+      { id: 'b', target: 'T', name: 'Fixed', text, editable: false, markdown: false, why: 'It says what changed.', recommend: 'approve' },
     ],
   })
   await pair(page, svc, '/pages/plain')
@@ -215,7 +217,7 @@ test('plain_draft_is_drawn_as_written', async ({ page }) => {
 
 for (const touch of [false, true]) {
   test(`edit_text_and_show_text_move_focus${touch ? ' on touch' : ' from the keyboard'}`, async ({ browser }) => {
-    await publish(svc, 'focus', 'draft', 'Focus', { drafts: [pr, { ...pr, id: 'md', name: 'Rendered', markdown: true }] })
+    await publish(svc, 'focus', 'draft', 'Focus', { drafts: [oneOfMany, { ...oneOfMany, id: 'md', name: 'Rendered', markdown: true }] })
     const context = await browser.newContext(touch ? { viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: true } : {})
     try {
       const page = await context.newPage()
@@ -246,7 +248,7 @@ for (const touch of [false, true]) {
 
 test('new_version_moves_nothing_in_an_open_draft_box', async ({ page }) => {
   const lines = Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n')
-  const one = { ...pr, id: 'one', name: 'First', limit: undefined, text: lines }
+  const one = { ...oneOfMany, id: 'one', name: 'First', limit: undefined, text: lines }
   const two = { ...one, id: 'two', name: 'Second' }
   await publish(svc, 'still', 'draft', 'Still', { summary: 'v1', drafts: [one, two] })
   await pair(page, svc, '/pages/still')
@@ -315,7 +317,7 @@ test('typing_goes_on_at_the_end_of_a_rewritten_draft', async ({ page }) => {
 })
 
 test('draft_buttons_are_named_for_their_draft', async ({ page }) => {
-  await publish(svc, 'names', 'draft', 'Names', { drafts: [pr, { ...pr, id: 'md', name: 'Rendered', markdown: true }] })
+  await publish(svc, 'names', 'draft', 'Names', { drafts: [oneOfMany, { ...oneOfMany, id: 'md', name: 'Rendered', markdown: true }] })
   await pair(page, svc, '/pages/names')
   // The visible words come first in the name, so it can still be said to press it.
   for (const [name, back] of [['The PR', 'Show Text'], ['Rendered', 'Show Rendered']] as const) {
@@ -332,7 +334,7 @@ test('draft_buttons_are_named_for_their_draft', async ({ page }) => {
 })
 
 test('restore_is_named_for_its_draft', async ({ page }) => {
-  const drafts = (text: string) => ({ drafts: [{ ...pr, text }, { ...pr, id: 'md', name: 'Rendered', markdown: true, text }] })
+  const drafts = (text: string) => ({ drafts: [{ ...oneOfMany, text }, { ...oneOfMany, id: 'md', name: 'Rendered', markdown: true, text }] })
   await publish(svc, 'restore', 'draft', 'Restore', drafts('One.'))
   await pair(page, svc, '/pages/restore')
   for (const name of ['The PR', 'Rendered']) {
@@ -375,7 +377,7 @@ test('read_only_form_closes_the_draft_box', async ({ page }) => {
 })
 
 test('lock_leaves_an_open_draft_box_in_place', async ({ page }) => {
-  const data = (summary: string) => ({ summary, drafts: [pr, { ...pr, id: 'next', name: 'The Next' }] })
+  const data = (summary: string) => ({ summary, drafts: [oneOfMany, { ...oneOfMany, id: 'next', name: 'The Next' }] })
   await publish(svc, 'held', 'draft', 'Held', data('One.'))
   await pair(page, svc, '/pages/held')
   const box = boxOf(page, 'The PR')

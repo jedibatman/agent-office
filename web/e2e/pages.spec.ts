@@ -116,7 +116,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
     'What should it be instead?',
   )
 
-  // Decisions: each ask with its kind, change, reason and risk, and the default choices.
+  // Decisions: each ask with its kind, change, reasons and risk, and the two buttons of a yes or no.
   await page.goto(`${svc.origin}/pages/fx-decisions`)
   await expect(page.getByRole('heading', { level: 1, name: 'Live Steps After Merge' })).toBeVisible()
   await expect(heading(page, 'Delete CloudConsole Volume on Lab-01')).toBeVisible()
@@ -125,9 +125,11 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(main(page).getByText('Live Write', { exact: true })).toBeVisible()
   await expect(main(page).getByText('Tracker Write', { exact: true })).toHaveCount(2)
   await expect(main(page).getByText('Saved connections are lost; none are in use.')).toBeVisible()
-  for (const choice of ['Approve', 'Reject', 'Defer']) {
+  await expect(main(page).getByText('The volume stays, and so does its monthly cost.')).toBeVisible()
+  for (const choice of ['Approve Recommended', 'Reject']) {
     await expect(page.getByRole('radio', { name: choice, exact: true })).toHaveCount(3)
   }
+  await expect(page.locator('.ask').getByRole('radio')).toHaveCount(6)
   await expect(page.getByRole('textbox', { name: 'Note on Delete CloudConsole Volume on Lab-01' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeVisible()
   await page.goto(`${svc.origin}/pages/fx-empty`)
@@ -173,7 +175,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Reset to Agent Text' })).toHaveCount(2)
   await expect(main(page).getByText('141 / 4000')).toBeVisible()
   await expect(main(page).getByText('Created as a draft only; you send it.')).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'Approve', exact: true })).toHaveCount(2)
+  await expect(page.getByRole('radio', { name: 'Approve Recommended', exact: true })).toHaveCount(2)
   await expect(page.getByRole('radio', { name: 'Change', exact: true })).toHaveCount(2)
   await expect(page.getByRole('radio', { name: 'Skip', exact: true })).toHaveCount(2)
   await expect(heading(page, 'Open the PR As')).toBeVisible()
@@ -446,7 +448,24 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   })
   await publish(svc, 'hostile-decisions', 'decisions', 'Hostile Decisions', {
     notePlaceholder: hostile,
-    asks: [{ id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, risk: hostile, choices: [hostile] }],
+    asks: [
+      { id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, ifRejected: hostile, risk: hostile },
+      {
+        id: 'b',
+        name: hostile,
+        kind: hostile,
+        change: hostile,
+        risk: hostile,
+        choices: [
+          { name: hostile, effect: hostile, recommended: true, why: hostile },
+          { name: `Not ${hostile}`, effect: `Not ${hostile}` },
+        ],
+      },
+    ],
+  })
+  await publish(svc, 'hostile-confirm', 'decisions', 'Hostile Confirm', {
+    confirmOnly: true,
+    asks: [{ id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, risk: hostile, choices: [hostile, 'No'] }],
   })
   await publish(svc, 'hostile-plan', 'plan', 'Hostile Plan', {
     sections: [{ heading: hostile, body: hostile, questions: ['q'] }],
@@ -454,9 +473,9 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   })
   await publish(svc, 'hostile-draft', 'draft', 'Hostile Draft', {
     drafts: [
-      { id: 'a', target: hostile, name: hostile, why: hostile, text: hostile },
-      { id: 'b', target: hostile, name: hostile, why: hostile, text: hostile, editable: false },
-      { id: 'c', target: hostile, name: hostile, text: hostile, markdown: true },
+      { id: 'a', target: hostile, name: hostile, why: hostile, recommend: 'approve', text: hostile },
+      { id: 'b', target: hostile, name: hostile, why: hostile, recommend: 'skip', text: hostile, editable: false },
+      { id: 'c', target: hostile, name: hostile, why: hostile, recommend: 'approve', text: hostile, markdown: true },
     ],
   })
   await publish(svc, 'hostile-work', 'work', 'Hostile Work', {}, {
@@ -500,12 +519,14 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   // Every other drawn field, at least once each (fieldset legends repeat some). Last, the comment
   // icons, exactly: one for each item that takes comments.
   const atLeast: [string, string, number, number][] = [
-    // One change.
-    ['hostile-decisions', 'Hostile Decisions', 7, 1],
+    // A yes or no, and one with named choices.
+    ['hostile-decisions', 'Hostile Decisions', 17, 2],
+    // One fact to confirm, with plain choices.
+    ['hostile-confirm', 'Hostile Confirm', 7, 1],
     // A section, a question and its option.
     ['hostile-plan', 'Hostile Plan', 5, 3],
     // Three drafts.
-    ['hostile-draft', 'Hostile Draft', 10, 3],
+    ['hostile-draft', 'Hostile Draft', 11, 3],
     // Rows of the Work Status board take none.
     ['hostile-work', 'Hostile Work', 6, 0],
     // The result.

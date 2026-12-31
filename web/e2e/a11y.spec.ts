@@ -1433,7 +1433,7 @@ test('a11y_mockups_light_and_dark', async ({ browser }) => {
   await publish(svc, 'shots', 'options', 'Pick A Layout', {
     questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images: frames }, { id: 'b', name: 'Narrow', images: [frames[1]] }, { id: 'c', name: 'Gone', images: [{ asset: blue, alt: 'A blue panel' }] }] }],
   })
-  await publish(svc, 'asks', 'decisions', 'Decide', { asks: [{ id: 'a', name: 'Rename it', change: 'As shown.', images: frames }] })
+  await publish(svc, 'asks', 'decisions', 'Decide', { asks: [{ id: 'a', name: 'Rename it', change: 'As shown.', reason: 'It reads better.', ifRejected: 'The name stays.', images: frames }] })
   await publish(svc, 'figures', 'blocks', 'Figures', {
     blocks: [
       { type: 'image', caption: 'The new panel', images: frames },
@@ -1475,6 +1475,47 @@ test('a11y_mockups_light_and_dark', async ({ browser }) => {
     await main(page).getByRole('button', { name: 'Enlarge mock-up of The new panel' }).click()
     await expect(view.getByRole('img', { name: 'A red panel', exact: true })).toBeVisible()
     await check(page, `an image block's full-size view (${scheme})`)
+    await context.close()
+  }
+})
+
+test('a11y_decision_and_draft_cards_light_and_dark', async ({ browser }) => {
+  await publish(svc, 'calls', 'decisions', 'Two Calls', {
+    asks: [
+      { id: 'x', name: 'Delete X', kind: 'Live Write', change: 'Delete `x`.', reason: 'Nothing uses it.', ifRejected: 'It stays.', risk: 'It is gone for good.' },
+      {
+        id: 'y',
+        name: 'Take the Upgrade?',
+        change: 'Version 5 is out.',
+        choices: [
+          { name: 'Leave It Out', effect: 'We stay on `version 4`.', recommended: true, why: 'It would break your **older** iPad.' },
+          { name: 'Merge It', effect: 'Version 5 goes in.' },
+        ],
+      },
+    ],
+  })
+  await publish(svc, 'texts', 'draft', 'Two Texts', {
+    drafts: [
+      { id: 'a', target: 'Comment', name: 'To Post', text: 'Words.', why: 'It answers the question.', recommend: 'approve' },
+      { id: 'b', target: 'Comment', name: 'To Skip', text: 'Words.', why: 'It only matters later.', recommend: 'skip' },
+    ],
+  })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/calls')
+    await expect(main(page).locator('.tag.recommended')).toHaveCount(2)
+    await check(page, `both kinds of decision (${scheme})`)
+    // Each kind is one group, named for its ask, and its picked look passes too.
+    await page.getByRole('group', { name: 'Decision on Delete X' }).getByRole('radio', { name: 'Approve Recommended', exact: true }).check()
+    await page.getByRole('group', { name: 'Decision on Take the Upgrade?' }).getByRole('radio', { name: 'Leave It Out', exact: true }).check()
+    await check(page, `both kinds of decision, picked (${scheme})`)
+
+    await page.goto(`${svc.origin}/pages/texts`)
+    await expect(main(page).locator('.tag.recommended')).toHaveCount(2)
+    await check(page, `drafts with a verdict recommended (${scheme})`)
+    await page.getByRole('group', { name: 'Verdict on To Skip' }).getByRole('radio', { name: 'Skip Recommended', exact: true }).check()
+    await check(page, `drafts with a verdict picked (${scheme})`)
     await context.close()
   }
 })

@@ -46,6 +46,8 @@ async function take(): Promise<Taken[]> {
 }
 
 const main = (page: Page) => page.locator('main')
+/** The Approve button where the agent recommends approving: the tag is part of its name. */
+const APPROVE = 'Approve Recommended'
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 /** A radio inside the fieldset named `group` (a question, an ask's decision, a draft's verdict). */
 const inGroup = (page: Page, group: string, name: string) =>
@@ -123,10 +125,10 @@ test('answers_each_question_type_end_to_end', async ({ page }) => {
   await expect(saved(page)).toBeVisible()
 
   await page.goto(`${svc.origin}/pages/e2e-decisions`)
-  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve').check()
+  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', APPROVE).check()
   await inGroup(page, 'Decision on Post the Evidence Comment', 'Reject').check()
   await page.getByRole('textbox', { name: 'Note on Post the Evidence Comment' }).fill('Wait for Monday')
-  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer').check()
+  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Reject').check()
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
   await expect(saved(page)).toBeVisible()
 
@@ -143,7 +145,7 @@ test('answers_each_question_type_end_to_end', async ({ page }) => {
   await radio(page, 'Create It for Me').check()
   await editText(page, 'Lower Trace Sampling on Lab-02')
   await page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' }).fill('Short PR text')
-  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', APPROVE).check()
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Change').check()
   await page.getByRole('textbox', { name: 'Note on Heads-Up to Systematic' }).fill('Friendlier')
   await page.getByRole('button', { name: 'Submit Review' }).click()
@@ -159,7 +161,7 @@ test('answers_each_question_type_end_to_end', async ({ page }) => {
   }
   expect(byPage['e2e-options']?.data).toEqual({ answers: { secrets: 'irsa' }, other: { order: 'After lab-04' }, note: 'Thanks' })
   expect(byPage['e2e-decisions']?.data).toEqual({
-    decisions: { 'delete-pvc': { choice: 'Approve' }, evidence: { choice: 'Reject', note: 'Wait for Monday' }, split: { choice: 'Defer' } },
+    decisions: { 'delete-pvc': { choice: 'Approve' }, evidence: { choice: 'Reject', note: 'Wait for Monday' }, split: { choice: 'Reject' } },
   })
   expect(byPage['e2e-plan']?.data).toEqual({ answers: { gate: 'app', wait: '1d' }, verdict: 'changes', note: 'Soak longer' })
   expect(byPage['e2e-draft']?.data).toEqual({
@@ -554,14 +556,14 @@ test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
   await expect(editor).toHaveValue('Kept across a reload')
   await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()
 
-  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', APPROVE).check()
   await page.getByRole('button', { name: 'Submit Review' }).click()
   await expect(saved(page)).toBeVisible()
   expect(await staged(page, 'keep')).toBeNull()
 
   // Changed work is kept; changed back to what you sent, it is no work to keep.
   await changeAnswer(page).click()
-  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Approve').check()
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', APPROVE).check()
   await expect.poll(() => staged(page, 'keep')).not.toBeNull()
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
   await expect.poll(() => staged(page, 'keep')).toBeNull()
@@ -629,17 +631,17 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   for (const name of ['decisions', 'plan', 'draft']) await publishFixture(svc, `back-${name}`, fixture(name))
   await pair(page, svc, '/pages/back-decisions')
   const evidence = page.getByRole('textbox', { name: 'Note on Post the Evidence Comment' })
-  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve').check()
+  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', APPROVE).check()
   await inGroup(page, 'Decision on Post the Evidence Comment', 'Reject').check()
   await evidence.fill('Wait for Monday')
-  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer').check()
+  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Reject').check()
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
   await expect(saved(page)).toBeVisible()
   await page.reload()
-  await expect(inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve')).toBeChecked()
+  await expect(inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', APPROVE)).toBeChecked()
   await expect(inGroup(page, 'Decision on Post the Evidence Comment', 'Reject')).toBeChecked()
   await expect(evidence).toHaveValue('Wait for Monday')
-  await expect(inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer')).toBeChecked()
+  await expect(inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Reject')).toBeChecked()
   await expect(tags(page)).toHaveCount(3)
   await expect(choiceTag(page, 'Decision on Post the Evidence Comment', 'Reject')).toHaveCount(1)
   await expect(inGroup(page, 'Decision on Post the Evidence Comment', 'Reject')).toHaveAccessibleDescription('Submitted')
@@ -671,7 +673,7 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await radio(page, 'Create It for Me').check()
   await editText(page, 'Lower Trace Sampling on Lab-02')
   await editor.fill('Short PR text')
-  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', APPROVE).check()
   await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
   await page.getByRole('button', { name: 'Submit Review' }).click()
   await expect(saved(page)).toBeVisible()
@@ -681,10 +683,10 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   // Sent, it opens as text again; the box still opens, read-only.
   await editText(page, 'Lower Trace Sampling on Lab-02')
   await expect(editor).toHaveValue('Short PR text')
-  await expect(inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toBeChecked()
+  await expect(inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', APPROVE)).toBeChecked()
   await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()
   await expect(tags(page)).toHaveCount(4)
-  await expect(choiceTag(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toHaveCount(1)
+  await expect(choiceTag(page, 'Verdict on Lower Trace Sampling on Lab-02', APPROVE)).toHaveCount(1)
   await expect(choiceTag(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toHaveCount(1)
   await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toHaveAccessibleDescription('Submitted')
 })
@@ -747,12 +749,12 @@ test('new_version_pre_picks_from_your_last_answer', async ({ page }) => {
 })
 
 test('untouched_prefill_is_redone_on_the_next_version', async ({ page }) => {
-  const ask = (id: string, name: string, change: string) => ({ id, name, change })
+  const ask = (id: string, name: string, change: string) => ({ id, name, change, reason: 'It is next.', ifRejected: 'It stays undone.' })
   const v1 = { asks: [ask('one', 'First Step', 'Do one.'), ask('two', 'Second Step', 'Do two.')] }
   await publish(svc, 'redo', 'decisions', 'Redo', v1)
   await pair(page, svc, '/pages/redo')
   const noteOn = (name: string) => page.getByRole('textbox', { name: `Note on ${name}` })
-  await inGroup(page, 'Decision on First Step', 'Approve').check()
+  await inGroup(page, 'Decision on First Step', APPROVE).check()
   await noteOn('First Step').fill('Go')
   await inGroup(page, 'Decision on Second Step', 'Reject').check()
   await noteOn('Second Step').fill('Not yet')
@@ -773,7 +775,7 @@ test('untouched_prefill_is_redone_on_the_next_version', async ({ page }) => {
   })
   await expect(main(page).getByText('Third version.')).toBeVisible()
   await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
-  await expect(inGroup(page, 'Decision on First Step', 'Approve')).toBeChecked()
+  await expect(inGroup(page, 'Decision on First Step', APPROVE)).toBeChecked()
   await expect(noteOn('First Step')).toHaveValue('Go')
   await expect(inGroup(page, 'Decision on Second Step', 'Reject')).not.toBeChecked()
   await expect(noteOn('Second Step')).toHaveValue('')
@@ -1177,14 +1179,14 @@ async function submitAndChange(page: Page, button: string): Promise<void> {
 
 test('change_answer_passes_over_an_asks_mockup', async ({ page }) => {
   const images = [{ asset: await addAsset(svc, pngBytes(40, 20, [200, 30, 30, 255])), alt: 'Red' }]
-  await publish(svc, 'change-ask', 'decisions', 'Change Ask', { asks: [{ id: 'a', name: 'Rename it', change: 'One.', images }] })
+  await publish(svc, 'change-ask', 'decisions', 'Change Ask', { asks: [{ id: 'a', name: 'Rename it', change: 'One.', reason: 'It reads better.', ifRejected: 'The name stays.', images }] })
   await pair(page, svc, '/pages/change-ask')
   await radio(page, 'Reject').check()
   await submitAndChange(page, 'Submit Decisions')
-  await expect(radio(page, 'Approve')).toBeFocused()
+  await expect(radio(page, APPROVE)).toBeFocused()
   // Space picks; it doesn't open the picture.
   await page.keyboard.press('Space')
-  await expect(radio(page, 'Approve')).toBeChecked()
+  await expect(radio(page, APPROVE)).toBeChecked()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
@@ -1604,7 +1606,7 @@ test('page_being_rewritten_locks_and_says_why', async ({ page }) => {
 })
 
 test('unsent_work_survives_a_rewrite', async ({ page }) => {
-  const draft = (id: string, name: string, text: string) => ({ id, target: 'PR', name, text })
+  const draft = (id: string, name: string, text: string) => ({ id, target: 'PR', name, text, why: 'It says what changed.', recommend: 'approve' })
   const data = (summary: string, old: string) => ({
     summary,
     questions: [question('host', 'Host', ['AWS', 'GCP'])],
@@ -1774,7 +1776,7 @@ test('change_answer_leaves_work_from_another_tab', async ({ page, context }) => 
 })
 
 test('work_you_clear_leaves_the_store', async ({ page, context }) => {
-  const draft = (id: string, name: string) => ({ id, target: 'PR', name, text: 'The agent wrote this.' })
+  const draft = (id: string, name: string) => ({ id, target: 'PR', name, text: 'The agent wrote this.', why: 'It says what changed.', recommend: 'approve' })
   await publish(svc, 'clear', 'draft', 'Clear', { summary: 'One.', drafts: [draft('pr', 'The PR'), draft('issue', 'The Issue')] })
   await pair(page, svc, '/pages/clear')
   const other = await context.newPage()
@@ -2097,7 +2099,7 @@ test('locked_text_boxes_look_locked', async ({ page }) => {
   const pages = [
     ['options', { summary: 'S.', allowNote: true, questions: asks }, ['Other answer for Database', 'Note']],
     ['plan', fixture('plan').data, ['Note']],
-    ['decisions', { asks: [{ id: 'a', name: 'The Ask', change: 'As shown.' }] }, ['Note on The Ask']],
+    ['decisions', { asks: [{ id: 'a', name: 'The Ask', change: 'As shown.', reason: 'It is next.', ifRejected: 'It stays.' }] }, ['Note on The Ask']],
     ['draft', { drafts: [{ id: 'd', target: 'PR', name: 'The PR', text: 'Words.' }] }, ['Text of The PR', 'Note on The PR']],
     ['blocks', { allowNote: true, blocks: [{ type: 'field', id: 't', label: 'Why' }] }, ['Why', 'Note']],
   ] as const
