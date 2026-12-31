@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use agent_office::host::codex::plugin::skill_text;
+use agent_office::host::codex::plugin::{self, skill_text};
 use agent_office::host::skill;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -89,11 +89,20 @@ fn codex_hooks_file_names_host_and_limits() {
     assert_eq!(file.as_object().unwrap().len(), 1, "nothing but `hooks`");
 }
 
+/// What this build writes, in a scratch home.
+fn written() -> (tempfile::TempDir, PathBuf) {
+    let home = tempfile::tempdir().unwrap();
+    plugin::write(home.path()).unwrap();
+    let root = home.path().join("codex-plugins");
+    (home, root)
+}
+
 /// The owner trusts this plugin's hooks once, and Codex drops that trust when
-/// any byte of the plugin changes.
+/// they change.
 #[test]
 fn codex_hooks_plugin_never_changes() {
-    let plugin = repo("codex/hooks-plugin");
+    let (_home, root) = written();
+    let plugin = root.join("agent-office-hooks");
     assert_eq!(
         files(&plugin),
         [".codex-plugin/plugin.json", "hooks/hooks.json"]
@@ -107,6 +116,31 @@ fn codex_hooks_plugin_never_changes() {
         "the hooks plugin changed. Once a release has carried it, any change to it stops \
          answers reaching every Codex session until the owner trusts the hooks again, and \
          nothing in Codex says why. Undo it, unless the owner has agreed to that"
+    );
+}
+
+#[test]
+fn codex_skill_plugin_holds_the_skill_and_examples() {
+    let (_home, root) = written();
+    let plugin = root.join("agent-office");
+    let manifest = json(&plugin.join(".codex-plugin/plugin.json"));
+    assert_eq!(manifest["name"], "agent-office");
+    assert_eq!(manifest["version"], agent_office::version::VERSION);
+    assert_eq!(manifest["skills"], "./skills/");
+
+    let skill = plugin.join("skills/agent-office");
+    let examples = repo("plugin/skills/agent-office/examples");
+    let mut expected = vec!["SKILL.md".to_owned()];
+    for file in files(&examples) {
+        let of = |dir: &Path| fs::read(dir.join(&file)).unwrap();
+        assert!(of(&skill.join("examples")) == of(&examples), "{file}");
+        expected.push(format!("examples/{file}"));
+    }
+    assert_eq!(files(&skill), expected);
+    assert_eq!(files(&plugin).len(), expected.len() + 1, "and the manifest");
+    assert_eq!(
+        fs::read_to_string(skill.join("SKILL.md")).unwrap(),
+        skill::stamp(&skill_text().unwrap()).unwrap()
     );
 }
 

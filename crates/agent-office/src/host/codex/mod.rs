@@ -19,6 +19,7 @@ use super::delivery::delivery_text;
 use super::hooks::Profile;
 use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy};
 use crate::cli::CliError;
+use crate::version::VERSION;
 
 /// This host's id: what `sessions.host` holds for its sessions.
 pub const ID: &str = "codex";
@@ -88,8 +89,6 @@ impl AgentHost for Codex {
     }
 }
 
-/// Codex's integration isn't written by this build yet, so there is never one
-/// to install, refresh or clean up after.
 impl HostTools for Codex {
     fn id(&self) -> &'static str {
         ID
@@ -137,24 +136,29 @@ impl HostTools for Codex {
         String::new()
     }
 
-    fn integration_version(&self, _: &Path) -> Option<String> {
-        None
+    /// The skill plugin's version; the hooks plugin's never changes.
+    fn integration_version(&self, home: &Path) -> Option<String> {
+        plugin::installed_version(home)
     }
 
-    fn needs_write(&self, _: &Path) -> bool {
-        false
+    /// Also when there is none: after an update from a version that wrote
+    /// none, the owner has nothing else to run before adding the plugins.
+    fn needs_write(&self, home: &Path) -> bool {
+        plugin::installed_version(home).as_deref() != Some(VERSION)
     }
 
-    fn write_integration(&self, _: &Path) -> Result<(), String> {
-        Ok(())
+    fn write_integration(&self, home: &Path) -> Result<(), String> {
+        plugin::install_write(home)
     }
 
+    /// Nothing: Codex keeps its own copies, and the owner brings them up to
+    /// date by hand. No program is run.
     fn refresh_integration(&self, _: Option<&OsStr>) -> Vec<String> {
         Vec::new()
     }
 
-    fn remove_integration_leftovers(&self, _: &Path) -> io::Result<Vec<PathBuf>> {
-        Ok(Vec::new())
+    fn remove_integration_leftovers(&self, home: &Path) -> io::Result<Vec<PathBuf>> {
+        plugin::remove_temps(home)
     }
 }
 

@@ -71,6 +71,7 @@ The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HO
 | `socket-token` | The socket token, mode 0600, new on every start | `token_path`, `write_private` in [paths.rs](../../crates/agent-office/src/paths.rs) |
 | `service.json` | The bound port and pid, mode 0600 | `ServiceInfo` in [paths.rs](../../crates/agent-office/src/paths.rs) |
 | `claude-plugin/` | A local plugin marketplace holding the embedded plugin | [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
+| `codex-plugins/` | A local plugin marketplace holding Codex's two plugins | [plugin.rs](../../crates/agent-office/src/host/codex/plugin.rs) |
 | `update.lock` | Held for a whole install, taken without waiting; a second installer is refused with `update_running` | `lock_path` in [update/install.rs](../../crates/agent-office/src/update/install.rs) |
 | `updates/<version>/` | The downloaded archive, the unpacked release (`release/`) and the preflight's database copy (`check/`, removed once the preflight ends, pass or fail); the newest 2 are kept at each start | `version_dir` in [update/install.rs](../../crates/agent-office/src/update/install.rs), `before_serving` in [update/start.rs](../../crates/agent-office/src/update/start.rs) |
 | `backups/agent-office-pre-<version>.sqlite` | A record copy of the database, written with `VACUUM INTO` before each install; the newest 3 are kept | `backup_path` in [update/install.rs](../../crates/agent-office/src/update/install.rs) |
@@ -90,7 +91,7 @@ The home holds no installed binary or app; the only app copies in it are downloa
 | `~/Library/LaunchAgents/local.agent-office.plist`, `local.agent-office.menu.plist` | The two LaunchAgents | `Targets::plist`, `Targets::menu_plist` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
 | `~/Library/Logs/agent-office/service.log`, `menu.log` | The service's log and the menu's | `Targets::menu_log` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
 
-`service uninstall` boots out and removes both plists, the symlink (only if it points at the installed binary or the older layout's), the app and any temp copies of it, the older layout and `updates/previous/`; it keeps the database and `claude-plugin/` (`uninstall` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
+`service uninstall` boots out and removes both plists, the symlink (only if it points at the installed binary or the older layout's), the app and any temp copies of it, the older layout and `updates/previous/`; it keeps the database, `claude-plugin/` and `codex-plugins/` (`uninstall` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
 
 **Read but not owned:** Claude Code's `<records folder>/sessions/*.json` and `<records folder>/projects/*/<session>.jsonl`, where the records folder is the session's `records_dir` (Claude Code's config dir). The Claude Code binding reads them when the runner asks whether a session is closed and quiet; a missing `sessions` folder holds the run back ([liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)).
 

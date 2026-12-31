@@ -2,22 +2,20 @@
 //!
 //! `service install` writes it to `<home>/claude-plugin/` (a local
 //! marketplace holding the `plugin/` folder embedded at build time), then
-//! asks Claude Code to refresh it. The folder is built beside the old one
-//! and swapped in one step, so Claude Code never sees a missing or
-//! half-written plugin.
+//! asks Claude Code to refresh it.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, DirEntry};
 use serde_json::{Value, json};
 
+use crate::host::plugin_files::{self, copy_embedded, make_dir, pretty, put};
 use crate::host::skill::{self, PLUGIN, SKILL};
 use crate::version::VERSION;
 
@@ -33,20 +31,7 @@ const MANIFEST: &str = ".claude-plugin/plugin.json";
 /// Writes `<home>/claude-plugin/` for this build, replacing any earlier
 /// copy in one step. The folder and everything in it is owner-only.
 pub fn write(home: &Path) -> io::Result<()> {
-    let dest = home.join(FOLDER);
-    let temp = home.join(format!("{FOLDER}.tmp-{}", std::process::id()));
-    // Our own folder, if an earlier write in this process left one.
-    remove_any(&temp)?;
-    // Folders of writes that died mid-way. Another process may be writing
-    // right now (its folder is named for its pid and left alone), and one
-    // that can't be removed is not worth failing this write: uninstall
-    // sweeps it.
-    sweep_dead(home);
-    let built = build(&temp).and_then(|()| swap_in(&temp, &dest));
-    if built.is_err() {
-        let _ = remove_any(&temp);
-    }
-    built
+    plugin_files::write(home, FOLDER, build)
 }
 
 /// The version of the plugin installed in `home`: `version` in
@@ -54,8 +39,7 @@ pub fn write(home: &Path) -> io::Result<()> {
 /// nothing is installed there or the manifest names no version.
 pub fn installed_version(home: &Path) -> Option<String> {
     let path = home.join(FOLDER).join("plugin").join(MANIFEST);
-    let manifest: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    manifest.get("version")?.as_str().map(str::to_owned)
+    plugin_files::version(&path)
 }
 
 /// The version of the skill installed in `home`: the 8 hex digits in its
@@ -74,68 +58,16 @@ pub fn skill_text() -> io::Result<String> {
     skill::build(skill::source()?, None)
 }
 
-/// Whether `name` is one of the names `write` gives its work folder:
+/// Whether `name` is one of the names [`write()`] gives its work folder:
 /// `claude-plugin.tmp-<pid>`.
 pub fn is_temp(name: &str) -> bool {
-    name.strip_prefix(FOLDER)
-        .and_then(|rest| rest.strip_prefix(".tmp-"))
-        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+    plugin_files::is_temp(FOLDER, name)
 }
 
-/// The pid in a work folder's name.
-fn temp_pid(name: &str) -> Option<u32> {
-    if !is_temp(name) {
-        return None;
-    }
-    name.rsplit('-').next()?.parse().ok()
-}
-
-/// Whether a process with this pid exists (one we may not signal still
-/// counts).
-fn pid_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return true;
-    };
-    // SAFETY: signal 0 only checks that the process exists.
-    let rc = unsafe { libc::kill(pid, 0) };
-    rc == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-}
-
-/// Best-effort removal of the work folders of processes that are gone.
-fn sweep_dead(home: &Path) {
-    let Ok(entries) = fs::read_dir(home) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let dead = temp_pid(&name.to_string_lossy()).is_some_and(|pid| !pid_alive(pid));
-        if dead {
-            let _ = remove_any(&entry.path());
-        }
-    }
-}
-
-/// Removes every work folder `write` left in `home`; returns what it
-/// removed, sorted. A missing `home` has none. For uninstall, when no
-/// service is running; `write` sweeps only the dead ones.
+/// Removes every work folder [`write()`] left in `home`; see
+/// [`plugin_files::remove_temps`].
 pub fn remove_temps(home: &Path) -> io::Result<Vec<PathBuf>> {
-    let entries = match fs::read_dir(home) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let mut found = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        if is_temp(&entry.file_name().to_string_lossy()) {
-            found.push(entry.path());
-        }
-    }
-    found.sort();
-    for path in &found {
-        remove_any(path)?;
-    }
-    Ok(found)
+    plugin_files::remove_temps(home, FOLDER)
 }
 
 /// Builds the marketplace folder at `root`, which must not exist.
@@ -158,84 +90,18 @@ fn build(root: &Path) -> io::Result<()> {
     )?;
     let plugin = root.join("plugin");
     make_dir(&plugin)?;
-    copy_embedded(&PLUGIN, &plugin)
-}
-
-fn copy_embedded(dir: &Dir<'_>, to: &Path) -> io::Result<()> {
-    for entry in dir.entries() {
-        let name = entry
-            .path()
-            .file_name()
-            .ok_or_else(|| io::Error::other("an embedded path has no name"))?;
-        match entry {
-            DirEntry::Dir(sub) => {
-                let path = to.join(name);
-                make_dir(&path)?;
-                copy_embedded(sub, &path)?;
-            }
-            DirEntry::File(file) => {
-                let path = to.join(name);
-                if entry.path() == Path::new(MANIFEST) {
-                    let mut manifest: Value = serde_json::from_slice(file.contents())
-                        .map_err(|e| io::Error::other(format!("plugin.json: {e}")))?;
-                    manifest["version"] = Value::String(VERSION.to_owned());
-                    put(&path, &pretty(&manifest)?)?;
-                } else if entry.path() == Path::new(SKILL) {
-                    put(&path, skill::stamp(&skill_text()?)?.as_bytes())?;
-                } else {
-                    put(&path, file.contents())?;
-                }
-            }
+    copy_embedded(&PLUGIN, &plugin, &|path, bytes| {
+        if path == Path::new(MANIFEST) {
+            let mut manifest: Value = serde_json::from_slice(bytes)
+                .map_err(|e| io::Error::other(format!("plugin.json: {e}")))?;
+            manifest["version"] = Value::String(VERSION.to_owned());
+            Ok(Cow::Owned(pretty(&manifest)?))
+        } else if path == Path::new(SKILL) {
+            Ok(Cow::Owned(skill::stamp(&skill_text()?)?.into_bytes()))
+        } else {
+            Ok(Cow::Borrowed(bytes))
         }
-    }
-    Ok(())
-}
-
-fn pretty(value: &Value) -> io::Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    bytes.push(b'\n');
-    Ok(bytes)
-}
-
-fn make_dir(path: &Path) -> io::Result<()> {
-    fs::DirBuilder::new().mode(0o700).create(path)
-}
-
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)
-}
-
-fn remove_any(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
-        Ok(_) => fs::remove_file(path),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
-/// Puts `temp` at `dest`. With an earlier `dest`, the two trade places in
-/// one step (`renamex_np` with `RENAME_SWAP`) and the old copy, now at
-/// `temp`, is removed; with none, a plain rename.
-fn swap_in(temp: &Path, dest: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(dest) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(temp, dest),
-        Err(e) => Err(e),
-        Ok(_) => {
-            crate::paths::rename_swap(temp, dest)?;
-            // The new copy is in place; a leftover old one is not worth
-            // failing the install over; the next write or an uninstall
-            // sweeps it.
-            let _ = remove_any(temp);
-            Ok(())
-        }
-    }
+    })
 }
 
 /// Runs `claude` with arguments.

@@ -221,7 +221,7 @@ pub fn inner_session(&self, a: &SessionId, b: &SessionId) -> Result<Inner, Error
 
 ### Group 4: Plugins and Skill
 
-Consumes `HostTools`. Produces `codex/hooks-plugin/`, `codex/skill-parts.md`, `host/skill.rs`, `host/plugin_files.rs` (today's build, swap and sweep, taking a folder name and a builder) and `host/codex/plugin.rs`. Codex's `needs_write` is true when the skill plugin is missing or at another version; its `refresh_integration` returns no warnings and runs nothing.
+Consumes `HostTools`. Produces `codex/hooks-plugin/`, `codex/skill-parts.md`, `host/skill.rs`, `host/plugin_files.rs` (today's build, swap and sweep, taking a folder name and a builder) and `host/codex/plugin.rs`. Codex's `needs_write` is true when the skill plugin is missing or at another version; its `refresh_integration` returns no warnings and runs nothing. The hooks plugin's two files are embedded by name, not as a folder, so a stray file beside them in a checkout can't get into a plugin that never changes. The compiler watches files embedded that way, so `build.rs` stays as it is.
 
 ```rust
 // crates/agent-office/src/host/skill.rs
@@ -386,6 +386,8 @@ Task 4.1, run 12/31/2026 with `codex-cli 0.180.0` on a scratch `CODEX_HOME`, wit
 | `config.toml` | Names the marketplace and both plugins, and holds nothing about trust |
 | The skill plugin at another version, then the same `codex plugin add` again | Codex's copy is the new version, and its copy of the hooks plugin isn't written again |
 | Each command in `hooks.json`, run by `sh`, `zsh` and `bash` with a stand-in only in `~/.local/bin`, and a space in the home's path | The stand-in gets `hook --host codex <event>` and the stdin |
+
+Run again after task 4.4, on the folder the binary writes and a new scratch `CODEX_HOME`: the marketplace and both plugins are added, installed and enabled, and Codex's copy of the hooks plugin is the same byte for byte.
 
 Not shown by this: that Codex runs the hooks from this layout, or offers them for trust. `codex plugin` doesn't list hooks. The documentation says it finds `hooks/hooks.json` by itself, and task 8.3 shows it.
 

@@ -13,6 +13,7 @@ pub mod delivery;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod hooks;
+pub mod plugin_files;
 pub mod skill;
 
 use std::ffi::OsStr;
