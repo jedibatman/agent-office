@@ -29,6 +29,20 @@ it('a_shell_without_assets_is_ignored', () => {
   expect(differs([], own)).toBe(false)
 })
 
+it('what_an_extension_adds_is_not_ours', () => {
+  const doc = document.implementation.createHTMLDocument()
+  const add = (tag: string, name: string, value: string) => {
+    const el = doc.createElement(tag)
+    el.setAttribute(name, value)
+    doc.head.append(el)
+  }
+  add('script', 'src', '/assets/index-1.js')
+  add('link', 'href', '/assets/index-1.css')
+  add('link', 'href', 'chrome-extension://abcdefgh/assets/inject-1a2b.css')
+  add('script', 'src', 'moz-extension://abcdefgh/assets/inject-1a2b.js')
+  expect(ownAssets(doc)).toEqual(['/assets/index-1.css', '/assets/index-1.js'])
+})
+
 it('the_built_shell_names_what_a_document_loaded_from_it_has', () => {
   // Reads the built shell, so `pnpm build` runs first.
   const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../dist/index.html'), 'utf8')
