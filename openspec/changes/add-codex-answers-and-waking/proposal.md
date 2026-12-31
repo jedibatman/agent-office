@@ -14,7 +14,7 @@ After this change a Codex session can publish a page, get the answer during its 
 - **Hooks in Codex** deliver held answers with a prompt, after a tool call and at the end of a turn. They never mention a background wait. An interrupted turn is recorded as over.
 - **Waking by the service.** When an answer is held for a session that is idle and open, and its host is one the service can wake, the service runs the host's command once. For Codex that is `codex queue` with a fixed message. Claude Code sessions go on waking themselves with a background `wait`. The message never holds an answer. The turn it starts gets the answers from the hooks.
 - **Two Codex plugins**, written to `<home>/codex-plugins/`: `agent-office-hooks`, whose files never change, so the owner trusts it once; and `agent-office`, the skill. They are added to Codex by hand in this change.
-- **A first Codex edition of the skill**: a short Codex section on top of the shared text.
+- **A skill written for Codex**, from the same source as Claude Code's: the few parts that differ are marked and filled in for each host. Claude Code's text doesn't change.
 - **The CLI knows its host.** When one app was started from the other, a command sees both session ids. The hooks have recorded which session is inside, and the service answers from that. It asks for `--host` only when it can't tell.
 - **`publish` says when the hooks aren't running**, which is what an agent sees while the owner hasn't trusted them.
 - **One place says whether a session can be reached**, and it asks the session's host. A connected `wait` is Claude Code's answer, no longer everyone's.
@@ -23,7 +23,7 @@ After this change a Codex session can publish a page, get the answer during its 
 
 Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session: its commands ask the service which session they belong to, and need `--host` if its hooks haven't run.
 
-Not here: connecting Codex with one click and refreshing its skill after an update, a skill written for Codex throughout, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
+Not here: connecting Codex with one click and refreshing its skill after an update, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
 
 ## Capabilities
 
@@ -40,12 +40,13 @@ Not here: connecting Codex with one click and refreshing its skill after an upda
 - `session-tracking`: the wake's record, and interrupted turns.
 - `unattended-reopen`: sessions of a host that can't be reopened yet, and consent that covers only the hosts it was given for.
 - `service-lifecycle`: the wake's test hooks.
-- `claude-code-plugin`: a hook that names no host is Claude Code's.
+- `claude-code-plugin`: a hook that names no host is Claude Code's, and the skill's source marks the parts that are its own.
 
 ## Impact
 
-- `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
+- `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `host/skill.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
 - `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: its three columns came with `serve-several-agent-hosts`.
-- New repo folder `codex/`: the hooks plugin and the skill's Codex section.
+- New repo folder `codex/`: the hooks plugin and Codex's parts of the skill. `plugin/skills/agent-office/SKILL.md` gains markers, and no other word of it changes.
+- `.github/workflows/release.yml`: a push that changes only `codex/` starts a build, as one to `plugin/` does.
 - Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.
 - The service runs one new outside program, `codex`, found on the session's `PATH`. No new dependency.

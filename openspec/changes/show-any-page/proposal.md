@@ -22,11 +22,11 @@ Taking over stays as it is. A new version asks the owner afresh, and that is wan
 - `agent-socket-api`: the route behind it.
 - `session-tracking`: says that reading an answer isn't receiving it.
 - `claude-code-plugin`: the skill's part on picking up a page.
-- `codex-plugin`: the size limit and the Codex section's line.
+- `codex-plugin`: the size limit, and `show` in Codex's part of the skill.
 
 ## Impact
 
 - `crates/agent-office`: new `cli/show.rs`, one route in `service/agent_api.rs`. `crates/ao-core`: one small read. No migration, no new dependency, nothing in the browser.
-- `plugin/skills/agent-office/SKILL.md` and, once it exists, `codex/skill-section.md`.
+- `plugin/skills/agent-office/SKILL.md`, in the text both hosts share, and, once it exists, `codex/skill-parts.md`.
 - Docs: `concepts.md`, `flows.md`, `security.md`, `operations.md`, the architecture `README.md`, and the release's notes.
 - It needs neither of the other two Codex changes. `design.md` says what differs if it ships first.

@@ -7,9 +7,9 @@ When the session variables of a host that cuts long command output are set, `sho
 - **WHEN** a page of 30,000 bytes is shown with Codex's session variable set, to a pipe and then to a file, and with only Claude Code's set, to a pipe
 - **THEN** the first prints nothing and exits 3 with `page_too_long`, and the other two print it whole
 
-### Requirement: Codex Section Covers Show
-The skill's Codex section SHALL say to send `show` to a file and read it in parts.
+### Requirement: Codex Skill Covers Show
+Codex's skill SHALL hold the section on picking up another session's page, and SHALL say to send `show` to a file and read it in parts.
 
-#### Scenario: The section's line (`codex_skill_section_covers_show`)
-- **WHEN** a test reads the section
-- **THEN** it holds `agent-office show` with its output sent to a file, and no `--host` on that line
+#### Scenario: Both are there (`codex_skill_sends_show_to_a_file`)
+- **WHEN** a test reads Codex's built skill
+- **THEN** it has the section `Pick Up Another Session's Page`, and an `agent-office show` with its output sent to a file and no `--host` on that line

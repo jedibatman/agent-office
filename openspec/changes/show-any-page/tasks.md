@@ -27,14 +27,14 @@ Review tier: T2 (output that agents parse).
 
 Review tier: T3 (instructions agents follow).
 
-- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: the section in `design.md`, word for word, after `Rounds, Links and Replies`. Test in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_picking_up_a_page`; the other `skill_*` tests pass unchanged
+- [ ] 3.1 `plugin/skills/agent-office/SKILL.md`: the section in `design.md`, word for word, after `Rounds, Links and Replies` and outside the host markers. Test in `crates/agent-office/tests/plugin_files.rs`: `skill_covers_picking_up_a_page`; the other `skill_*` tests pass unchanged
 
 ## 4. Codex
 
 Review tier: T3 (instructions agents follow). Needs `add-codex-answers-and-waking`.
 
 - [ ] 4.1 `crates/agent-office/src/cli/show.rs`: the limit, using `HostTools::take_limit` of each host whose session variables are set, and `take`'s check for a regular file. Test in `crates/agent-office/tests/cli.rs`: `show_in_codex_sends_a_long_page_to_a_file`
-- [ ] 4.2 `codex/skill-section.md`: one line, within its 60. Test in `crates/agent-office/tests/codex_plugin.rs`: `codex_skill_section_covers_show`; `codex_skill_section_covers_the_differences` passes unchanged
+- [ ] 4.2 `codex/skill-parts.md`, part `idle`: the sentence in `design.md`. Test in `crates/agent-office/tests/codex_plugin.rs`: `codex_skill_sends_show_to_a_file`; the other `codex_skill_*` tests pass unchanged
 
 ## 5. Docs
 
