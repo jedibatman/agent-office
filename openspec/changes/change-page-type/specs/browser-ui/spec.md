@@ -190,11 +190,11 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **THEN** the first tab's pick is there after a reload of it
 
 ### Requirement: Typed Text Is Kept Across a Type Change
-Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version, with Copy. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
+Text you typed and hadn't sent (notes, Other text, draft edits and earlier edits, text, number and date inputs, row notes) SHALL be listed above the page once it is another type, a report included, each under what it was for and its version. It SHALL never be put in the form or sent. An unchanged pre-fill or a saved answer SHALL leave none.
 
 #### Scenario: Listed to copy (`typed_text_is_listed_after_a_type_change`)
 - **WHEN** you type a page note and an Other text on an options page and pick an option, and it becomes a decisions page
-- **THEN** both texts are listed by the names of what they were for, exactly as typed, the pick isn't, and Copy puts one on the clipboard
+- **THEN** both texts are listed by the names of what they were for, exactly as typed, and the pick isn't
 
 #### Scenario: From blocks and drafts (`typed_text_from_blocks_and_drafts_is_listed`)
 - **WHEN** you fill a text, a number and a date input and a row note on a blocks page, and separately edit a draft that has an earlier edit, and each page becomes a report
@@ -226,6 +226,13 @@ When the service refuses a Submit, as `stale_version` or `page_rewriting`, and t
 #### Scenario: Changed and back (`submit_caught_by_a_change_and_back_says_so`)
 - **WHEN** you press Submit on an options page, the open tab draws it as a plan and then as an options page again, and the refusal then arrives, in the same view and in one you came back to
 - **THEN** the page says it changed to another type first
+
+### Requirement: Clicking Kept Text Copies It
+Clicking a kept text SHALL copy the whole of it, exactly as typed. The pointer over it SHALL show that, with a tooltip that says so, and a copy icon button beside it, always in view, SHALL do the same by keyboard and touch. After a copy the icon SHALL show a check for 2 seconds, and "Copied", or "Copy failed", SHALL be announced politely. Selecting part of a text SHALL copy nothing.
+
+#### Scenario: Click to copy (`clicking_kept_text_copies_it`)
+- **WHEN** you click a kept text of two lines, press its icon from the keyboard, and drag across one word of it
+- **THEN** the first two each put the whole text on the clipboard and say Copied, and the drag selects the word and leaves the clipboard alone
 
 ### Requirement: How Long Kept Text Lasts
 Kept text SHALL last across reloads, further versions and type changes until an answer sent with it listed is saved, you press Dismiss, or the page is closed or gone. The same text for the same thing SHALL be listed once, whichever tab kept it. No tab SHALL write over or clear stored work of another type before keeping its text.
