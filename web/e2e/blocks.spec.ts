@@ -577,7 +577,7 @@ test('block_answer_stays_on_the_form', async ({ page }) => {
   // A Submitted mark on each value: the choice, two multi picks, field, number, date, toggle, two row picks.
   await expect(body(page).locator('.tag.submitted')).toHaveCount(9)
   await expect(blockWith(page, 'Left blank').locator('.tag.submitted')).toHaveCount(0)
-  await expect(page.getByRole('radio', { name: 'Beta' })).toHaveAccessibleDescription('Submitted')
+  await expect(page.getByRole('radio', { name: 'Beta' })).toHaveAccessibleDescription('Recommended Submitted')
   await expect(page.getByRole('spinbutton', { name: 'Count' })).toHaveAccessibleDescription('Up to ten. items Submitted')
   // Read-only until the agent replies.
   await expect(main(page).getByText('Read Only', { exact: true })).toBeVisible()
