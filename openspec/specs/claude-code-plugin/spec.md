@@ -604,6 +604,13 @@ The skill SHALL say: a recommended option needs a `why`, or `publish` refuses it
 - **WHEN** the skill's first publish command runs as written
 - **THEN** it exits 0 at version 1
 
+### Requirement: Skill Covers Rendered Diffs
+The skill's Code and Diffs section SHALL say that the owner can switch a Markdown file in a diff to Rendered, that it shows only the lines in the patch, and that agents should therefore make a Markdown file's diff with the whole file as context, within the size limits.
+
+#### Scenario: Skill teaches it (`skill_covers_rendered_diffs`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** its Code and Diffs section holds the words `Rendered` and `git diff -U99999`
+
 ### Requirement: Skill Explains Decision Cards
 The skill SHALL say: an ask without `choices` is a yes or no, only for a change the agent recommends, named after the change, with `reason` and `ifRejected`; anything else, advice against something included, is an ask with named choices, each with an `effect`, and the pick marked with a `why`; `confirmOnly` is only for confirming facts; and a reason argues only for the button it marks.
 

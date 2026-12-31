@@ -1110,6 +1110,11 @@ fn skill_states_approval_rules() {
 }
 
 #[test]
+fn skill_covers_rendered_diffs() {
+    assert_section_says("Code and Diffs", &["Rendered", "git diff -U99999"]);
+}
+
+#[test]
 fn skill_covers_work_status_board() {
     assert_skill_says(&[
         "never publish `work-status` again",

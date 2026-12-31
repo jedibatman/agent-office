@@ -438,3 +438,303 @@
 .diff-split .diff-copy::after {
   left: 0;
 }
+
+/*
+ * Rendered: a Markdown file's hunks as a document (add-rendered-diff D13,
+ * D14). It is drawn in Markdown fields, on block pages and in reports, each
+ * with its own element styles or none, so every element it draws is set here.
+ */
+.diff-rendered {
+  overflow-wrap: anywhere;
+}
+
+.diff-rendered .diff-gap {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  user-select: none;
+}
+
+/* The space on the left holds the `+` and `−` beside blocks. */
+.rendered-hunk {
+  padding: var(--ao-spacing-md) 28px var(--ao-spacing-xs);
+}
+
+.diff-view .diff-rendered :is(p, ul, ol, blockquote, table, hr, h1, h2, h3, h4, h5, h6) {
+  box-sizing: border-box;
+  margin: 0 0 10px;
+}
+
+.diff-view .diff-rendered :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  max-width: var(--ao-text-max);
+}
+
+.diff-view .diff-rendered :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.diff-view .diff-rendered h1 {
+  font-size: 22px;
+}
+
+.diff-view .diff-rendered h2 {
+  font-size: 19px;
+}
+
+.diff-view .diff-rendered h3 {
+  font-size: 16px;
+}
+
+.diff-view .diff-rendered :is(ul, ol) {
+  padding-left: 24px;
+}
+
+.diff-view .diff-rendered li :is(p, ul, ol, blockquote, table):last-child {
+  margin-bottom: 0;
+}
+
+.diff-view .diff-rendered blockquote {
+  padding: 0 0 0 var(--ao-spacing-md);
+  border-left: 3px solid var(--ao-line);
+  color: var(--ao-muted);
+}
+
+.diff-view .diff-rendered hr {
+  border: 0;
+  border-top: 1px solid var(--ao-line);
+}
+
+/* A table wider than its column scrolls, as in a Markdown report; its words aren't broken to fit. */
+.diff-view .diff-rendered table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  overflow-wrap: break-word;
+}
+
+.diff-view .diff-rendered table:focus-visible {
+  outline: 2px solid var(--ao-primary);
+  outline-offset: -2px;
+}
+
+.diff-view .diff-rendered :is(th, td) {
+  padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
+  border: 1px solid var(--ao-line);
+  text-align: left;
+}
+
+.diff-view .diff-rendered th {
+  background: var(--ao-stripe);
+}
+
+.diff-view .diff-rendered .align-center {
+  text-align: center;
+}
+
+.diff-view .diff-rendered .align-right {
+  text-align: right;
+}
+
+.diff-view .diff-rendered :not(pre) > code,
+.diff-view .diff-rendered :is(ins, del) > code {
+  padding: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.diff-rendered .md-raw {
+  white-space: pre-wrap;
+}
+
+/* Words: added ones underlined, removed ones struck through, each on its tint. */
+.diff-rendered ins {
+  background: var(--ao-change-added);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.diff-rendered del {
+  background: var(--ao-change-removed);
+  color: inherit;
+  text-decoration: line-through;
+}
+
+/* The author's own strikethrough isn't a removal. */
+.diff-rendered s {
+  text-decoration: line-through dotted;
+}
+
+/* A block with changes in it; `.diff-view` outweighs a heading's own padding. */
+.diff-view .diff-rendered .rendered-edited {
+  padding: 2px 10px;
+  box-shadow: inset 3px 0 0 var(--ao-control);
+}
+
+.diff-view .diff-rendered .rendered-edited-old {
+  background: color-mix(in srgb, var(--ao-change-removed) 45%, var(--ao-surface));
+  box-shadow: inset 3px 0 0 var(--ao-danger);
+}
+
+.diff-view .diff-rendered .rendered-edited-new {
+  background: color-mix(in srgb, var(--ao-change-added) 45%, var(--ao-surface));
+  box-shadow: inset 3px 0 0 var(--ao-working);
+}
+
+/* Blocks and items added or removed whole: the mark is on the block, not on its words. */
+.diff-rendered :is(ins, del, li):is(.rendered-new, .rendered-old) {
+  position: relative;
+  padding: 2px 10px;
+  text-decoration: none;
+}
+
+.diff-rendered :is(ins, del):is(.rendered-new, .rendered-old) {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.diff-view .diff-rendered :is(.rendered-new, .rendered-old) > :last-child {
+  margin-bottom: 0;
+}
+
+.diff-rendered li:is(.rendered-new, .rendered-old) > :is(ins, del) {
+  display: block;
+  background: transparent;
+  text-decoration: none;
+}
+
+.diff-rendered .rendered-new {
+  background: color-mix(in srgb, var(--ao-change-added) 45%, var(--ao-surface));
+}
+
+.diff-rendered .rendered-old {
+  background: color-mix(in srgb, var(--ao-change-removed) 45%, var(--ao-surface));
+}
+
+.diff-rendered :is(ins, li).rendered-new {
+  box-shadow: inset 3px 0 0 var(--ao-working);
+}
+
+.diff-rendered :is(del, li).rendered-old {
+  box-shadow: inset 3px 0 0 var(--ao-danger);
+}
+
+/* `ins` and `del` say it to a screen reader, so the marks are silent. */
+.diff-rendered :is(ins, li).rendered-new::before {
+  content: '+';
+  content: '+' / '';
+}
+
+.diff-rendered :is(del, li).rendered-old::before {
+  content: '−';
+  content: '−' / '';
+}
+
+.diff-rendered :is(ins, del, li):is(.rendered-new, .rendered-old)::before {
+  position: absolute;
+  top: 2px;
+  left: -13px;
+  color: var(--ao-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  user-select: none;
+}
+
+/* Left of the bullet or the number. */
+.diff-rendered li:is(.rendered-new, .rendered-old)::before {
+  left: -40px;
+}
+
+/* Numbers of three digits or more take the mark's place. */
+.diff-view .diff-rendered .rendered-long-numbers {
+  padding-left: 36px;
+}
+
+.diff-rendered .rendered-long-numbers > li:is(.rendered-new, .rendered-old)::before {
+  left: -52px;
+}
+
+/* A rule is a line: with room around it, the mark is beside it. */
+.diff-view .diff-rendered :is(.rendered-new, .rendered-old) > hr:last-child {
+  margin: 10px 0;
+}
+
+/* At the top of the document an edge stands in the margin, so text lines up with the text around it. */
+.diff-view .diff-rendered :is(.rendered-hunk, .rendered-cell) > :is(.rendered-edited, .rendered-new, .rendered-old) {
+  margin-inline: -10px;
+}
+
+/* An unchanged part of a changed block, in Split's old column: its box is only there to be inert. */
+.rendered-copy {
+  display: contents;
+}
+
+/* What it holds is the last child of that box, but not of the block. */
+.diff-view .diff-rendered .rendered-copy:not(:last-child) > :is(p, ul, ol, blockquote, table) {
+  margin-bottom: 10px;
+}
+
+/* A changed code block's lines, marked as the diff's rows are. */
+.rendered-line {
+  display: block;
+  padding: 0 var(--ao-spacing-md) 0 calc(var(--ao-spacing-md) + 2ch);
+}
+
+.diff-rendered :is(ins, del).rendered-line {
+  position: relative;
+  text-decoration: none;
+}
+
+.diff-rendered ins.rendered-line {
+  box-shadow: inset 3px 0 0 var(--ao-working);
+}
+
+.diff-rendered del.rendered-line {
+  box-shadow: inset 3px 0 0 var(--ao-danger);
+}
+
+.rendered-line::before {
+  position: absolute;
+  left: var(--ao-spacing-md);
+  user-select: none;
+}
+
+ins.rendered-line::before {
+  content: '+';
+  content: '+' / '';
+}
+
+del.rendered-line::before {
+  content: '−';
+  content: '−' / '';
+}
+
+/* Split: two columns with a rule between them; a cell's row is set by the view. */
+.rendered-hunk:has(> .rendered-split) {
+  padding: 0;
+}
+
+.rendered-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: var(--ao-spacing-md) 0 var(--ao-spacing-xs);
+  background: linear-gradient(var(--ao-line), var(--ao-line)) center / 1px 100% no-repeat;
+}
+
+.rendered-cell {
+  min-width: 0;
+  padding: 0 28px;
+}
+
+.rendered-cell-old {
+  grid-column: 1;
+}
+
+.rendered-cell-new {
+  grid-column: 2;
+}

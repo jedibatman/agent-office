@@ -26,6 +26,8 @@ import {
   lineMark,
   parsePatch,
 } from './patch'
+import { RenderedDiff } from './RenderedDiff'
+import { isMarkdownFile } from './renderedModel'
 import { vScrollFocus } from './scrollFocus'
 import { UNFOLD_EVENT } from './unfold'
 
@@ -37,7 +39,9 @@ import { UNFOLD_EVENT } from './unfold'
 // more-removed markers, Split's second copy of context lines) is marked
 // `data-ao-ui`, and line numbers are CSS, so comment anchors never count them.
 // Split only changes a class: a run of changes is an old column then a new
-// one, stacked in unified and side by side in Split. Past 20 lines of code a
+// one, stacked in unified and side by side in Split. Rendered, on a Markdown
+// file, hides its rows and draws them as a document beside them
+// (add-rendered-diff D4), so the text the walker reads stays the patch. Past 20 lines of code a
 // file folds into wrappers hidden until found; files after the fifth start
 // collapsed. A patch that doesn't parse draws as code in the diff language.
 const props = withDefaults(
@@ -64,27 +68,36 @@ interface FileView {
   /** Lines of code: context, removed and added. */
   lines: number
   path: string
+  /** Where it starts in the patch. */
+  base: number
+  /** Whether it can be shown Rendered. */
+  markdown: boolean
 }
 
 const parsed = computed(() => parsePatch(props.patch))
 
-const files = computed<FileView[]>(
-  () =>
+const files = computed<FileView[]>(() => {
+  let next = parsed.value?.preamble.length ?? 0
+  return (
     parsed.value?.files.map((file) => {
+      const base = next
+      next += file.raw.length
       const parts = file.hunks.map(hunkParts)
       const lines = file.hunks.reduce((n, hunk) => n + hunk.lines.length, 0)
       const old = file.oldPath ?? ''
       const now = file.newPath ?? ''
       // A file whose header names no path still needs a name, for its group and its code.
       const path = (old && now && old !== now ? `${old} → ${now}` : now || old) || 'unnamed file'
-      return { file, parts, fold: diffFoldAt(parts), lines, path }
-    }) ?? [],
-)
+      return { file, parts, fold: diffFoldAt(parts), lines, path, base, markdown: isMarkdownFile(file) }
+    }) ?? []
+  )
+})
 
-/** Per file: Show All pressed, the file open, Split pressed, and what Copy says. */
+/** Per file: Show All pressed, the file open, Split pressed, Rendered pressed, and what Copy says. */
 const open = ref<boolean[]>([])
 const expanded = ref<boolean[]>([])
 const split = ref<boolean[]>([])
+const rendered = ref<boolean[]>([])
 const said = ref<('' | 'Copied' | 'Copy failed')[]>([])
 watch(
   files,
@@ -92,6 +105,7 @@ watch(
     open.value = list.map(() => false)
     expanded.value = list.map((_, i) => list.length <= OPEN_FILES || i < OPEN_FILES)
     split.value = list.map(() => false)
+    rendered.value = list.map(() => false)
     said.value = list.map(() => '')
   },
   { immediate: true },
@@ -309,6 +323,8 @@ onBeforeUnmount(() => {
 const control = (onClick: () => void) => (props.interactive ? { onClick } : { disabled: true, tabindex: -1 })
 /** A collapsed file's body opens on `ao-unfold`, as folded lines do (D15). */
 const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () => (expanded.value[i] = true) } : {})
+/** Hidden rows come back on `ao-unfold`, sent when a comment is opened whose words Rendered doesn't draw (add-rendered-diff D7). */
+const unrender = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () => (rendered.value[i] = false) } : {})
 </script>
 
 <template>
@@ -339,6 +355,15 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
           <span :id="`${uid}-${i}`" class="diff-path">{{ view.path }}</span>
         </button>
         <span class="diff-counts">+{{ view.file.added }} -{{ view.file.removed }}</span>
+        <button
+          v-if="view.markdown"
+          type="button"
+          class="diff-rendered-toggle"
+          :aria-pressed="rendered[i]"
+          v-bind="control(() => (rendered[i] = !rendered[i]))"
+        >
+          Rendered
+        </button>
         <button type="button" class="diff-split-toggle" :aria-pressed="split[i]" v-bind="control(() => (split[i] = !split[i]))">Split</button>
         <button type="button" class="code-copy" v-bind="control(() => copy(i))">{{ said[i] || 'Copy' }}</button>
         <span class="code-status" role="status" aria-live="polite">{{ said[i] }}</span>
@@ -346,12 +371,15 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
       <span class="diff-headers" hidden>{{ view.file.headerLines.join('') }}</span>
       <div class="diff-body" data-ao-fold :hidden="!expanded[i]" v-bind="expand(i)">
         <div v-if="note(view.file)" class="diff-note" data-ao-ui>{{ note(view.file) }}</div>
-        <Rows v-if="view.file.hunks.length > 0" :index="i" />
-        <div v-if="view.fold !== undefined" class="code-more" data-ao-ui>
-          <button type="button" class="code-show-all" :aria-expanded="open[i]" v-bind="control(() => (open[i] = !open[i]))">
-            {{ open[i] ? `Show first ${FOLD_AT} lines` : `Show all ${view.lines} lines` }}
-          </button>
+        <div class="diff-raw" :hidden="rendered[i]" v-bind="unrender(i)">
+          <Rows v-if="view.file.hunks.length > 0" :index="i" />
+          <div v-if="view.fold !== undefined" class="code-more" data-ao-ui>
+            <button type="button" class="code-show-all" :aria-expanded="open[i]" v-bind="control(() => (open[i] = !open[i]))">
+              {{ open[i] ? `Show first ${FOLD_AT} lines` : `Show all ${view.lines} lines` }}
+            </button>
+          </div>
         </div>
+        <RenderedDiff v-if="rendered[i]" :file="view.file" :base="view.base" :split="split[i] ?? false" :interactive="interactive" />
       </div>
       <template v-if="view.file.blankAfter">{{ view.file.blankAfter }}</template>
     </div>
