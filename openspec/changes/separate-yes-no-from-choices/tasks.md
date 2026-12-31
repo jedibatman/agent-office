@@ -27,9 +27,9 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 - [x] 3.2 `examples/decisions.data.json` shows both kinds of card and `examples/draft.data.json` a draft to skip; both published by a test
 - [x] 3.3 `DESIGN.md`, `docs/guide.md`, `docs/architecture/flows.md`
 - [x] 3.4 `docs/roadmap.md`: the entries of `keep-skill-current` and `require-recommendation-reasons` say their hands-on checks passed on 0.3.0 on 12/30/2026
-- [ ] 3.5 At archive: the roadmap entry and the decision index
+- [x] 3.5 At archive: the roadmap entry and the decision index
 
 ## 4. Acceptance
 
-- [ ] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
-- [ ] 4.2 By eye on a throwaway service: both cards, a page mixing them, a draft page with Skip marked, and a page stored before the change, in light, dark and a narrow window; the refusal as an agent sees it
+- [x] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
+- [x] 4.2 By eye on a throwaway service: both cards, a page mixing them, a draft page with Skip marked, and a page stored before the change, in light, dark and a narrow window; the refusal as an agent sees it

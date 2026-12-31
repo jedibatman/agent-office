@@ -777,3 +777,23 @@ How the test suites run on Linux for every pull request, and which files always 
 | D8 | Roboto as the Runner's Default Font |
 | D9 | The Reconnect Test Checks the Words |
 | D10 | No Caches |
+
+### [`separate-yes-no-from-choices`](../../openspec/changes/archive/2026-12-31-separate-yes-no-from-choices/design.md)
+
+Which decision cards are a yes or no and which are a choice, and how each shows what the agent recommends. D1, D3 and D7 are the owner's picks of 12/31/2026.
+
+| Number | Decision |
+|---|---|
+| D1 | Two Kinds of Card on One Page |
+| D2 | A Yes-or-No Card Needs `reason` and `ifRejected` |
+| D3 | No Defer on New Cards |
+| D4 | A Choice Card's `choices` Are Objects |
+| D5 | An Agent That Advises Against Something Uses a Choice Card |
+| D6 | `confirmOnly` on the Page Keeps Plain Buttons for Confirming Facts |
+| D7 | A Draft Takes `recommend`: Approve or Skip |
+| D8 | Checked at Publish Only |
+| D9 | Old and New Cards Are Told Apart by Their Data |
+| D10 | The Answer Keeps Its Shape |
+| D11 | One Error, `unclear_choice`, 422 |
+| D12 | The Mark Sits Inside the Button |
+| D13 | The `choices` Comment Part |
