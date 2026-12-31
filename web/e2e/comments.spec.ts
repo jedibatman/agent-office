@@ -3402,6 +3402,9 @@ test('sent_thread_opens_where_the_box_was_when_its_words_go', async ({ page }) =
   expect(await problems()).toEqual([])
 })
 
+/** The lower edge of the pinned top bar, where the window starts for a card. */
+const barBottom = async (page: Page) => (await rectOf(page.getByRole('banner'))).bottom
+
 test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => {
   const problems = await watchForScript(page)
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -3415,7 +3418,8 @@ test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => 
   for (const [quote, bottom] of [
     ['left phrase', 716],
     ['low phrase', 716],
-    ['middle phrase', 370],
+    // Low enough for more room above it, below the top bar, than under it.
+    ['middle phrase', 410],
   ] as const) {
     /** Scrolls the words so that they end `bottom` px down the window. */
     const settle = async () => {
@@ -3433,7 +3437,7 @@ test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => 
     await expect(card).toContainText(`About the ${quote}.`)
     const check = async (what: string) => {
       const at = await rectOf(card)
-      expect(at.top, `${quote}, ${what}: top`).toBeGreaterThanOrEqual(0)
+      expect(at.top, `${quote}, ${what}: top`).toBeGreaterThanOrEqual(await barBottom(page))
       expect(at.bottom, `${quote}, ${what}: bottom`).toBeLessThanOrEqual(720)
       for (const r of await rangeRects(page, quote)) expect(intersects(r, at), `${quote}, ${what}: ${JSON.stringify({ r, at })}`).toBe(false)
       expect(await scrolled(page), `${quote}, ${what}: scroll`).toBe(scroll)
@@ -3476,7 +3480,7 @@ test('sent_thread_opens_inside_the_window_when_its_words_scrolled_away', async (
       await expect(card).toContainText(`Sent from ${top}.`)
       const check = async () => {
         const at = await rectOf(card)
-        expect(at.top, what).toBeGreaterThanOrEqual(0)
+        expect(at.top, what).toBeGreaterThanOrEqual(await barBottom(page))
         expect(at.bottom, what).toBeLessThanOrEqual(720)
         expect(await scrolled(page), what).toBe(scroll)
         return at

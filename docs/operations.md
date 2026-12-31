@@ -120,7 +120,7 @@ Every install runs a fresh check first, then these guards, in order. Nothing is 
 6. **A record backup** of the database goes in `<home>/backups/` (see [Record Backups](#record-backups)).
 7. **No unattended run open** (`run_open` otherwise). From here no new run can start until the restart.
 
-Then the service swaps the new app into `~/Applications` in one rename, keeps the old one in `<home>/updates/previous/`, and exits with code 75, and launchd starts the new app's `agent-office`. If `~/Applications` can't be written, the install stops with `swap_failed` before anything changes. The new service records how the install went (`last_install` in `--check`), removes the kept app, brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and the next time answers reach them, their hooks tell them to load a changed skill again; anything else that changed in the plugin needs `/reload-plugins` or a restart. Reload any open Agent Office tabs.
+Then the service swaps the new app into `~/Applications` in one rename, keeps the old one in `<home>/updates/previous/`, and exits with code 75, and launchd starts the new app's `agent-office`. If `~/Applications` can't be written, the install stops with `swap_failed` before anything changes. The new service records how the install went (`last_install` in `--check`), removes the kept app, brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and the next time answers reach them, their hooks tell them to load a changed skill again; anything else that changed in the plugin needs `/reload-plugins` or a restart. Open Agent Office tabs notice by themselves ([Open Tabs After an Update](guide.md#open-tabs-after-an-update)); only a tab opened before the version that brought this needs one reload by hand.
 
 The database is never rolled back. If the new build can't start at all, the old app may be put back ([When an Update Doesn't Start](#when-an-update-doesnt-start)); any other problem is fixed forward with a newer release ([A New Build Keeps Crashing](#a-new-build-keeps-crashing)).
 
@@ -145,7 +145,8 @@ The manual steps still work, for example on a Mac whose service won't start:
 1. Download and check the new release as in [Install From a Release](#install-from-a-release).
 2. [Back up](#back-up) the database. An upgrade may move the schema, and older builds refuse a newer one.
 3. Run the `agent-office service install` inside the new release's `Agent Office.app`.
-4. Reload any open Agent Office tabs.
+
+Open Agent Office tabs notice by themselves ([Open Tabs After an Update](guide.md#open-tabs-after-an-update)); only a tab opened before the version that brought this needs one reload by hand.
 
 Step 3 refreshes the plugin too. After the service starts, install runs:
 

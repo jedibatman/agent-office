@@ -10,8 +10,8 @@ import { TILE_MOVE_MS } from '../list/motion'
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
 const THEME_CSS = fileURLToPath(new URL('../theme.css', import.meta.url))
 const SRC = fileURLToPath(new URL('..', import.meta.url))
-/** Custom properties set at run time, not tokens: a comment's bottom sheet publishes its height (add-comment-popover D19). */
-const RUNTIME_PROPERTIES = new Set(['sheet-inset'])
+/** Custom properties set at run time, not tokens: a comment's bottom sheet (add-comment-popover D19) and the pinned top bar (reload-after-update D2) publish their heights. */
+const RUNTIME_PROPERTIES = new Set(['sheet-inset', 'top-inset'])
 const REPORT_CSS = join(SRC, 'report/report.css')
 const HIGHLIGHT_CSS = join(SRC, 'comment/highlight.css')
 
