@@ -5,7 +5,7 @@
 
 #### Scenario: Refused publishes (`publish_refusals_about_unclear_buttons_say_what_to_do`)
 - **WHEN** `agent-office publish` sends an ask as agents wrote it before the change, then two drafts without `recommend`
-- **THEN** each exits 3 with `unclear_choice` and the path; the first names `ifRejected`, `effect`, `why`, `confirmOnly` and `only for a change you recommend`, the second `recommend`, `approve` and `skip`, and neither holds the page's text
+- **THEN** each exits 3 with `unclear_choice` and the path; the first names `ifRejected`, `effect`, `why`, `confirmOnly`, `never to skip writing effects`, `only for a change you recommend`, every refused name and where background goes, the second `recommend`, `approve` and `skip`, and neither holds the page's text
 
 #### Scenario: The refusal is enough (`cards_written_from_the_refusal_publish`)
 - **WHEN** the refused ask is written again as each kind of card the refusal describes

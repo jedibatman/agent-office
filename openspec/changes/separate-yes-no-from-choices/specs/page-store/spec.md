@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Yes-or-No Asks
-An ask without `choices` SHALL be a yes-or-no card with the buttons Approve and Reject. A publish SHALL fail with `UnclearChoice`, naming the path of the first fault, when such an ask's `reason` or `ifRejected` (both light Markdown) is missing or only white space. Nothing SHALL be written then.
+On a page without `confirmOnly`, an ask without `choices` SHALL be a yes-or-no card with the buttons Approve and Reject. A publish SHALL fail with `UnclearChoice`, naming the path of the first fault, when such an ask's `reason` or `ifRejected` (both light Markdown) is missing or only white space. Nothing SHALL be written then.
 
 #### Scenario: Yes-or-no card (`publishes_a_yes_or_no_ask`)
 - **WHEN** an ask with `reason` and `ifRejected` and no `choices` is published
@@ -23,11 +23,22 @@ An ask's `choices` MAY be 2 to 4 objects `{name, effect, recommended?, why?}`: `
 - **THEN** the publishes fail with `MissingWhy` at `asks[0].choices[0].why` and `StrayWhy` at its path
 
 ### Requirement: Unclear Named Choices Refused
-A publish SHALL fail with `UnclearChoice` at its path when an ask has fewer than 2 or more than 4 named choices; when `name` or `effect` is blank, or repeats another's in the ask, leaving out case and white space at the ends; when a `name` is Approve, Reject, Defer, Yes or No in any case, or holds the word "recommended"; when a second one is recommended; or when the ask also has `reason` or `ifRejected`.
+A publish SHALL fail with `UnclearChoice` at its path when an ask has fewer than 2 or more than 4 named choices; when `name` or `effect` is blank, or repeats another's in the ask, leaving out case and white space at the ends; when a `name` is Approve, Reject, Defer, Yes or No in any case, or ends in "(Recommended)" or "- Recommended"; when a second one is recommended; or when the ask also has `reason` or `ifRejected`.
 
 #### Scenario: Unclear choices (`rejects_unclear_named_choices`)
 - **WHEN** an ask has one choice, five, a blank `effect`, two equal names, two equal effects, a choice named `approve` or `Later (Recommended)`, two recommended choices, or a `reason` or `ifRejected` beside its choices
 - **THEN** each publish fails with `UnclearChoice` at that path, such as `asks[0].choices[1].effect`, and nothing is written
+
+#### Scenario: Not a mark (`takes_a_choice_named_after_recommended_settings`)
+- **WHEN** a choice is named `Use the Recommended Settings`
+- **THEN** the publish succeeds
+
+### Requirement: Malformed Choices Explained
+An ask's `choices` that aren't all strings or all objects of the named fields, or lack a required one, and a draft's `recommend` that is any other value, SHALL fail a publish with `UnclearChoice` at the path, not `InvalidData`.
+
+#### Scenario: Malformed (`malformed_choices_and_picks_are_unclear`)
+- **WHEN** an ask's `choices` mix a string and an object, or an object has no `effect` or an unknown `id`; and a draft's `recommend` is `change` or `true`
+- **THEN** each publish fails with `UnclearChoice` at its path, such as `asks[0].choices[1].id`, and nothing is written
 
 ### Requirement: Plain Choices Only to Confirm Facts
 A decisions page MAY set `confirmOnly` to true. Each of its asks SHALL then have `choices` as 2 or more different strings that aren't blank, none of them Approve, Reject or Defer in any case, and no `ifRejected`. A publish SHALL fail with `UnclearChoice` at its path otherwise, and when an ask on any other page has `choices` as strings.

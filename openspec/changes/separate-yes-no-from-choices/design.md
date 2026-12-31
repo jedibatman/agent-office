@@ -21,24 +21,25 @@ Of 337 past asks found in session records, 206 used the default buttons, 89 were
 - **D2. A yes-or-no card needs `reason` and `ifRejected`.** Its buttons are Approve and Reject. Approve always carries the Recommended mark, since the card may only be used for a change the agent recommends. `reason` is labelled "Why I Recommend Approving", so a reason that argues for something else reads wrong at once. `ifRejected` is labelled "If You Reject".
 - **D3. No Defer on new cards (owner, 12/31/2026).** It was picked about once, agents were never told what it means, and a later answer depends on an agent coming back. An agent that offers later as a real answer names it ("Ask Me Friday").
 - **D4. A choice card's `choices` are objects:** `{"name", "effect", "recommended"?, "why"?}`, two to four, with different names and different effects. `effect` says what happens. At most one is recommended, and `why` follows the options rule (`missing_why`, `stray_why`). `reason` and `ifRejected` are refused there, so the argument is in one place. With no clear pick, `recommended` is left off and `change`, labelled "The Choice", says what it turns on.
-- **D5. An agent that advises against something uses a choice card.** "Merge It" beside "Leave It Out", marked, reads plainly; "Reject", marked, is a double negative. So a choice object can't be named Approve, Reject, Defer, Yes or No, whatever the case, nor hold the word "recommended".
+- **D5. An agent that advises against something uses a choice card.** "Merge It" beside "Leave It Out", marked, reads plainly; "Reject", marked, is a double negative. So a choice object can't be named Approve, Reject, Defer, Yes or No, whatever the case, nor end in "(Recommended)" or "- Recommended".
 - **D6. `confirmOnly` on the page keeps plain buttons for confirming facts.** Its asks hold `choices` as at least two different strings, none of them Approve, Reject or Defer, with no mark, no `ifRejected`, and `reason` optional. Without it, plain string choices are refused; otherwise an agent with old skill text would keep sending unmarked choices.
 - **D7. A draft takes `recommend`: `"approve"` or `"skip"`.** It needs a `why`, labelled "Why I Recommend Approving" or "Why I Recommend Skipping". `"change"` is not a value: the agent makes that change before asking. It is required on every draft of a page with two or more, because that is where the picks differ, and optional on a page with one, where posting it is the point. *(Owner's pick pending on the plan page.)*
 - **D8. Checked at publish only,** as reasons are (`require-recommendation-reasons` D3). Pages already waiting keep taking answers and comments.
 - **D9. Old and new cards are told apart by their data.** An ask with neither `choices` nor `ifRejected` was published before this change: it keeps Approve, Reject and Defer, the label "Reason", and no mark. An agent's recommendation is never guessed. No stored data changes and no migration is needed.
 - **D10. The answer keeps its shape.** `choice` is the button's text: `Approve`, `Reject`, or a choice's `name`.
-- **D11. One error, `unclear_choice`, 422,** with the path and one fixed sentence for asks and one for drafts, and no page data. Agents with old skill text meet it first, so it says all they need:
+- **D11. One error, `unclear_choice`, 422,** with the path and one fixed sentence for asks and one for drafts, and no page data. Agents with old skill text meet it first, so it says all they need. A malformed `choices` (strings and objects mixed, a missing `effect`, an unknown field such as `id`) or `recommend` (`"change"`, `true`) gets this error too, never a bare `invalid_data`:
 
-  > Asks: a card is a yes or no, or a choice. Yes or no, only for a change you recommend: leave out `choices`, and give `reason` (why you recommend approving) and `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds 2 to 4 of {`name`, `effect`, `recommended`?, `why`?}, each named after what it does, never Approve or Reject, with `effect` saying what happens; no `reason` or `ifRejected`. Only a page that just confirms facts keeps plain text choices, with `confirmOnly` true
+  > Asks: a card is a yes or no, or a choice. Yes or no, only for a change you recommend: leave out `choices`, and give `reason` (why you recommend approving) and `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds 2 to 4 of {`name`, `effect`, `recommended`?, `why`?}, each named after what it does, never Approve, Reject, Defer, Yes or No, nor ending in "(Recommended)", with a different `effect` for each saying what happens; no `reason` or `ifRejected`, so put background and what the choice turns on in `change`. Only a page that just confirms facts keeps plain text choices, with `confirmOnly` true, never to skip writing effects
 
-  > Drafts: on a page with two or more drafts, each says which button you recommend: `recommend` is "approve" or "skip", with a `why` in full sentences
+  > Drafts: on a page with two or more drafts, each says which button you recommend: `recommend` is "approve" or "skip", never "change" (make that change first), with a `why` in full sentences
 
-- **D12. The mark sits inside the button,** using the existing Recommended tag, so it can't be read as belonging to the next one. Choices on a choice card are drawn as the existing option cards. No new colour or token.
+- **D12. The mark sits inside the button,** using the existing Recommended tag, so it can't be read as belonging to the next one. Choices on a choice card are drawn with the existing `OptionCard.vue`, which gets a prop to mark its words as the ask's `choices` part for comments rather than as an option's. No new colour or token.
+- **D13. The `choices` comment part** is each choice's name, effect and `why` in that order, choice by choice, joined as an option's `pros` are, with Markdown read as its text.
 
 ## Interfaces
 
 - **Group 1 produces** the stored fields `asks[].ifRejected`, `asks[].choices[]` as strings or objects, `confirmOnly`, `drafts[].recommend`; the comment parts `ifRejected` and `choices` on an ask; and the code `unclear_choice`.
-- **Group 2 consumes** those fields and draws them. `Ask.choices` in `shapes.ts` becomes a list of `{name, effect?, recommended, why?}`, with strings read as names, so staging, carrying over and the Submitted tag compare names.
+- **Group 2 consumes** those fields and draws them. In `shapes.ts`, `Ask.choices` stays a list of strings, the names of the buttons, and the objects go in a new optional `named`. `ifRejected`, `named` and a draft's `recommend` are left undefined where the data has none. The browser keeps a hash of each parsed ask and draft beside unsent work, so an older one must parse exactly as it did, or its picks would be dropped as Changed. Staging, carrying over and the Submitted tag then need no change.
 - **Group 3 consumes** both and documents them.
 
 ## Limits
@@ -48,6 +49,7 @@ Of 337 past asks found in session records, 206 used the default buttons, 89 were
 - A waiting page that is republished with the new fields is marked Changed and its unsent picks are cleared, as for any reworded card.
 - A browser tab opened before the update draws a new choice card without its buttons until it is reloaded. `reload-after-update`, a separate change, reloads such tabs.
 - Scripts and routines that publish decisions pages with plain choices are refused once, and need `confirmOnly` or the new fields.
+- `ifRejected` can be as empty as "Nothing changes". That is often true, so it isn't refused.
 
 ## Global Constraints
 
@@ -67,3 +69,4 @@ Of 337 past asks found in session records, 206 used the default buttons, 89 were
 
 | Round | Reviewer | Material Findings | What Changed |
 |---|---|---|---|
+| Plan 1 | Fresh, whole plan | Older asks would have hashed differently after the update and lost unsent picks; the refusal enforced rules it didn't state, and malformed fields got a bare error; the `choices` comment part had no text order or drawing component; the browser tests had no way to make an older page | `choices` stays a list of names, with a test that pins the hash; the sentences state every rule and malformed fields get them; D13 and `OptionCard.vue`; the tests intercept the page read. Minors too: overlapping spec text, a name rule that was too strict, and fixtures and examples moved so each group ends with passing tests |

@@ -21,6 +21,10 @@ An ask with string `choices`, or with neither `choices` nor `ifRejected`, SHALL 
 - **WHEN** a stored page with such asks, answered with Defer, is opened
 - **THEN** it shows the old label and buttons, no Recommended tag, and Defer with its Submitted tag
 
+#### Scenario: Unsent pick on an older page (`an_older_asks_unsent_pick_survives_the_update`)
+- **WHEN** work staged on such an ask before the update is opened after it, on a new version whose ask is the same
+- **THEN** the pick carries over and the ask isn't marked Changed
+
 ### Requirement: Drafts Mark the Recommended Verdict
 A draft with `recommend` SHALL show a Recommended tag inside its Approve or Skip button and its `why` under "Why I Recommend Approving" or "Why I Recommend Skipping". One without SHALL show neither tag nor label.
 
@@ -29,11 +33,11 @@ A draft with `recommend` SHALL show a Recommended tag inside its Approve or Skip
 - **THEN** the tag is in Approve on the first, in Skip on the second and nowhere on the third, with the matching labels, and no verdict is picked
 
 ### Requirement: Comments on Decision Buttons' Text
-An ask's `ifRejected`, and its named choices' names, effects and reasons as one part `choices`, SHALL be parts that comments can anchor to, the same in the store and the UI.
+An ask's `ifRejected`, and its named choices as one part `choices` (each one's name, effect and `why`, choice by choice), SHALL be parts that comments can anchor to, the same in the store and the UI.
 
 #### Scenario: Shared cases (`items_match_the_shared_cases`, `comment_items_match_the_shared_cases`)
 - **WHEN** the shared fixture's yes-or-no ask and ask with named choices are read by the store and by the UI
-- **THEN** both give the first an `ifRejected` part and the second a `choices` part, with the same text
+- **THEN** both give the first an `ifRejected` part and the second a `choices` part, and the UI's text is the fixture's
 
 ## MODIFIED Requirements
 
