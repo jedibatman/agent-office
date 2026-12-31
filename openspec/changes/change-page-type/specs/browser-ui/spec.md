@@ -204,6 +204,10 @@ When the page shown has another type than your unsent work, stored or in the ope
 - **WHEN** an options page becomes decisions, then gains a second ask you type a note on in one tab, and another tab's read of the decisions page's first version arrives only then
 - **THEN** once the other tab has caught up it shows the note too, and a pick made there leaves the note in place after you reload the first tab
 
+#### Scenario: A late read with a pre-fill (`late_pre_fill_gives_way_to_newer_work`)
+- **WHEN** another tab's first read, of a version you haven't answered, arrives late and starts from your last answer, while you have typed a note on a newer version of that type
+- **THEN** once that tab has caught up, it shows the note
+
 #### Scenario: Typing in a late tab (`typing_in_a_late_tab_leaves_the_other_tabs_form`)
 - **WHEN** one tab shows the plan with your pick and note, you type in another that still shows the options page, and either tab then reads the page first
 - **THEN** the first tab's pick and note are still on its form, and after a reload of it too, and what you typed last in the other is listed once
@@ -315,7 +319,7 @@ When an open page changes type, the line saying that an earlier answer was saved
 - **THEN** the page says your answer wasn't saved because the page changed type, and the line shown before is gone; words about an unfinished form go without a line in their place
 
 #### Scenario: Refused for another reason, answered since, or long past (`refused_answer_still_says_so_after_a_type_change`)
-- **WHEN** an answer is refused as too large; or is refused for a newer version that you then answer in another tab; or is refused for a rewrite whose version of the same type then comes; and then the page becomes another type
+- **WHEN** an answer is refused as too large; or is refused for a newer version, of the same type or another, that you then answer in another tab; or is refused for a rewrite whose version of the same type then comes; and then the page becomes another type
 - **THEN** the first still says it wasn't saved, with its own reason, and the other two say nothing about a refused answer
 
 ### Requirement: No Type Line on a Page Newly Shown

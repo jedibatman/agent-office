@@ -291,11 +291,56 @@ test('clearing_or_submitting_in_a_late_tab_leaves_the_other_tabs_work', async ({
   expect(await answersHeld()).toBe(0)
 })
 
-test('late_read_leaves_newer_work_on_the_new_type', async ({ page, context }) => {
-  const asks = (...ids: string[]) => ({
-    summary: `Asks ${ids.join(' and ')}.`,
-    asks: ids.map((id) => ({ id, name: `Step ${id}`, change: 'Do it.', reason: 'It is next.', ifRejected: 'It stays undone.' })),
+/** A decisions page with an ask for each of `ids`. */
+const asks = (...ids: string[]) => ({
+  summary: `Asks ${ids.join(' and ')}.`,
+  asks: ids.map((id) => ({ id, name: `Step ${id}`, change: 'Do it.', reason: 'It is next.', ifRejected: 'It stays undone.' })),
+})
+
+test('late_pre_fill_gives_way_to_newer_work', async ({ page, context }) => {
+  await publish(svc, 'filled', 'decisions', 'Changing', asks('a'))
+  await pair(page, svc, '/pages/filled')
+  await radio(page, 'Reject').check()
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await publish(svc, 'filled', 'decisions', 'Changing', asks('a', 'b'))
+  await shows(page, 'Asks a and b.')
+
+  // A second tab's first read is of version 2, and arrives only after version 3 has a note.
+  const late = await context.newPage()
+  let arrive = () => {}
+  const inTransit = new Promise<void>((done) => (arrive = done))
+  let answered = () => {}
+  const read = new Promise<void>((done) => (answered = done))
+  let next = () => {}
+  const later = new Promise<void>((done) => (next = done))
+  let reads = 0
+  await late.route('**/api/pages/filled', async (route) => {
+    if (reads++ > 0) {
+      await later
+      return route.continue()
+    }
+    const response = await route.fetch()
+    answered()
+    await inTransit
+    await route.fulfill({ response })
   })
+  await late.goto(`${svc.origin}/pages/filled`)
+  await read
+  await publish(svc, 'filled', 'decisions', 'Changing', asks('a', 'b', 'c'))
+  await shows(page, 'Asks a and b and c.')
+  const noteOnC = (tab: Page) => tab.getByRole('textbox', { name: 'Note on Step c', exact: true })
+  await noteOnC(page).fill('For c')
+  await expect.poll(async () => Object.values((await staged(page, 'filled'))?.notes ?? {})).toEqual(['For c'])
+  arrive()
+  await shows(late, 'Asks a and b.')
+  await expect(checked(late)).toHaveCount(1)
+  next()
+  await shows(late, 'Asks a and b and c.')
+  await expect(noteOnC(late)).toHaveValue('For c')
+})
+
+test('late_read_leaves_newer_work_on_the_new_type', async ({ page, context }) => {
   await become('transit', 'options', 'One.')
   await pair(page, svc)
   const late = await tabOn(context, 'transit')
@@ -540,6 +585,26 @@ test('refused_answer_still_says_so_after_a_type_change', async ({ page, context 
   await become('elsewhere', 'plan', 'Three.')
   await shows(page, 'Three.')
   await expect(main(page).getByText(/wasn't saved|Review the marked changes/)).toHaveCount(0)
+
+  // The same when the type changed before the answer in the other tab: the line goes as soon as that is listed.
+  await become('later', 'options', 'One.')
+  await page.goto(`${svc.origin}/pages/later`)
+  await pickOn(page, 'options')
+  await page.route('**/api/pages/later/answers', async (route) => {
+    await become('later', 'plan', 'Two.')
+    await route.continue()
+  })
+  await submitButton(page).click()
+  await expect(main(page).getByText(/changed to another type first/)).toBeVisible()
+  await other.goto(`${svc.origin}/pages/later`)
+  await pickOn(other, 'plan')
+  await radio(other, 'Approve Plan').check()
+  await submitButton(other).click()
+  await expect(saved(other)).toBeVisible()
+  await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
+  await become('later', 'blocks', 'Three.')
+  await shows(page, 'Three.')
+  await expect(main(page).getByText(/wasn't saved/)).toHaveCount(0)
 
   // The words about a rewrite end with the version they were about, and a later change of type doesn't bring them back.
   await become('past', 'options', 'One.')

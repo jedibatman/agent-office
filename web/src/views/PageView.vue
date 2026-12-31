@@ -284,6 +284,12 @@ const REFUSED_FOR = "Your answer wasn't saved ("
 const REFUSED_THEN_CLOSED = "Your answer wasn't saved, because the agent was rewriting this page."
 const TYPE_CHANGED_FIRST = "Your answer wasn't saved: the page changed to another type first."
 const REVIEW_AGAIN = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+/** Whether `line` says that the service refused your last answer. */
+const saysRefused = (line: string) => line.startsWith(REFUSED_FOR) || [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(line)
+// Answered since, from another tab say, the page has nothing refused left to speak of.
+watch(locked, (on) => {
+  if (on && saysRefused(banner.value)) banner.value = ''
+})
 // Nothing on screen asks you to submit, or to finish the form, while the page is being rewritten.
 const problemShown = computed(() => (rewriting.value && problem.value === unfinished.value ? '' : problem.value))
 const bannerShown = computed(() => {
@@ -427,9 +433,8 @@ function refusalLeft(p: PageWithAnswers, version: number): string {
   if (caughtOn.value === versionKey(p, version) || problem.value === REFUSED_THEN_CLOSED) return TYPE_CHANGED_FIRST
   if (problem.value.startsWith(REFUSED_FOR)) return problem.value
   // These outlive the version it was refused on, but not an answer to a later one, given in another tab say.
-  if (standingOn(p, version)) return ''
-  if (banner.value.startsWith(REFUSED_FOR)) return banner.value
-  return [REVIEW_AGAIN, TYPE_CHANGED_FIRST].includes(banner.value) ? TYPE_CHANGED_FIRST : ''
+  if (standingOn(p, version) || !saysRefused(banner.value)) return ''
+  return banner.value.startsWith(REFUSED_FOR) ? banner.value : TYPE_CHANGED_FIRST
 }
 
 /** Deals with a read of the page: `p`, drawn after `old`, the read of the same page before it, if any. */
@@ -470,8 +475,9 @@ function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   if (!d && !ofAnotherType.value) staged.value = emptyWork(p)
   leaveType(p)
   if (!d || ofAnotherType.value) return
-  // The newer work this tab's late start left alone: caught up, and with nothing of its own, it shows that work.
-  if (leftNewer && staged.value.version < p.version && !hasChoices(staged.value)) start(p)
+  // The newer work this tab's late start left alone: caught up, and with nothing of its own (a pre-fill isn't), it shows that work.
+  const own = hasChoices(staged.value) && staged.value.prefilledFrom === undefined
+  if (leftNewer && staged.value.version < p.version && !own) start(p)
   if (staged.value.version !== p.version && restoring.value === undefined) {
     moveToVersion(p, d, old?.version === staged.value.version ? answerData(old.page_type, old.data) : undefined)
   }
