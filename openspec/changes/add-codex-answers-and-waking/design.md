@@ -346,7 +346,21 @@ impl Reach {
 
 ## Baseline
 
-Filled in by task 0.2.
+Run 12/31/2026 on a Mac, before any code. The code is `main`'s at `3bb0f90b`.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Passes |
+| `cargo clippy --all-targets -- -D warnings` | Passes |
+| `cargo test` | 1088 passed, 0 failed, 3 ignored |
+| `pnpm --dir web typecheck`, `build`, `test`, then `cargo build` | Pass; 643 unit tests in 89 files. The build goes first because some unit tests read `web/dist` |
+| `pnpm --dir web e2e` on the installed Chromium build 1243, no download | 671 passed, 3 failed |
+| `git diff --exit-code origin/main -- plugin/hooks plugin/.claude-plugin plugin/skills/agent-office/examples macos .claude-plugin` | Passes |
+| `SKILL.md` without markers, against `origin/main`'s | No difference (it has none yet) |
+| `sh scripts/docs/check-links.sh` | Passes |
+| `openspec validate add-codex-answers-and-waking --strict` | Passes |
+
+The three failures are the ones [`serve-several-agent-hosts`](../archive/2026-12-31-serve-several-agent-hosts/design.md#baseline) recorded: `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). The browser suite ran through an untracked Playwright config that sets only `executablePath`, because the Chromium that this Playwright wants isn't installed here. The full run took a copy of the binary from outside a `debug` folder, so the harness refused 20 tests that open a session. Those 20 and the three were run again with the same binary in `target/debug`: the 20 passed and the three failed again.
 
 ## Review Record
 

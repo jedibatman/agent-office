@@ -11,7 +11,7 @@ Branch review tier: **T3** (the installer path, agent instructions, and a new ou
 Review tier: T0 (no code).
 
 - [x] 0.1 Fetch; branch from a `main` that holds `serve-several-agent-hosts`. Check the names under "What This Needs" in `design.md` against the code and correct them there. Test: `openspec validate add-codex-answers-and-waking --strict` passes
-- [ ] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
+- [x] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
 
 ## 1. Shared Hook Code
 
