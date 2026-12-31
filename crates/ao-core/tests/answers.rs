@@ -225,6 +225,18 @@ impl Home {
             .version
     }
 
+    /// Puts `data` in place of what the page's versions hold, for data from
+    /// before a check that a publish now makes.
+    fn store_data(&self, page: &str, data: &Value) {
+        self.raw()
+            .execute(
+                "UPDATE page_versions SET data_json = ?2 WHERE page_id = ?1",
+                params![page, data.to_string()],
+            )
+            .unwrap();
+        assert_eq!(&self.store.page(&pid(page)).unwrap().data, data);
+    }
+
     /// Patches the page's `rewriting`.
     fn rewriting(&self, page: &str, value: Value) {
         self.store
@@ -1295,7 +1307,7 @@ fn decision_choice_must_be_listed() {
         json!({"decisions": {
             "delete-pvc": {"choice": choice},
             "evidence": {"choice": "Approve"},
-            "split": {"choice": "Defer", "note": "later"},
+            "split": {"choice": "Reject", "note": "later"},
         }})
     };
     assert_invalid(
@@ -1309,11 +1321,12 @@ fn decision_choice_must_be_listed() {
     h.submit("d", 1, AnswerKind::Answer, all("Reject"), None)
         .unwrap();
 
-    // Custom choices replace the defaults.
+    // Plain choices replace the defaults.
     h.publish(
         "c",
         PageType::Decisions,
-        json!({"asks": [{"id": "x", "name": "X", "change": "c", "choices": ["Ship", "Hold"]}]}),
+        json!({"confirmOnly": true, "asks": [
+            {"id": "x", "name": "X", "change": "c", "choices": ["Ship", "Hold"]}]}),
     );
     assert_invalid(
         h.submit(
@@ -1333,6 +1346,44 @@ fn decision_choice_must_be_listed() {
         None,
     )
     .unwrap();
+}
+
+#[test]
+fn each_kind_of_ask_takes_its_own_choices() {
+    let h = Home::new();
+    let mut data = json!({"allowPartial": true, "asks": [
+        {"id": "yes-no", "name": "A", "change": "c", "reason": "r", "ifRejected": "n"},
+        {"id": "named", "name": "B", "change": "c", "choices": [
+            {"name": "Ship It", "effect": "It goes out today."},
+            {"name": "Hold It", "effect": "It waits for Friday."}]}
+    ]});
+    h.publish("d", PageType::Decisions, data.clone());
+    // One from before `ifRejected`, which a publish no longer takes.
+    let older = json!({"id": "older", "name": "C", "change": "c", "reason": "r"});
+    data["asks"].as_array_mut().unwrap().push(older);
+    h.store_data("d", &data);
+
+    for (ask, offered) in [
+        ("yes-no", &["Approve", "Reject"][..]),
+        ("older", &["Approve", "Reject", "Defer"]),
+        ("named", &["Ship It"]),
+    ] {
+        for choice in [
+            "Approve",
+            "Reject",
+            "Defer",
+            "Ship It",
+            "It goes out today.",
+        ] {
+            let answer = json!({"decisions": {ask: {"choice": choice}}});
+            let result = h.submit("d", 1, AnswerKind::Answer, answer, None);
+            if offered.contains(&choice) {
+                result.unwrap_or_else(|e| panic!("{ask} takes {choice}: {e:?}"));
+            } else {
+                assert_invalid(result, &format!("decisions[{ask:?}].choice"));
+            }
+        }
+    }
 }
 
 #[test]
@@ -3016,7 +3067,9 @@ const ITEM_PARTS: &[&str] = &[
     "ask.name",
     "ask.change",
     "ask.reason",
+    "ask.ifRejected",
     "ask.risk",
+    "ask.choices",
     "section",
     "section.heading",
     "section.body",
@@ -3608,13 +3661,7 @@ fn page_without_whys_still_takes_answers_and_comments() {
     h.publish("p", PageType::Options, options_data());
     let data = json!({"questions": [{"id": "q1", "title": "Pick One", "options": [
         {"id": "a", "name": "A", "recommended": true}, {"id": "b", "name": "B"}]}]});
-    h.raw()
-        .execute(
-            "UPDATE page_versions SET data_json = ?1 WHERE page_id = 'p'",
-            [data.to_string()],
-        )
-        .unwrap();
-    assert_eq!(h.store.page(&pid("p")).unwrap().data, data);
+    h.store_data("p", &data);
     let picked = h
         .submit(
             "p",
@@ -3631,4 +3678,61 @@ fn page_without_whys_still_takes_answers_and_comments() {
     for id in [picked, comment] {
         assert_eq!(h.status(id), AnswerStatus::Held);
     }
+}
+
+/// Pages published before asks named their choices and drafts their pick
+/// (separate-yes-no-from-choices D8, D9) are still read, answered and
+/// commented on.
+#[test]
+fn decisions_stored_before_named_choices_still_work() {
+    let h = Home::new();
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    let asks = json!({"asks": [
+        {"id": "older", "name": "Older", "change": "c", "reason": "r"},
+        {"id": "plain", "name": "Plain", "change": "c", "choices": ["Ship", "Hold"]}]});
+    h.store_data("d", &asks);
+    h.publish("dr", PageType::Draft, fixture("draft"));
+    let drafts = json!({"drafts": [
+        {"id": "a", "target": "PR", "name": "A", "text": "T"},
+        {"id": "b", "target": "Chat", "name": "B", "text": "T", "why": "w"}]});
+    h.store_data("dr", &drafts);
+
+    let decisions = json!({"decisions": {
+        "older": {"choice": "Defer"}, "plain": {"choice": "Hold"}}});
+    let verdicts = json!({"drafts": {
+        "a": {"verdict": "approve", "edited": false},
+        "b": {"verdict": "skip", "edited": false}}});
+    let item = |kind: &str, id: &str| json!({"kind": kind, "id": id});
+    let ids = [
+        h.submit("d", 1, AnswerKind::Answer, decisions, None),
+        h.submit("dr", 1, AnswerKind::Answer, verdicts, None),
+        h.comment(
+            "d",
+            1,
+            json!({"item": item("ask", "older"), "part": "reason",
+                   "start": 0, "end": 1, "quote": "r"}),
+        ),
+        h.comment(
+            "d",
+            1,
+            json!({"item": item("ask", "plain"), "quote": "Plain"}),
+        ),
+        h.comment("dr", 1, json!({"item": item("draft", "a"), "quote": "A"})),
+    ]
+    .map(Result::unwrap);
+    for id in ids {
+        assert_eq!(h.status(id), AnswerStatus::Held);
+    }
+    // Neither has the part: a draft without a `why`, and plain choices.
+    for (page, item, part) in [
+        ("dr", item("draft", "a"), "why"),
+        ("d", item("ask", "plain"), "choices"),
+    ] {
+        assert_invalid(
+            h.comment(page, 1, part_anchor(&item, part, "w")),
+            "anchor.part",
+        );
+    }
+    let claimed = h.claim_ids(SESSION_A, 10, NOW);
+    assert_eq!(claimed, ids, "all go to their session");
 }

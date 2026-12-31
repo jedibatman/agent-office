@@ -857,7 +857,14 @@ A Submit the lock catches on its way says "Your answer wasn't saved, because the
 
 ### Why It Is Recommended
 
-A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone.
+A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone. The tag describes the card's radio or checkbox, so a screen reader says it with the option, and in a narrow window it goes under a name it doesn't fit beside.
+
+### Decision Cards
+
+- **Yes or no:** the fields Change, "Why I Recommend Approving", "If You Reject" and Risk, each under a `field-label`, then Approve and Reject as inline choices. The Recommended tag sits inside Approve's box, after its name, so it can't be read as Reject's, and is part of the button's accessible name.
+- **Choice:** The Choice and Risk, then each named choice as an option card, stacked, with what happens in the summary's place, the tag beside the pick's name and its reason under "Why I Recommend This".
+- **Drafts:** the tag sits inside Approve or Skip in the same way, and the reason is under "Why I Recommend Approving" or "Why I Recommend Skipping".
+- **Without a pick:** plain choices, and asks from before this rule, have no tag, and their reason is under "Reason".
 
 ### Pros and Cons
 

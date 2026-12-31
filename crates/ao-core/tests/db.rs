@@ -809,6 +809,9 @@ fn sample_of_every_variant() -> Vec<Error> {
         Error::StrayWhy {
             path: "questions[0].options[1].why".into(),
         },
+        Error::UnclearChoice {
+            path: "asks[0].choices".into(),
+        },
         Error::StaleVersion { current: 2 },
         Error::RevisionMismatch { current: 3 },
         Error::ClientIdReused,
@@ -839,6 +842,7 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::InvalidData { .. }
             | Error::MissingWhy { .. }
             | Error::StrayWhy { .. }
+            | Error::UnclearChoice { .. }
             | Error::StaleVersion { .. }
             | Error::RevisionMismatch { .. }
             | Error::ClientIdReused
@@ -856,7 +860,7 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::Db(_) => {}
         }
     }
-    assert_eq!(all.len(), 21, "one sample per Error variant");
+    assert_eq!(all.len(), 22, "one sample per Error variant");
     all
 }
 
@@ -872,6 +876,7 @@ fn error_codes_are_stable() {
             "invalid_data",
             "missing_why",
             "stray_why",
+            "unclear_choice",
             "stale_version",
             "revision_mismatch",
             "client_id_reused",
