@@ -24,6 +24,6 @@
 
 ## 4. Acceptance
 
-- [ ] 4.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate reload-after-update --strict`.
+- [x] 4.1 Run and record in `design.md`: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build` then `cargo build`, `cargo test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate reload-after-update --strict`.
 - [x] 4.2 With two real builds of this branch that differ in the web app, on a scratch home: swap one for the other under open tabs and see each case (reloaded in the background, reloaded on navigation, the bar with half-written text). Record it in `design.md`.
 - [ ] 4.3 An independent review of the branch ends with no material findings.
