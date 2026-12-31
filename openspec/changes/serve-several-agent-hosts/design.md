@@ -176,7 +176,7 @@ Consumes everything above.
 
 ## Ordering and Overlap
 
-Checked 12/31/2026 against `origin/main` at `0667ba98`, which this branch has merged, and against every local and remote branch: `feat/change-page-type` at `1ee415ab`, `feat/ask-on-pages` at `eb26fbd3`.
+Checked 12/31/2026 against `origin/main` at `0667ba98`, which this branch has merged, and against every local and remote branch: `feat/change-page-type` at `c7960ed6`, `feat/ask-on-pages` at `eb26fbd3`.
 
 | Branch | Overlap | What to Do |
 |---|---|---|
@@ -222,6 +222,38 @@ Run 12/31/2026 on a Mac at `54c274e5`, before any code. Nothing under `crates/`,
 | `openspec validate serve-several-agent-hosts --strict` | Passes |
 
 The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). They failed on both runs made here. The older Chromium is the likely cause, not a proven one. Task 6.1 stays on build 1243, with no download.
+
+## Acceptance
+
+Run 12/31/2026 on a Mac. The code is that of `9589c7f9`, with `origin/main` at `0667ba98` merged; the commits after it change only docs and this change's own files.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Passes |
+| `cargo clippy --all-targets -- -D warnings` | Passes |
+| `cargo test` | 1088 passed, 0 failed, 3 ignored (the baseline's three) |
+| `pnpm --dir web typecheck`, `build`, `test`, then `cargo build` | Pass; 643 unit tests in 89 files |
+| `pnpm --dir web e2e` on the installed Chromium build 1243, no download | 671 passed, 3 failed, in 12.0 minutes. The three are the ones under Baseline, and no other. The three more that pass came with `main` |
+| `git diff --exit-code origin/main -- plugin web/src macos` | Passes |
+| `sh scripts/docs/check-links.sh` | Passes |
+| `openspec validate serve-several-agent-hosts --strict` | Passes |
+
+Chromium build 1255, which this Playwright wants, isn't installed here, so the suite hasn't run on it.
+
+**The upgrade (6.2).** The database was made by a copy of the installed release, 0.3.0, in a scratch home on port 48731; the owner's home and service weren't touched. It held 2 sessions, 7 pages of 7 types, 3 messages (one of them taken and replied to) and a deleted page. It held no run and no image.
+
+| Step | Result |
+|---|---|
+| Schema before | 11 |
+| This build's `service check` | `integrity: ok`, schema 12 |
+| Every table's row count, and a hash of every row's old columns | The same before and after, in all 15 tables |
+| `sessions.host` | `claude-code` on both rows; the other three columns at their defaults |
+| This build's `service run`, `GET /sessions/<id>` | The same reply as from 0.3.0 |
+| A page through the browser's API | The same, except the change position, the boot id, and since when no wait is connected, which each start sets again |
+| `take` on this build | Hands over the message held since 0.3.0 |
+| 0.3.0's `service check` and `service run` on the upgraded database | Both refuse: "database schema is newer than this build" |
+
+**The migration number (6.3).** `origin/main` holds no 0012. `feat/change-page-type` still does, unmerged. This check has to be made again right before the merge, so its box stays open.
 
 ## Review Record
 

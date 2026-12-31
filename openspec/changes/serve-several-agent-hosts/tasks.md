@@ -59,7 +59,7 @@ Review tier: T1.
 
 ## 6. Acceptance
 
-- [ ] 6.1 Run and record in `design.md`:
+- [x] 6.1 Run and record in `design.md`:
   - `cargo fmt --check`
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo test`
@@ -68,7 +68,7 @@ Review tier: T1.
   - `git diff --exit-code origin/main -- plugin web/src macos` (nothing changed there)
   - `sh scripts/docs/check-links.sh`
   - `openspec validate serve-several-agent-hosts --strict`
-- [ ] 6.2 Try the upgrade on a copy, never the live home: copy a record backup of the owner's database (ask first) or a database made by the installed release into a scratch `AGENT_OFFICE_HOME`, run this build's `agent-office service check` and `service run` there on a spare port, and read a page and `GET /sessions/<id>`. Record the schema (12), the row counts before and after, and that the installed release then refuses the copy. Test: the counts match
+- [x] 6.2 Try the upgrade on a copy, never the live home: copy a record backup of the owner's database (ask first) or a database made by the installed release into a scratch `AGENT_OFFICE_HOME`, run this build's `agent-office service check` and `service run` there on a spare port, and read a page and `GET /sessions/<id>`. Record the schema (12), the row counts before and after, and that the installed release then refuses the copy. Test: the counts match
 - [ ] 6.3 Right before the merge: `git fetch origin`, then `git ls-tree --name-only origin/main crates/ao-core/src/migrations/`. If `main` holds a 0012, merge it, renumber as Ordering and Overlap in `design.md` lists, and run 6.1 and 6.2 again. Test: the listing holds no number this branch also uses for another file
 
 When this change is archived, change the Purpose lines of `openspec/specs/session-tracking/spec.md` and `openspec/specs/unattended-reopen/spec.md` from "Claude Code session" to "session"; a change's spec files can't carry a Purpose.
