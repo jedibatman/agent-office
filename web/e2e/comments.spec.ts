@@ -3415,7 +3415,8 @@ test('sent_thread_near_the_bottom_opens_inside_the_window', async ({ page }) => 
   for (const [quote, bottom] of [
     ['left phrase', 716],
     ['low phrase', 716],
-    ['middle phrase', 370],
+    // Low enough for more room above it, below the top bar, than under it.
+    ['middle phrase', 410],
   ] as const) {
     /** Scrolls the words so that they end `bottom` px down the window. */
     const settle = async () => {
