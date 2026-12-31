@@ -225,11 +225,15 @@ The service SHALL report, per session, the held count together with the ids of t
 - **THEN** all are listed, by id, and then only those still being rewritten, and never another session's
 
 ### Requirement: Answers for a Page
-The store SHALL list every answer of a page with its kind, version, data, anchor, time made, whether a person made it, its client id, and its status (and set-aside reason), never its claim token.
+The store SHALL list every answer of a page with its kind, version, data, anchor, time made, whether a person made it, its client id, the page type of the version it was made on, and its status (and set-aside reason), never its claim token.
 
 #### Scenario: Every status shown (`answers_for_page_lists_every_status`)
 - **WHEN** a page has Held, Claimed, Taken and SetAside answers, each submitted with its own client id
 - **THEN** all four are listed with their statuses and client ids, and no claim token
+
+#### Scenario: Types kept (`answers_keep_the_type_they_were_made_on`)
+- **WHEN** an options page with an answer becomes a plan, and 11 more versions follow
+- **THEN** the answer is still listed as made on an options page
 
 ### Requirement: Retention
 Except for comments and threads ("Threads Kept While the Page Lives"), Taken and SetAside answers SHALL be kept for 7 days, then pruned; pruning SHALL run hourly and never remove Held or Claimed answers. Pruning old page versions SHALL never delete answers. A Taken, person-made `Answer` to its page's current version SHALL be kept past 7 days, because it keeps the page off Waiting on You; it SHALL be pruned once a newer version is published (decided 12/3/2026).
@@ -475,3 +479,14 @@ A decision's `choice` SHALL be the text of one of the ask's buttons: a string in
 #### Scenario: Each kind of ask (`each_kind_of_ask_takes_its_own_choices`)
 - **WHEN** Approve, Reject, Defer, a named choice's `name` and its `effect` are each submitted to a yes-or-no ask, to a stored ask from before `ifRejected`, and to an ask with named choices
 - **THEN** the first takes Approve and Reject, the second Defer as well, and the third only the `name`; every other is refused with `InvalidData` naming the path
+
+### Requirement: Answers Are Read as Their Version's Type
+An answer, message or comment SHALL be checked as the type of the version it names, not the page's current type.
+
+#### Scenario: Comment sent across a change (`comment_on_the_version_before_a_type_change_is_accepted`)
+- **WHEN** a comment on an ask of version 1, a decisions page, arrives after version 2 made it a report
+- **THEN** it is stored, on version 1
+
+#### Scenario: Submit sent across a change (`submit_on_the_version_before_a_type_change_is_stale`)
+- **WHEN** an `Answer` for version 1 arrives after version 2 changed the page's type
+- **THEN** it fails with `StaleVersion{current: 2}` and nothing is stored

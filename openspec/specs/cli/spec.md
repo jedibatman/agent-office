@@ -48,11 +48,11 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it exits 2 and lists the valid types
 
 ### Requirement: Publish Command
-`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from", "url"}` (see Publish Prints the Page Link). `--request-unattended` SHALL request unattended reopen for the published version only; a publish without it SHALL clear any earlier request.
+`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from", "changed_type_from", "url"}` (see Publish Prints the Page Link). `--request-unattended` SHALL request unattended reopen for the published version only; a publish without it SHALL clear any earlier request.
 
 #### Scenario: Prints the version (`publish_prints_version`)
 - **WHEN** an agent publishes a new page
-- **THEN** it prints the id, version 1, `took_over_from` and `url`
+- **THEN** it prints the id, version 1, `took_over_from`, `changed_type_from` as `null`, and `url`
 
 #### Scenario: Unattended request is recorded (`publish_request_unattended_records_requested_version`)
 - **WHEN** an agent publishes with `--request-unattended`
@@ -65,6 +65,10 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 #### Scenario: Create-only conflict (`publish_create_only_conflict_exits_3_with_exists`)
 - **WHEN** an agent publishes with `--create-only` to an existing page id
 - **THEN** it exits 3 with the `Exists` code
+
+#### Scenario: Type change (`publish_prints_the_type_a_page_changed_from`)
+- **WHEN** an agent publishes its options page again with `--type plan`
+- **THEN** it prints version 2 with `changed_type_from` `options` and the same `url`
 
 ### Requirement: State Command
 `agent-office state <id> --patch <file|-> [--if-revision N]` SHALL apply the merge patch and print `{"revision"}`.
