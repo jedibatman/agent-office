@@ -18,26 +18,26 @@ describe('carry-over', () => {
   it('marks_new_and_changed_items', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']))
     const v2 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Where to host?', ['aws', 'gcp']), q('cache', 'Cache', ['redis']))
-    const out = carryOver(fresh(v1, 1), v2, 2)
+    const out = carryOver(fresh('options', v1, 1), v2, 2)
     expect(out.marks).toEqual({ 'q:host': 'changed', 'q:cache': 'new' })
     expect(out.staged.version).toBe(2)
     // The fingerprints are now the new version's, so the next carry-over compares against it.
-    expect(out.staged.prints).toEqual(fresh(v2, 2).prints)
+    expect(out.staged.prints).toEqual(fresh('options', v2, 2).prints)
     expect(carryOver(out.staged, v2, 3).marks).toEqual({})
 
     // Sections, asks and drafts are items too.
     const p1 = planData({ sections: [{ heading: 'One', body: 'a' }], questions: [] })
     const p2 = planData({ sections: [{ heading: 'One', body: 'b' }, { heading: 'Two', body: 'c' }], questions: [] })
-    expect(carryOver(fresh(p1, 1), p2, 2).marks).toEqual({ 's:0': 'changed', 's:1': 'new' })
+    expect(carryOver(fresh('plan', p1, 1), p2, 2).marks).toEqual({ 's:0': 'changed', 's:1': 'new' })
     const d1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
     const d2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c2' }, { id: 'y', name: 'Y', change: 'c' }] })
-    expect(carryOver(fresh(d1, 1), d2, 2).marks).toEqual({ 'a:x': 'changed', 'a:y': 'new' })
+    expect(carryOver(fresh('decisions', d1, 1), d2, 2).marks).toEqual({ 'a:x': 'changed', 'a:y': 'new' })
   })
 
   it('carries_picks_whose_ids_exist', () => {
     const v1 = optionsData({ summary: 'First', questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws'])] })
     const v2 = optionsData({ summary: 'Second', questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws'])] })
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pickOther(s, 'q:host')
     s = setNote(s, 'page', 'A note')
@@ -49,7 +49,7 @@ describe('carry-over', () => {
 
     // A decision carries when its ask and choice are still there.
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
-    let d = fresh(a1, 1)
+    let d = fresh('decisions', a1, 1)
     d = pick(d, 'a:x', 'Reject')
     d = setNote(d, 'a:x', 'Not now')
     const kept = carryOver(d, decisionsData({ summary: 'New', asks: [{ id: 'x', name: 'X', change: 'c' }] }), 2)
@@ -62,7 +62,7 @@ describe('carry-over', () => {
   const named = { id: 'y', name: 'Y', change: 'c', choices }
 
   it('picks_on_both_kinds_of_ask_carry_and_clear', () => {
-    let s = pick(fresh(decisionsData({ asks: [yesNo, named] }), 1), 'a:x', 'Approve')
+    let s = pick(fresh('decisions', decisionsData({ asks: [yesNo, named] }), 1), 'a:x', 'Approve')
     s = pick(s, 'a:y', 'Wait')
     const same = carryOver(s, decisionsData({ summary: 'New', asks: [yesNo, named] }), 2)
     expect(same.marks).toEqual({})
@@ -84,7 +84,7 @@ describe('carry-over', () => {
     expect(swapped.staged.values).toEqual({})
     expect(swapped.staged.notes).toEqual({ 'a:x': 'Why now?' })
     const draft = (recommend: string) => draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 't', why: 'w', recommend }] })
-    const verdict = setVerdict(fresh(draft('approve'), 1), 'd:pr', 'approve')
+    const verdict = setVerdict(fresh('draft', draft('approve'), 1), 'd:pr', 'approve')
     expect(carryOver(verdict, draft('approve'), 2).staged.verdicts).toEqual({ 'd:pr': 'approve' })
     expect(carryOver(verdict, draft('skip'), 2).staged.verdicts).toEqual({})
   })
@@ -92,6 +92,7 @@ describe('carry-over', () => {
   it('an_older_asks_unsent_pick_survives_the_update', () => {
     // As the code before the update left it in the browser: the prints are that code's own.
     const kept: Staged = {
+      type: 'decisions',
       version: 1,
       prints: { 'a:old': 'f45b770e', 'a:plain': '5ab438c7' },
       values: { 'a:old': 'Defer', 'a:plain': 'Wrong' },
@@ -112,7 +113,7 @@ describe('carry-over', () => {
   it('drops_picks_whose_option_is_gone', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('gone', 'Gone', ['a']))
     const v2 = options(q('db', 'Database', ['pg']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pick(s, 'q:gone', 'a')
     s = setNote(s, 'q:gone', 'orphan')
@@ -120,15 +121,15 @@ describe('carry-over', () => {
     expect(out.staged.values).toEqual({})
     expect(out.staged.notes).toEqual({})
     // A saved pick naming an option no version lists is dropped even when the item matches.
-    const stray = { ...fresh(v2, 1), values: { 'q:db': 'nope' }, other: { 'q:missing': 'x' } }
+    const stray = { ...fresh('options', v2, 1), values: { 'q:db': 'nope' }, other: { 'q:missing': 'x' } }
     expect(carryOver(stray, v2, 2).staged.values).toEqual({})
     expect(carryOver(stray, v2, 2).staged.other).toEqual({})
     // So is a decision whose choice is no longer offered.
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go', 'Stop'] }] })
     const a2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go'] }] })
-    expect(carryOver(pick(fresh(a1, 1), 'a:x', 'Stop'), a2, 2).staged.values).toEqual({})
+    expect(carryOver(pick(fresh('decisions', a1, 1), 'a:x', 'Stop'), a2, 2).staged.values).toEqual({})
     // With the ask unchanged (same fingerprint), only the offered check drops a choice it doesn't list.
-    const strayChoice = { ...fresh(a2, 1), values: { 'a:x': 'Stop' } }
+    const strayChoice = { ...fresh('decisions', a2, 1), values: { 'a:x': 'Stop' } }
     expect(carryOver(strayChoice, a2, 2).marks).toEqual({})
     expect(carryOver(strayChoice, a2, 2).staged.values).toEqual({})
     expect(carryOver({ ...strayChoice, values: { 'a:x': 'Go' } }, a2, 2).staged.values).toEqual({ 'a:x': 'Go' })
@@ -138,7 +139,7 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws']))
     // Same ids, reworded: the picks are cleared so you pick again against the new text.
     const v2 = options(q('db', 'Which database?', ['pg', 'my']), q('host', 'Where?', ['aws']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'pg')
     s = pickOther(s, 'q:host')
     const out = carryOver(s, v2, 2)
@@ -148,7 +149,7 @@ describe('carry-over', () => {
 
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
     const a2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c, and more' }] })
-    let d = pick(fresh(a1, 1), 'a:x', 'Approve')
+    let d = pick(fresh('decisions', a1, 1), 'a:x', 'Approve')
     d = setNote(d, 'a:x', 'Keep my words')
     const asked = carryOver(d, a2, 2)
     expect(asked.staged.values).toEqual({})
@@ -158,7 +159,7 @@ describe('carry-over', () => {
     // A plan verdict approves the whole plan: any changed, new or removed item clears it.
     const p1 = planData({ sections: [{ heading: 'One', body: 'a' }], questions: [] })
     const p2 = planData({ sections: [{ heading: 'One', body: 'b' }], questions: [] })
-    const approved = setNote(setVerdict(fresh(p1, 1), 'page', 'approve'), 'page', 'ok')
+    const approved = setNote(setVerdict(fresh('plan', p1, 1), 'page', 'approve'), 'page', 'ok')
     expect(carryOver(approved, p2, 2).staged.verdicts).toEqual({})
     expect(carryOver(approved, p2, 2).staged.notes).toEqual({ page: 'ok' })
     // So does a change to the summary alone: an approval never covers text you haven't seen.
@@ -171,7 +172,7 @@ describe('carry-over', () => {
 
   it('plan_header_change_clears_verdict', () => {
     const body = { summary: 'Why.', item: { name: 'PR 1', url: 'https://example.com/1' }, sections: [{ heading: 'One', body: 'a' }] }
-    const approved = setVerdict(fresh(planData(body), 1, 'The Plan'), 'page', 'approve')
+    const approved = setVerdict(fresh('plan', planData(body), 1, 'The Plan'), 'page', 'approve')
     // The same header and body: the verdict stands.
     expect(carryOver(approved, planData(body), 2, 'The Plan').staged.verdicts).toEqual({ page: 'approve' })
     expect(carryOver(approved, planData(body), 2, 'The Plan').marks).toEqual({})
@@ -192,14 +193,14 @@ describe('carry-over', () => {
     // Other page types have no header print: no pick covers the whole page.
     const o1 = optionsData({ summary: 'One', questions: [q('db', 'Database', ['pg'])] })
     const o2 = optionsData({ summary: 'Two', questions: [q('db', 'Database', ['pg'])] })
-    expect(carryOver(fresh(o1, 1, 'A'), o2, 2, 'B').marks).toEqual({})
+    expect(carryOver(fresh('options', o1, 1, 'A'), o2, 2, 'B').marks).toEqual({})
   })
 
   it('draft_edit_carries_only_if_agent_text_unchanged', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }, { id: 'n', target: 'S', name: 'N', text: 'x' }] })
     // Another draft changed; this one's agent text didn't.
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }, { id: 'n', target: 'S', name: 'N', text: 'y' }] })
-    let s = fresh(d1, 1)
+    let s = fresh('draft', d1, 1)
     s = setDraftText(s, 'd:pr', 'My edit', 'Agent v1')
     s = setVerdict(s, 'd:pr', 'approve')
     const out = carryOver(s, d2, 2)
@@ -209,7 +210,7 @@ describe('carry-over', () => {
 
     // Typed and then put back to the agent's text is no edit: nothing to carry or restore.
     const d3 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    const undone = setDraftText(fresh(d1, 1), 'd:pr', 'Agent v1', 'Agent v1')
+    const undone = setDraftText(fresh('draft', d1, 1), 'd:pr', 'Agent v1', 'Agent v1')
     const back = carryOver(undone, d3, 2)
     expect(back.staged.drafts).toEqual({})
     expect(back.earlierEdits).toEqual({})
@@ -218,7 +219,7 @@ describe('carry-over', () => {
   it('changed_draft_text_clears_verdict_even_unedited', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    let s = setVerdict(fresh(d1, 1), 'd:pr', 'approve')
+    let s = setVerdict(fresh('draft', d1, 1), 'd:pr', 'approve')
     s = setNote(s, 'd:pr', 'note')
     const out = carryOver(s, d2, 2)
     expect(out.staged.verdicts).toEqual({})
@@ -230,7 +231,7 @@ describe('carry-over', () => {
   it('changed_draft_edit_goes_to_earlier_edits', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    let s = setDraftText(fresh(d1, 1), 'd:pr', 'My edit', 'Agent v1')
+    let s = setDraftText(fresh('draft', d1, 1), 'd:pr', 'My edit', 'Agent v1')
     s = setVerdict(s, 'd:pr', 'approve')
     const out = carryOver(s, d2, 2)
     expect(out.staged.drafts).toEqual({})
@@ -243,7 +244,7 @@ describe('carry-over', () => {
   it('drops_edit_when_draft_becomes_non_editable', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1', editable: false }] })
-    const s = setDraftText(fresh(d1, 1), 'd:pr', 'My edit', 'Agent v1')
+    const s = setDraftText(fresh('draft', d1, 1), 'd:pr', 'My edit', 'Agent v1')
     const out = carryOver(s, d2, 2)
     // Its agent text is unchanged, but it can no longer be edited: the edit can't be staged or restored.
     expect(out.staged.drafts).toEqual({})
@@ -254,7 +255,7 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']))
     // Database again word for word under a new id, and Host's id kept with new words.
     const v2 = options(q('database', 'Database', ['pg', 'my']), q('host', 'Where to host?', ['aws', 'gcp']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pick(s, 'q:host', 'gcp')
     const out = carryOver(s, v2, 2)
@@ -269,7 +270,15 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']))
     const v2 = options(q('db', 'Database', ['pg', 'my', 'lite']))
     // The page's creation time stays with the work, so a later version doesn't look like another page.
-    expect(carryOver(fresh(v1, 1, undefined, 42), v2, 2).staged.created).toBe(42)
-    expect(carryOver(fresh(v1, 1), v2, 2).staged.created).toBeUndefined()
+    expect(carryOver(fresh('options', v1, 1, undefined, 42), v2, 2).staged.created).toBe(42)
+    expect(carryOver(fresh('options', v1, 1), v2, 2).staged.created).toBeUndefined()
+  })
+
+  it('carry_over_keeps_the_type', () => {
+    const v1 = options(q('db', 'Database', ['pg', 'my']))
+    expect(carryOver(pick(fresh('options', v1, 1), 'q:db', 'pg'), v1, 2).staged.type).toBe('options')
+    // A plan with the same question: the type is the work's own, never read off the data.
+    const plan = planData({ sections: [], questions: [q('db', 'Database', ['pg', 'my'])] })
+    expect(carryOver(fresh('plan', plan, 1), plan, 2).staged.type).toBe('plan')
   })
 })

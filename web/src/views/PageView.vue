@@ -45,6 +45,7 @@ import {
   fresh,
   hasChoices,
   loadStaged,
+  nothingStaged,
   notPrefilled,
   notSending,
   releaseClientId,
@@ -193,13 +194,12 @@ const shown = computed<Staged>(() => {
   const p = page.value
   const d = data.value
   // While restored work waits to be checked, the version shown starts empty.
-  if (restoring.value !== undefined && p && d) return fresh(d, p.version, p.title, p.created_ms)
+  if (restoring.value !== undefined && p && d) return fresh(p.page_type, d, p.version, p.title, p.created_ms)
   if (changing.value || !mine.value || !p || !d) return staged.value
-  return readBack.value ?? fresh(d, p.version, p.title, p.created_ms)
+  return readBack.value ?? fresh(p.page_type, d, p.version, p.title, p.created_ms)
 })
 
-const nothingStaged = (): Staged => ({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
-const staged = ref<Staged>(nothingStaged())
+const staged = ref<Staged>(nothingStaged('options', 0))
 const marks = ref<Marks>({})
 /** Your edits to draft texts the agent has since changed, offered back with Restore, and stored until you submit. */
 const earlierEdits = ref<EarlierEdits>({})
@@ -222,7 +222,7 @@ const earlierData = new Map<string, PageData>()
 const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
 
 /** What picking your answer out of a page's answers needs of each. */
-type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
+type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'page_type' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
 /**
  * Your answer between its successful reply and the page read that lists it,
  * with the page (id and creation time) it was sent on, so the form never
@@ -372,14 +372,14 @@ watch(
     if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
       stagedFor.value = p.id
       restoring.value = undefined
-      const kept = loadStaged(p.id, p.created_ms)
+      const kept = loadStaged(p.id, p.created_ms, p.page_type)
       // Work saved before staged work knew its page is this page's from now on.
-      let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
+      let restored = kept ? { ...kept, created: p.created_ms } : fresh(p.page_type, d, p.version, p.title, p.created_ms)
       // Work that is just your answer, or a copy whose client id is listed (saved by a tab that
       // reloaded or closed before its reply), is nothing staged.
       if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, restored))) {
         clearStaged(p.id)
-        restored = fresh(d, p.version, p.title, p.created_ms)
+        restored = fresh(p.page_type, d, p.version, p.title, p.created_ms)
       }
       staged.value = restored
       changing.value = hasChoices(restored)
@@ -396,7 +396,7 @@ watch(
     // The stand-in is for the page it was sent on, until the page lists it.
     if (standIn.value && !holdsStandIn(p)) standIn.value = undefined
     if (closed.value) {
-      staged.value = fresh(d, p.version, p.title, p.created_ms)
+      staged.value = fresh(p.page_type, d, p.version, p.title, p.created_ms)
       changing.value = false
       restoring.value = undefined
       earlierEdits.value = {}
@@ -416,7 +416,7 @@ watch(
     }
     const work = staged.value
     if (work.version !== p.version) return
-    const stored = () => loadStaged(p.id, p.created_ms)
+    const stored = () => loadStaged(p.id, p.created_ms, p.page_type)
     // A copy on its way whose client id the page now lists was saved, here or in another tab,
     // whatever has happened to that answer since; one that is just your standing answer (sent
     // under another id, from another browser say) is nothing to keep either.
@@ -436,7 +436,7 @@ watch(
 
 /** Nothing staged on the version `p` shows (with data `d`); storage is cleared when `clear`, else left alone. */
 function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
-  const reset = fresh(d, p.version, p.title, p.created_ms)
+  const reset = fresh(p.page_type, d, p.version, p.title, p.created_ms)
   if (clear) clearStaged(p.id)
   leaveStorage = reset
   staged.value = reset
@@ -450,7 +450,7 @@ function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
  * open, carries it over. A pre-fill nobody touched is nobody's work.
  */
 function storedElsewhere(p: PageWithAnswers, held: Staged): boolean {
-  const kept = loadStaged(p.id, p.created_ms)
+  const kept = loadStaged(p.id, p.created_ms, p.page_type)
   const same = (s: Staged) => sortedJson({ ...s, created: p.created_ms })
   return kept !== undefined && kept.prefilledFrom === undefined && same(kept) !== same(held)
 }
@@ -473,7 +473,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   // The pre-fill that follows reads your answer with this data: no need to read it again.
   if (isAnswer) earlierData.set(versionKey(p, from.version), fromData)
   if (from.prefilledFrom !== undefined || isAnswer) {
-    from = { ...nothingStaged(), version: from.version, prints: from.prints }
+    from = { ...nothingStaged(from.type, from.version), prints: from.prints }
   }
   const carried = carryOver(from, d, p.version, p.title)
   if (storedElsewhere(p, staged.value)) leaveStorage = carried.staged
@@ -569,7 +569,7 @@ watch(error, (err) => {
   forgetPage(id.value)
   forgetPill(id.value)
   stagedFor.value = undefined
-  staged.value = nothingStaged()
+  staged.value = nothingStaged(staged.value.type, 0)
   changing.value = false
   standIn.value = undefined
   restoring.value = undefined
@@ -661,7 +661,7 @@ function onStorage(e: StorageEvent): void {
   const d = data.value
   if (e.storageArea !== localStorage || (e.key !== null && e.key !== stagedKey(id.value))) return
   if (!p || !d || stagedFor.value !== p.id || closed.value) return
-  const kept = loadStaged(p.id, p.created_ms)
+  const kept = loadStaged(p.id, p.created_ms, p.page_type)
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
     staged.value = leaveStorage = kept
@@ -852,6 +852,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
       client_id: clientId,
       kind: 'answer',
       version,
+      page_type: p.page_type,
       data: sent,
       made_by_person: true,
       status: 'held',
@@ -890,7 +891,7 @@ function submit(): void {
   blockProblem.value = undefined
   // Kept with the staged work, so another tab submitting the same work sends the same id. Work
   // still marked as sent (any change drops the mark) is exactly that answer, even once its record is gone.
-  const clientId = staged.value.sending ?? clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
+  const clientId = staged.value.sending ?? clientIdFor(loadStaged(p.id, p.created_ms, p.page_type), staged.value, ulid)
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
