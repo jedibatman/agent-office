@@ -289,7 +289,7 @@ const BOTH = {
       choices: [
         { name: 'Leave It Out', effect: 'We stay on `version 4`.', recommended: true, why: 'It would break your older iPad.' },
         { name: 'Merge It', effect: 'Version 5 goes in.' },
-        { name: 'Ask Me Friday', effect: 'I bring it back on Friday.' },
+        { name: 'Ask Me Friday', effect: 'I bring it back on [Friday](https://example.com/friday).' },
       ],
     },
   ],
@@ -330,6 +330,9 @@ test('decision_cards_say_what_each_button_does', async ({ page }) => {
   await expect(cards.nth(2)).toContainText('I bring it back on Friday.')
   await expect(cards.nth(0).locator('.tag.recommended')).toHaveText(RECOMMENDED)
   await expect(choice.locator('.tag.recommended')).toHaveCount(1)
+  // The tag describes its radio, so it is heard there too, and no other's.
+  await expect(choice.getByRole('radio', { name: 'Leave It Out', exact: true })).toHaveAccessibleDescription(RECOMMENDED)
+  await expect(choice.getByRole('radio', { name: 'Merge It', exact: true })).toHaveAccessibleDescription('')
   // The choices come after the risk, and before the note.
   const order = await choice.evaluate((el) =>
     [...el.querySelectorAll('.field-label, .option-name, textarea')].map((e) => e.textContent?.trim() || 'note'),
@@ -347,6 +350,12 @@ test('both_kinds_of_decision_submit_the_button_picked', async ({ page }) => {
   const yesNo = askCard(page, 'Re-Run the Feed Step')
   const choice = askCard(page, 'Take the Colour Library Upgrade?')
   await yesNo.getByRole('radio', { name: 'Reject', exact: true }).check()
+  // A link in what a choice does opens, and picks nothing.
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Friday' }))
+  const opened = page.waitForEvent('popup')
+  await choice.getByRole('link', { name: 'Friday' }).click()
+  await (await opened).close()
+  await expect(choice.getByRole('radio', { checked: true })).toHaveCount(0)
   // Anywhere on a choice's card picks it, as an option's does.
   await choice.getByText('Version 5 goes in.').click()
   const merge = choice.getByRole('radio', { name: 'Merge It', exact: true })
@@ -374,6 +383,32 @@ test('both_kinds_of_decision_submit_the_button_picked', async ({ page }) => {
   for (const radio of await main(page).getByRole('radio').all()) await expect(radio).toBeDisabled()
   await choice.getByText('We stay on').click()
   await expect(merge).toBeChecked()
+})
+
+test('both_tags_leave_a_narrow_cards_name_whole', async ({ page }) => {
+  const options = [{ id: 'a', name: 'Leave It Out', recommended: true, why: 'It is safer.' }, { id: 'b', name: 'Merge It' }]
+  await publish(svc, 'both', 'decisions', 'Two Calls', BOTH)
+  await publish(svc, 'opts', 'options', 'One Question', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await pair(page, svc, '/pages/both')
+  for (const id of ['both', 'opts']) {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`${svc.origin}/pages/${id}`)
+    if (id === 'both') await askCard(page, 'Re-Run the Feed Step').getByRole('radio', { name: 'Reject', exact: true }).check()
+    const radio = main(page).getByRole('radio', { name: 'Leave It Out', exact: true })
+    await radio.check()
+    await main(page).getByRole('button', { name: 'Submit Decisions' }).click()
+    // Both tags describe the radio, in the order they stand.
+    await expect(radio, id).toHaveAccessibleDescription('Recommended Submitted')
+    const name = main(page).locator('.option-name', { hasText: 'Leave It Out' })
+    const height = async () => (await name.boundingBox())!.height
+    const line = await height()
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await height(), `${id} at ${width}: the name stays on one line`).toBe(line)
+      const card = main(page).locator('.option', { hasText: 'Leave It Out' })
+      expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), `${id} at ${width}: nothing sticks out`).toBeLessThanOrEqual(0)
+    }
+  }
 })
 
 test('decisions_from_before_draw_as_they_did', async ({ page }) => {

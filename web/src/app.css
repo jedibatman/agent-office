@@ -835,6 +835,13 @@ button.open-session:hover:not([aria-disabled='true']) {
   margin-bottom: var(--ao-spacing-sm);
 }
 
+/* Narrow: tags that don't fit beside the name go under it, as on touch, rather than squeeze it. */
+@media (width < 40rem) {
+  .option-head {
+    flex-wrap: wrap;
+  }
+}
+
 .option-label,
 .choice {
   cursor: pointer;

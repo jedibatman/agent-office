@@ -941,7 +941,13 @@ test('ask_thumbnail_opens_the_view_without_deciding', async ({ page }) => {
       { id: 'a', name: 'Rename it', change: 'One.', ...why, images: [frame(red, 'Red')] },
       { id: 'b', name: 'Leave it', change: 'Two.', ...why },
       { id: 'c', name: 'Drop it', change: 'Three.', ...why, images: [frame(green, 'Green')] },
-      { id: 'd', name: 'Lose it', change: 'Four.', ...why, images: [frame(blue, 'Blue')] },
+      {
+        id: 'd',
+        name: 'Lose it',
+        change: 'Four.',
+        choices: [{ name: 'Hide It', effect: 'It is one click away.' }, { name: 'Drop It All', effect: 'It is gone.' }],
+        images: [frame(blue, 'Blue')],
+      },
     ],
   })
   await page.route(`**/api/pages/asks/assets/${blue}`, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
@@ -968,7 +974,7 @@ test('ask_thumbnail_opens_the_view_without_deciding', async ({ page }) => {
   await page.keyboard.press('ArrowRight')
   await expect(view(page, 'Lose it').getByText('Mock-up no longer kept')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(ask('Lose it').getByRole('radio', { name: 'Approve' })).toBeFocused()
+  await expect(ask('Lose it').getByRole('radio', { name: 'Hide It' })).toBeFocused()
   await expect(main(page).locator('.ask input:checked')).toHaveCount(1)
 })
 

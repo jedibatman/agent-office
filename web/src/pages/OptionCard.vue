@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import CommentTools from '../comment/CommentTools.vue'
 import { useComments } from '../comment/context'
 import { nameOf, optionInfo } from '../comment/items'
@@ -29,7 +29,7 @@ const props = withDefaults(
     /** Whether your submitted answer picked it: a Submitted tag with id `sentId` describes the control. */
     sent?: boolean
     sentId?: string
-    /** More ids describing the control, before the Submitted tag. */
+    /** More ids describing the control, before its tags. */
     describedBy?: string
     disabled?: boolean
     interactive?: boolean
@@ -40,13 +40,15 @@ const emit = defineEmits<{ pick: [id: string, on: boolean]; enlarge: [id: string
 const control = ref<HTMLInputElement>()
 const thumb = ref<InstanceType<typeof MockupThumb>>()
 const comments = useComments()
+/** The Recommended tag's id: it describes the control, so it is heard with it. One per card, even where two draw the same option. */
+const recommendedId = useId()
 function part(name: string) {
   if (props.partOf !== undefined) return comments.part(props.partOf)
   return props.of === undefined ? {} : comments.part(name)
 }
 
 function describedBy(): string | undefined {
-  const ids = [props.describedBy, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
+  const ids = [props.describedBy, props.option.recommended ? recommendedId : undefined, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
   return ids.length > 0 ? ids.join(' ') : undefined
 }
 
@@ -92,7 +94,7 @@ defineExpose({ optionId: computed(() => props.option.id), focusMockup })
         />
         <span class="option-name" v-bind="part('name')">{{ option.name }}</span>
       </label>
-      <span v-if="option.recommended" class="tag recommended" data-ao-ui>Recommended</span>
+      <span v-if="option.recommended" :id="recommendedId" class="tag recommended" data-ao-ui>Recommended</span>
       <span v-if="sent" :id="sentId" class="tag submitted" data-ao-ui>Submitted</span>
       <CommentTools
         v-if="of !== undefined && comments.on"
