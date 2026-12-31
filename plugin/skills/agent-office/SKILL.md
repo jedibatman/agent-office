@@ -277,7 +277,7 @@ The owner can comment on any page, on selected words or a whole item, with or wi
 | `{"kind": "summary"}` | `summary` |
 | `{"kind": "question", "id"}` | `title`, `why` |
 | `{"kind": "option", "of", "id"}`; `of` is its question or input | `name`, `summary`, `why`, `pros`, `cons`, `cost` |
-| `{"kind": "ask", "id"}`: one of a decisions page's `asks`, not the `ask` flag | `name`, `change`, `reason`, `risk` |
+| `{"kind": "ask", "id"}`: one of a decisions page's `asks`, not the `ask` flag | `name`, `change`, `reason`, `ifRejected`, `risk`, `choices` |
 | `{"kind": "section", "index", "heading"}` | `heading`, `body` |
 | `{"kind": "draft", "id"}` | `name`, `why`, `text` |
 | `{"kind": "input", "id"}` | `label`, `help`, `cells` |
