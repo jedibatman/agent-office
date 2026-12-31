@@ -35,7 +35,7 @@ Every step is test first. Groups run in order, and each ends with its own tests 
 ## 4. Browser: The Open Page (T2: what can be submitted)
 
 - [x] 4.1 `PageView.vue`, `app.css`: the line, Got It and the hold on Submit (D12), with the line in the page's `holdReload('here', …)`; in `type-change.spec.ts`: `submit_waits_after_a_type_change`, `changing_the_form_ends_the_type_notice`, `no_type_notice_on_a_fresh_page`; `background_tab_with_a_type_line_waits`, beside the other background reload tests
-- [ ] 4.2 `web/src/answer/AnswerEntry.vue`, `AnswerList.vue`: an answer is read as its own type, named from its own version (D14); `answer_row_from_another_type_says_what_was_sent` in `type-change.spec.ts`
+- [x] 4.2 `web/src/answer/AnswerEntry.vue`, `AnswerList.vue`: an answer is read as its own type, named from its own version (D14); `answer_row_from_another_type_says_what_was_sent` in `type-change.spec.ts`
 - [ ] 4.3 `PageView.vue`: the report's root goes with the report (D15); in `web/e2e/item-comments.spec.ts`: `report_comments_wait_through_a_type_change`, `half_written_comment_survives_a_type_change`
 - [ ] 4.4 `web/e2e/a11y.spec.ts`: `type_notice_and_kept_text_pass_axe`; the page list shows the new type's icon without a reload, in `web/e2e/list.spec.ts`: `list_follows_a_type_change`
 - [ ] 4.5 `DESIGN.md`: the notice

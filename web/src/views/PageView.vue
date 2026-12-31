@@ -233,7 +233,7 @@ const changing = ref(false)
 const restoring = ref<string>()
 /** The versions (page id, creation time, version) a pre-fill has been tried on: once each. */
 const prefillTried = new Set<string>()
-/** Earlier versions, read for a pre-fill, a restore or the names of what you had typed. */
+/** Earlier versions, read for a pre-fill, a restore or the names of what you had typed or answered. */
 const versions = createVersionReads()
 /** How long the form waits for the read of an earlier version. */
 const READ_WAIT_MS = 10_000
@@ -1633,11 +1633,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
       </p>
     </div>
     <AnswerList
+      :page="page"
       :answers="page.answers"
       :replies="page.replies"
       :version="page.version"
       :type="page.page_type"
       :data="data"
+      :versions="versions"
       :comments="comments?.threads"
       :places="comments?.places"
       :ready="comments?.ready"

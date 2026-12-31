@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowReactive, watch } from 'vue'
 import type { CommentThread, Sits } from '../comment/threads'
 import { shortTime } from '../text/format'
 import { Markdown } from '../text/Markdown'
-import type { AnswerView, PageType, ReplyView } from '../types'
+import type { AnswerView, PageType, PageWithAnswers, ReplyView } from '../types'
 import AnswerEntry from './AnswerEntry.vue'
 import CommentIndex from './CommentIndex.vue'
 import { groupThreads, splitComments, threadDomId, threadQuote } from './threads'
 import type { PageData } from './types'
+import type { VersionReads } from './versions'
 
 // Every answer and message on the page, oldest first, with where each one is
 // on its way to the agent. The page view reads its answers and replies again
@@ -21,12 +22,20 @@ import type { PageData } from './types'
 // Comments and their threads are not rows here (add-comment-popover
 // D8): when the page has comments, the section starts with the Comments index,
 // then the message rows under "Messages". Without them it is drawn as before.
+//
+// An answer made on another type than the page's is named from the version it
+// answered, read once for this view, and by ids until then or where that
+// version has gone (change-page-type D14). The others are named from the
+// version shown.
 const props = defineProps<{
+  page: Pick<PageWithAnswers, 'id' | 'created_ms'>
   answers: AnswerView[]
   replies: ReplyView[]
   version?: number
   type: PageType
   data: PageData | undefined
+  /** The page view's reads of earlier versions. */
+  versions: VersionReads
   /** The page's comment threads, stored or on their way, for the Comments index. */
   comments?: CommentThread[]
   /** Where each comment sits on the version shown, those with a place first, in page order. */
@@ -49,6 +58,24 @@ const none = new Map<string, Sits>()
 const noneUnseen: ReadonlySet<string> = new Set()
 const rows = computed(() => splitComments(groupThreads(props.answers, props.replies)).messages)
 const comments = computed(() => props.comments ?? [])
+
+/** What names the answers made on another type: their versions' data by page and version, undefined until read. */
+const earlier = shallowReactive(new Map<string, PageData | undefined>())
+const keyOf = (version: number) => `${props.page.id}:${props.page.created_ms}:${version}`
+watch(
+  () => [props.answers, props.type],
+  () => {
+    for (const a of props.answers) {
+      const key = keyOf(a.version)
+      if (a.kind !== 'answer' || a.page_type === props.type || earlier.has(key)) continue
+      const known = props.versions.peek(props.page, a.version)
+      earlier.set(key, known?.data)
+      if (!known) void props.versions.read(props.page, a.version).then((got) => earlier.set(key, got?.data))
+    }
+  },
+  { immediate: true },
+)
+const namesFor = (a: AnswerView) => (a.page_type === props.type ? props.data : earlier.get(keyOf(a.version)))
 </script>
 
 <template>
@@ -69,7 +96,7 @@ const comments = computed(() => props.comments ?? [])
     <ul v-if="rows.length > 0" class="answer-rows">
       <template v-for="r in rows" :key="r.kind === 'answer' ? r.answer.id : `thread:${r.thread.first.id}`">
         <li v-if="r.kind === 'answer'" class="answer-row">
-          <AnswerEntry :answer="r.answer" :version="version" :type="type" :data="data" />
+          <AnswerEntry :answer="r.answer" :version="version" :data="namesFor(r.answer)" />
         </li>
         <li v-else class="answer-thread">
           <div
@@ -80,7 +107,7 @@ const comments = computed(() => props.comments ?? [])
             :aria-label="`Thread: ${threadQuote(r.thread.first)}`"
           >
             <div class="answer-row thread-first">
-              <AnswerEntry :answer="r.thread.first" :version="version" :type="type" :data="data" />
+              <AnswerEntry :answer="r.thread.first" :version="version" :data="namesFor(r.thread.first)" />
             </div>
             <ul class="thread-entries">
               <template v-for="e in r.thread.entries" :key="e.kind === 'reply' ? `reply:${e.reply.id}` : e.answer.id">
@@ -90,7 +117,7 @@ const comments = computed(() => props.comments ?? [])
                   <Markdown class="thread-reply-text" :text="e.reply.text" />
                 </li>
                 <li v-else class="answer-row thread-entry">
-                  <AnswerEntry :answer="e.answer" :version="version" :type="type" :data="data" />
+                  <AnswerEntry :answer="e.answer" :version="version" :data="namesFor(e.answer)" />
                 </li>
               </template>
             </ul>

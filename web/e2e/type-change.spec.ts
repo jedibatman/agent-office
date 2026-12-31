@@ -1052,3 +1052,47 @@ test('no_type_notice_on_a_fresh_page', async ({ page, context }) => {
   await noLine(page)
   await expect(submitButton(page)).toBeEnabled()
 })
+
+/** What the rows of the answers say was sent. */
+const sentLines = (page: Page) => main(page).locator('.answer-row .answer-text')
+
+test('answer_row_from_another_type_says_what_was_sent', async ({ page }) => {
+  const reads: string[] = []
+  page.on('request', (r) => {
+    const version = /\/versions\/(\d+)$/.exec(new URL(r.url()).pathname)?.[1]
+    if (version) reads.push(version)
+  })
+  await become('row', 'options', 'One.')
+  await pair(page, svc, '/pages/row')
+  await pickOn(page, 'options')
+  await note(page).fill('Slowly')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  const named = 'Host: GCP\nNote: Slowly'
+  await expect(sentLines(page)).toHaveText([named], { useInnerText: true })
+  await become('row', 'decisions', 'Two.')
+  await shows(page, 'Two.')
+  await expect(sentLines(page)).toHaveText([named], { useInnerText: true })
+  // The tab had that version in hand.
+  expect(reads).toEqual([])
+
+  // An answer on this type is named from the version shown, as ever, and costs nothing.
+  await pickOn(page, 'decisions')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(sentLines(page)).toHaveText([named, 'Host: Reject'], { useInnerText: true })
+  await page.reload()
+  await expect(sentLines(page)).toHaveText([named, 'Host: Reject'], { useInnerText: true })
+  // Read once, whatever else changes on the page.
+  await patchState(svc, 'row', { status: 'Reading on.' })
+  await expect(main(page).getByText('Reading on.')).toBeVisible()
+  expect(reads).toEqual(['1'])
+
+  // The service keeps the last 10 versions. An open tab has the names still; a new load has the ids.
+  for (let n = 3; n <= 12; n++) await become('row', 'decisions', `Now ${n}.`)
+  await shows(page, 'Now 12.')
+  await expect(sentLines(page)).toHaveText([named, 'Host: Reject'], { useInnerText: true })
+  await page.reload()
+  await shows(page, 'Now 12.')
+  await expect(sentLines(page)).toHaveText(['host: gcp\nNote: Slowly', 'Host: Reject'], { useInnerText: true })
+})
