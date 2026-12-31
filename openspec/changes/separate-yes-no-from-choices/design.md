@@ -1,0 +1,69 @@
+# Design: Separate Yes-or-No Cards From Real Choices
+
+## Context
+
+An ask (`Ask` in `crates/ao-core/src/shapes.rs`) has `name`, `change`, optional `reason` and `risk`, and `choices`, a list of any strings that defaults to Approve, Reject, Defer. The default is filled in when a page is read, by the store and by the UI (`web/src/pages/defaults.ts`), and is never stored. A decision is answered with the text of its choice. Nothing in an ask can say which button the agent recommends. A draft has an optional `why` and the fixed verdicts Approve, Change and Skip.
+
+Of 337 past asks found in session records, 206 used the default buttons, 89 were batches that only confirm facts, and about 40 named their own buttons. The owner's answers found there hold about 209 Approve, 6 Reject and 1 Defer.
+
+## Goals and Non-Goals
+
+- **Goal:** the owner can tell what each button does, and which one the agent recommends, without asking.
+- **Goal:** an Approve button is only on something the agent recommends approving.
+- **Goal:** it holds for a session with old skill text, or none.
+- **Non-goal:** judging whether the text is true, or whether a yes-or-no card is really a choice.
+- **Non-goal:** plan verdicts, which stay unmarked: an agent sends only a plan it recommends.
+- **Non-goal:** a block page's `rows` choices, and mock-ups per choice (an options page has those).
+
+## Decisions
+
+- **D1. Two kinds of card on one page (owner, 12/31/2026).** Marking the button alone would have fixed one of the four confusing cases, and a line on every button makes everyday cards about 150 px taller. The kind is read from the data: an ask without `choices` is a yes-or-no card, one with `choices` is a choice card.
+- **D2. A yes-or-no card needs `reason` and `ifRejected`.** Its buttons are Approve and Reject. Approve always carries the Recommended mark, since the card may only be used for a change the agent recommends. `reason` is labelled "Why I Recommend Approving", so a reason that argues for something else reads wrong at once. `ifRejected` is labelled "If You Reject".
+- **D3. No Defer on new cards (owner, 12/31/2026).** It was picked about once, agents were never told what it means, and a later answer depends on an agent coming back. An agent that offers later as a real answer names it ("Ask Me Friday").
+- **D4. A choice card's `choices` are objects:** `{"name", "effect", "recommended"?, "why"?}`, two to four, with different names and different effects. `effect` says what happens. At most one is recommended, and `why` follows the options rule (`missing_why`, `stray_why`). `reason` and `ifRejected` are refused there, so the argument is in one place. With no clear pick, `recommended` is left off and `change`, labelled "The Choice", says what it turns on.
+- **D5. An agent that advises against something uses a choice card.** "Merge It" beside "Leave It Out", marked, reads plainly; "Reject", marked, is a double negative. So a choice object can't be named Approve, Reject, Defer, Yes or No, whatever the case, nor hold the word "recommended".
+- **D6. `confirmOnly` on the page keeps plain buttons for confirming facts.** Its asks hold `choices` as at least two different strings, none of them Approve, Reject or Defer, with no mark, no `ifRejected`, and `reason` optional. Without it, plain string choices are refused; otherwise an agent with old skill text would keep sending unmarked choices.
+- **D7. A draft takes `recommend`: `"approve"` or `"skip"`.** It needs a `why`, labelled "Why I Recommend Approving" or "Why I Recommend Skipping". `"change"` is not a value: the agent makes that change before asking. It is required on every draft of a page with two or more, because that is where the picks differ, and optional on a page with one, where posting it is the point. *(Owner's pick pending on the plan page.)*
+- **D8. Checked at publish only,** as reasons are (`require-recommendation-reasons` D3). Pages already waiting keep taking answers and comments.
+- **D9. Old and new cards are told apart by their data.** An ask with neither `choices` nor `ifRejected` was published before this change: it keeps Approve, Reject and Defer, the label "Reason", and no mark. An agent's recommendation is never guessed. No stored data changes and no migration is needed.
+- **D10. The answer keeps its shape.** `choice` is the button's text: `Approve`, `Reject`, or a choice's `name`.
+- **D11. One error, `unclear_choice`, 422,** with the path and one fixed sentence for asks and one for drafts, and no page data. Agents with old skill text meet it first, so it says all they need:
+
+  > Asks: a card is a yes or no, or a choice. Yes or no, only for a change you recommend: leave out `choices`, and give `reason` (why you recommend approving) and `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds 2 to 4 of {`name`, `effect`, `recommended`?, `why`?}, each named after what it does, never Approve or Reject, with `effect` saying what happens; no `reason` or `ifRejected`. Only a page that just confirms facts keeps plain text choices, with `confirmOnly` true
+
+  > Drafts: on a page with two or more drafts, each says which button you recommend: `recommend` is "approve" or "skip", with a `why` in full sentences
+
+- **D12. The mark sits inside the button,** using the existing Recommended tag, so it can't be read as belonging to the next one. Choices on a choice card are drawn as the existing option cards. No new colour or token.
+
+## Interfaces
+
+- **Group 1 produces** the stored fields `asks[].ifRejected`, `asks[].choices[]` as strings or objects, `confirmOnly`, `drafts[].recommend`; the comment parts `ifRejected` and `choices` on an ask; and the code `unclear_choice`.
+- **Group 2 consumes** those fields and draws them. `Ask.choices` in `shapes.ts` becomes a list of `{name, effect?, recommended, why?}`, with strings read as names, so staging, carrying over and the Submitted tag compare names.
+- **Group 3 consumes** both and documents them.
+
+## Limits
+
+- An agent can put a real choice on a yes-or-no card, or a false text in `ifRejected`. The labels make it easier to notice; nothing refuses it.
+- An agent can set `confirmOnly` to avoid writing effects. The refusal and the skill say what it is for.
+- A waiting page that is republished with the new fields is marked Changed and its unsent picks are cleared, as for any reworded card.
+- A browser tab opened before the update draws a new choice card without its buttons until it is reloaded. `reload-after-update`, a separate change, reloads such tabs.
+- Scripts and routines that publish decisions pages with plain choices are refused once, and need `confirmOnly` or the new fields.
+
+## Global Constraints
+
+- No migration, and no change to stored data or to the answer payload.
+- Agent text is drawn through the existing Markdown component or as text, never as HTML.
+- The error's detail holds no page data.
+- A choice's `name` is 1 to 80 characters.
+
+## Review Focus
+
+- That a page stored before the change draws, takes answers and carries work over exactly as before.
+- That a decision on a new yes-or-no card can't be Defer.
+- That the refusal alone is enough for an agent with old skill text.
+- That the store and the UI agree on which buttons an ask has.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | What Changed |
+|---|---|---|---|
