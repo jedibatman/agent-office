@@ -31,7 +31,7 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 
 ## 5. Docs
 
-- [ ] 5.1 `docs/guide.md` (with the reload that open sessions need), the 0.4.0 notes in `docs/releases/`, `docs/operations.md` (the start guard names the schema version), `docs/architecture/{README,concepts,storage,flows,security}.md` where they list settings, events, routes or hooks; the agent-host contract (an Optional item, Question Check) and `claude-code.md`; `DESIGN.md` for the card; `docs/roadmap.md`. Test: `sh scripts/docs/check-links.sh`.
+- [x] 5.1 `docs/guide.md` (with the reload that open sessions need), the 0.4.0 notes in `docs/releases/`, `docs/operations.md` (the start guard names the schema version), `docs/architecture/{README,concepts,storage,flows,security}.md` where they list settings, events, routes or hooks; the agent-host contract (an Optional item, Question Check) and `claude-code.md`; `DESIGN.md` for the card; `docs/roadmap.md`. Test: `sh scripts/docs/check-links.sh`.
 
 ## 6. Acceptance
 

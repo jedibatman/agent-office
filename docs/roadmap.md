@@ -8,6 +8,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| Keep questions on pages | [`ask-on-pages`](../openspec/changes/ask-on-pages/) | In progress (owner approved, 12/31/2026): a setting, off until the owner turns it on in the Agent Office menu, that refuses Claude Code's question cards and the desktop app's end-of-turn questions and sends the agent to a page; migration 0013 | None |
 | Codex answers and waking | [`add-codex-answers-and-waking`](../openspec/changes/add-codex-answers-and-waking/) | Planned (owner approved, 12/31/2026). Codex step 2: a Codex session publishes, gets answers during a turn and is woken when idle, with a skill written for it; plugins added by hand | Codex step 1 (done) |
 | Connect Codex, and Claude Code | `connect-agent-hosts`, not yet proposed | Planned (owner, 12/31/2026): [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3. One act of the owner installs and approves a host's integration. A design round with mock-ups comes first | Codex step 2; the design round |
 | Show any page | [`show-any-page`](../openspec/changes/show-any-page/) | Planned (owner approved, 12/31/2026); goes before step 3 if time runs short, since only it is tied to 1/13/2027. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 4: one read-only command that prints what a session needs to carry on another session's page | None; Codex step 1 (done) for the host it prints, step 2 for its Codex part |

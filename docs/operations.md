@@ -192,7 +192,7 @@ mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
 
 A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup, the record backups and the `.pre-vN` copy are a record, not a way back. How migrations and the schema version work is in [architecture/storage.md](architecture/storage.md).
 
-**Schema version 12** is such a change. The first start of a build that has it adds four columns to the sessions table, which takes milliseconds. If that build then fails to start, the start guard can't put the old app back, because the old build would refuse the database. You get one "Update couldn't start" notice, and the fix is a newer release ([When an Update Doesn't Start](#when-an-update-doesnt-start)). Self-update copies the database before it installs. A by-hand `service install` doesn't, so [back up](#back-up) first.
+**Schema versions 12 and 13** are such changes. The first start of a build that has both adds four columns to the sessions table (12) and a small settings table (13), which takes milliseconds. If that build then fails to start, the start guard can't put the old app back, because the old build would refuse the database. You get one "Update couldn't start" notice, and the fix is a newer release ([When an Update Doesn't Start](#when-an-update-doesnt-start)). Self-update copies the database before it installs. A by-hand `service install` doesn't, so [back up](#back-up) first.
 
 ## Service Commands
 
