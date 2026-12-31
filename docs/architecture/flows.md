@@ -353,7 +353,7 @@ flowchart TD
 6. Smoke test: the app's layout passes [check-app.sh](../../macos/notifier/check-app.sh), the inner binary's `--version` matches, the inner binary and the app satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
 7. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (`agent-office-<version>/Agent Office.app`, with `LICENSE` and the notices beside it) with a SHA-256 file, and check the unpacked copy's layout and signatures again and its licence files against the committed ones.
 8. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release. A stable one takes its notes from `docs/releases/<version>.md`; a prerelease, or a stable one with no such file, takes GitHub's generated list. [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases, never touches stable ones, and looks only at tags of the form `v<version>`, so it never deletes `update-feed`. The temporary keychain is always removed.
-9. The guard's `released` output is true when the release is out from this commit, published now or by an earlier run. Then a separate `feed` job runs, on a fresh runner with no build, one at a time across the repo.
+9. The guard's `released` output is true when the release is out from this commit, published now or by an earlier run. Then a separate `feed` job runs, on a fresh Linux runner (nothing in it needs a Mac) with no build, one at a time across the repo.
 
 No test suite runs here before a prerelease. The suites that work on Linux run earlier, on the pull request ([pr.yml](../../.github/workflows/pr.yml)), but that check isn't required yet, and the Mac-only tests run only by hand or for a stable release (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
 
@@ -368,4 +368,4 @@ The `feed` job first installs a pinned minisign release, checked against the SHA
 5. Verify each new signature with `minisign -V` against the keys in [update-keys.pub](../../macos/signing/update-keys.pub), any one passing, and require a prehashed Ed25519 signature; any failure stops the job before anything is uploaded.
 6. Create the `update-feed` release (a prerelease, not latest) if it is missing, then upload the changed manifests and their `.minisig` files with `--clobber`.
 
-Re-running the workflow repairs a failed upload, since the job rebuilds both manifests from what is published.
+Re-running the failed job repairs a failed upload, since it rebuilds both manifests from what is published.

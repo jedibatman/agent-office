@@ -252,12 +252,15 @@ jobs:
 
   # Rebuilds stable.json and prerelease.json from the published releases,
   # signs what changed, verifies it against the committed public keys and
-  # only then uploads it to the update-feed release. Re-running the workflow
+  # only then uploads it to the update-feed release. Re-running this job
   # repairs a failed upload. The only job given the update signing secret.
+  # It runs on Linux: nothing in it needs a Mac, and GitHub often has none
+  # free.
   feed:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.released == 'true' }}
-    runs-on: macos-15
+    # A fixed version: `ubuntu-latest` moves to a new Ubuntu on its own.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
     concurrency:
@@ -276,20 +279,20 @@ jobs:
       - name: Install minisign
         env:
           MINISIGN_VERSION: '2.0.1'
-          MINISIGN_SHA256: ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6
+          MINISIGN_SHA256: a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d
         run: |
           dir="$RUNNER_TEMP/minisign"
-          zip="$dir/minisign-$MINISIGN_VERSION-macos.zip"
+          archive="$dir/minisign-$MINISIGN_VERSION-linux.tar.gz"
           rm -rf "$dir"
           mkdir -p "$dir/bin"
-          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$zip" \
-            "https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/minisign-$MINISIGN_VERSION-macos.zip"
-          got=$(shasum -a 256 "$zip" | cut -c1-64)
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" \
+            "https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/minisign-$MINISIGN_VERSION-linux.tar.gz"
+          got=$(shasum -a 256 "$archive" | cut -c1-64)
           if [ "$got" != "$MINISIGN_SHA256" ]; then
             echo "minisign $MINISIGN_VERSION has SHA-256 $got, not the pinned $MINISIGN_SHA256" >&2
             exit 1
           fi
-          unzip -q "$zip" minisign -d "$dir/bin"
+          tar -xzf "$archive" -C "$dir/bin" --strip-components=2 minisign-linux/x86_64/minisign
           test "$("$dir/bin/minisign" -v)" = "minisign $MINISIGN_VERSION"
 
       - name: Sign and publish the update feed
