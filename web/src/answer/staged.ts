@@ -205,7 +205,7 @@ export function loadStaged(pageId: string, created: number, type: PageType): Sta
 }
 
 /** Keeps `s` for this page, so a reload or a crash doesn't lose it. */
-export function saveStaged(pageId: string, s: StoredStaged): void {
+function saveStaged(pageId: string, s: StoredStaged): void {
   try {
     localStorage.setItem(stagedKey(pageId), JSON.stringify(s))
   } catch {
@@ -244,7 +244,8 @@ function takeBackLateText(pageId: string, created: number, work: Staged): void {
 /**
  * Whether `work` may write over the page's stored record, or clear it
  * (change-page-type D8). A record another tab made on another type is only
- * let go of if it is the older one, once its typed text is kept. A newer one
+ * let go of if it is the older one, once its typed text is kept: with no room
+ * for that, the record stays, and `work` is held in its tab only. A newer one
  * stays: this tab is the one behind, and only `late`, what it has typed, is
  * kept, in place of what it kept last.
  */
@@ -252,14 +253,12 @@ function mayReplace(pageId: string, created: number, work: Staged, texts: TextsO
   takeBackLateText(pageId, created, work)
   const kept = loadStaged(pageId, created, work.type)
   if (!kept || kept.type === work.type) return true
-  if (kept.version <= work.version) {
-    keepEarlier(pageId, created, texts(kept), withKept)
-    return true
-  }
+  if (kept.version <= work.version) return keepEarlier(pageId, created, texts(kept), withKept)
   // Only what wasn't kept already is this tab's to take back.
   const edits = withoutEdits(late, loadEarlier(pageId, created))
-  keepEarlier(pageId, created, late, withKept)
-  lateText.set(pageId, { created, type: work.type, version: work.version, edits })
+  if (keepEarlier(pageId, created, late, withKept)) {
+    lateText.set(pageId, { created, type: work.type, version: work.version, edits })
+  }
   return false
 }
 

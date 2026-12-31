@@ -81,6 +81,15 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
 
 const KEY = 'ao:staged:p1'
 
+/** Storage with no room for kept text: the staged record alone can be written. */
+function fullForEarlier() {
+  const setItem = Storage.prototype.setItem
+  return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key.startsWith('ao:earlier:')) throw new DOMException('full', 'QuotaExceededError')
+    setItem.call(this, key, value)
+  })
+}
+
 /** A person-made answer to version 1, held, submitted with `clientId`. */
 function answerOf(data: unknown, clientId = 'c1'): AnswerView {
   return {
@@ -678,7 +687,10 @@ describe('staged work and its type', () => {
     localStorage.clear()
     clearStaged('p1')
   })
-  afterEach(() => localStorage.clear())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
 
   const QS = [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'PG' }] }]
   const PLAN = planData({ sections: [{ heading: 'One', body: 'a' }], questions: QS })
@@ -796,6 +808,33 @@ describe('staged work and its type', () => {
     expect(kept()).toEqual([])
   })
 
+  it('full_storage_keeps_the_record_whose_text_it_cannot_keep', () => {
+    const old = onOptions(1, 'Typed')
+    for (const act of [
+      () => writeStaged('p1', 7, onPlan(2, 'New'), texts),
+      () => clearStagedOf('p1', 7, fresh('plan', PLAN, 2, undefined, 7), texts),
+    ]) {
+      saveStaged('p1', old)
+      const full = fullForEarlier()
+      act()
+      expect(stored()).toEqual(old)
+      // With room again, the same write goes through.
+      full.mockRestore()
+      act()
+      expect(stored()).not.toEqual(old)
+      expect(kept()).toEqual(['Typed'])
+      localStorage.clear()
+    }
+    // A tab behind that couldn't keep its text has none to take back later.
+    saveStaged('p1', onPlan(2, 'New'))
+    const full = fullForEarlier()
+    writeStaged('p1', 7, onOptions(1, 'Late'), texts)
+    full.mockRestore()
+    keepEarlier('p1', 7, { 't:Page note': [{ version: 1, text: 'Late' }] })
+    clearStagedOf('p1', 7, fresh('options', optionsData(QUESTIONS), 1, undefined, 7), texts)
+    expect(kept()).toEqual(['Late'])
+  })
+
   it('same_picks_on_another_type_are_not_the_same_send', () => {
     const work = pick(fresh('options', optionsData(QUESTIONS), 1), 'q:db', 'pg')
     expect(clientIdFor({ ...work, type: 'plan', sending: 'OLD' }, work, () => 'NEW')).toBe('NEW')
@@ -840,17 +879,20 @@ describe('reading what typed text was for', () => {
   beforeEach(() => {
     localStorage.clear()
     request.mockReset()
-    request.mockImplementation((_: string, path: string) =>
+    request.mockImplementation((method: string, path: string) =>
       path.includes('/versions/')
         ? new Promise((done, fail) => {
             answer = done
             refuse = fail
           })
-        : Promise.resolve(undefined),
+        : Promise.resolve(method === 'POST' ? { id: 'a1' } : undefined),
     )
     ;(live.error as Ref<ApiError | undefined>).value = undefined
   })
-  afterEach(() => localStorage.clear())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
 
   it('held_work_waits_for_its_version_with_the_form_empty', async () => {
     for (const read of ['answered', 'refused']) {
@@ -965,6 +1007,123 @@ describe('reading what typed text was for', () => {
     page().value = report(4)
     await flushPromises()
     expect(listed(view)).toEqual([])
+    view.unmount()
+  })
+
+  it('untouched_pre_fill_leaves_no_text', async () => {
+    const answers = [answerOf({ answers: { db: 'pg' }, note: 'Sent before' })]
+    page().value = { ...optionsPage(2), answers }
+    const view = mount(PageView)
+    await flushPromises()
+    answer({ version: 1, page_type: 'options', data: QUESTIONS })
+    await flushPromises()
+    expect(view.find('.prefill-line').exists()).toBe(true)
+    expect(loadStaged('p1', 0, 'options')?.notes).toEqual({ page: 'Sent before' })
+    page().value = planPage(3, answers)
+    await flushPromises()
+    expect(listed(view)).toEqual([])
+    expect(localStorage.length).toBe(0)
+    view.unmount()
+  })
+
+  it('unchanged_standing_answer_leaves_no_text', async () => {
+    const answers = [answerOf({ answers: { db: 'pg' }, note: 'As sent' })]
+    page().value = { ...optionsPage(1), answers }
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('button.change-answer').trigger('click')
+    await flushPromises()
+    expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('As sent')
+    page().value = planPage(2, answers)
+    await flushPromises()
+    expect(listed(view)).toEqual([])
+    expect(localStorage.length).toBe(0)
+    view.unmount()
+  })
+
+  it('newer_stored_work_is_left_alone_by_a_late_read', async () => {
+    page().value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    // The page went on to a third version in another tab, options again, while this tab's read of the second was on its way.
+    const newer = setNote(fresh('options', optionsData(QUESTIONS), 3, undefined, 0), 'page', 'Newer')
+    await otherTab(newer)
+    page().value = planPage(2)
+    await flushPromises()
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toEqual(newer)
+    expect(listed(view)).toEqual([])
+    expect(readsOf(3)).toBe(0)
+    view.unmount()
+  })
+
+  it('submit_before_the_edits_are_moved_takes_none_out', async () => {
+    keepEarlier('p1', 0, { 'd:pr': [{ version: 1, text: 'My edit' }] })
+    page().value = planPage(2)
+    const view = mount(PageView)
+    await flushPromises()
+    expect(readsOf(1)).toBe(1)
+    const verdict = view.findAll('.verdict input[type=radio]')
+    await view.get('.answer-form input[type=radio]').setValue(true)
+    await verdict[0]!.setValue(true)
+    await view.get('.submit-row button.primary').trigger('click')
+    await flushPromises()
+    const body = request.mock.calls.find((c) => c[0] === 'POST')?.[2] as { client_id: string }
+    // Saved, and listed, before the read that names the edit is done.
+    page().value = planPage(2, [{ ...answerOf({}, body.client_id), version: 2, page_type: 'plan' }])
+    await flushPromises()
+    answer({ version: 1, page_type: 'draft', data: { drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'Agent' }] } })
+    await flushPromises()
+    expect(listed(view)).toEqual(['Your edit of The PR: My edit'])
+    view.unmount()
+  })
+
+  it('full_storage_loses_no_typed_text', async () => {
+    const note = () => (view.get('#page-note').element as HTMLTextAreaElement).value
+    page().value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('#page-note').setValue('Typed')
+    await flushPromises()
+    const old = localStorage.getItem(KEY)
+    const full = fullForEarlier()
+    // Listed from memory, while storage still has the work it came from; every read tries again.
+    for (const version of [2, 3]) {
+      page().value = planPage(version)
+      await flushPromises()
+      expect(listed(view)).toEqual(['Page note: Typed'])
+      expect(localStorage.getItem(KEY)).toBe(old)
+      expect(note()).toBe('')
+    }
+    await view.get('#page-note').setValue('On the plan')
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBe(old)
+    expect(note()).toBe('On the plan')
+    full.mockRestore()
+    // With room again, both are stored.
+    page().value = planPage(4)
+    await flushPromises()
+    expect(listed(view)).toEqual(['Page note: Typed'])
+    expect(loadEarlier('p1', 0)).toEqual({ 't:Page note': [{ version: 1, text: 'Typed' }] })
+    expect(loadStaged('p1', 0, 'plan')).toMatchObject({ type: 'plan', version: 4, notes: { page: 'On the plan' } })
+    view.unmount()
+  })
+
+  it('full_storage_loses_no_earlier_edit', async () => {
+    const edits = { 'd:pr': [{ version: 1, text: 'My edit' }] }
+    keepEarlier('p1', 0, edits)
+    const full = fullForEarlier()
+    page().value = planPage(2)
+    const view = mount(PageView)
+    await flushPromises()
+    answer({ version: 1, page_type: 'draft', data: { drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'Agent' }] } })
+    await flushPromises()
+    expect(listed(view)).toEqual(['Your edit of The PR: My edit'])
+    expect(loadEarlier('p1', 0)).toEqual(edits)
+    full.mockRestore()
+    page().value = planPage(3)
+    await flushPromises()
+    expect(listed(view)).toEqual(['Your edit of The PR: My edit'])
+    expect(Object.keys(loadEarlier('p1', 0))).toEqual(['t:Your edit of The PR'])
     view.unmount()
   })
 

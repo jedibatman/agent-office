@@ -291,6 +291,75 @@ test('clearing_or_submitting_in_a_late_tab_leaves_the_other_tabs_work', async ({
   expect(await answersHeld()).toBe(0)
 })
 
+test('late_read_leaves_newer_work_on_the_new_type', async ({ page, context }) => {
+  const asks = (...ids: string[]) => ({
+    summary: `Asks ${ids.join(' and ')}.`,
+    asks: ids.map((id) => ({ id, name: `Step ${id}`, change: 'Do it.', reason: 'It is next.', ifRejected: 'It stays undone.' })),
+  })
+  await become('transit', 'options', 'One.')
+  await pair(page, svc)
+  const late = await tabOn(context, 'transit')
+  await page.goto(`${svc.origin}/pages/transit`)
+  await shows(page, 'One.')
+
+  // The late tab's read of version 2 is answered, but arrives only after version 3 has work on it.
+  let arrive = () => {}
+  const inTransit = new Promise<void>((done) => (arrive = done))
+  let answered = () => {}
+  const read = new Promise<void>((done) => (answered = done))
+  let next = () => {}
+  const later = new Promise<void>((done) => (next = done))
+  let reads = 0
+  await late.route('**/api/pages/transit', async (route) => {
+    if (reads++ > 0) {
+      await later
+      return route.continue()
+    }
+    const response = await route.fetch()
+    answered()
+    await inTransit
+    await route.fulfill({ response })
+  })
+  await publish(svc, 'transit', 'decisions', 'Changing', asks('a'))
+  await read
+  await publish(svc, 'transit', 'decisions', 'Changing', asks('a', 'b'))
+  await shows(page, 'Asks a and b.')
+  const noteOnB = page.getByRole('textbox', { name: 'Note on Step b', exact: true })
+  await noteOnB.fill('For b')
+  await expect.poll(async () => (await staged(page, 'transit'))?.version).toBe(3)
+  const mine = await staged(page, 'transit')
+  arrive()
+  await shows(late, 'Asks a.')
+  expect(await staged(page, 'transit')).toEqual(mine)
+  next()
+  await shows(late, 'Asks a and b.')
+  await page.reload()
+  await expect(noteOnB).toHaveValue('For b')
+  expect(await staged(page, 'transit')).toEqual(mine)
+})
+
+test('work_stored_before_the_update_restores_without_an_error', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await become('untyped', 'options', 'One.')
+  await pair(page, svc, '/pages/untyped')
+  await pickOn(page, 'options')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await page.goto(svc.origin)
+  // Sent from another tab under an id the page doesn't list, and stored with no type.
+  await page.evaluate(() => {
+    const work = { version: 1, prints: {}, values: { 'q:host': 'aws' }, other: {}, notes: { page: 'Old' }, verdicts: {}, drafts: {}, sending: 'X' }
+    localStorage.setItem('ao:staged:untyped', JSON.stringify(work))
+  })
+  await become('untyped', 'decisions', 'Two.')
+  await page.goto(`${svc.origin}/pages/untyped`)
+  await shows(page, 'Two.')
+  await expect(pick(page, 'decisions')).toBeEnabled()
+  await expect(checked(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('no_pre_fill_from_an_answer_of_another_type', async ({ page }) => {
   await pair(page, svc)
   for (const [from, to] of [['options', 'plan'], ['plan', 'options']] as const) {

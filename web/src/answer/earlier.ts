@@ -91,23 +91,32 @@ export function loadEarlier(pageId: string, created: number): EarlierEdits {
   return saved?.created === created ? saved.edits : {}
 }
 
-/** Stores the page's edits, unless the record is a newer page's, published under the id since. */
-function save(pageId: string, created: number, edits: EarlierEdits): void {
-  if ((read(pageId)?.created ?? created) > created) return
-  if (Object.keys(edits).length === 0) return clearEarlier(pageId)
+/**
+ * Stores the page's edits, unless the record is a newer page's, published
+ * under the id since. Says whether it did.
+ */
+function save(pageId: string, created: number, edits: EarlierEdits): boolean {
+  if ((read(pageId)?.created ?? created) > created) return false
+  if (Object.keys(edits).length === 0) {
+    clearEarlier(pageId)
+    return true
+  }
   try {
     localStorage.setItem(earlierKey(pageId), JSON.stringify({ created, edits }))
+    return true
   } catch {
     // Storage is full or turned off: they stay on offer here, just not across a reload.
+    return false
   }
 }
 
 /**
  * Adds to the stored edits, which another tab may have added to as well (D5),
- * by `merge`: kept text (`keptText.ts`) has a rule of its own.
+ * by `merge`: kept text (`keptText.ts`) has a rule of its own. Says whether
+ * they are stored: while they aren't, what they came from must not go.
  */
-export function keepEarlier(pageId: string, created: number, added: EarlierEdits, merge = withEdits): void {
-  if (Object.keys(added).length > 0) save(pageId, created, merge(loadEarlier(pageId, created), added))
+export function keepEarlier(pageId: string, created: number, added: EarlierEdits, merge = withEdits): boolean {
+  return Object.keys(added).length === 0 || save(pageId, created, merge(loadEarlier(pageId, created), added))
 }
 
 /** Takes `gone` out of the stored edits, leaving any other tab's (D5). */

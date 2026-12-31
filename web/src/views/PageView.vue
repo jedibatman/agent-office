@@ -456,11 +456,15 @@ function emptyWork(p: PageWithAnswers): Staged {
   return { ...nothingStaged(p.page_type, p.version), created: p.created_ms }
 }
 
-/** Starts the form for `p`: from the work stored for its type, else empty. */
+/**
+ * Starts the form for `p`: from the work stored for its type, else empty.
+ * Work from a newer version than `p` is another tab's, and this tab's read is
+ * late: carried back to `p`, it would lose what `p` doesn't have yet.
+ */
 function start(p: PageWithAnswers): void {
   restoring.value = undefined
   const kept = loadStaged(p.id, p.created_ms, p.page_type)
-  const own = kept?.type === p.page_type ? kept : undefined
+  const own = kept?.type === p.page_type && kept.version <= p.version ? kept : undefined
   // Work saved before staged work knew its page is this page's from now on.
   let work = own ? { ...own, created: p.created_ms } : emptyWork(p)
   const d = data.value
@@ -470,7 +474,7 @@ function start(p: PageWithAnswers): void {
     work = emptyWork(p)
     clearStagedOf(p.id, p.created_ms, work, (w) => textsOf(p, w))
   }
-  // Work of another type is `leaveType`'s to take apart: this start doesn't clear it.
+  // Work of another type is `leaveType`'s to take apart, and newer work isn't this tab's: this start clears neither.
   if (kept && !own) leaveStorage = work
   staged.value = work
   changing.value = hasChoices(work)
@@ -544,16 +548,16 @@ function leaveType(p: PageWithAnswers): void {
   }
   if (stored && !storedWaits && !heldWaits) {
     if (stored.sending !== undefined) noteTakenApart(stored.sending)
-    keepEdits(p, textsOf(p, stored))
+    const isKept = keepEdits(p, textsOf(p, stored))
     // Then written over with this tab's work, or cleared if it has none. Work still to be moved
-    // to this version is saved once it is: until then the record is the newer of the two.
-    if (staged.value.version === p.version) save(p, staged.value)
+    // to this version is saved once it is: until then the record is the newer of the two. A record
+    // whose text couldn't be stored stays, and the next read tries again.
+    if (isKept && staged.value.version === p.version) save(p, staged.value)
   }
   if (Object.keys(drafts).length > 0 && !draftsWait) {
     const { gone, kept: moved } = movedDrafts(drafts, (version) => known(p, version)?.data)
-    // Kept before they go: a tab closed between the two loses nothing.
-    keepEdits(p, moved)
-    dropEdits(p, gone)
+    // Kept before they go, and if there is no room they stay: a tab closed then loses nothing.
+    if (keepEdits(p, moved)) dropEdits(p, gone)
   }
   if (held || stored) listStored(p)
   if (missing.size > 0) void readNames(p, [...missing])
@@ -634,10 +638,10 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   keepEdits(p, carried.earlierEdits)
 }
 
-/** Adds to your earlier edits on `p`, here and in storage. */
-function keepEdits(p: PageWithAnswers, added: EarlierEdits): void {
+/** Adds to your earlier edits on `p`, here and in storage, and says whether they are stored. */
+function keepEdits(p: PageWithAnswers, added: EarlierEdits): boolean {
   earlierEdits.value = withKept(earlierEdits.value, added)
-  keepEarlier(p.id, p.created_ms, added, withKept)
+  return keepEarlier(p.id, p.created_ms, added, withKept)
 }
 
 /** Takes `gone` out of your earlier edits on `p`, here and in storage. */
@@ -679,10 +683,12 @@ async function inTime<T>(read: Promise<T>): Promise<T | undefined> {
 async function finishRestore(p: PageWithAnswers, version: number): Promise<void> {
   const key = versionKey(p, version)
   restoring.value = key
-  const fromData = (versions.peek(p, version) ?? (await inTime(versions.read(p, version))))?.data
+  const made = versions.peek(p, version) ?? (await inTime(versions.read(p, version)))
   // Another page or type, a close or a 404 meanwhile let go of it.
   if (disposed || restoring.value !== key) return
   restoring.value = undefined
+  // Work stored with no type was taken as the page's, and may have been made on another.
+  const fromData = made?.type === staged.value.type ? made.data : undefined
   const now = page.value
   const d = data.value
   if (now && d && stagedFor.value === now.id && staged.value.version !== now.version) moveToVersion(now, d, fromData)
