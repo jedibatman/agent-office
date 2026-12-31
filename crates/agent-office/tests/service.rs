@@ -3416,6 +3416,37 @@ fn start_rewrites_plugin_when_version_differs() {
     );
 }
 
+/// The first start after an update from a version without Codex's plugins.
+#[test]
+fn start_writes_missing_codex_plugins() {
+    let (mut svc, fake_dir, _outside) = integration_home(true);
+    let current = json!({"name": "agent-office", "version": agent_office::version::VERSION});
+    let claude = svc
+        .home
+        .join("claude-plugin/plugin/.claude-plugin/plugin.json");
+    fs::write(&claude, current.to_string()).unwrap();
+    svc.launch();
+    let manifest = svc
+        .home
+        .join("codex-plugins/agent-office/.codex-plugin/plugin.json");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !manifest.is_file() {
+        assert!(Instant::now() < deadline, "not written\n{}", svc.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let written: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    assert_eq!(written["version"], agent_office::version::VERSION);
+    assert!(
+        svc.home
+            .join("codex-plugins/agent-office-hooks/hooks/hooks.json")
+            .is_file()
+    );
+    // Long enough for a write or a refresh of the other one to show.
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(plugin_json(&svc.home), current.to_string());
+    assert!(fake_host_calls(&fake_dir).is_empty());
+}
+
 #[test]
 fn start_leaves_integration_alone_outside_home_bin() {
     // The same home and PATH, with the built binary run from the build
@@ -3424,6 +3455,7 @@ fn start_leaves_integration_alone_outside_home_bin() {
     svc.launch();
     std::thread::sleep(Duration::from_millis(1000));
     assert_eq!(plugin_json(&svc.home), OLD_PLUGIN);
+    assert!(!svc.home.join("codex-plugins").exists());
     assert!(fake_host_calls(&fake_dir).is_empty());
     assert_eq!(fs::read_dir(&fake_dir).unwrap().count(), 0, "the fake ran");
 }
