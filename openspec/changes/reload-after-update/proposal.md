@@ -21,11 +21,11 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: twelve new requirements on keeping the top bar in view, noticing a new web app, saying so, and reloading.
+- `browser-ui`: twelve new requirements on keeping the top bar in view, noticing a new web app, saying so, and reloading. Three modified for the pinned top bar: Nothing an Agent Does Moves the Screen, A Click Outside Closes a Thread, and A Sent Thread Fits the Window.
 
 ## Impact
 
-- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts`, `web/src/update/UpdateBar.vue`, `web/src/top/raise.ts` and `web/src/top/inset.ts`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`, `preview/PageCard.vue`, and `CommentSurface.vue`, `ThreadCard.vue`, `CommentBox.vue`, `layer.ts` and `sight.ts` in `comment/`.
+- **Code:** new `web/src/update/build.ts`, `web/src/update/reload.ts`, `web/src/update/UpdateBar.vue`, `web/src/top/raise.ts` and `web/src/top/inset.ts`; `web/src/main.ts`, `App.vue`, `app.css`, `live.ts`, `answer/outbox.ts`, `answer/pillHidden.ts`, `list/ClearClosed.vue`, `views/PageView.vue`, `preview/PageCard.vue`, `preview/rowCard.ts`, and `CommentSurface.vue`, `ThreadCard.vue`, `CommentBox.vue`, `layer.ts` and `sight.ts` in `comment/`.
 - **Tests:** `web/src/update/build.test.ts`, `web/src/update/reload.test.ts`, `web/src/answer/outbox.test.ts`, `web/src/answer/pillHidden.test.ts`, `web/src/top/raise.test.ts`, `web/src/top/inset.test.ts`, `web/src/design/tokens.test.ts`, new `web/e2e/top.spec.ts` and `web/e2e/update.spec.ts`.
 - **Docs:** `docs/guide.md`, `docs/architecture/flows.md`, `docs/architecture/runtime.md`, `DESIGN.md`, `docs/roadmap.md`, `docs/decisions/README.md`.
 - No service, CLI, plugin, event or schema change, and no sensitive path.

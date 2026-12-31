@@ -27,7 +27,7 @@ A shell that names no script or style sheet of the app, or can't be read, SHALL 
 - **THEN** the tab is out of date after the second read
 
 ### Requirement: The Top Bar Stays in View
-The top bar SHALL stay at the top of the window on every screen, however far the page is scrolled. It SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last. Only a dialog you opened over the whole page MAY cover it. At the top of a page it SHALL cover nothing, and printed it SHALL come once, on the first page.
+The top bar SHALL stay at the top of the window on every screen, however far the page is scrolled. It SHALL be drawn above everything on the page, open comment cards, compose boxes and page previews included, whichever opened last, once focus is out of the bar. Only a dialog you opened over the whole page MAY cover it. At the top of a page it SHALL cover nothing, and printed it SHALL come once, on the first page.
 
 #### Scenario: A long page (`top_bar_stays_in_view_as_you_scroll`)
 - **WHEN** a long page, the page list and Settings are each scrolled to the end in a window 320, 375 and 1,000 px wide
@@ -91,8 +91,8 @@ As the update bar appears at the top of a page, it SHALL push the page down rath
 - **THEN** the page's title is wholly below the update bar
 
 #### Scenario: Scrolled (`update_bar_keeps_your_place`)
-- **WHEN** a tab that is scrolled, with a thread pinned beside its words, goes out of date
-- **THEN** the words and the card are where they were in the window
+- **WHEN** a tab that is scrolled goes out of date with a thread pinned beside its words, and again with a compose box open under them, and again on a list with a page preview open
+- **THEN** the words, the row, and the card, box or preview are where they were in the window
 
 ### Requirement: The Update Bar Warns of Loss and Fits
 While anything was typed, or picked in the form, since the screen was opened, or anything sent isn't stored yet, the update bar SHALL add "Text you typed and haven't sent may be lost." In a window 320 px wide the bar SHALL fit without sideways scrolling.
@@ -159,3 +159,66 @@ A tab SHALL reload by itself at most once for the same new web app, so a shell t
 #### Scenario: Never a loop (`reloads_once_for_the_same_web_app`)
 - **WHEN** a tab has reloaded by itself and the shell still names another script than the tab loaded
 - **THEN** it isn't reloaded again by itself for that web app
+
+## MODIFIED Requirements
+
+### Requirement: Nothing an Agent Does Moves the Screen
+No event, toast, indicator, list change, store read or page card update SHALL change the route, move keyboard focus, scroll the view, or open a dialog, finder or page card. Only the person's own input MAY do those things. Two exceptions: the update bar MAY move the scroll by its own height, so that nothing moves in the window; and when its agent deletes, closes or rewrites the page you are on, the deleted notice or disabled controls apply, and the UI SHALL NOT move focus to another page or control.
+
+#### Scenario: Live changes while typing (`live_changes_never_move_focus_or_route`)
+- **WHEN** you are typing in a page's message box, and meanwhile another session publishes a page that starts waiting, this page's session changes its turn, another page is pinned in a second tab, and a third page is deleted
+- **THEN** the URL, the focused element, the caret position and the scroll position are unchanged, and the typed text is intact
+
+#### Scenario: No event opens a dialog or card (`no_event_opens_a_dialog`)
+- **WHEN** the list is open and another session publishes a waiting page, a page is deleted, and one is pinned in a second tab
+- **THEN** no dialog, finder or page card opens and focus is unchanged
+
+### Requirement: A Click Outside Closes a Thread
+A primary click or tap that begins and ends outside the comment surfaces, moving at most 4 px, SHALL close the pinned card, docked or in the sheet, and SHALL still do what it does on the page. It SHALL move no focus. A drag, a Shift-click, a press that began in a comment surface, a press from the keyboard, and one on the reply pill or in a dialog, or a popover other than the top bar's, SHALL NOT count, and a click on a highlight SHALL do only what highlights do.
+
+#### Scenario: Outside (`click_outside_closes_a_pinned_thread`)
+- **WHEN** a thread is pinned with a half-written reply, and you click an option beside it, then pin it again and click the page's margin, then pin it again and click a toast
+- **THEN** each time the card closes, the option is picked by the first click, focus isn't on the marker, and pinned again the card holds the reply
+
+#### Scenario: Not a click (`click_outside_keeps_what_is_not_a_click`)
+- **WHEN** a thread is pinned and you drag over words beside it, drag from inside the card to the page, press a button on the page with Enter, and open and close the finder with a click in it
+- **THEN** the card is still open after each
+
+#### Scenario: What the click opens (`click_outside_leaves_what_it_opens`)
+- **WHEN** a thread is pinned and you press an item's icon, then with a thread pinned press another's Show in the list, then the same one's Show, then click another's highlight
+- **THEN** the first closes the thread and leaves its new box open, and each of the others leaves the thread it names pinned
+
+#### Scenario: The sheet (`click_outside_closes_the_sheet`)
+- **WHEN** in a 375 px wide touch window a thread is open in the sheet and you tap the page above it
+- **THEN** the sheet closes
+
+### Requirement: A Sent Thread Fits the Window
+A docked card opened by Send SHALL be wholly inside the window below the top bar, and stay so on a resize unless scrolled out of sight. With its usual top above that, it SHALL sit at that top; with under 60% of the window's height below that top, by its bottom edge, a reply growing it upward. Neither it nor its growth SHALL cover its words that show, its marker or its item's icon: it SHALL go above or below them, where there is more room, no taller than that, unless both have under 96 px.
+
+#### Scenario: Near the bottom (`sent_thread_near_the_bottom_opens_inside_the_window`)
+- **WHEN** you comment on words at the bottom edge of a 1280 px wide window, and the agent sends a reply of several lines; and again on words halfway down it
+- **THEN** before and after the reply the whole card, the reply included, is inside the window and covers none of the words, and nothing scrolled
+
+#### Scenario: Words scrolled away (`sent_thread_opens_inside_the_window_when_its_words_scrolled_away`)
+- **WHEN** you select words, press Comment and type, scroll the words off the top of the window, and send; and again with them scrolled off the bottom
+- **THEN** each time the whole card is inside the window, before and after a reply of several lines, and sending scrolled nothing
+
+#### Scenario: A resize after scrolling on (`resize_leaves_a_sent_thread_scrolled_away`)
+- **WHEN** you send a comment, scroll until its card is out of sight, and resize the window; and again after a version took its words
+- **THEN** the card stays out of sight, at its words, or where it was once they are gone
+
+#### Scenario: A resize that rewraps the page (`resize_that_rewraps_the_page_keeps_a_sent_thread_in_sight`)
+- **WHEN** a sent card is in sight low in the window, far down a long report, and a wider window makes the text above take fewer lines, so the browser moves the scroll
+- **THEN** the whole card is still inside the window
+
+#### Scenario: A reply that grows it (`reply_never_grows_a_sent_thread_over_its_words`)
+- **WHEN** you comment on several short paragraphs and a long line under them, and the agent sends a reply of several lines
+- **THEN** the card covers none of those words and is inside the window
+
+#### Scenario: No room beside the words (`sent_thread_covers_words_that_fill_the_window`)
+- **WHEN** you comment on words that leave under 96 px above and below them in a low window, and send
+- **THEN** the card is over them at the window's bottom edge, wholly inside it
+
+#### Scenario: A double-click elsewhere (`double_click_elsewhere_leaves_a_sent_thread_scrolled_away`)
+- **WHEN** a sent card is scrolled out of sight, you double-click a word in another highlight, and you then resize the window
+- **THEN** the sent thread is still the open one, in the same place on the page, and stays out of sight
