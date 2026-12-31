@@ -1,6 +1,6 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then getting a lost wait back with a Reconnect, replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, opening a session, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then the Question Check, getting a lost wait back with a Reconnect, replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, opening a session, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
@@ -53,13 +53,25 @@ Step by step:
 
 **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
 
-**Hooks.** `agent-office hook <event>` reads the hook's stdin and sends the session's lifecycle signal to `POST /signals`: `start`, `prompt`, `step`, or for Stop `stop_delivered` or `stop_idle`, with the folder, `records_dir`, `PATH` and, in a desktop session, `host_ref` ([Open a Session](#open-a-session)). A SessionStart after compaction adds `keep_turn: true`, which records the signal and leaves the turn as it was ([host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), `record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)):
+**Hooks.** `agent-office hook <event>` reads the hook's stdin and, for every event but `pre-tool-use`, sends the session's lifecycle signal to `POST /signals`: `start`, `prompt`, `step`, or for Stop `stop_delivered` or `stop_idle`, with the folder, `records_dir`, `PATH` and, in a desktop session, `host_ref` ([Open a Session](#open-a-session)). A SessionStart after compaction adds `keep_turn: true`, which records the signal and leaves the turn as it was ([host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), `record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)):
 
-- **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers, and names the installed skill's version, as a delivery does, so an agent whose conversation holds an older copy loads it again.
+- **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers, and names the installed skill's version, as a delivery does, so an agent whose conversation holds an older copy loads it again. While Keep Questions on Pages is on, it also says that questions go on pages ([The Question Check](#the-question-check)).
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
+- **PreToolUse** delivers nothing. It runs only for the two tools that can ask the owner something ([The Question Check](#the-question-check)).
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
 - A subagent's hooks send their signal and deliver nothing; answers go to the main agent.
 - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
+
+### The Question Check
+
+While Keep Questions on Pages is on, Claude Code's own ways to ask the owner something are refused, and the agent is sent to a page ([contract](bindings/agent-host/README.md#question-check-optional)).
+
+1. **Switch.** The status menu's item posts `{on}` to `POST /api/settings/ask-on-pages` on the Owner Channel, with no dialog. A change is stored and sends `ask_on_pages_changed`; asking for the state it is already in does neither (`set_ask_on_pages` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs) and [settings.rs](../../crates/ao-core/src/settings.rs)). The browser's Settings shows it read-only ([Settings.vue](../../web/src/views/Settings.vue)).
+2. **Match.** Claude Code runs `agent-office hook pre-tool-use` before `AskUserQuestion` and `mcp__ccd_turn__wrap_up`, and before no other tool ([hooks.json](../../plugin/hooks/hooks.json)).
+3. **Judge.** In a session nobody attends the hook stops here. Every `AskUserQuestion` asks. A `wrap_up` asks when it has an `ask` that isn't blank or `actions` that aren't empty; a recap alone, `blocked` or not, doesn't (`refusal`, `turn_box_asks` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)). A subagent's call is judged the same way.
+4. **Refuse, or stay quiet.** For a call that asks, the hook reads `GET /settings` on the socket, within 3 s. If the setting is on, it prints `permissionDecision: deny` with a reason that tells the agent to publish a page and give its link; a subagent is told to hand the question back. If it is off or can't be read, it prints nothing and Claude Code goes on as it would have. It never prints another decision.
+
+SessionStart reads the same setting last, within 1 s, and adds its line in every attended session with no open run, whether or not it owns pages. If that read fails, only that line is missing.
 
 ## Comments
 
@@ -265,7 +277,7 @@ sequenceDiagram
   M->>T: read all three again, at most every 500 ms
 ```
 
-**What it reads and does.** It shows the waiting count beside its icon and the 5 newest waiting pages, each title cleaned to plain text and cut at 50 characters ([Titles.swift](../../macos/notifier/Sources/AgentOfficeKit/Titles.swift)); a page item runs `agent-office open -- <page-id>`. Its writes are the browser API's: `POST /api/updates/check`, `POST /api/updates/install`, `POST /api/updates/settings` (`mode` or `channel`) and `POST /api/settings/unattended`. Turning on Install Automatically or Unattended Reopen waits up to 75 s for the service's own dialog, showing "Confirm on Your Mac…"; a decline leaves the item as it was. The app adds no confirm of its own and no way past the dialog ([security.md](security.md#other-guards)).
+**What it reads and does.** It shows the waiting count beside its icon and the 5 newest waiting pages, each title cleaned to plain text and cut at 50 characters ([Titles.swift](../../macos/notifier/Sources/AgentOfficeKit/Titles.swift)); a page item runs `agent-office open -- <page-id>`. Its writes are the browser API's: `POST /api/updates/check`, `POST /api/updates/install`, `POST /api/updates/settings` (`mode` or `channel`), `POST /api/settings/ask-on-pages` and `POST /api/settings/unattended`. Turning on Install Automatically or Unattended Reopen waits up to 75 s for the service's own dialog, showing "Confirm on Your Mac…"; a decline leaves the item as it was. The app adds no confirm of its own and no way past the dialog ([security.md](security.md#other-guards)).
 
 **Check Now stays open.** Choosing a standard item closes the menu, so Check Now is the one item the app draws itself ([CheckNowView.swift](../../macos/notifier/Sources/agent-office-notifier/CheckNowView.swift)). It sends one check at a time and shows the outcome under it. It also asks VoiceOver to announce the outcome, which VoiceOver [doesn't do yet](README.md#known-gaps). Every change edits the open menu in place, by each entry's id ([MenuEdits.swift](../../macos/notifier/Sources/AgentOfficeKit/MenuEdits.swift)), so the highlight stays. A check the service records as failed is in `last_error`; one whose request got no answer is known only to the menu, which shows why until it closes.
 

@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Four session-table columns, `host`, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting, Keep Questions on Pages, and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Four session-table columns, `host`, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -152,6 +152,11 @@ erDiagram
     int on_ms
     int changed_ms
   }
+  settings {
+    string name PK
+    int is_on
+    int changed_ms
+  }
   update_setting {
     int id PK "always 1"
     string mode "off, notify, auto"
@@ -189,6 +194,7 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).
 - **`unattended_setting`:** one row, off until the owner turns it on ([settings.rs](../../crates/ao-core/src/settings.rs)).
+- **`settings`:** one row per on or off setting, keyed by name. Today it holds only `ask_on_pages` (Keep Questions on Pages), off until the owner turns it on. Another such setting needs a migration that adds its row, not a table. Unattended reopen keeps its own table, since its `on_ms` decides which answers may start a run ([settings.rs](../../crates/ao-core/src/settings.rs)).
 - **`update_setting`:** one row: the update `mode` (`notify` until changed; `auto` is stored only after the owner's Turn On in the confirm dialog) and the `channel`, NULL until picked, which then reads as the running build's kind ([updates.rs](../../crates/ao-core/src/updates.rs)).
 - **`update_state`:** one row: when the last check ran and the error it met (a code and a one-line detail, never a URL query), the latest release found on the channel (version, tag and release page, which is built from the repo and the tag, never taken from the manifest), the version last announced (`notified_version`, so each gets one notice), the versions set aside after a failed preflight or a failed automatic install (`skipped_json`), the last install's `{from, to, outcome, ms}` and the install under way (`installing_json`, `{to, started_ms}`, cleared at every start). Each real change is one write that sends `update_changed`; a write that changes nothing sends nothing. A channel change clears the latest release in the same write ([updates.rs](../../crates/ao-core/src/updates.rs)).
 
@@ -210,6 +216,7 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0010_host_ref.sql](../../crates/ao-core/src/migrations/0010_host_ref.sql) | 10: `sessions.host_ref`; plain |
 | [0011_assets.sql](../../crates/ao-core/src/migrations/0011_assets.sql) | 11: `assets`, `page_version_assets` and its index by image; plain |
 | [0012_session_host.sql](../../crates/ao-core/src/migrations/0012_session_host.sql) | 12: `sessions.host`, `woken_ms`, `interrupted` and `outer_session`; plain |
+| [0013_settings.sql](../../crates/ao-core/src/migrations/0013_settings.sql) | 13: `settings`, with the `ask_on_pages` row, off; plain |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -219,7 +226,7 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, 12 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 13 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
 The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. A branch has to renumber when `main` takes its number first, as `add-self-update` did before landing as 9.
 
@@ -245,6 +252,7 @@ Until named migrations replace the count, a branch that adds a migration must ch
 | `sessions` | Never pruned | No delete anywhere in [sessions.rs](../../crates/ao-core/src/sessions.rs) |
 | `deleted_pages` | Its id is published again; otherwise never | `publish` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `unattended_setting` | Always one row | [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) |
+| `settings` | Always one row per setting, one today | [0013_settings.sql](../../crates/ao-core/src/migrations/0013_settings.sql) |
 | `update_setting`, `update_state` | Always one row each. The set-aside versions are never pruned; the list grows by one for each release whose preflight or automatic install fails | [0009_updates.sql](../../crates/ao-core/src/migrations/0009_updates.sql) |
 
 Comments and threads grow without bound on a page that is never deleted, above all the Work Status board. At 10 threads a day of 3 entries of about 1 KB each, that is about 30 KB a day, or 11 MB a year, in the store and in that page's read. The owner accepted this for threads on 12/10/2026, and on 12/23/2026 chose to keep every comment as long as its page; folding old threads would be a later change. It is listed in [Known Gaps](README.md#known-gaps).
