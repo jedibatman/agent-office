@@ -104,3 +104,4 @@ Checked 12/31/2026.
 | 2, confirmation, 12/31/2026 | The same reviewer | If the agent-hosts change lands first, renumbering alone would delete its columns from the `service-lifecycle` spec | Migration, task 0.2 and the overlap row say to copy the requirements again. Three minor points taken |
 | 3, confirmation, 12/31/2026 | The same reviewer | No further material findings | None |
 | Group 1, store, 12/31/2026 | A fresh reviewer | No material findings | D8 corrected: a later setting still needs a small migration for its row. A misplaced test comment moved |
+| Group 2, routes, 12/31/2026 | A fresh reviewer | No material findings | `settings_route_reports_a_failed_read` added, shown failing when a failed read is reported as off |

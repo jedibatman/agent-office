@@ -1914,6 +1914,17 @@ fn settings_route_is_read_only_over_socket() {
     }
 }
 
+/// A setting that can't be read is an error, never "off": a hook lets the
+/// tool run either way, so only the reply and the log tell the two apart.
+#[test]
+fn settings_route_reports_a_failed_read() {
+    let svc = Service::start();
+    db(&svc.home).execute("DELETE FROM settings", []).unwrap();
+    let reply = svc.get("/settings");
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "io");
+}
+
 // ---- Replies and threads ----
 
 /// An options page with one question, so a Submit can be made on it.
