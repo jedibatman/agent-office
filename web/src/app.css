@@ -195,6 +195,27 @@ a:hover {
   transform: none;
 }
 
+/* Under the top bar in a tab with an old web app: the words, then Reload at the right, or under them. */
+.update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm) var(--ao-spacing-lg);
+  padding: var(--ao-spacing-sm) var(--ao-spacing-xl);
+  border-bottom: 1px solid var(--ao-line);
+  background: var(--ao-surface);
+}
+
+.update-bar p {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.update-bar button {
+  margin-left: auto;
+}
+
 /*
  * The bar gives way as the window narrows (fix-narrow-nav D3): the status's
  * words first, since it is rare, then the nav's labels, then the brand's

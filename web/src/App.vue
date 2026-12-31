@@ -8,6 +8,8 @@ import { useListing } from './live'
 import Toasts from './toast/Toasts.vue'
 import { trackTopInset } from './top/inset'
 import { keepOnTop } from './top/raise'
+import UpdateBar from './update/UpdateBar.vue'
+import { outOfDate } from './update/reload'
 import NotPaired from './views/NotPaired.vue'
 
 const { listing, connected, unpaired } = useListing()
@@ -27,8 +29,8 @@ function onKeydown(e: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
-// The block that stays at the window's top on every screen: the top bar
-// (reload-after-update D2). The Not Paired screen has none.
+// The block that stays at the window's top on every screen: the top bar, and
+// the update bar under it (reload-after-update D2). The Not Paired screen has none.
 const pinnedTop = ref<HTMLElement>()
 const route = useRoute()
 let onTop: ReturnType<typeof keepOnTop> | undefined
@@ -84,8 +86,10 @@ watch(() => route.fullPath, () => onTop?.recheck(), { flush: 'post' })
           </Tip>
         </template>
       </header>
+      <UpdateBar />
     </div>
     <p class="offline-said sr-only" role="status">{{ connected ? '' : 'Reconnecting…' }}</p>
+    <p class="update-said sr-only" role="status">{{ outOfDate ? 'Agent Office was updated. Reload to use the new version.' : '' }}</p>
     <main class="main">
       <RouterView />
     </main>
