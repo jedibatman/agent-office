@@ -1,0 +1,48 @@
+#!/bin/sh
+# A stand-in for `codex` in the wake tests; the real one never runs.
+#
+# Called as `codex queue --thread <session> --message <text>`. For its nth
+# call it writes into $AO_FAKE_DIR/<n>.* its argv, working folder,
+# environment and stdin, then adds a line `<session>` to `calls`, and acts on
+# line n of the `mode` file there, or on its last line when it has fewer:
+#   ok           exit 0 (also when there is no mode file)
+#   exit1        exit 1
+#   slow <code>  wait for the file `go`, write `ended`, then exit <code>
+#   hang         ignore SIGTERM and wait for ten minutes, with a child that
+#                does the same
+#
+# `pids` gets the pid of every process it starts first, so a test can end
+# them whatever happens. Wakes run one at a time, so nothing here is locked.
+
+set -u
+dir="${AO_FAKE_DIR:?AO_FAKE_DIR is not set}"
+echo "$$" >> "$dir/pids"
+n=$(($(cat "$dir/calls" 2>/dev/null | wc -l) + 1))
+mode=$(sed -n "${n}p" "$dir/mode" 2>/dev/null)
+[ -n "$mode" ] || mode=$(tail -n 1 "$dir/mode" 2>/dev/null)
+
+printf '%s\n' "$@" > "$dir/$n.argv"
+pwd -P > "$dir/$n.cwd"
+env > "$dir/$n.env"
+cat > "$dir/$n.stdin"
+
+case "$mode" in
+    hang)
+        trap '' TERM
+        sleep 600 &
+        echo "$!" >> "$dir/pids"
+        ;;
+esac
+echo "${3:-}" >> "$dir/calls"
+
+case "$mode" in
+    "" | ok) exit 0 ;;
+    exit1) exit 1 ;;
+    "slow "*)
+        while [ ! -e "$dir/go" ]; do sleep 0.02; done
+        : > "$dir/ended"
+        exit "${mode#slow }"
+        ;;
+    hang) wait ;;
+    *) exit 2 ;;
+esac

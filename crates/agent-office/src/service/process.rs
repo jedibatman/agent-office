@@ -1,7 +1,7 @@
 //! Process helpers shared by the service and the agent host binding: two
 //! pid checks with different meanings, a process's start time and its
-//! command line from `ps`, the parse of `ps`'s start-time format, and
-//! whether a file can be run.
+//! command line from `ps`, the parse of `ps`'s start-time format, a signal
+//! to a whole process group, and whether a file can be run.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -30,6 +30,20 @@ pub fn can_signal(pid: u32) -> bool {
     // SAFETY: signal 0 only checks that the pid exists and may be
     // signalled.
     pid > 1 && unsafe { libc::kill(pid, 0) } == 0
+}
+
+/// Sends `signal` to the process group `pid` leads. Never to pid 0 or 1,
+/// which would name this service's own group or every process.
+pub fn signal_group(pid: u32, signal: libc::c_int) {
+    let Ok(pid) = i32::try_from(pid) else { return };
+    if pid <= 1 {
+        return;
+    }
+    // SAFETY: kill has no memory preconditions; a negative pid names the
+    // group the service started.
+    unsafe {
+        libc::kill(-pid, signal);
+    }
 }
 
 /// The pid's start time from `ps`, as seconds since 1970-01-01 00:00:00

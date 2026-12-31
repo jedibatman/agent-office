@@ -132,7 +132,7 @@ Facts from the spike of 12/31/2026, with `codex-cli 0.180.0` and the desktop app
 - **Finding `codex`.** The absolute folders of the session's `PATH`, then `<user home>/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. The copy inside the desktop app isn't used, since its place isn't documented.
 - **Wake timing.** Settle 3 s after the last signal; limit 20 s, and 2 s once the service is stopping; "out" for 2 minutes, which is also when an answer is stuck; recheck 30 s; 3 tries. The 30 s timer runs while an answer is held for any session of a host the service wakes, looked at before or not, and not otherwise.
 - **Session id.** Only a UUID (36 characters, hex and `-` in the usual places) reaches the command, because `--thread` also takes a session's name.
-- **Log codes.** `woken`, `wake_failed`, `wake_timeout`, and held back as `wake_out`, `settle`, `closed`, `no_session_records`, `liveness_unknown`, `no_program`, `bad_session_id`, `update_hold`. Ids and codes only.
+- **Log codes.** `woken`, `wake_failed`, `wake_timeout`, and held back as `wake_out`, `settle`, `closed`, `no_session_records`, `liveness_unknown`, `no_program`, `bad_session_id`, `update_hold`, and two that a normal install never meets: `no_home` (the service has no `HOME`, so there is no folder to run in) and `no_host`. Ids and codes only.
 - **CLI codes.** `wait_not_needed` and `answer_too_long` (exit 3), `hooks_not_heard` and `more_held` (exit 0, stderr).
 - **Migration 0015** adds `answers.woken_ms` (D8), nullable and NULL in every existing row. Plain: no rebuild, no backup. `sessions.woken_ms`, `sessions.interrupted` and `sessions.outer_session` exist since 0012.
 
@@ -219,7 +219,7 @@ pub struct ReachFacts<'a> { pub session: &'a SessionId, pub records_dir: Option<
     pub last_hook_ms: Option<i64>, pub interrupted: bool, pub stuck_since_ms: Option<i64>, pub started_ms: i64 }
 ```
 
-Group 2 builds `can_resume`. The other three and `wake.rs` come with their first user: `woken_by` in 3.6, `wake_command` in 6.1, `unreachable_since` in 7.1.
+Group 2 builds `can_resume`. The program search and the `PATH` are one file for both hosts, `host/program.rs`, moved from Claude Code's `resume.rs`, which had the same rule. The other three and `wake.rs` come with their first user: `woken_by` in 3.6, `wake_command` in 6.1, `unreachable_since` in 7.1.
 
 `AgentHost` also gives `session_vars()`, the variables that name its sessions, and `Hosts::session_vars(except)` lists them for every host but one. A reopened run is started without the other hosts' (group 3's review); the wake command, without any host's.
 
@@ -315,12 +315,16 @@ pub fn sessions_holding(&self, hosts: &[HostId]) -> Result<Vec<SessionId>, Error
 
 ### Group 6: The Wake Loop
 
-Consumes Groups 2 and 5. Produces `service/waker.rs`: `WakeConfig::from_vars`, `spawn(store, bus, config, hosts, runner) -> Waker`, and the one place the stuck rule is written:
+Consumes Groups 2 and 5. Produces `service/waker.rs`: `WakeConfig::from_vars`, `spawn(store, &bus, config, hosts, runner) -> Waker`, and the one place the stuck rule is written:
 
 ```rust
 /// waiting_since_ms, once the turn reads idle, no run is open and out_ms has passed since.
 pub fn stuck_since(owner: &OwnerStatus, out_ms: i64, now_ms: i64) -> Option<i64>;
+// impl Waker: pub async fn shutdown(self); beside RunnerHandle::shutdown, not after it
+// Hosts gains woken_by_service(&self) -> Vec<HostId>
 ```
+
+The loop reads its sessions afresh after each wake, because a wake can take 20 s and the others may have moved on. Failed tries are counted in memory, per session, for as long as it has an answer held. The `ListeningChanged` of step 6 comes with 7.1, which gives it something to read.
 
 ### Group 7: Reachability
 

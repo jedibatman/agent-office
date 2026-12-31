@@ -1,0 +1,616 @@
+//! The wake loop against a real service, with the fake `codex` from
+//! `tests/fixtures/fake-codex.sh` in place of the real one (through the
+//! `AGENT_OFFICE_WAKE_PROGRAM` test hook) and a temporary records folder.
+//!
+//! Every service here has test hooks on, so without that variable no wake
+//! runs at all. Each test ends what the fake started, pass or fail.
+//!
+//! That no wake ran is told by another session: the loop wakes sessions in
+//! the order their answers came, so once a session answered later has been
+//! woken, an earlier one that was due would have been too (see
+//! [`Rig::looks`]).
+
+mod common;
+
+use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::hooks::{cmd_in, spawn_with, status_of};
+use common::{Service, db, short_tmp, user_home, wait_exit};
+use fs4::fs_std::FileExt;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
+const SESSION: &str = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
+const OTHER: &str = "01a2cdd4-eeee-7ee2-90a2-804879aea801";
+const MESSAGE: &str = "agent-office: answers are waiting for this session. If none came with this \
+                       message, run `agent-office take --host codex` and act on each.";
+/// Longest a test waits for something that should happen at once.
+const SOON: Duration = Duration::from_secs(20);
+/// The timer never comes during a test, so only an event or the start leads
+/// the loop to a session.
+const NO_TIMER: (&str, &str) = ("AGENT_OFFICE_WAKE_RECHECK_MS", "3600000");
+
+/// A service that wakes through the fake, with short times but for how long
+/// a wake counts as out, and a records folder with no session open.
+struct Rig {
+    svc: Service,
+    tmp: TempDir,
+    /// The lock each open session holds.
+    open: Vec<(String, File)>,
+    controls: usize,
+}
+
+impl Rig {
+    fn new(more: &[(&str, &str)]) -> Self {
+        Self::with_program(Some(FAKE), more)
+    }
+
+    fn with_program(program: Option<&str>, more: &[(&str, &str)]) -> Self {
+        let tmp = short_tmp();
+        fs::create_dir(tmp.path().join("fake")).unwrap();
+        fs::create_dir_all(tmp.path().join("records/thread-writer-locks")).unwrap();
+        let fake = tmp.path().join("fake");
+        let mut envs = vec![
+            ("AGENT_OFFICE_TEST_HOOKS", "1"),
+            ("AGENT_OFFICE_WAKE_SETTLE_MS", "50"),
+            ("AGENT_OFFICE_WAKE_RECHECK_MS", "200"),
+            ("AO_FAKE_DIR", fake.to_str().unwrap()),
+        ];
+        envs.extend(program.map(|program| ("AGENT_OFFICE_WAKE_PROGRAM", program)));
+        envs.extend_from_slice(more);
+        let mut svc = Service::new(&envs);
+        // Where a wake runs.
+        fs::create_dir(user_home(&svc.home)).unwrap();
+        svc.launch();
+        Self {
+            svc,
+            tmp,
+            open: Vec::new(),
+            controls: 0,
+        }
+    }
+
+    fn records(&self) -> PathBuf {
+        self.tmp.path().join("records")
+    }
+
+    fn fake(&self, name: &str) -> PathBuf {
+        self.tmp.path().join("fake").join(name)
+    }
+
+    fn fake_text(&self, name: &str) -> String {
+        fs::read_to_string(self.fake(name)).unwrap_or_default()
+    }
+
+    /// What the fake does, a line for each call; the last line goes on.
+    fn mode(&self, mode: &str) {
+        fs::write(self.fake("mode"), mode).unwrap();
+    }
+
+    /// The `PATH` every session here reports.
+    fn path(&self) -> String {
+        format!("{}:/usr/bin:/bin", self.tmp.path().join("bin").display())
+    }
+
+    /// Records a lifecycle signal of a Codex session.
+    fn signal(&self, session: &str, signal: &str) {
+        let reply = self.svc.post(
+            "/signals",
+            &json!({"session": session, "host": "codex", "folder": "/work/project",
+                    "records_dir": self.records(), "signal": signal, "path": self.path()}),
+        );
+        assert_eq!(reply.status, 204, "{}", reply.body);
+    }
+
+    /// Opens the session, as Codex does: takes the lock of its records.
+    fn open(&mut self, session: &str) {
+        let locks = self.records().join("thread-writer-locks");
+        let lock = File::create(locks.join(format!("{session}.lock"))).unwrap();
+        assert!(FileExt::try_lock_exclusive(&lock).unwrap());
+        self.open.push((session.to_owned(), lock));
+    }
+
+    /// Publishes a page named after the session, titled `title`.
+    fn publish(&self, session: &str, title: &str) {
+        let reply = self.svc.post(
+            "/pages",
+            &json!({"id": session, "page_type": "checks", "title": title, "data": {},
+                    "session": session, "host": "codex", "folder": "/work/project",
+                    "records_dir": self.records()}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    /// An open session with a page, whose turn has ended.
+    fn idle(&mut self, session: &str) {
+        self.open(session);
+        self.signal(session, "stop_idle");
+        self.publish(session, "A Page");
+    }
+
+    /// An answer on the session's page; returns its id.
+    fn answer(&self, session: &str) -> String {
+        let client_id = format!("c{}", self.answers());
+        self.svc.message(session, &client_id)
+    }
+
+    fn answers(&self) -> i64 {
+        db(&self.svc.home)
+            .query_row("SELECT count(*) FROM answers", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// How often the session was woken.
+    fn wakes(&self, session: &str) -> usize {
+        let calls = self.fake_text("calls");
+        calls.lines().filter(|line| *line == session).count()
+    }
+
+    fn wait_woken(&self, session: &str, times: usize) {
+        wait_for(&format!("wake {times} of {session}"), || {
+            (self.wakes(session) >= times).then_some(())
+        });
+        assert_eq!(self.wakes(session), times);
+    }
+
+    /// Returns once the loop has looked at every session whose answer is
+    /// held by now: it answers a session of its own and waits for its wake.
+    fn looks(&mut self) {
+        self.controls += 1;
+        let session = format!("01a2cdd4-0000-7000-8000-{:012}", self.controls);
+        self.idle(&session);
+        self.answer(&session);
+        self.wait_woken(&session, 1);
+    }
+
+    /// Waits until the service logs `code` for the session.
+    fn wait_logged(&self, session: &str, code: &str) {
+        wait_for(&format!("{code} for {session}"), || {
+            let log = self.svc.log();
+            log.lines()
+                .any(|line| line.contains(session) && line.contains(code))
+                .then_some(())
+        });
+    }
+
+    /// Stops the service as launchd does for an update, and expects a clean
+    /// exit.
+    fn terminate(&mut self) {
+        let status = self.svc.terminate(SOON);
+        assert_eq!(status.code(), Some(0), "{}", self.svc.log());
+    }
+
+    /// Whether any process the fake started still runs.
+    fn fake_runs(&self) -> bool {
+        self.fake_text("pids").lines().any(|pid| {
+            // SAFETY: signal 0 only checks that the pid exists.
+            unsafe { libc::kill(pid.parse().unwrap(), 0) == 0 }
+        })
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        // The service first, so it starts nothing more.
+        self.svc.stop();
+        for pid in self.fake_text("pids").lines() {
+            if let Some(pid) = pid.parse().ok().filter(|pid| *pid > 1) {
+                // SAFETY: kill has no memory preconditions; the pid is the
+                // fake's or its child's.
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+}
+
+fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + SOON;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A `codex` that a wake would find and run, in `dir`.
+fn put_codex(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    fs::copy(FAKE, dir.join("codex")).unwrap();
+    fs::set_permissions(dir.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// What keeps every test in this repository away from the real `codex`: a
+/// service with test hooks on runs only the stand-in it was given.
+#[test]
+fn no_wake_program_runs_no_codex() {
+    let mut rig = Rig::with_program(None, &[]);
+    // Both places a wake looks in first.
+    put_codex(&rig.tmp.path().join("bin"));
+    put_codex(&user_home(&rig.svc.home).join(".local/bin"));
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_logged(SESSION, "no_program");
+    // Nor at the next looks: another session is held back the same way.
+    rig.idle(OTHER);
+    rig.answer(OTHER);
+    rig.wait_logged(OTHER, "no_program");
+    assert_eq!(rig.fake_text("calls"), "");
+    assert_eq!(rig.fake_text("pids"), "", "the fake was started");
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}
+
+#[test]
+fn held_answer_wakes_an_idle_open_session() {
+    let mut rig = Rig::new(&[NO_TIMER]);
+    rig.idle(SESSION);
+    let answered = Instant::now();
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    assert!(answered.elapsed() < Duration::from_secs(5));
+    let argv = ["queue", "--thread", SESSION, "--message", MESSAGE];
+    assert_eq!(rig.fake_text("1.argv").lines().collect::<Vec<_>>(), argv);
+    // A wake claims nothing.
+    assert_eq!(status_of(&rig.svc, &id), "held");
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+}
+
+#[test]
+fn answer_after_stops_claim_is_woken() {
+    let mut rig = Rig::new(&[NO_TIMER]);
+    rig.idle(SESSION);
+    rig.signal(SESSION, "prompt");
+    // The Stop hook finds nothing, and the answer comes before it says so.
+    let claimed = rig
+        .svc
+        .post("/answers/claim", &json!({"session": SESSION, "max": 8}));
+    assert_eq!(claimed.body["answers"], json!([]));
+    rig.answer(SESSION);
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 0);
+    rig.signal(SESSION, "stop_idle");
+    rig.wait_woken(SESSION, 1);
+}
+
+#[test]
+fn busy_session_is_never_woken() {
+    let mut rig = Rig::new(&[]);
+    for (session, minutes) in [(SESSION, 1), (OTHER, 40)] {
+        rig.idle(session);
+        rig.signal(session, "step");
+        let changed = db(&rig.svc.home).execute(
+            "UPDATE sessions SET last_hook_ms = last_hook_ms - ?2 WHERE id = ?1",
+            (session, minutes * 60_000),
+        );
+        assert_eq!(changed.unwrap(), 1);
+        rig.answer(session);
+    }
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 0);
+    assert_eq!(rig.wakes(OTHER), 0);
+}
+
+#[test]
+fn interrupted_session_is_not_woken() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    rig.signal(SESSION, "prompt");
+    rig.signal(SESSION, "interrupt");
+    rig.answer(SESSION);
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 0);
+    // Its next turn takes the answer, and ends with a new one held.
+    rig.signal(SESSION, "prompt");
+    let claimed = rig
+        .svc
+        .post("/answers/claim", &json!({"session": SESSION, "max": 8}));
+    assert_eq!(claimed.body["answers"].as_array().unwrap().len(), 1);
+    rig.answer(SESSION);
+    rig.signal(SESSION, "stop_idle");
+    rig.wait_woken(SESSION, 1);
+}
+
+#[test]
+fn closed_session_is_woken_once_opened() {
+    let mut rig = Rig::new(&[]);
+    rig.signal(SESSION, "stop_idle");
+    rig.publish(SESSION, "A Page");
+    rig.answer(SESSION);
+    rig.wait_logged(SESSION, "closed");
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 0);
+    // Nothing tells the service that it opens.
+    rig.open(SESSION);
+    rig.wait_woken(SESSION, 1);
+}
+
+/// With no lock folder nothing says whether the session is open.
+#[test]
+fn session_without_records_is_not_woken() {
+    let rig = Rig::new(&[]);
+    fs::remove_dir(rig.records().join("thread-writer-locks")).unwrap();
+    rig.signal(SESSION, "stop_idle");
+    rig.publish(SESSION, "A Page");
+    rig.answer(SESSION);
+    rig.wait_logged(SESSION, "no_session_records");
+    assert_eq!(rig.wakes(SESSION), 0);
+}
+
+#[test]
+fn answers_in_a_row_share_one_wake() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.answer(SESSION);
+    rig.wait_logged(SESSION, "wake_out");
+    rig.answer(SESSION);
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+}
+
+#[test]
+fn answers_left_after_a_wake_are_not_woken_again() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.signal(SESSION, "prompt");
+    rig.signal(SESSION, "stop_idle");
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 2);
+}
+
+#[test]
+fn restart_does_not_repeat_a_wake() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.svc.restart();
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}
+
+/// The time each of the session's answers was covered by a wake.
+fn marks(rig: &Rig, session: &str) -> Vec<Option<i64>> {
+    let db = db(&rig.svc.home);
+    let mut stmt = db
+        .prepare("SELECT woken_ms FROM answers WHERE page_id = ?1 ORDER BY seq")
+        .unwrap();
+    let rows = stmt.query_map([session], |r| r.get(0)).unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn a_new_answer_after_two_minutes_wakes_again() {
+    const OUT: i64 = 1_500;
+    let mut rig = Rig::new(&[("AGENT_OFFICE_WAKE_OUT_MS", "1500")]);
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.answer(SESSION);
+    rig.wait_logged(SESSION, "wake_out");
+    rig.wait_woken(SESSION, 2);
+    let marks = marks(&rig, SESSION);
+    let [Some(first), Some(second)] = marks[..] else {
+        panic!("not both woken: {marks:?}");
+    };
+    assert!(second - first >= OUT, "{} ms apart", second - first);
+}
+
+#[test]
+fn wake_carries_no_answer_text() {
+    let mut rig = Rig::new(&[]);
+    rig.open(SESSION);
+    rig.signal(SESSION, "stop_idle");
+    let reply = rig.svc.post(
+        "/pages",
+        &json!({"id": "marmalade-page", "page_type": "checks", "title": "Quince Title",
+                "data": {}, "session": SESSION, "host": "codex",
+                "folder": "/work/damson-folder", "records_dir": rig.records()}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = rig.svc.post(
+        "/answers",
+        &json!({"page": "marmalade-page", "version": 1, "kind": "message", "client_id": "c1",
+                "data": {"text": "medlar words"}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let answer = reply.body["id"].as_str().unwrap();
+    rig.wait_woken(SESSION, 1);
+    rig.wait_logged(SESSION, "woken");
+    let argv = rig.fake_text("1.argv");
+    assert_eq!(argv.lines().last(), Some(MESSAGE));
+    for given in [argv, rig.fake_text("1.env"), rig.svc.log()] {
+        for word in ["marmalade", "Quince", "damson", "medlar", answer] {
+            assert!(!given.contains(word), "{word} in: {given}");
+        }
+    }
+}
+
+#[test]
+fn wake_runs_in_the_home_folder_with_the_sessions_path() {
+    // As in a service started by hand inside a session of both hosts.
+    let mut rig = Rig::new(&[
+        ("CODEX_SESSION_ID", OTHER),
+        ("CODEX_THREAD_ID", OTHER),
+        ("CLAUDE_CODE_SESSION_ID", "session-a"),
+        ("CODEX_HOME", "/elsewhere"),
+    ]);
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    let home = user_home(&rig.svc.home).canonicalize().unwrap();
+    assert_eq!(Path::new(rig.fake_text("1.cwd").trim()), home);
+    let env = rig.fake_text("1.env");
+    let value = |name: &str| {
+        let start = format!("{name}=");
+        env.lines().find_map(|line| line.strip_prefix(&start))
+    };
+    assert_eq!(value("PATH"), Some(rig.path().as_str()));
+    assert_eq!(value("CODEX_HOME"), rig.records().to_str());
+    for name in [
+        "CODEX_SESSION_ID",
+        "CODEX_THREAD_ID",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        assert_eq!(value(name), None, "{name}");
+    }
+    assert_eq!(rig.fake_text("1.stdin"), "");
+}
+
+#[test]
+fn hanging_wake_is_killed_and_not_retried() {
+    let mut rig = Rig::new(&[("AGENT_OFFICE_WAKE_LIMIT_MS", "500")]);
+    rig.mode("hang\nok");
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    assert_eq!(rig.fake_text("pids").lines().count(), 2);
+    rig.wait_logged(SESSION, "wake_timeout");
+    wait_for("the command and its child to go", || {
+        (!rig.fake_runs()).then_some(())
+    });
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}
+
+#[test]
+fn failed_wake_is_retried_up_to_three_times() {
+    let mut rig = Rig::new(&[]);
+    rig.mode("exit1\nok");
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 2);
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 2);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+
+    let mut rig = Rig::new(&[]);
+    rig.mode("exit1\nexit1\nexit1\nok");
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 3);
+    // Longer than a retry waits.
+    thread::sleep(Duration::from_millis(400));
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 3);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}
+
+#[test]
+fn missing_program_holds_the_wake_back() {
+    let mut rig = Rig::with_program(Some("/nonexistent/codex"), &[]);
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_logged(SESSION, "no_program");
+    // Pages and answers go on, and nothing was recorded.
+    assert_eq!(rig.svc.get("/pages").status, 200);
+    let claimed = rig
+        .svc
+        .post("/answers/claim", &json!({"session": SESSION, "max": 8}));
+    assert_eq!(claimed.body["answers"][0]["id"], id.as_str());
+    assert_eq!(marks(&rig, SESSION), [None]);
+}
+
+#[test]
+fn only_hosts_the_service_wakes_are_woken() {
+    const CLAUDE: &str = "claude-session";
+    let mut rig = Rig::new(&[]);
+    // A lock would make the session look open, were it asked for.
+    rig.open(CLAUDE);
+    let reply = rig.svc.post(
+        "/signals",
+        &json!({"session": CLAUDE, "folder": "/work/project", "records_dir": rig.records(),
+                "signal": "stop_idle", "path": rig.path()}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    rig.svc.publish(CLAUDE, CLAUDE);
+    let mut cmd = cmd_in(rig.tmp.path(), &rig.svc.home);
+    cmd.arg("wait").env("CLAUDE_CODE_SESSION_ID", CLAUDE);
+    let mut wait = spawn_with(cmd, "");
+    wait_for("the wait to connect", || {
+        let session = rig.svc.get(&format!("/sessions/{CLAUDE}"));
+        (session.body["waiting"] == Value::Bool(true)).then_some(())
+    });
+
+    rig.answer(CLAUDE);
+    assert_eq!(wait_exit(&mut wait, SOON).code(), Some(0));
+    rig.looks();
+    assert_eq!(rig.wakes(CLAUDE), 0);
+    assert_eq!(rig.fake_text("calls").lines().count(), 1);
+}
+
+#[test]
+fn a_stop_counts_a_running_wake_as_sent() {
+    let mut rig = Rig::new(&[]);
+    rig.mode("slow 0\nok");
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    let go = rig.fake("go");
+    let ends = thread::spawn(move || {
+        // Well inside the 2 s that a stop gives it.
+        thread::sleep(Duration::from_millis(500));
+        fs::write(go, "").unwrap();
+    });
+    rig.terminate();
+    assert!(rig.fake("ended").exists(), "the service didn't wait for it");
+    ends.join().unwrap();
+    rig.svc.launch();
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}
+
+#[test]
+fn a_stop_takes_back_a_running_wake_that_fails() {
+    let mut rig = Rig::new(&[NO_TIMER]);
+    rig.mode("slow 1\nok");
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    let go = rig.fake("go");
+    let ends = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        fs::write(go, "").unwrap();
+    });
+    rig.terminate();
+    ends.join().unwrap();
+    assert_eq!(marks(&rig, SESSION), [None]);
+    rig.svc.launch();
+    rig.wait_woken(SESSION, 2);
+}
+
+#[test]
+fn a_stop_ends_a_hanging_wake() {
+    let mut rig = Rig::new(&[]);
+    rig.mode("hang\nok");
+    rig.idle(SESSION);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    let stopping = Instant::now();
+    rig.terminate();
+    // 2 s, and not the 20 s a wake may take otherwise.
+    assert!(stopping.elapsed() < Duration::from_secs(10));
+    assert!(!rig.fake_runs(), "it outlived the service");
+    rig.svc.launch();
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 1);
+    assert_eq!(status_of(&rig.svc, &id), "held");
+}

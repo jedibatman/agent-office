@@ -37,7 +37,9 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
+use super::process::{
+    can_signal, is_executable, process_command_line, process_start_local_s, signal_group,
+};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::host::{AgentHost, Hosts, Liveness};
 use crate::paths;
@@ -1246,20 +1248,6 @@ fn group_exists(pid: u32) -> bool {
     pid > 1
         && (unsafe { libc::kill(-pid, 0) } == 0
             || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
-}
-
-/// Sends `signal` to the process group `pid` leads. Never to pid 0 or 1,
-/// which would name this service's own group or every process.
-fn signal_group(pid: u32, signal: libc::c_int) {
-    let Ok(pid) = i32::try_from(pid) else { return };
-    if pid <= 1 {
-        return;
-    }
-    // SAFETY: kill has no memory preconditions; a negative pid names the
-    // run's own process group.
-    unsafe {
-        libc::kill(-pid, signal);
-    }
 }
 
 /// The body of [`RunnerHandle::stop`].

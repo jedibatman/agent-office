@@ -14,6 +14,7 @@ pub mod runner;
 pub mod shell;
 pub mod store_thread;
 pub mod waiters;
+pub mod waker;
 
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -142,7 +143,7 @@ const RESTART_FLUSH: Duration = Duration::from_millis(300);
 ///    of open runs left behind and closing those runs (7a), then clearing
 ///    `installing` and recording how the last update swap ended, then
 ///    removing the kept previous app, then the lease sweeper and the hourly
-///    prune, then the reopen runner, the notifier, the update start-up
+///    prune, then the reopen runner, the wake loop, the notifier, the update start-up
 ///    checks (with the after-install notice), the update checker (with its
 ///    notices) and the automatic installs, then the menu's LaunchAgent
 ///    (the installed binary in its own home only, in the background), then
@@ -155,7 +156,8 @@ const RESTART_FLUSH: Duration = Duration::from_millis(300);
 ///
 /// On SIGTERM, SIGINT or an update restart it SIGTERMs every running run's
 /// process group, SIGKILLs any still alive after the runner's grace, and
-/// returns; the next start closes those runs as `service-restarted`.
+/// returns; the next start closes those runs as `service-restarted`. At the
+/// same time it ends the wake loop ([`waker::Waker::shutdown`]).
 pub fn run(home: &Path) -> Result<Stopped, Error> {
     let config = Config::from_env()?;
     let socket = paths::socket_path(home)?;
@@ -334,6 +336,13 @@ async fn serve(
         runner_config,
         Arc::clone(&hosts),
     );
+    let waker = waker::spawn(
+        store.clone(),
+        &bus,
+        waker::WakeConfig::from_env(),
+        Arc::clone(&hosts),
+        runner.clone(),
+    );
     let notifier = notify::notifier_from_env(home);
     notify::spawn_notifier(store.clone(), bus.clone(), Arc::clone(&notifier));
     let updates = crate::update::start::after_notifier(
@@ -377,7 +386,7 @@ async fn serve(
         } => Ok(Stopped::UpdateRestart),
     };
     tracing::info!("service stopping");
-    runner.shutdown().await;
+    tokio::join!(runner.shutdown(), waker.shutdown());
     Ok(served?)
 }
 

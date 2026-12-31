@@ -34,6 +34,9 @@ pub(crate) struct FakeHost {
     pub first_goes_alone: bool,
     /// The variables its sessions carry an id in.
     pub session_vars: &'static [&'static str],
+    pub woken_by: WakeBy,
+    /// Runs whenever its liveness is asked for, before it answers.
+    pub on_liveness: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl FakeHost {
@@ -49,6 +52,8 @@ impl FakeHost {
             can_resume: true,
             first_goes_alone: false,
             session_vars: &[],
+            woken_by: WakeBy::Agent,
+            on_liveness: None,
         }
     }
 }
@@ -67,6 +72,9 @@ impl AgentHost for FakeHost {
     }
 
     fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
+        if let Some(run) = &self.on_liveness {
+            run();
+        }
         *self.liveness.lock().unwrap()
     }
 
@@ -87,11 +95,20 @@ impl AgentHost for FakeHost {
     }
 
     fn woken_by(&self) -> WakeBy {
-        WakeBy::Agent
+        self.woken_by
     }
 
-    fn wake_command(&self, _: &WakeTarget<'_>) -> Result<tokio::process::Command, &'static str> {
-        Err("no_wake_command")
+    /// The target's program, else its own, with the session as its one
+    /// argument.
+    fn wake_command(
+        &self,
+        target: &WakeTarget<'_>,
+    ) -> Result<tokio::process::Command, &'static str> {
+        let own = self.program.lock().unwrap().clone();
+        let program = target.program.map(Path::to_owned).or(own);
+        let mut cmd = tokio::process::Command::new(program.ok_or("no_program")?);
+        cmd.arg(target.session.as_str());
+        Ok(cmd)
     }
 
     fn can_resume(&self) -> bool {

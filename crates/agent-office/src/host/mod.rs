@@ -185,6 +185,14 @@ impl Hosts {
             .collect()
     }
 
+    /// The hosts whose idle sessions the service wakes.
+    pub fn woken_by_service(&self) -> Vec<HostId> {
+        let woken = (self.0.iter()).filter(|host| host.woken_by() == WakeBy::Service);
+        woken
+            .map(|host| HostId::parse(host.id()).expect("a binding's id is well formed"))
+            .collect()
+    }
+
     /// Each host's own [`AgentHost::label_rule`] for its sessions.
     pub fn label_rule(&self) -> LabelRule {
         let rules: Vec<_> = self.0.iter().map(|h| (h.id(), h.label_rule())).collect();
