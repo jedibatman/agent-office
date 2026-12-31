@@ -88,13 +88,14 @@ const PAGE_VERSION_ASSETS_COLUMNS: &[Col] = &[
     ("sha256", "TEXT", true, 3),
 ];
 
-/// The tables migration 11 adds.
+/// The settings table's columns, in order.
 const SETTINGS_COLUMNS: &[Col] = &[
     ("name", "TEXT", true, 1),
     ("is_on", "INTEGER", true, 0),
     ("changed_ms", "INTEGER", true, 0),
 ];
 
+/// The tables migration 11 adds.
 const ASSET_TABLES: [&str; 2] = ["assets", "page_version_assets"];
 
 fn want_columns(cols: &[Col]) -> Vec<Column> {
