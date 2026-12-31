@@ -183,3 +183,10 @@ A primary click or tap that begins and ends outside the comment surfaces, moving
 #### Scenario: The sheet (`click_outside_closes_the_sheet`)
 - **WHEN** in a 375 px wide touch window a thread is open in the sheet and you tap the page above it
 - **THEN** the sheet closes
+
+### Requirement: The Sheet Keeps the Page Clear
+While the bottom sheet shows, the reply pill and the toasts SHALL sit above it, and the page SHALL keep room at its foot and as scroll padding, so a control you focus or scroll to stops above it. The update toast MAY cover the sheet's top only in a window too short to hold both.
+
+#### Scenario: Clear of the sheet (`sheet_keeps_the_pill_toasts_and_focus_clear`)
+- **WHEN** in a 375 px wide window a thread is pinned in the sheet, a reply raises the pill, a toast shows, you Tab round the page, and you scroll to its end
+- **THEN** the pill, the toast, every control focused outside the sheet, and Send Message sit above the sheet

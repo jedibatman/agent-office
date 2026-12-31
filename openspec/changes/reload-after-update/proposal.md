@@ -20,7 +20,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: twelve new requirements on noticing a new web app, saying so, and reloading. Toast Lifetime now speaks of toasts for pages only, and A Click Outside Closes a Thread names the toasts as an exception among popovers.
+- `browser-ui`: twelve new requirements on noticing a new web app, saying so, and reloading. Toast Lifetime now speaks of toasts for pages only, and A Click Outside Closes a Thread names the toasts as an exception among popovers. The Sheet Keeps the Page Clear allows for a window too small to hold everything.
 
 ## Impact
 
