@@ -417,6 +417,8 @@ watch(
 function drawn(p: PageWithAnswers, old?: PageWithAnswers): void {
   const d = data.value
   if (old && old.page_type !== p.page_type) typeChange.value = { page: pageKey.value, from: old.page_type }
+  // The body goes with the report: comments on it are Outdated until the page is a report again.
+  if (p.page_type !== 'report') reportRoot.value = undefined
   const created = staged.value.created
   if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
     stagedFor.value = p.id
