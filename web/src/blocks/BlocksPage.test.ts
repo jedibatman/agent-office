@@ -36,7 +36,7 @@ function pageOf(data: Record<string, unknown>, id = 'blocks'): PageWithAnswers {
 
 /** Nothing staged on `data`, with `inputs` (keyed `i:<id>`) staged over it. */
 function stagedOn(data: Record<string, unknown>, inputs: Staged['inputs'] = {}): Staged {
-  return { ...fresh(blocksData(data), 1), inputs }
+  return { ...fresh('blocks', blocksData(data), 1), inputs }
 }
 
 function draw(data: Record<string, unknown>, props: Record<string, unknown> = {}) {

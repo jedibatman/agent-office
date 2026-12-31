@@ -96,6 +96,7 @@ pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), 
         "id": reply["id"],
         "version": reply["version"],
         "took_over_from": reply["took_over_from"],
+        "changed_type_from": reply["changed_type_from"],
         "url": url,
     }))?;
     note_silent_hooks(&caller, client).await;

@@ -7,7 +7,7 @@ import { carryBlocks } from '../blocks/carry'
 import { HEADER, PAGE } from '../pages/stage'
 import type { Ask, Draft, Question } from '../pages/shapes'
 import type { EarlierEdits } from './earlier'
-import { fingerprints, itemsOf } from './staged'
+import { fingerprints, fingerprintsAsListed, itemsOf } from './staged'
 import type { Marks, PageData, Staged } from './types'
 
 export interface Carried {
@@ -18,7 +18,7 @@ export interface Carried {
 }
 
 /**
- * Moves `s` to version `toVersion`, with data `to` and the page's `title`.
+ * Moves `s` to version `toVersion` of the same type, with data `to` and the page's `title`.
  * A pick (an option, Other, a decision, a draft verdict) carries only if its
  * item is still there, unchanged, and still offers what was picked: a pick
  * on a changed item is cleared, so you pick again against the text on
@@ -30,12 +30,14 @@ export interface Carried {
  */
 export function carryOver(s: Staged, to: PageData, toVersion: number, title?: string): Carried {
   const prints = fingerprints(to, title)
+  // Work saved before frames were sorted has these: it is unchanged if either matches.
+  const listed = fingerprintsAsListed(to, title)
   const items = itemsOf(to, title)
   const marks: Marks = {}
   for (const [key, print] of Object.entries(prints)) {
     // A plan always had a header: work saved before it had a print sees it as changed.
     if (!Object.hasOwn(s.prints, key)) marks[key] = key === HEADER ? 'changed' : 'new'
-    else if (s.prints[key] !== print) marks[key] = 'changed'
+    else if (s.prints[key] !== print && s.prints[key] !== listed[key]) marks[key] = 'changed'
   }
   const removed = Object.keys(s.prints).some((key) => !Object.hasOwn(prints, key))
   /** The item is there and unchanged, so a pick on it still means what it meant. */
@@ -79,7 +81,7 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
     else if (edit.text !== draft.text) earlierEdits[key] = [{ version: s.version, text: edit.text }]
   }
 
-  const staged: Staged = { version: toVersion, prints, values, other, notes, verdicts, drafts }
+  const staged: Staged = { type: s.type, version: toVersion, prints, values, other, notes, verdicts, drafts }
   if ('blocks' in to) {
     const blocks = carryBlocks(s, to, marks)
     staged.inputs = blocks.inputs

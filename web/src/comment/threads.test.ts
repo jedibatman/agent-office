@@ -10,6 +10,7 @@ const comment = (id: string, made_ms: number, over: Partial<AnswerView> = {}): A
   page: 'p1',
   client_id: `c-${id}`,
   version: 1,
+  page_type: 'options',
   kind: 'comment',
   data: { text: `text ${id}` },
   anchor: anchor(0),

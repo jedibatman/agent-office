@@ -30,7 +30,7 @@ const DRAFT = draftData({
 
 describe('answer payloads', () => {
   it('builds_options_payload', () => {
-    let s = fresh(OPTIONS, 3)
+    let s = fresh('options', OPTIONS, 3)
     s = pick(s, 'q:db', 'my')
     s = setNote(s, 'page', '  Thanks  ')
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: true, payload: { answers: { db: 'my' }, note: 'Thanks' } })
@@ -40,7 +40,7 @@ describe('answer payloads', () => {
   })
 
   it('builds_decisions_payload', () => {
-    let s = fresh(DECISIONS, 1)
+    let s = fresh('decisions', DECISIONS, 1)
     s = pick(s, 'a:x', 'Reject')
     s = setNote(s, 'a:x', 'Not yet')
     s = pick(s, 'a:y', 'Go')
@@ -58,7 +58,7 @@ describe('answer payloads', () => {
         { id: 'y', name: 'Post Y', change: 'c', choices: [{ name: 'Post It', effect: 'It shows.' }, { name: 'Ask Me Friday', effect: 'It waits.' }] },
       ],
     })
-    const s = pick(pick(fresh(data, 1), 'a:x', 'Reject'), 'a:y', 'Ask Me Friday')
+    const s = pick(pick(fresh('decisions', data, 1), 'a:x', 'Reject'), 'a:y', 'Ask Me Friday')
     expect(buildAnswer('decisions', data, s)).toEqual({
       ok: true,
       payload: { decisions: { x: { choice: 'Reject' }, y: { choice: 'Ask Me Friday' } } },
@@ -70,7 +70,7 @@ describe('answer payloads', () => {
   })
 
   it('builds_plan_payload', () => {
-    let s = fresh(PLAN, 2)
+    let s = fresh('plan', PLAN, 2)
     s = pick(s, 'q:gate', 'app')
     s = setVerdict(s, 'page', 'approve')
     expect(buildAnswer('plan', PLAN, s)).toEqual({ ok: true, payload: { answers: { gate: 'app' }, verdict: 'approve' } })
@@ -83,7 +83,7 @@ describe('answer payloads', () => {
   })
 
   it('builds_draft_payload', () => {
-    let s = fresh(DRAFT, 1)
+    let s = fresh('draft', DRAFT, 1)
     s = pick(s, 'q:mode', 'ready')
     s = setDraftText(s, 'd:pr', 'Edited', 'Agent text')
     s = setVerdict(s, 'd:pr', 'approve')
@@ -111,33 +111,33 @@ describe('answer payloads', () => {
 
   it('omits_note_when_allow_note_false', () => {
     const noNote = optionsData({ questions: [q('db', 'Database', ['pg'])], allowNote: false })
-    let s = pick(fresh(noNote, 1), 'q:db', 'pg')
+    let s = pick(fresh('options', noNote, 1), 'q:db', 'pg')
     s = setNote(s, 'page', 'left over')
     expect(buildAnswer('options', noNote, s)).toEqual({ ok: true, payload: { answers: { db: 'pg' } } })
   })
 
   it('requires_other_text', () => {
-    let s = pickOther(fresh(OPTIONS, 1), 'q:db')
+    let s = pickOther(fresh('options', OPTIONS, 1), 'q:db')
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: false, problem: 'Say what you want for “Database”.' })
     s = setOther(s, 'q:db', '   ')
     expect(buildAnswer('options', OPTIONS, s).ok).toBe(false)
     // An optional question with Other picked still needs its text.
-    s = pickOther(pick(fresh(OPTIONS, 1), 'q:db', 'pg'), 'q:host')
+    s = pickOther(pick(fresh('options', OPTIONS, 1), 'q:db', 'pg'), 'q:host')
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: false, problem: 'Say what you want for “Host”.' })
     // And an unanswered required question is named.
-    expect(buildAnswer('options', OPTIONS, fresh(OPTIONS, 1))).toEqual({ ok: false, problem: 'Answer “Database” first.' })
+    expect(buildAnswer('options', OPTIONS, fresh('options', OPTIONS, 1))).toEqual({ ok: false, problem: 'Answer “Database” first.' })
   })
 
   it('other_answer_goes_only_in_other', () => {
-    const s = setOther(fresh(OPTIONS, 1), 'q:db', '  SQLite  ')
+    const s = setOther(fresh('options', OPTIONS, 1), 'q:db', '  SQLite  ')
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: true, payload: { answers: {}, other: { db: 'SQLite' } } })
     // On a plan too.
-    const p = setVerdict(setOther(fresh(PLAN, 1), 'q:gate', 'Both'), 'page', 'approve')
+    const p = setVerdict(setOther(fresh('plan', PLAN, 1), 'q:gate', 'Both'), 'page', 'approve')
     expect(buildAnswer('plan', PLAN, p)).toEqual({ ok: true, payload: { answers: {}, other: { gate: 'Both' }, verdict: 'approve' } })
   })
 
   it('requires_note_on_request_changes', () => {
-    let s = pick(fresh(PLAN, 1), 'q:gate', 'ing')
+    let s = pick(fresh('plan', PLAN, 1), 'q:gate', 'ing')
     expect(buildAnswer('plan', PLAN, s)).toEqual({ ok: false, problem: 'Choose Approve Plan or Request Changes.' })
     s = setVerdict(s, 'page', 'changes')
     expect(buildAnswer('plan', PLAN, s)).toEqual({ ok: false, problem: 'Say what should change.' })
@@ -146,7 +146,7 @@ describe('answer payloads', () => {
   })
 
   it('requires_note_on_draft_change', () => {
-    let s = pick(fresh(DRAFT, 1), 'q:mode', 'ready')
+    let s = pick(fresh('draft', DRAFT, 1), 'q:mode', 'ready')
     s = setVerdict(s, 'd:pr', 'skip')
     expect(buildAnswer('draft', DRAFT, s)).toEqual({ ok: false, problem: 'Approve, change or skip “Slack Text” first.' })
     s = setVerdict(s, 'd:sl', 'change')
@@ -154,7 +154,7 @@ describe('answer payloads', () => {
   })
 
   it('refuses_approve_over_limit', () => {
-    let s = pick(fresh(DRAFT, 1), 'q:mode', 'ready')
+    let s = pick(fresh('draft', DRAFT, 1), 'q:mode', 'ready')
     s = setVerdict(s, 'd:sl', 'skip')
     // 13 UTF-16 code units against a limit of 12 (the emoji counts as two, as the kit counts).
     s = setDraftText(s, 'd:pr', 'Eleven ch! 😀', 'Agent text')
@@ -166,27 +166,27 @@ describe('answer payloads', () => {
   })
 
   it('allow_partial_needs_one_decision', () => {
-    expect(buildAnswer('decisions', DECISIONS, pick(fresh(DECISIONS, 1), 'a:x', 'Defer'))).toEqual({
+    expect(buildAnswer('decisions', DECISIONS, pick(fresh('decisions', DECISIONS, 1), 'a:x', 'Defer'))).toEqual({
       ok: false,
       problem: 'Decide “Post Y” first.',
     })
     const partial = decisionsData({ ...DECISIONS, allowPartial: true })
-    expect(buildAnswer('decisions', partial, fresh(partial, 1))).toEqual({ ok: false, problem: 'Decide at least one first.' })
-    expect(buildAnswer('decisions', partial, pick(fresh(partial, 1), 'a:x', 'Defer'))).toEqual({
+    expect(buildAnswer('decisions', partial, fresh('decisions', partial, 1))).toEqual({ ok: false, problem: 'Decide at least one first.' })
+    expect(buildAnswer('decisions', partial, pick(fresh('decisions', partial, 1), 'a:x', 'Defer'))).toEqual({
       ok: true,
       payload: { decisions: { x: { choice: 'Defer' } } },
     })
   })
 
   it('refuses_answer_over_32_kib', () => {
-    const s = setOther(fresh(OPTIONS, 1), 'q:db', 'x'.repeat(33 * 1024))
+    const s = setOther(fresh('options', OPTIONS, 1), 'q:db', 'x'.repeat(33 * 1024))
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: false, problem: 'Your answer is over the 32 KiB limit.' })
   })
 
   it('ignores_edit_on_non_editable_draft', () => {
     const fixed = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR Text', text: 'Agent text', editable: false, limit: 12 }] })
     // An edit staged before the agent made the draft fixed: the agent text is what you approve.
-    let s = setDraftText(fresh(fixed, 1), 'd:pr', 'An edit that is far too long', 'Agent text')
+    let s = setDraftText(fresh('draft', fixed, 1), 'd:pr', 'An edit that is far too long', 'Agent text')
     s = setVerdict(s, 'd:pr', 'approve')
     expect(buildAnswer('draft', fixed, s)).toEqual({
       ok: true,
@@ -224,7 +224,7 @@ describe('answer payloads', () => {
       ],
     })
     const with_ = (inputs: Staged['inputs'], other: Record<string, string> = {}, note?: string): Staged => ({
-      ...fresh(BLOCKS, 2),
+      ...fresh('blocks', BLOCKS, 2),
       inputs,
       other,
       notes: note === undefined ? {} : { page: note },
@@ -267,7 +267,7 @@ describe('answer payloads', () => {
 
     // Other text staged on a choice that offers no Other is ignored: the option is sent, no `other`.
     const noOther = blocksData({ blocks: [{ type: 'choice', id: 'k', label: 'K', options: opts }] })
-    expect(buildAnswer('blocks', noOther, { ...fresh(noOther, 1), inputs: { 'i:k': 'a' }, other: { 'i:k': 'x' } })).toEqual({
+    expect(buildAnswer('blocks', noOther, { ...fresh('blocks', noOther, 1), inputs: { 'i:k': 'a' }, other: { 'i:k': 'x' } })).toEqual({
       ok: true,
       payload: { values: { k: 'a' } },
     })

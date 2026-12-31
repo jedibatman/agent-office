@@ -5,8 +5,11 @@
 // content; `page` is the page as a whole (its note, a plan's verdict).
 
 import type { BlockValue, BlocksData, DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
+import type { PageType } from '../types'
 
 export interface Staged {
+  /** The page's type then: work is never read as another type's (change-page-type D7). */
+  type: PageType
   /** The version the choices were made on. */
   version: number
   /**
@@ -51,6 +54,9 @@ export interface Staged {
    */
   prefilledFrom?: number
 }
+
+/** `Staged` as stored: work saved before it had a type has none. Only `staged.ts` sees this. */
+export type StoredStaged = Omit<Staged, 'type'> & { type?: PageType }
 
 /** One block of a blocks page's outline: its item key and its parent group's key. */
 export interface OutlineEntry {

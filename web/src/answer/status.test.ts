@@ -7,6 +7,7 @@ const answer = (over: Partial<AnswerView>): AnswerView => ({
   page: 'p1',
   client_id: 'c1',
   version: 1,
+  page_type: 'options',
   kind: 'answer',
   data: {},
   anchor: null,

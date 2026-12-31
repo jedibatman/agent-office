@@ -276,6 +276,9 @@ fn codex_skill_names_nothing_of_claude_code() {
             "`wait`",
             "--request-unattended",
             "scratch folder",
+            "Keep Questions on Pages",
+            "question card",
+            "wrap_up",
         ] {
             assert!(!text.contains(&term.to_lowercase()), "{file}: {term}");
         }
@@ -303,6 +306,8 @@ fn codex_skill_covers_waiting_and_waking() {
         "`more_held`",
         "`answer_too_long`",
         "`--host codex`",
+        // Nothing refuses a question in Codex, or says that they go on pages.
+        "**When the owner asks for your questions on pages, put every question to them on a page,**",
     ] {
         assert!(built.contains(words), "{words}");
     }

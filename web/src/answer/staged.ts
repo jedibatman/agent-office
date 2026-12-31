@@ -2,9 +2,12 @@
 // and the fingerprints that let a later version say what changed.
 
 import { blockItems, blockOutline } from '../blocks/items'
-import type { BlockValue } from '../pages/shapes'
+import type { BlockValue, ImageRef } from '../pages/shapes'
 import { HEADER, askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
-import type { OutlineEntry, PageData, Staged } from './types'
+import type { PageType } from '../types'
+import { type EarlierEdits, dropEarlier, keepEarlier, loadEarlier, withoutEdits } from './earlier'
+import { withKept } from './keptText'
+import type { OutlineEntry, PageData, Staged, StoredStaged } from './types'
 
 /**
  * Every item of a page by key: questions `q:`, asks `a:`, drafts `d:`, plan
@@ -48,20 +51,57 @@ function fnv1a(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
-/** Each item's fingerprint: FNV-1a of its JSON with keys sorted. */
-export function fingerprints(data: PageData, title?: string): Record<string, string> {
-  const prints: Record<string, string> = {}
-  for (const [key, item] of itemsOf(data, title)) prints[key] = fnv1a(sortedJson(item))
-  return prints
+/** Frames by label, by code unit, so every browser sorts them alike; the labels of several frames differ. */
+function byLabel(a: ImageRef, b: ImageRef): number {
+  const [x, y] = [a.label ?? '', b.label ?? '']
+  return x < y ? -1 : x > y ? 1 : 0
 }
 
 /**
- * Nothing staged yet, on `version` of a page with `data` and `title`,
- * created at `created`. A blocks page's inputs start empty (defaults are
+ * `item` as its fingerprint covers it: the frames of its `images`, and of
+ * its options', without `cover` and, when `sorted`, by label. Which frame is
+ * shown first or on the card is no change to the item (add-cover-frame D5).
+ */
+function withFrames(item: unknown, sorted: boolean): unknown {
+  const { images, options } = item as { images?: ImageRef[]; options?: { images?: ImageRef[] }[] }
+  const framesOf = (list?: ImageRef[]) => {
+    const frames = list?.map((frame) => ({ ...frame, cover: undefined }))
+    return sorted ? frames?.sort(byLabel) : frames
+  }
+  return { ...(item as object), images: framesOf(images), options: options?.map((o) => ({ ...o, images: framesOf(o.images) })) }
+}
+
+function printsOf(data: PageData, title: string | undefined, sorted: boolean): Record<string, string> {
+  const prints: Record<string, string> = {}
+  for (const [key, item] of itemsOf(data, title)) prints[key] = fnv1a(sortedJson(withFrames(item, sorted)))
+  return prints
+}
+
+/** Each item's fingerprint: FNV-1a of its JSON with keys sorted, and its frames in one order however they are listed. */
+export function fingerprints(data: PageData, title?: string): Record<string, string> {
+  return printsOf(data, title, true)
+}
+
+/**
+ * The fingerprints as they were made before frames were sorted, in the order
+ * listed: browsers still hold work with these. Only to compare with, never to store.
+ */
+export function fingerprintsAsListed(data: PageData, title?: string): Record<string, string> {
+  return printsOf(data, title, false)
+}
+
+/** Nothing staged on `version` of a page of `type`, with no item known. */
+export function nothingStaged(type: PageType, version: number): Staged {
+  return { type, version, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+}
+
+/**
+ * Nothing staged yet, on `version` of a page of `type` with `data` and
+ * `title`, created at `created`. A blocks page's inputs start empty (defaults are
  * read in, never stored) with the page's outline.
  */
-export function fresh(data: PageData, version: number, title?: string, created?: number): Staged {
-  const s: Staged = { version, prints: fingerprints(data, title), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+export function fresh(type: PageType, data: PageData, version: number, title?: string, created?: number): Staged {
+  const s: Staged = { ...nothingStaged(type, version), prints: fingerprints(data, title) }
   if ('blocks' in data) {
     s.inputs = {}
     s.outline = blockOutline(data.blocks)
@@ -82,6 +122,7 @@ export function hasChoices(s: Staged): boolean {
 /** What a person staged, without the bookkeeping: equal work gives equal text. */
 const workOf = (s: Staged) =>
   sortedJson({
+    type: s.type,
     version: s.version,
     values: s.values,
     other: s.other,
@@ -103,7 +144,7 @@ export function clientIdFor(kept: Staged | undefined, s: Staged, mint: () => str
 }
 
 /** `s` with no answer on its way: what any change to the staged work gives. */
-export function notSending(s: Staged): Staged {
+export function notSending<S extends StoredStaged>(s: S): S {
   if (s.sending === undefined) return s
   const rest = { ...s }
   delete rest.sending
@@ -152,7 +193,7 @@ const isOutline = (v: unknown): v is OutlineEntry[] =>
   Array.isArray(v) && v.every((e) => isObject(e) && typeof e.key === 'string' && typeof e.parent === 'string')
 
 /** What is stored for a page, if anything readable, whichever page it was made on. */
-function readStaged(pageId: string): Staged | undefined {
+function readStaged(pageId: string): StoredStaged | undefined {
   let saved: unknown
   try {
     saved = JSON.parse(localStorage.getItem(stagedKey(pageId)) ?? 'null')
@@ -166,7 +207,10 @@ function readStaged(pageId: string): Staged | undefined {
   }
   if (!isEdits(drafts)) return undefined
   if (saved.created !== undefined && typeof saved.created !== 'number') return undefined
-  const kept: Staged = { version: saved.version, prints, values, other, notes, verdicts, drafts }
+  if (saved.type !== undefined && typeof saved.type !== 'string') return undefined
+  const kept: StoredStaged = { version: saved.version, prints, values, other, notes, verdicts, drafts }
+  // A type this tab doesn't know is another type than the page's, which is all that matters of it.
+  if (typeof saved.type === 'string') kept.type = saved.type as PageType
   if (typeof saved.created === 'number') kept.created = saved.created
   if (typeof saved.sending === 'string') kept.sending = saved.sending
   if (typeof saved.prefilledFrom === 'number') kept.prefilledFrom = saved.prefilledFrom
@@ -178,26 +222,90 @@ function readStaged(pageId: string): Staged | undefined {
 }
 
 /**
- * What was staged in this browser on the page created at `created`, if
- * anything readable was saved. Work from an earlier page with the same id
+ * What was staged in this browser on the page created at `created`, now of
+ * `type`, if anything readable was saved. It may have been made on another
+ * type, which it says; work saved without one counts as `type`. Work from an earlier page with the same id
  * (deleted, then published again) is not this page's and is not returned:
  * a tab that sees the page gone, or starts this page afresh, clears it, and
  * otherwise the next save replaces it. Work saved without a creation time
  * counts as this page's.
  */
-export function loadStaged(pageId: string, created: number): Staged | undefined {
+export function loadStaged(pageId: string, created: number, type: PageType): Staged | undefined {
   const kept = readStaged(pageId)
-  if (kept?.created !== undefined && kept.created !== created) return undefined
-  return kept
+  if (!kept || (kept.created !== undefined && kept.created !== created)) return undefined
+  return { type, ...kept }
 }
 
 /** Keeps `s` for this page, so a reload or a crash doesn't lose it. */
-export function saveStaged(pageId: string, s: Staged): void {
+function saveStaged(pageId: string, s: StoredStaged): void {
   try {
     localStorage.setItem(stagedKey(pageId), JSON.stringify(s))
   } catch {
     // Storage is full or turned off: the choices stay on screen, just not across a reload.
   }
+}
+
+/** The typed text of a piece of work, to list once it is taken apart. */
+type TextsOf = (work: Staged) => EarlierEdits
+
+/**
+ * What this tab last kept of work on a type the page has left, while storage
+ * held another tab's work on the newer type: by page, with the work it came
+ * from.
+ */
+const lateText = new Map<string, { created: number; type: PageType; version: number; edits: EarlierEdits }>()
+
+/**
+ * Lets go of the late text of a page: the tab no longer holds the work it
+ * came from, so it is kept text like any other, which no later write or
+ * clear takes out.
+ */
+export function forgetLateText(pageId: string): void {
+  lateText.delete(pageId)
+}
+
+/** Takes this tab's late text out of the kept text while `work` is still the work it came from. */
+function takeBackLateText(pageId: string, created: number, work: Staged): void {
+  const late = lateText.get(pageId)
+  lateText.delete(pageId)
+  if (late?.created === created && late.type === work.type && late.version === work.version) {
+    dropEarlier(pageId, created, late.edits)
+  }
+}
+
+/**
+ * Whether `work` may write over the page's stored record, or clear it
+ * (change-page-type D8). A record another tab made on another type is only
+ * let go of if it is the older one, once its typed text is kept: with no room
+ * for that, the record stays, and `work` is held in its tab only. A newer one
+ * stays: this tab is the one behind, and only `late`, what it has typed, is
+ * kept, in place of what it kept last.
+ */
+function mayReplace(pageId: string, created: number, work: Staged, texts: TextsOf, late: EarlierEdits): boolean {
+  takeBackLateText(pageId, created, work)
+  const kept = loadStaged(pageId, created, work.type)
+  if (!kept || kept.type === work.type) return true
+  if (kept.version <= work.version) return keepEarlier(pageId, created, texts(kept), withKept)
+  // Only what wasn't kept already is this tab's to take back.
+  const edits = withoutEdits(late, loadEarlier(pageId, created))
+  if (keepEarlier(pageId, created, late, withKept)) {
+    lateText.set(pageId, { created, type: work.type, version: work.version, edits })
+  }
+  return false
+}
+
+/**
+ * Keeps `work` for the page created at `created`, unless storage holds work
+ * on a type the page has gone to since (`mayReplace`). `texts` gives a piece
+ * of work's typed text.
+ */
+export function writeStaged(pageId: string, created: number, work: Staged, texts: TextsOf): void {
+  if (mayReplace(pageId, created, work, texts, texts(work))) saveStaged(pageId, work)
+}
+
+/** Clears the page's stored record, as `work`, which is nothing to keep, asks: by the same rule as `writeStaged`. */
+export function clearStagedOf(pageId: string, created: number, work: Staged, texts: TextsOf): void {
+  if (mayReplace(pageId, created, work, texts, {})) clearStaged(pageId)
 }
 
 /** Lets go of `clientId` in the page's stored staged work: its answer was refused. */
@@ -215,7 +323,9 @@ export function clearSent(pageId: string, clientId: string): void {
   if (readStaged(pageId)?.sending === clientId) clearStaged(pageId)
 }
 
+/** Clears the page's stored staged work, whatever it is: the page closed or went, or the work was saved. */
 export function clearStaged(pageId: string): void {
+  forgetLateText(pageId)
   try {
     localStorage.removeItem(stagedKey(pageId))
   } catch {

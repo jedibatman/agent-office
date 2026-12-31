@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decisionsData, draftData, optionsData, planData } from '../pages/defaults'
-import { pick, pickOther, setDraftText, setNote, setVerdict } from '../pages/stage'
+import { blocksData, decisionsData, draftData, optionsData, planData } from '../pages/defaults'
+import { pick, pickOther, setDraftText, setInput, setNote, setVerdict } from '../pages/stage'
+import type { PageType } from '../types'
 import { carryOver } from './carry'
 import { fresh } from './staged'
-import type { Staged } from './types'
+import type { PageData, Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
   id,
@@ -18,26 +19,26 @@ describe('carry-over', () => {
   it('marks_new_and_changed_items', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']))
     const v2 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Where to host?', ['aws', 'gcp']), q('cache', 'Cache', ['redis']))
-    const out = carryOver(fresh(v1, 1), v2, 2)
+    const out = carryOver(fresh('options', v1, 1), v2, 2)
     expect(out.marks).toEqual({ 'q:host': 'changed', 'q:cache': 'new' })
     expect(out.staged.version).toBe(2)
     // The fingerprints are now the new version's, so the next carry-over compares against it.
-    expect(out.staged.prints).toEqual(fresh(v2, 2).prints)
+    expect(out.staged.prints).toEqual(fresh('options', v2, 2).prints)
     expect(carryOver(out.staged, v2, 3).marks).toEqual({})
 
     // Sections, asks and drafts are items too.
     const p1 = planData({ sections: [{ heading: 'One', body: 'a' }], questions: [] })
     const p2 = planData({ sections: [{ heading: 'One', body: 'b' }, { heading: 'Two', body: 'c' }], questions: [] })
-    expect(carryOver(fresh(p1, 1), p2, 2).marks).toEqual({ 's:0': 'changed', 's:1': 'new' })
+    expect(carryOver(fresh('plan', p1, 1), p2, 2).marks).toEqual({ 's:0': 'changed', 's:1': 'new' })
     const d1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
     const d2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c2' }, { id: 'y', name: 'Y', change: 'c' }] })
-    expect(carryOver(fresh(d1, 1), d2, 2).marks).toEqual({ 'a:x': 'changed', 'a:y': 'new' })
+    expect(carryOver(fresh('decisions', d1, 1), d2, 2).marks).toEqual({ 'a:x': 'changed', 'a:y': 'new' })
   })
 
   it('carries_picks_whose_ids_exist', () => {
     const v1 = optionsData({ summary: 'First', questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws'])] })
     const v2 = optionsData({ summary: 'Second', questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws'])] })
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pickOther(s, 'q:host')
     s = setNote(s, 'page', 'A note')
@@ -49,7 +50,7 @@ describe('carry-over', () => {
 
     // A decision carries when its ask and choice are still there.
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
-    let d = fresh(a1, 1)
+    let d = fresh('decisions', a1, 1)
     d = pick(d, 'a:x', 'Reject')
     d = setNote(d, 'a:x', 'Not now')
     const kept = carryOver(d, decisionsData({ summary: 'New', asks: [{ id: 'x', name: 'X', change: 'c' }] }), 2)
@@ -62,7 +63,7 @@ describe('carry-over', () => {
   const named = { id: 'y', name: 'Y', change: 'c', choices }
 
   it('picks_on_both_kinds_of_ask_carry_and_clear', () => {
-    let s = pick(fresh(decisionsData({ asks: [yesNo, named] }), 1), 'a:x', 'Approve')
+    let s = pick(fresh('decisions', decisionsData({ asks: [yesNo, named] }), 1), 'a:x', 'Approve')
     s = pick(s, 'a:y', 'Wait')
     const same = carryOver(s, decisionsData({ summary: 'New', asks: [yesNo, named] }), 2)
     expect(same.marks).toEqual({})
@@ -84,7 +85,7 @@ describe('carry-over', () => {
     expect(swapped.staged.values).toEqual({})
     expect(swapped.staged.notes).toEqual({ 'a:x': 'Why now?' })
     const draft = (recommend: string) => draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 't', why: 'w', recommend }] })
-    const verdict = setVerdict(fresh(draft('approve'), 1), 'd:pr', 'approve')
+    const verdict = setVerdict(fresh('draft', draft('approve'), 1), 'd:pr', 'approve')
     expect(carryOver(verdict, draft('approve'), 2).staged.verdicts).toEqual({ 'd:pr': 'approve' })
     expect(carryOver(verdict, draft('skip'), 2).staged.verdicts).toEqual({})
   })
@@ -92,6 +93,7 @@ describe('carry-over', () => {
   it('an_older_asks_unsent_pick_survives_the_update', () => {
     // As the code before the update left it in the browser: the prints are that code's own.
     const kept: Staged = {
+      type: 'decisions',
       version: 1,
       prints: { 'a:old': 'f45b770e', 'a:plain': '5ab438c7' },
       values: { 'a:old': 'Defer', 'a:plain': 'Wrong' },
@@ -112,7 +114,7 @@ describe('carry-over', () => {
   it('drops_picks_whose_option_is_gone', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('gone', 'Gone', ['a']))
     const v2 = options(q('db', 'Database', ['pg']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pick(s, 'q:gone', 'a')
     s = setNote(s, 'q:gone', 'orphan')
@@ -120,15 +122,15 @@ describe('carry-over', () => {
     expect(out.staged.values).toEqual({})
     expect(out.staged.notes).toEqual({})
     // A saved pick naming an option no version lists is dropped even when the item matches.
-    const stray = { ...fresh(v2, 1), values: { 'q:db': 'nope' }, other: { 'q:missing': 'x' } }
+    const stray = { ...fresh('options', v2, 1), values: { 'q:db': 'nope' }, other: { 'q:missing': 'x' } }
     expect(carryOver(stray, v2, 2).staged.values).toEqual({})
     expect(carryOver(stray, v2, 2).staged.other).toEqual({})
     // So is a decision whose choice is no longer offered.
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go', 'Stop'] }] })
     const a2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go'] }] })
-    expect(carryOver(pick(fresh(a1, 1), 'a:x', 'Stop'), a2, 2).staged.values).toEqual({})
+    expect(carryOver(pick(fresh('decisions', a1, 1), 'a:x', 'Stop'), a2, 2).staged.values).toEqual({})
     // With the ask unchanged (same fingerprint), only the offered check drops a choice it doesn't list.
-    const strayChoice = { ...fresh(a2, 1), values: { 'a:x': 'Stop' } }
+    const strayChoice = { ...fresh('decisions', a2, 1), values: { 'a:x': 'Stop' } }
     expect(carryOver(strayChoice, a2, 2).marks).toEqual({})
     expect(carryOver(strayChoice, a2, 2).staged.values).toEqual({})
     expect(carryOver({ ...strayChoice, values: { 'a:x': 'Go' } }, a2, 2).staged.values).toEqual({ 'a:x': 'Go' })
@@ -138,7 +140,7 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws']))
     // Same ids, reworded: the picks are cleared so you pick again against the new text.
     const v2 = options(q('db', 'Which database?', ['pg', 'my']), q('host', 'Where?', ['aws']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'pg')
     s = pickOther(s, 'q:host')
     const out = carryOver(s, v2, 2)
@@ -148,7 +150,7 @@ describe('carry-over', () => {
 
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }] })
     const a2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c, and more' }] })
-    let d = pick(fresh(a1, 1), 'a:x', 'Approve')
+    let d = pick(fresh('decisions', a1, 1), 'a:x', 'Approve')
     d = setNote(d, 'a:x', 'Keep my words')
     const asked = carryOver(d, a2, 2)
     expect(asked.staged.values).toEqual({})
@@ -158,7 +160,7 @@ describe('carry-over', () => {
     // A plan verdict approves the whole plan: any changed, new or removed item clears it.
     const p1 = planData({ sections: [{ heading: 'One', body: 'a' }], questions: [] })
     const p2 = planData({ sections: [{ heading: 'One', body: 'b' }], questions: [] })
-    const approved = setNote(setVerdict(fresh(p1, 1), 'page', 'approve'), 'page', 'ok')
+    const approved = setNote(setVerdict(fresh('plan', p1, 1), 'page', 'approve'), 'page', 'ok')
     expect(carryOver(approved, p2, 2).staged.verdicts).toEqual({})
     expect(carryOver(approved, p2, 2).staged.notes).toEqual({ page: 'ok' })
     // So does a change to the summary alone: an approval never covers text you haven't seen.
@@ -171,7 +173,7 @@ describe('carry-over', () => {
 
   it('plan_header_change_clears_verdict', () => {
     const body = { summary: 'Why.', item: { name: 'PR 1', url: 'https://example.com/1' }, sections: [{ heading: 'One', body: 'a' }] }
-    const approved = setVerdict(fresh(planData(body), 1, 'The Plan'), 'page', 'approve')
+    const approved = setVerdict(fresh('plan', planData(body), 1, 'The Plan'), 'page', 'approve')
     // The same header and body: the verdict stands.
     expect(carryOver(approved, planData(body), 2, 'The Plan').staged.verdicts).toEqual({ page: 'approve' })
     expect(carryOver(approved, planData(body), 2, 'The Plan').marks).toEqual({})
@@ -192,14 +194,14 @@ describe('carry-over', () => {
     // Other page types have no header print: no pick covers the whole page.
     const o1 = optionsData({ summary: 'One', questions: [q('db', 'Database', ['pg'])] })
     const o2 = optionsData({ summary: 'Two', questions: [q('db', 'Database', ['pg'])] })
-    expect(carryOver(fresh(o1, 1, 'A'), o2, 2, 'B').marks).toEqual({})
+    expect(carryOver(fresh('options', o1, 1, 'A'), o2, 2, 'B').marks).toEqual({})
   })
 
   it('draft_edit_carries_only_if_agent_text_unchanged', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }, { id: 'n', target: 'S', name: 'N', text: 'x' }] })
     // Another draft changed; this one's agent text didn't.
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }, { id: 'n', target: 'S', name: 'N', text: 'y' }] })
-    let s = fresh(d1, 1)
+    let s = fresh('draft', d1, 1)
     s = setDraftText(s, 'd:pr', 'My edit', 'Agent v1')
     s = setVerdict(s, 'd:pr', 'approve')
     const out = carryOver(s, d2, 2)
@@ -209,7 +211,7 @@ describe('carry-over', () => {
 
     // Typed and then put back to the agent's text is no edit: nothing to carry or restore.
     const d3 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    const undone = setDraftText(fresh(d1, 1), 'd:pr', 'Agent v1', 'Agent v1')
+    const undone = setDraftText(fresh('draft', d1, 1), 'd:pr', 'Agent v1', 'Agent v1')
     const back = carryOver(undone, d3, 2)
     expect(back.staged.drafts).toEqual({})
     expect(back.earlierEdits).toEqual({})
@@ -218,7 +220,7 @@ describe('carry-over', () => {
   it('changed_draft_text_clears_verdict_even_unedited', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    let s = setVerdict(fresh(d1, 1), 'd:pr', 'approve')
+    let s = setVerdict(fresh('draft', d1, 1), 'd:pr', 'approve')
     s = setNote(s, 'd:pr', 'note')
     const out = carryOver(s, d2, 2)
     expect(out.staged.verdicts).toEqual({})
@@ -230,7 +232,7 @@ describe('carry-over', () => {
   it('changed_draft_edit_goes_to_earlier_edits', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' }] })
-    let s = setDraftText(fresh(d1, 1), 'd:pr', 'My edit', 'Agent v1')
+    let s = setDraftText(fresh('draft', d1, 1), 'd:pr', 'My edit', 'Agent v1')
     s = setVerdict(s, 'd:pr', 'approve')
     const out = carryOver(s, d2, 2)
     expect(out.staged.drafts).toEqual({})
@@ -243,7 +245,7 @@ describe('carry-over', () => {
   it('drops_edit_when_draft_becomes_non_editable', () => {
     const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
     const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1', editable: false }] })
-    const s = setDraftText(fresh(d1, 1), 'd:pr', 'My edit', 'Agent v1')
+    const s = setDraftText(fresh('draft', d1, 1), 'd:pr', 'My edit', 'Agent v1')
     const out = carryOver(s, d2, 2)
     // Its agent text is unchanged, but it can no longer be edited: the edit can't be staged or restored.
     expect(out.staged.drafts).toEqual({})
@@ -254,7 +256,7 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']))
     // Database again word for word under a new id, and Host's id kept with new words.
     const v2 = options(q('database', 'Database', ['pg', 'my']), q('host', 'Where to host?', ['aws', 'gcp']))
-    let s = fresh(v1, 1)
+    let s = fresh('options', v1, 1)
     s = pick(s, 'q:db', 'my')
     s = pick(s, 'q:host', 'gcp')
     const out = carryOver(s, v2, 2)
@@ -269,7 +271,121 @@ describe('carry-over', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']))
     const v2 = options(q('db', 'Database', ['pg', 'my', 'lite']))
     // The page's creation time stays with the work, so a later version doesn't look like another page.
-    expect(carryOver(fresh(v1, 1, undefined, 42), v2, 2).staged.created).toBe(42)
-    expect(carryOver(fresh(v1, 1), v2, 2).staged.created).toBeUndefined()
+    expect(carryOver(fresh('options', v1, 1, undefined, 42), v2, 2).staged.created).toBe(42)
+    expect(carryOver(fresh('options', v1, 1), v2, 2).staged.created).toBeUndefined()
+  })
+
+  it('carry_over_keeps_the_type', () => {
+    const v1 = options(q('db', 'Database', ['pg', 'my']))
+    expect(carryOver(pick(fresh('options', v1, 1), 'q:db', 'pg'), v1, 2).staged.type).toBe('options')
+    // A plan with the same question: the type is the work's own, never read off the data.
+    const plan = planData({ sections: [], questions: [q('db', 'Database', ['pg', 'my'])] })
+    expect(carryOver(fresh('plan', plan, 1), plan, 2).staged.type).toBe('plan')
+  })
+
+  const frame = (asset: string, label: string, more: Record<string, unknown> = {}) => ({ asset: asset.repeat(64), alt: `The ${label} panel`, label, ...more })
+  const shown = (images: unknown[]) => [{ id: 'a', name: 'Alpha', images }, { id: 'b', name: 'Beta' }]
+  const layout = (images: unknown[]) => ({ id: 'q', title: 'Which layout?', options: shown(images) })
+
+  /** An item with `images` on each type of page, by its key, with your work on it. */
+  const framed: { type: PageType; key: string; data: (images: unknown[]) => PageData; work: (s: Staged) => Staged; cover: boolean }[] = [
+    {
+      type: 'options',
+      key: 'q:q',
+      data: (images) => optionsData({ questions: [layout(images)] }),
+      work: (s) => pick(s, 'q:q', 'a'),
+      cover: true,
+    },
+    {
+      type: 'decisions',
+      key: 'a:x',
+      data: (images) => decisionsData({ asks: [{ id: 'x', name: 'Rename It', change: 'As shown.', reason: 'It reads better.', ifRejected: 'It stays.', images }] }),
+      work: (s) => pick(s, 'a:x', 'Approve'),
+      cover: true,
+    },
+    {
+      type: 'plan',
+      key: 'q:q',
+      data: (images) => planData({ sections: [{ heading: 'Layout', body: 'Pick.', questions: ['q'] }], questions: [layout(images)] }),
+      work: (s) => setVerdict(pick(s, 'q:q', 'a'), 'page', 'approve'),
+      cover: true,
+    },
+    {
+      type: 'blocks',
+      key: 'i:c',
+      data: (images) => blocksData({ blocks: [{ type: 'choice', id: 'c', label: 'Which?', options: shown(images) }] }),
+      work: (s) => setInput(s, 'i:c', 'a'),
+      cover: true,
+    },
+    // An image block takes no cover, and a change to it clears the input after it.
+    {
+      type: 'blocks',
+      key: 'c:shot',
+      data: (images) => blocksData({ blocks: [{ type: 'image', id: 'shot', images }, { type: 'field', id: 'why', label: 'Why?' }] }),
+      work: (s) => setInput(s, 'i:why', 'It is clearer.'),
+      cover: false,
+    },
+  ]
+  const TITLE = 'The Title'
+  const kept = ({ values, verdicts, inputs }: Staged) => ({ ...values, ...verdicts, ...inputs })
+
+  it('frame_order_and_cover_are_no_change', () => {
+    for (const { type, key, data, work, cover } of framed) {
+      const [before, after] = [frame('a', 'Before'), frame('b', 'After')]
+      const s = work(fresh(type, data([after, before]), 1, TITLE))
+      const marked = cover ? { ...after, cover: true } : after
+      const orders = [[before, after], ...(cover ? [[after, { ...before, cover: true }], [before, marked]] : [])]
+      for (const images of orders) {
+        const out = carryOver(s, data(images), 2, TITLE)
+        expect(out.marks, key).toEqual({})
+        expect(kept(out.staged), key).toEqual(kept(s))
+      }
+      // Then a real change, with or without the new order: other words, another label, another picture, or the pictures swapped under their labels.
+      const next = carryOver(s, data([before, marked]), 2, TITLE).staged
+      const changes = [
+        [before, { ...marked, alt: 'Another panel' }],
+        [before, { ...marked, label: 'Later' }],
+        [before, { ...marked, asset: 'c'.repeat(64) }],
+        [{ ...before, asset: after.asset }, { ...marked, asset: before.asset }],
+        [before],
+      ]
+      for (const from of [s, next]) {
+        for (const images of changes) {
+          const out = carryOver(from, data(images), 3, TITLE)
+          expect(out.marks, key).toEqual({ [key]: 'changed' })
+          expect(kept(out.staged), key).toEqual({})
+        }
+      }
+    }
+  })
+
+  it('work_saved_before_frame_order_was_ignored_still_carries', () => {
+    // As the code before the rule left it in the browser: the prints are that code's own,
+    // of frames in the order listed, with no word of a cover it didn't know.
+    const header = { 'p:summary': '0076bcf8', 's:0': '9ea37572' }
+    const field = { 'i:why': '05a4549a' }
+    const old: Record<'now' | 'before', Record<string, string>>[] = [
+      { now: { 'q:q': 'ad0a8451' }, before: { 'q:q': 'f506af65' } },
+      { now: { 'a:x': 'ba913e89' }, before: { 'a:x': 'fbf2ea05' } },
+      { now: { ...header, 'q:q': 'ad0a8451' }, before: { ...header, 'q:q': 'f506af65' } },
+      { now: { 'i:c': '62acc5cb' }, before: { 'i:c': '2ddaaae7' } },
+      { now: { ...field, 'c:shot': 'e3f3a391' }, before: { ...field, 'c:shot': '341a1a85' } },
+    ]
+    framed.forEach(({ type, key, data, work, cover }, i) => {
+      const now = [frame('a', 'Now'), frame('b', 'Later')]
+      const laterShown = [now[0], frame('b', 'Later', { cover: true })]
+      const before = [frame('a', 'Before'), frame('b', 'After', cover ? { cover: true } : {})]
+      const moves = [[old[i]!.now, now], ...(cover ? [[old[i]!.now, laterShown] as const] : []), [old[i]!.before, before]] as const
+      for (const [prints, images] of moves) {
+        const s = { ...work(fresh(type, data(images), 1, TITLE)), prints }
+        const out = carryOver(s, data(images), 2, TITLE)
+        expect(out.marks, key).toEqual({})
+        expect(kept(out.staged), key).toEqual(kept(s))
+        // From here on it is kept with the prints of today, so a new order is no change to it either.
+        expect(carryOver(out.staged, data([...images].reverse()), 3, TITLE).marks, key).toEqual({})
+        // Another picture is still a change.
+        expect(carryOver(s, data([images[0], frame('c', 'Later')]), 2, TITLE).marks, key).toEqual({ [key]: 'changed' })
+      }
+    })
   })
 })

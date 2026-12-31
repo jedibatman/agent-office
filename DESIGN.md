@@ -855,6 +855,24 @@ While the agent rewrites a page, the header has the Rewriting tag and a banner s
 
 A Submit the lock catches on its way says "Your answer wasn't saved, because the agent was rewriting this page. Your choices are kept.", until the new version shows, you submit again in any tab, or the page closes; if the page closed first, it says only that the answer wasn't saved. Lines that ask you to submit are hidden during the lock, as is what the last Submit found missing: the line by Submit, and on a block page the message and red edge on each input. They come back if the rewrite is dropped, moving nothing into view. What the service refused stays.
 
+### Page Changed Type
+
+When a page you have open becomes another type, a banner at the top, under the page's header, says "The agent changed this page from Options to Plan.", with Got It, a plain button, at its right edge (under the text where the two don't fit on one line). After several changes it names the latest. The text is a polite status.
+
+- **Submit:** off until you press Got It or change something on the form, with "The page changed type: press Got It above, or change something, to submit" in `muted` beside it, so a click meant for the old page sends nothing. What the app puts on the form, such as picks from your last answer, doesn't count, nor does Pick This in the full-size mock-up view, which hides the line. Messages and comments aren't held.
+- **Going away:** either one takes the line away. Got It moves focus to the form's first control, as Change Answer does, or to the page's heading where there is no form. Until then nothing moves focus or scrolls.
+- **Only where you saw it change:** a page you open or reload after the change has no line.
+
+### What You Had Typed
+
+When a page becomes another type, the picks you hadn't sent go, and the text you had typed is listed in a card above the page, reports included. It is open from the start, so you see at once that nothing was lost.
+
+- **Card:** a page card headed "What You Had Typed", with Dismiss, a plain button, at its right, then one line in `muted`: the page changed type, none of this is on the new page, and a click on a text copies it. It doesn't say the text wasn't sent: some of it may have been.
+- **Each text:** what it was for in 600 weight ("Note on Ship It"), its version in `muted`, then the text as typed, line breaks and spaces included, on `stripe` with `md` radius, stopping at `text-max`. Newest version first.
+- **Copying:** a click anywhere on a text copies all of it. It takes `stripe-hover` and a pointer cursor under the pointer, and shows the tooltip "Click to copy" at the start of the text, or at the icon when that is under the pointer or has focus. At its right is a Copy icon button, always in view, which does the same from the keyboard and by touch. After a copy the icon is a check for 2 seconds, the tooltip reads "Copied" ("Copy failed" if the copy failed), and a polite status says the same. Dragging across part of a text selects it and copies nothing.
+- **Going away:** all of it goes when an answer sent with it listed is saved, with Dismiss, which moves focus to the page's heading, and when the page is closed. Another tab that is open lists it until reloaded.
+- Nothing in it can be commented on: it is yours, not the page's.
+
 ### Why It Is Recommended
 
 A recommended option's card gives the agent's reason under the `field-label` "Why I Recommend This", as body text like the summary: after the summary, before pros, cons and cost. It has no colour, edge or box of its own, since the Recommended tag already marks the card. A page from before reasons were required shows the tag alone. The tag describes the card's radio or checkbox, so a screen reader says it with the option, and in a narrow window it goes under a name it doesn't fit beside.
@@ -874,11 +892,11 @@ Option cards list pros and cons without bullets. Each pro starts with a bold plu
 
 An option or a decisions page's ask can carry a mock-up: an agent's picture in up to four frames, such as Before and After. A block page can also show one on its own, in an image block. The picture brings its own colours; everything around it uses the tokens.
 
-- **Thumbnail:** the first of the frames, between the card's heading line and its summary, in a box 20 rem wide (or the card's width, if narrower) and 12 rem tall, on `bg` with a `line` edge and `md` radius. The image keeps its shape, centred, and is never drawn above its own size. The box is that size while the image loads, so its arrival moves nothing. Cards stay stacked.
-- **Frame count:** with several frames, "3 frames" in a `surface` pill over the box's bottom right corner. It describes the thumbnail's button and isn't part of its name.
+- **Thumbnail:** the frame the agent marked as the cover, or else the first, between the card's heading line and its summary, in a box 20 rem wide (or the card's width, if narrower) and 12 rem tall, on `bg` with a `line` edge and `md` radius. The image keeps its shape, centred, and is never drawn above its own size. The box is that size while the image loads, so its arrival moves nothing. Cards stay stacked.
+- **Frame count:** with several frames, "3 frames" in a `surface` pill over the box's bottom right corner. It describes the thumbnail's button and isn't part of its name. When the agent marked a cover, the pill names the frame shown and its place instead, "After, 2 of 2", so the full-size view opening on another one is no surprise. It stays on one line inside the box: a long label is cut short with an ellipsis, the place never is. A cover on an only frame shows no pill.
 - **Enlarge:** the whole thumbnail is one button, named "Enlarge mock-up of <name>" and described by the image's `alt`. The pointer turns to a magnifier and the edge to `control`. It opens the full-size view and never picks the option or decides the ask; the rest of an option's card still picks. It works on a closed or read-only page.
 - **Image block:** the picture across the column, in the thumbnail's box made as wide as the column. It is never drawn above its own size, a smaller one is centred, and its shape sets the height, at least 12 rem. It is the same enlarge button, named by the caption or, without one, by the first frame's `alt`. The caption sits under it in `muted`, 13 px, then a button per frame when there are several, as in the full-size view, in place of the frame count. A frame on its way keeps the last one's height, so the buttons don't move from under the pointer.
-- **Full-size view:** a modal dialog over the scrim, as tall as the window and up to `content-max-wider` wide, less 1 rem each side. It keeps that size whatever it shows, so stepping moves no control from under the pointer. Top to bottom: the item's name in `title-md` with its place ("2 of 3") in `muted`; the image on `bg`, as large as fits but never above its own size; its `alt` as a caption, which names it; a button per frame when there are several, the one shown pressed (a `primary` ring); then Previous, Pick This, Next and, at the right, Close.
+- **Full-size view:** a modal dialog over the scrim, as tall as the window and up to `content-max-wider` wide, less 1 rem each side. It keeps that size whatever it shows, so stepping moves no control from under the pointer. Top to bottom: the item's name in `title-md` with its place ("2 of 3") in `muted`; the image on `bg`, as large as fits but never above its own size; its `alt` as a caption, which names it; a button per frame when there are several, the one shown pressed (a `primary` ring); then Previous, Pick This, Next and, at the right, Close. It shows each item's first frame when it opens on it or steps to it, whichever frame the card shows, so Before comes before After.
 - **Moving in it:** Previous and Next, or the Left and Right keys, step through the options or asks that have mock-ups, without wrapping; at an end the button is unavailable but keeps focus. Keys 1 to 4 pick a frame. A polite live region names each one stepped to. An image block has nothing to step to, so it shows no place, Previous or Next. Escape, Close or a click on the backdrop closes it, since there is nothing to confirm, and focus goes to the thumbnail of the item shown last.
 - **Pick This:** picks the option shown, as clicking its card would, and the view stays open. Pressed, it fills with `primary`; its words never change. It isn't there when the option can't be picked, nor for an ask, whose choices are its own, or an image block.
 - **Agent changes:** the view never closes, steps or moves focus on its own. A changed image is redrawn in place. When the mock-up goes, the view says "This mock-up was removed in a new version." and offers only Close. A control that goes while it has focus stays, unavailable, until focus leaves it.
@@ -893,7 +911,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, the live connection down `Unplug` (`reconnecting`), find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
-- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
+- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`, copy what you had typed `Copy` (`copy`), and just copied `Check` (`copied`).
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`, an idle session not listening `Unplug` (`not-listening`), an answer stuck because of that `TriangleAlert` (`undelivered`). `not-listening` shares its picture with `reconnecting` on purpose: each has its own place and words.
 - **Comments:** Comment `MessageSquarePlus` (`comment`), on an item and in the Comment control, a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 - **Mock-ups:** a mock-up in a preview `Image` (`mockup`).
@@ -906,7 +924,7 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 
 A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name, or, on the comment icons, its verb; it never holds the only copy of anything.
 
-It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
+It hangs centred under its control, except where that would run past the window: the Reconnecting icon's ends at the icon's right edge, a kept text's Copy icon's likewise, a kept text's own starts at the text's left edge, and below 48 rem the type and agent tooltips, in rows and on cards, start at their cell's left edge. There a card's agent tooltip also wraps at 160 px, padding included, since the longest name would run past the window; the shorter names stay on one line.
 
 ### Page Card and Preview
 
@@ -1033,7 +1051,7 @@ When a new version is picked from your last answer, a banner above the form says
 
 ### Skeletons
 
-Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status (below 48 rem the rows stack and the heading row is hidden, as in the list), or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
+Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status (below 48 rem the rows stack and the heading row is hidden, as in the list), or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line in each card. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
 
 ### App Icon
 

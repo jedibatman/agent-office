@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
 use ao_core::assets::AssetId;
+use ao_core::error::TypeChangeRefusal;
 use ao_core::model::{
     AnswerId, AnswerKind, DeleteBy, Deleted, HostId, PageId, PageType, SessionId,
 };
 use ao_core::replies::ReplyInput;
 use ao_core::shapes::{self, MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LANGUAGE_CHARS, PageData};
-use ao_core::{Error, PublishInput, Store};
+use ao_core::{Error, Event, PublishInput, Store};
 use rusqlite::Connection;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
@@ -765,11 +766,17 @@ fn version_data_reads_kept_versions_only() {
     let oldest_kept = total - ao_core::pages::VERSIONS_KEPT + 1;
     assert_eq!(
         home.store.version_data(&id("p"), oldest_kept).unwrap(),
-        json!({"summary": format!("round {oldest_kept}")})
+        (
+            PageType::Checks,
+            json!({"summary": format!("round {oldest_kept}")})
+        )
     );
     assert_eq!(
         home.store.version_data(&id("p"), total).unwrap(),
-        json!({"summary": format!("round {total}")})
+        (
+            PageType::Checks,
+            json!({"summary": format!("round {total}")})
+        )
     );
     // Pruned, never published, and no version 0.
     for gone in [1, oldest_kept - 1, total + 1, 0] {
@@ -1498,21 +1505,279 @@ fn patch_state_rejecting_bad_shape_writes_nothing() {
     assert_eq!(page.revision, 1);
 }
 
+/// The types whose new version opens a round, which a page may change
+/// between.
+const ROUND_TYPES: [PageType; 6] = [
+    PageType::Options,
+    PageType::Decisions,
+    PageType::Plan,
+    PageType::Draft,
+    PageType::Report,
+    PageType::Blocks,
+];
+
+/// A publish of page `p` as `page_type`, with its fixture's data and no
+/// state.
+fn as_type(page_type: PageType, session: &str) -> PublishInput {
+    let data = fixture(page_type.as_str())["data"].clone();
+    let mut i = input("p", page_type, data, None);
+    i.session = SessionId(session.into());
+    i
+}
+
+/// The publish fails with `TypeChangeRefused`, writes no row and sends no
+/// event.
+#[track_caller]
+fn assert_type_refused(
+    home: &Home,
+    input: PublishInput,
+    want: PageType,
+    want_why: TypeChangeRefusal,
+) {
+    let mut rx = home.store.subscribe();
+    let before = home.dump();
+    match home.store.publish(input) {
+        Err(Error::TypeChangeRefused { current, why }) => {
+            assert_eq!((current, why), (want, want_why));
+        }
+        other => panic!("expected TypeChangeRefused, got {other:?}"),
+    }
+    assert_eq!(home.dump(), before);
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}
+
 #[test]
-fn republish_with_different_type_is_refused() {
+fn page_changes_between_every_pair_of_round_types() {
+    for from in ROUND_TYPES {
+        for to in ROUND_TYPES.into_iter().filter(|to| *to != from) {
+            let home = Home::new();
+            home.store.publish(as_type(from, SESSION_A)).unwrap();
+            let next = as_type(to, SESSION_A);
+            let data = next.data.clone();
+            let published = home
+                .store
+                .publish(next)
+                .unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
+            assert_eq!(published.version, 2, "{from} to {to}");
+            assert_eq!(published.changed_type_from, Some(from), "{from} to {to}");
+            assert_eq!(published.took_over_from, None);
+
+            let page = home.store.page(&id("p")).unwrap();
+            assert_eq!((page.page_type, page.version), (to, 2));
+            assert_eq!(page.data, data);
+            let listed = home.store.pages().unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!((listed[0].page_type, listed[0].version), (to, 2));
+        }
+    }
+}
+
+#[test]
+fn same_type_reports_no_type_change() {
+    for page_type in ROUND_TYPES {
+        let home = Home::new();
+        // The first version, the owner's next one, and a take-over.
+        for session in [SESSION_A, SESSION_A, SESSION_B] {
+            let published = home.store.publish(as_type(page_type, session)).unwrap();
+            assert_eq!(published.changed_type_from, None, "{page_type}");
+        }
+        assert_eq!(home.store.page(&id("p")).unwrap().page_type, page_type);
+    }
+}
+
+#[test]
+fn type_change_checks_data_as_the_new_type() {
     let home = Home::new();
     home.store
         .publish(input("p", PageType::Options, options_data(), None))
         .unwrap();
-    assert_invalid(
-        home.store
-            .publish(input("p", PageType::Checks, json!({}), None)),
-        "type",
+    home.assert_publish_writes_nothing(
+        input("p", PageType::Plan, options_data(), None),
+        "sections",
     );
+    // The checks only a publish makes run as the new type too.
+    let no_reason = ask("a", json!({"ifRejected": "It stays."}));
+    assert_unclear(
+        &home,
+        PageType::Decisions,
+        json!({"asks": [no_reason]}),
+        "asks[0].reason",
+    );
+    let mut no_why = as_type(PageType::Plan, SESSION_A);
+    no_why.data["questions"][0]["options"][0]["why"] = Value::Null;
+    let before = home.dump();
+    match home.store.publish(no_why) {
+        Err(Error::MissingWhy { path }) => assert_eq!(path, "questions[0].options[0].why"),
+        other => panic!("expected MissingWhy, got {other:?}"),
+    }
+    assert_eq!(home.dump(), before);
+
     let page = home.store.page(&id("p")).unwrap();
-    assert_eq!(page.page_type, PageType::Options);
-    assert_eq!(page.version, 1);
-    assert_eq!(home.count("page_versions"), 1);
+    assert_eq!((page.page_type, page.version), (PageType::Options, 1));
+    assert_eq!(page.data, options_data());
+}
+
+#[test]
+fn checks_and_work_pages_keep_their_type() {
+    let live = [PageType::Checks, PageType::Work];
+    for from in PageType::ALL.iter().copied() {
+        let home = Home::new();
+        let f = fixture(from.as_str());
+        home.store
+            .publish(input("p", from, f["data"].clone(), f.get("state").cloned()))
+            .unwrap();
+        for to in PageType::ALL.iter().copied().filter(|to| *to != from) {
+            if !live.contains(&from) && !live.contains(&to) {
+                continue;
+            }
+            // The same answer whoever asks, and whatever the owner is doing.
+            assert_type_refused(
+                &home,
+                as_type(to, SESSION_A),
+                from,
+                TypeChangeRefusal::LiveRows,
+            );
+            assert_type_refused(
+                &home,
+                as_type(to, SESSION_B),
+                from,
+                TypeChangeRefusal::LiveRows,
+            );
+        }
+        let page = home.store.page(&id("p")).unwrap();
+        assert_eq!((page.page_type, page.version), (from, 1));
+        assert_eq!(page.state, f.get("state").cloned().unwrap_or(json!({})));
+    }
+
+    // An id that must be new is refused for that first.
+    let home = Home::new();
+    home.store
+        .publish(as_type(PageType::Work, SESSION_A))
+        .unwrap();
+    let mut create_only = as_type(PageType::Options, SESSION_A);
+    create_only.create_only = true;
+    assert!(matches!(
+        home.store.publish(create_only),
+        Err(Error::Exists)
+    ));
+}
+
+#[test]
+fn other_session_cannot_change_a_type() {
+    let home = Home::new();
+    home.store
+        .publish(as_type(PageType::Options, SESSION_A))
+        .unwrap();
+    let refuse = || {
+        assert_type_refused(
+            &home,
+            as_type(PageType::Plan, SESSION_B),
+            PageType::Options,
+            TypeChangeRefusal::NotOwner,
+        );
+    };
+    refuse();
+    // The type is checked before the owner's open run.
+    open_run(&home, SESSION_A);
+    refuse();
+    home.store.close_open_runs(5).unwrap();
+    assert_eq!(
+        home.store.page(&id("p")).unwrap().session,
+        SessionId(SESSION_A.into())
+    );
+
+    let taken = home
+        .store
+        .publish(as_type(PageType::Options, SESSION_B))
+        .unwrap();
+    assert_eq!(taken.version, 2);
+    assert_eq!(taken.took_over_from, Some(SessionId(SESSION_A.into())));
+    assert_eq!(taken.changed_type_from, None);
+
+    let changed = home
+        .store
+        .publish(as_type(PageType::Plan, SESSION_B))
+        .unwrap();
+    assert_eq!(changed.version, 3);
+    assert_eq!(changed.took_over_from, None);
+    assert_eq!(changed.changed_type_from, Some(PageType::Options));
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.page_type, PageType::Plan);
+    assert_eq!(page.session, SessionId(SESSION_B.into()));
+}
+
+#[test]
+fn earlier_version_reads_with_its_own_type() {
+    let home = Home::new();
+    let options = as_type(PageType::Options, SESSION_A);
+    let plan = as_type(PageType::Plan, SESSION_A);
+    let want = [
+        (PageType::Options, options.data.clone()),
+        (PageType::Plan, plan.data.clone()),
+    ];
+    home.store.publish(options).unwrap();
+    home.store.publish(plan).unwrap();
+    for (version, want) in (1..).zip(want) {
+        let read = home.store.version_data(&id("p"), version).unwrap();
+        assert_eq!(read, want, "version {version}");
+    }
+
+    // The store never writes an empty type, and reading one fails.
+    home.raw()
+        .execute("UPDATE page_versions SET type = '' WHERE version = 1", [])
+        .unwrap();
+    let read = home.store.version_data(&id("p"), 1);
+    assert!(matches!(read, Err(Error::Db(_))), "{read:?}");
+}
+
+#[test]
+fn type_change_empties_the_state() {
+    let home = Home::new();
+    let patch = |patch: Value| home.store.patch_state(&id("p"), patch, None).unwrap();
+    let read = || {
+        let page = home.store.page(&id("p")).unwrap();
+        (page.page_type, page.state, page.revision)
+    };
+    home.store
+        .publish(as_type(PageType::Options, SESSION_A))
+        .unwrap();
+    assert_eq!(patch(json!({"updated": "2026-12-31T10:00:00Z"})), 2);
+
+    // `updated` belongs to question pages: left behind, it would make every
+    // later patch of the report fail.
+    let mut rx = home.store.subscribe();
+    home.store
+        .publish(as_type(PageType::Report, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Report, json!({}), 3));
+    match rx.try_recv().unwrap().event {
+        Event::PageChanged {
+            version, revision, ..
+        } => assert_eq!((version, revision), (2, 3)),
+        other => panic!("expected PageChanged, got {other:?}"),
+    }
+    patch(json!({"status": "Read", "closed": true}));
+    let charts = json!({"loss": {"series": [{"name": "train", "y": [2, 1]}]}});
+    assert_eq!(patch(json!({"charts": charts})), 5);
+
+    // And `charts` to reports. State given with a later version is ignored,
+    // as for any page that exists.
+    let mut decisions = as_type(PageType::Decisions, SESSION_A);
+    decisions.state = Some(json!({"status": "Seed"}));
+    home.store.publish(decisions).unwrap();
+    assert_eq!(read(), (PageType::Decisions, json!({}), 6));
+    patch(json!({"status": "Waiting", "closed": true}));
+
+    // Every field goes, those a new version clears anyway included.
+    home.store
+        .publish(as_type(PageType::Plan, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Plan, json!({}), 8));
+    // With nothing to empty, the revision stays.
+    home.store
+        .publish(as_type(PageType::Blocks, SESSION_A))
+        .unwrap();
+    assert_eq!(read(), (PageType::Blocks, json!({}), 8));
 }
 
 #[test]
@@ -3950,14 +4215,28 @@ fn options_with(images: &Value) -> Value {
     json!([{"id": "a", "name": "A"}, {"id": "b", "name": "B", "images": images}])
 }
 
+fn covered(asset: &str, label: &str) -> Value {
+    json!({"asset": asset, "alt": "The settings page", "label": label, "cover": true})
+}
+
+fn group(block: Value) -> Value {
+    json!({"type": "group", "title": "G", "blocks": [block]})
+}
+
 /// Every place that takes `images`: a page with that list there, and the
 /// path of what holds it.
 fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let mut places = card_places(images);
+    places.extend(image_block_places(images));
+    places
+}
+
+/// The places where a card stands for its images, showing one frame: an
+/// option of each kind and an ask.
+fn card_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
     let options = options_with(images);
     let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
     let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
-    let image = json!({"type": "image", "images": images});
-    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
     vec![
         (
             PageType::Options,
@@ -3994,7 +4273,6 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
             blocks(json!([input("multi")])),
             "blocks[0].options[1]",
         ),
-        (PageType::Blocks, blocks(json!([image])), "blocks[0]"),
         (
             PageType::Blocks,
             blocks(json!([text_block(), group(input("choice"))])),
@@ -4005,6 +4283,14 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
             blocks(json!([group(group(input("multi")))])),
             "blocks[0].blocks[0].blocks[0].options[1]",
         ),
+    ]
+}
+
+/// An `image` block with `images`, alone and in a group.
+fn image_block_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let image = json!({"type": "image", "images": images});
+    vec![
+        (PageType::Blocks, blocks(json!([image])), "blocks[0]"),
         (
             PageType::Blocks,
             blocks(json!([group(image)])),
@@ -4057,6 +4343,49 @@ fn publishes_images_on_options_asks_and_block_inputs() {
             }
         }
     }
+}
+
+#[test]
+fn publishes_a_cover_on_options_and_asks() {
+    let home = Home::new();
+    let [x, y] = [1, 2].map(|side| home.add_image(side));
+    let uncovered = |asset: &str, label: &str| {
+        let mut f = labelled(asset, label);
+        f["cover"] = json!(false);
+        f
+    };
+    for (case, images) in [
+        json!([labelled(&x, "Before"), covered(&y, "After")]),
+        json!([uncovered(&x, "Before"), uncovered(&y, "After")]),
+        json!([covered(&x, "Now")]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (n, (page_type, data, at)) in card_places(images).into_iter().enumerate() {
+            let page = format!("p-{case}-{n}");
+            home.store
+                .publish(input(&page, page_type, data.clone(), None))
+                .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+            assert_eq!(home.store.page(&id(&page)).unwrap().data, data, "{at}");
+        }
+    }
+}
+
+#[test]
+fn rejects_a_second_cover() {
+    let home = Home::new();
+    let x = home.add_image(1);
+    let images = json!([
+        covered(&x, "Before"),
+        labelled(&x, "Hover"),
+        covered(&x, "After")
+    ]);
+    for (page_type, data, at) in card_places(&images) {
+        let path = format!("{at}.images[2].cover");
+        home.assert_publish_writes_nothing(input("p", page_type, data, None), &path);
+    }
+    home.assert_empty();
 }
 
 #[test]
@@ -4117,6 +4446,9 @@ fn rejects_bad_image_frames() {
             ]),
             "images[2].label",
         ),
+        (with("cover", json!("yes")), "images[0].cover"),
+        (with("cover", json!(1)), "images[0].cover"),
+        (with("cover", json!(null)), "images[0].cover"),
         (with("src", json!("mock.png")), "images[0].src"),
     ];
     assert!(x.bytes().any(|b| b.is_ascii_lowercase()), "{x}");
@@ -4157,14 +4489,32 @@ fn rejects_bad_image_blocks() {
             image(json!({"showIf": {"input": "later", "answered": true}})),
             "blocks[0].showIf.input",
         ),
+        // Its frame buttons are on the page, so a cover would do nothing.
+        (
+            image(json!({"images": [labelled(&x, "Before"), covered(&x, "After")]})),
+            "blocks[0].images[1].cover",
+        ),
+        (
+            image(json!({"images": [covered(&x, "Now")]})),
+            "blocks[0].images[0].cover",
+        ),
+        (
+            image(json!({"images": [covered(&x, "Before"), covered(&x, "After")]})),
+            "blocks[0].images[1].cover",
+        ),
     ] {
         let list = blocks(json!([block, toggle("later")]));
         home.assert_publish_writes_nothing(input("b", PageType::Blocks, list, None), path);
     }
     home.assert_empty();
+    let mut uncovered = frame(&x);
+    uncovered["cover"] = json!(false);
     publish_blocks(
         &home,
-        json!([image(json!({"caption": "é".repeat(200), "id": "shot"}))]),
+        json!([
+            image(json!({"caption": "é".repeat(200), "id": "shot"})),
+            image(json!({"images": [uncovered]}))
+        ]),
     )
     .unwrap();
 }
@@ -4380,7 +4730,6 @@ fn option_places(option: &Value) -> Vec<(PageType, Value, &'static str)> {
     let options = json!([{"id": "a", "name": "A"}, option]);
     let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
     let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
-    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
     vec![
         (
             PageType::Options,

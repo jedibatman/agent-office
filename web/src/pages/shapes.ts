@@ -23,6 +23,8 @@ export interface ImageRef {
   asset: string
   alt: string
   label?: string
+  /** The frame a card shows, in place of the first. */
+  cover?: true
 }
 
 export interface QuestionOption {

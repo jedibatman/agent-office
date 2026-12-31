@@ -44,6 +44,13 @@ No Codex hook SHALL mention `agent-office wait` as something to start. SessionSt
 - **WHEN** a Codex session with two answers held starts, and one that owns a page with none held
 - **THEN** the first is told two are held and nothing is taken, and the second prints nothing
 
+### Requirement: Codex Hooks Have No Question Check
+Codex's hooks SHALL refuse no question and SHALL NOT read Keep Questions on Pages. `pre-tool-use` SHALL be an unknown event there.
+
+#### Scenario: Setting on (`codex_has_no_question_check`)
+- **WHEN** Keep Questions on Pages is on, and `session-start` and then `pre-tool-use` for a question tool run with `--host codex`
+- **THEN** the first says nothing about questions, and the second exits 0 with empty stdout and one stderr line
+
 ### Requirement: An Interrupted Codex Turn Ends
 `hook --host codex interrupt` SHALL send the signal `interrupt`, taking at most 2 s in all. It SHALL claim nothing and print nothing, since Codex accepts no plain text there and the turn is over.
 
@@ -121,10 +128,10 @@ The Codex skill SHALL name no tool, variable or section that only Claude Code ha
 
 #### Scenario: Searched (`codex_skill_names_nothing_of_claude_code`)
 - **WHEN** a test searches the built skill and its examples, ignoring case
-- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` `` and `--request-unattended`
+- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` ``, `--request-unattended`, `scratch folder`, `Keep Questions on Pages`, `question card` and `wrap_up`
 
 ### Requirement: Codex Skill Covers Waiting and Waking
-The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`.
+The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`. It SHALL say that questions go on pages when the owner asks for that, and SHALL NOT say that anything refuses one asked elsewhere.
 
 #### Scenario: What it covers (`codex_skill_covers_waiting_and_waking`)
 - **WHEN** a test reads the built skill

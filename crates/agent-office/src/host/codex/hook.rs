@@ -42,6 +42,7 @@ pub static PROFILE: Profile = Profile {
     stop: STOP,
     helper_keeps_turn: true,
     waits: None,
+    questions: None,
     take: TAKE,
     resolve,
     unattended: || false,

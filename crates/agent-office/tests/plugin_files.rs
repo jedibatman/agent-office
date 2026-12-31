@@ -8,14 +8,16 @@ use ao_core::model::{AnswerKind, PageType};
 use ao_core::pages::VERSIONS_KEPT;
 use ao_core::shapes::{
     MAX_ALT_CHARS, MAX_FRAME_LABEL_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, chart_blocks, check_answer,
+    parse_data,
 };
 use serde_json::Value;
 
-/// The four hooks the plugin runs, by Claude Code event name and the
+/// The five hooks the plugin runs, by Claude Code event name and the
 /// `agent-office hook` event name.
-const HOOKS: [(&str, &str); 4] = [
+const HOOKS: [(&str, &str); 5] = [
     ("SessionStart", "session-start"),
     ("UserPromptSubmit", "user-prompt-submit"),
+    ("PreToolUse", "pre-tool-use"),
     ("PostToolUse", "post-tool-use"),
     ("Stop", "stop"),
 ];
@@ -45,7 +47,7 @@ fn plugin_hooks_run_the_hook_command() {
     names.sort_unstable();
     let mut expected: Vec<&str> = HOOKS.iter().map(|(name, _)| *name).collect();
     expected.sort_unstable();
-    assert_eq!(names, expected, "exactly the four hook events");
+    assert_eq!(names, expected, "exactly the five hook events");
 
     for (event, arg) in HOOKS {
         let groups = events[event].as_array().expect("a list of matcher groups");
@@ -62,9 +64,13 @@ fn plugin_hooks_run_the_hook_command() {
             "{event}"
         );
         assert_eq!(hook["timeout"], 10, "{event}");
-        if event == "PostToolUse" {
-            assert_eq!(groups[0]["matcher"], "*", "PostToolUse matches every tool");
-        }
+        // PreToolUse runs only for the two tools that ask the owner.
+        let matcher = match event {
+            "PostToolUse" => Value::from("*"),
+            "PreToolUse" => Value::from("AskUserQuestion|mcp__ccd_turn__wrap_up"),
+            _ => Value::Null,
+        };
+        assert_eq!(groups[0]["matcher"], matcher, "{event}");
     }
 }
 
@@ -616,8 +622,8 @@ fn skill_covers_mockups() {
     ] {
         assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
     }
-    // One option with a single frame, and one with After and Before: the
-    // first is what its card shows.
+    // One option with a single frame, and one with Before and After, in the
+    // order the full-size view shows them.
     let data = mockup_example();
     let frames: Vec<Vec<Option<&str>>> = data["questions"][0]["options"]
         .as_array()
@@ -632,7 +638,53 @@ fn skill_covers_mockups() {
             images.iter().map(|i| i["label"].as_str()).collect()
         })
         .collect();
-    assert_eq!(frames, [vec![None], vec![Some("After"), Some("Before")]]);
+    assert_eq!(frames, [vec![None], vec![Some("Before"), Some("After")]]);
+}
+
+#[test]
+fn skill_covers_the_cover_frame() {
+    // Agents copy the example: Before and After in that order, After alone
+    // marked, and the store takes it once real ids are in.
+    let mut data = mockup_example();
+    let mut covers = Vec::new();
+    for option in data["questions"][0]["options"]
+        .as_array_mut()
+        .expect("options")
+    {
+        for image in option["images"].as_array_mut().expect("images") {
+            if let Some(cover) = image.get("cover") {
+                covers.push((image["label"].clone(), cover.clone()));
+            }
+            image["asset"] = Value::from("a".repeat(64));
+        }
+    }
+    assert_eq!(covers, [(Value::from("After"), Value::from(true))]);
+    if let Err(e) = parse_data(PageType::Options, &data) {
+        panic!("the store refuses the example: {e}");
+    }
+
+    let section = skill_section("Mock-Ups");
+    for phrase in [
+        "List frames in the order they happened",
+        "`\"cover\": true`",
+        "with none marked, the card shows the first",
+        "one frame at most",
+        "never in an `image` block",
+        "the full-size view always opens on the first frame listed",
+        "A new order or cover alone keeps the pick",
+    ] {
+        assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
+    }
+    // The advice this replaced.
+    for phrase in ["After, not Before", "compare first", "After first"] {
+        assert!(!section.contains(phrase), "Mock-Ups still says `{phrase}`");
+    }
+    let text = skill();
+    let row = text.lines().find(|l| l.starts_with("| `image` |"));
+    assert!(
+        row.expect("an `image` row").contains("no `cover`"),
+        "the `image` row refuses a cover"
+    );
 }
 
 #[test]
@@ -755,15 +807,65 @@ fn skill_says_when_to_use_a_page() {
 }
 
 #[test]
+fn skill_covers_keep_questions_on_pages() {
+    let section = skill_section("When to Use a Page");
+    for phrase in [
+        "Keep Questions on Pages",
+        "a single yes or no included",
+        "counts as their instruction wherever this skill says to stay in chat",
+        "don't try the tool again",
+        "the recap alone",
+        "hand the question back to the agent that started you",
+        "never change this setting",
+    ] {
+        assert!(section.contains(phrase), "When to Use a Page: `{phrase}`");
+    }
+}
+
+#[test]
 fn skill_covers_links_and_page_replies() {
     assert_skill_says(&[
-        r#""took_over_from", "url""#,
+        r#""took_over_from", "changed_type_from", "url""#,
         "next round",
         "the `url` that `publish` prints",
         "unless the owner asks",
         "moves the owner's screen",
         "set `closed`",
     ]);
+}
+
+#[test]
+fn skill_covers_changing_a_pages_type() {
+    assert_section_says(
+        "Rounds, Links and Replies",
+        &[
+            "another kind of page",
+            "the same id with the new `--type`",
+            "Never leave a page that says it moved",
+            "Checks and work pages can't change type",
+            "Only the session that owns the page",
+            "comments and earlier answers stay",
+            "live state starts empty",
+            "unsent picks",
+            "only when the kind of answer you need changes",
+            "`changed_type_from`",
+            "reused an id by mistake",
+        ],
+    );
+    // What a type change does to live state, charts included.
+    assert_section_says(
+        "Update Live State",
+        &[
+            "one of another type empties the state",
+            "A new version that is still a report keeps `charts`",
+        ],
+    );
+    assert_section_says(
+        "Charts in Reports",
+        &["**Chart state survives a new version** that is still a report"],
+    );
+    // A change of type is no reason for a new id.
+    assert_section_says("Remove Pages When Done", &["whatever its type"]);
 }
 
 #[test]

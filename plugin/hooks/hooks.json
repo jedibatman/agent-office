@@ -1,5 +1,5 @@
 {
-  "description": "Register the session and deliver held agent-office answers. Each hook runs the agent-office CLI, which must be on PATH, and always exits 0.",
+  "description": "Register the session and deliver held agent-office answers, and refuse questions asked elsewhere while the owner keeps them on pages. Each hook runs the agent-office CLI, which must be on PATH, and always exits 0.",
   "hooks": {
     "SessionStart": [
       {
@@ -12,6 +12,14 @@
       {
         "hooks": [
           { "type": "command", "command": "agent-office hook user-prompt-submit", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion|mcp__ccd_turn__wrap_up",
+        "hooks": [
+          { "type": "command", "command": "agent-office hook pre-tool-use", "timeout": 10 }
         ]
       }
     ],

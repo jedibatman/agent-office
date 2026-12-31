@@ -1,21 +1,22 @@
 //! What is Claude Code's own in `agent-office hook <event>`: where the
-//! session comes from, the limits and the texts about the background
-//! `wait`. [`hooks`] does the work.
+//! session comes from, the limits, the texts about the background `wait` and
+//! which tool calls ask the owner a question. [`hooks`] does the work.
 
 use std::path::PathBuf;
 
 use ao_core::model::SessionId;
 use clap::Args;
+use serde::Deserialize;
+use serde_json::Value;
 
 use super::ID;
 use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
 use super::plugin::installed_skill_version;
 use crate::cli::{CliError, folder};
-use crate::host::hooks::{HookName, Input, Limit, Origin, Profile, WaitAdvice};
+use crate::host::hooks::{HookName, Input, Limit, Origin, Profile, QuestionCheck, WaitAdvice};
 
 /// `agent-office hook`'s one-line help.
-pub const ABOUT: &str =
-    "Run a Claude Code hook: record it and deliver held answers. Always exits 0";
+pub const ABOUT: &str = "Run a Claude Code hook: record it and deliver held answers, or refuse a question kept on pages. Always exits 0";
 
 /// The longest delivery text, in UTF-16 code units: the length that Claude
 /// Code's 10,000 cap counts.
@@ -33,6 +34,7 @@ pub static PROFILE: Profile = Profile {
     events: &[
         HookName::SessionStart,
         HookName::UserPromptSubmit,
+        HookName::PreToolUse,
         HookName::PostToolUse,
         HookName::Stop,
     ],
@@ -42,6 +44,10 @@ pub static PROFILE: Profile = Profile {
     waits: Some(WaitAdvice {
         start: NUDGE_TEXT,
         restart: RESTART_WAIT_LINE,
+    }),
+    questions: Some(QuestionCheck {
+        refusal,
+        start_line: QUESTIONS_LINE,
     }),
     take: TAKE,
     resolve,
@@ -68,12 +74,30 @@ fn session_start_text(held: u64) -> Option<String> {
     ))
 }
 
+/// The tool that shows the owner a question card.
+const CARD_TOOL: &str = "AskUserQuestion";
+/// The desktop app's end-of-turn box, which can ask too. The plugin's
+/// PreToolUse matcher names both tools.
+const TURN_BOX_TOOL: &str = "mcp__ccd_turn__wrap_up";
+
+/// Why a question is refused, and what to do instead.
+const REFUSAL: &str = "agent-office: the owner keeps questions on pages (Keep Questions on \
+Pages is on). Publish this as an agent-office page, a single yes or no included, and give \
+its link. Ask in plain words in chat only if agent-office can't be reached or the owner \
+asked to be asked there. A subagent hands the question back to the agent that started it.";
+/// What the refusal of an end-of-turn box adds.
+const RECAP_ALONE: &str = " Then call wrap_up again with the recap alone.";
+
+/// SessionStart's line while the owner keeps questions on pages.
+const QUESTIONS_LINE: &str = "agent-office: the owner keeps questions on pages. Put every \
+question to them on an agent-office page, a single yes or no included, not in chat.";
+
 #[derive(Args)]
 pub struct HookArgs {
     /// The Claude Code hook this runs for: session-start,
-    /// user-prompt-submit, post-tool-use or stop. Checked by the hook
-    /// itself, so a wrong or missing name still exits 0 (Claude Code reads
-    /// exit 2 as "block").
+    /// user-prompt-submit, pre-tool-use, post-tool-use or stop. Checked by
+    /// the hook itself, so a wrong or missing name still exits 0 (Claude
+    /// Code reads exit 2 as "block").
     #[arg(
         value_name = "EVENT",
         trailing_var_arg = true,
@@ -114,6 +138,52 @@ fn absolute(path: PathBuf) -> Result<PathBuf, CliError> {
         return Ok(folder()?.join(path));
     }
     Ok(path)
+}
+
+/// The tool a PreToolUse hook runs for. Read apart from [`Input`], so an
+/// odd tool call never costs another hook its signal.
+#[derive(Deserialize)]
+struct ToolName {
+    #[serde(default)]
+    tool_name: Option<String>,
+}
+
+/// That tool's input, read only for the end-of-turn box.
+#[derive(Deserialize)]
+struct ToolInput {
+    #[serde(default)]
+    tool_input: Value,
+}
+
+/// The reason to refuse the tool call in a PreToolUse hook's stdin while
+/// questions are kept on pages, or `None` when it asks the owner nothing.
+fn refusal(stdin: &[u8]) -> Result<Option<String>, CliError> {
+    // The parser's own message may quote the call, so it isn't passed on.
+    let unreadable = |_| CliError::Usage("can't read the tool call".into());
+    let call: ToolName = serde_json::from_slice(stdin).map_err(unreadable)?;
+    Ok(match call.tool_name.as_deref() {
+        Some(CARD_TOOL) => Some(REFUSAL.to_owned()),
+        Some(TURN_BOX_TOOL) => {
+            let input: ToolInput = serde_json::from_slice(stdin).map_err(unreadable)?;
+            turn_box_asks(&input.tool_input).then(|| format!("{REFUSAL}{RECAP_ALONE}"))
+        }
+        _ => None,
+    })
+}
+
+/// Whether an end-of-turn box asks the owner something: it has an `ask`
+/// or `actions` that isn't empty. A recap reports, and `blocked` says only
+/// that the agent waits.
+fn turn_box_asks(input: &Value) -> bool {
+    ["ask", "actions"]
+        .iter()
+        .filter_map(|field| input.get(field))
+        .any(|value| match value {
+            Value::String(text) => !text.trim().is_empty(),
+            Value::Array(items) => !items.is_empty(),
+            Value::Object(fields) => !fields.is_empty(),
+            Value::Null | Value::Bool(_) | Value::Number(_) => false,
+        })
 }
 
 fn utf16_units(text: &str) -> usize {

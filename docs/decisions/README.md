@@ -858,3 +858,58 @@ How one service serves several agent hosts: where a session's host is stored, wh
 | D14 | A Signal That Changes the Host Drops the Stored Host Reference |
 | D15 | A Run Doesn't Store Its Host |
 | D16 | This Change Is Released by Itself, Before the Next One (Owner) |
+
+### [`change-page-type`](../../openspec/changes/archive/2026-12-31-change-page-type/design.md)
+
+How a page becomes another type at the same address: who may do it, what stays, what starts empty, and what an open tab says.
+
+| Number | Decision |
+|---|---|
+| D1 | Same Address, New Type (Owner) |
+| D2 | Only the Owning Session Changes a Type |
+| D3 | The Type Is Stored on Each Version and Each Answer |
+| D4 | A Type Change Empties the Live State |
+| D5 | The Refusal Is `type_change_refused`, 409 |
+| D6 | `publish` Prints `changed_type_from` |
+| D7 | Staged Work Records Its Type |
+| D8 | Work of Another Type Is Taken Apart, Never Carried (Owner) |
+| D9 | Kept Text Lives With the Earlier Edits |
+| D10 | Labels Come From the Old Version's Data |
+| D11 | Kept Text Is a Panel Above the Form (Owner) |
+| D12 | An Open Tab Says So and Holds Submit |
+| D13 | What a Submit Refused Because the Page Changed Type First Says |
+| D14 | Earlier Answers Are Drawn by Their Own Type |
+| D15 | A Report's Comments Need Its Body |
+
+### [`ask-on-pages`](../../openspec/changes/archive/2026-12-31-ask-on-pages/design.md)
+
+How a setting keeps agents' questions on pages: what it refuses, who switches it, and what happens when it can't be read.
+
+| Number | Decision |
+|---|---|
+| D1 | It Covers Both Tools (Owner) |
+| D2 | It Starts Off (Owner) |
+| D3 | The Menu Switches It, and Settings Shows It |
+| D4 | No Agent Route or Command Changes It |
+| D5 | It Fails Open |
+| D6 | Which Tools Ask Is a Fact About Claude Code, so It Lives in `host/claude_code/` |
+| D7 | The End-of-Turn Box Is Refused Only When It Asks |
+| D8 | A Table Keyed by Name, `settings`, Not Another One-Row Table |
+| D9 | Its Own Event, `AskOnPagesChanged {on}` |
+| D10 | Nothing in a Session Nobody Attends |
+| D11 | A Subagent's Question Is Refused Too |
+| D12 | SessionStart Reads the Setting Last, in at Most 1 s or the Time Left |
+| D13 | SessionStart Says So Too (Owner) |
+
+### [`add-cover-frame`](../../openspec/changes/archive/2026-12-31-add-cover-frame/design.md)
+
+How a mock-up's pictures are listed in order while the card shows the most useful one.
+
+| Number | Decision |
+|---|---|
+| D1 | The Mark Is `"cover": true` on a Frame (Owner) |
+| D2 | The Full-Size View Opens on the First Frame (Owner) |
+| D3 | The Card Names a Marked Cover (Owner) |
+| D4 | An `image` Block Takes No Cover (Owner) |
+| D5 | Order and Cover Are No Change (Owner) |
+| D6 | The Skill Says It Once |

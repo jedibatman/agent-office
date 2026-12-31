@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Staged } from '../answer/types'
 import { dropInput, pickInputOther, resetDraft, setDraftText, setInput, setInputOther, setMulti, setRowChoice, setRowNote } from './stage'
 
-const blank: Staged = { version: 1, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+const blank: Staged = { type: 'options', version: 1, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
 
 describe('staging drafts', () => {
   it('draft_edit_is_staged_on_first_input_only', () => {

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { ApiError, fetchAsset } from '../api'
+import type { ImageRef } from '../pages/shapes'
 import MockupThumb from './MockupThumb.vue'
 import { provideAssetPage } from './scope'
 
@@ -75,5 +76,49 @@ describe('MockupThumb', () => {
     thumb().click()
     expect(open).toHaveBeenCalledTimes(1)
     w.unmount()
+  })
+
+  it('thumbnail_shows_and_names_its_cover', async () => {
+    const before: ImageRef = { asset: 'b1', alt: 'The old panel', label: 'Before' }
+    const after: ImageRef = { asset: 'a1', alt: 'The new panel', label: 'After' }
+    /** The asset drawn, the corner if there is one, and what the button is described by, each part on its own. */
+    const drawn = async (images: ImageRef[]) => {
+      fetched.mockClear()
+      const w = mount(defineComponent(() => (provideAssetPage('p1'), () => h(MockupThumb, { name: 'One', images }))), { attachTo: document.body })
+      await flushPromises()
+      const ids = w.get('.mockup-open').attributes('aria-describedby')!.split(' ')
+      return {
+        asset: fetched.mock.calls.map(([, asset]) => asset),
+        corner: w.find('.mockup-count').exists() ? w.get('.mockup-count') : undefined,
+        described: ids.map((id) => document.getElementById(id)!),
+        w,
+      }
+    }
+
+    const marked = await drawn([before, { ...after, cover: true }])
+    expect(marked.asset).toEqual(['a1'])
+    expect(marked.corner?.text()).toBe('After, 2 of 2')
+    // Seen in two boxes, read out as one: the words are one hidden span's.
+    expect(marked.corner?.attributes('aria-hidden')).toBe('true')
+    expect(marked.corner?.findAll('span').map((part) => part.text())).toEqual(['After', ', 2 of 2'])
+    expect(marked.described.map((el) => el.textContent)).toEqual(['The new panel', 'After, 2 of 2'])
+    for (const el of marked.described) expect([el.className, el.hasAttribute('data-ao-ui'), el.childElementCount]).toEqual(['sr-only', true, 0])
+    marked.w.unmount()
+
+    // None marked: the first frame, and the count, which describes the button itself.
+    const plain = await drawn([before, after])
+    expect(plain.asset).toEqual(['b1'])
+    expect(plain.corner?.text()).toBe('2 frames')
+    expect(plain.corner?.attributes('aria-hidden')).toBeUndefined()
+    expect(plain.described.map((el) => el.textContent)).toEqual(['The old panel', '2 frames'])
+    expect(plain.described[1]).toBe(plain.corner?.element)
+    plain.w.unmount()
+
+    // An only frame is shown anyway: there is nothing to name.
+    const alone = await drawn([{ ...after, cover: true }])
+    expect(alone.asset).toEqual(['a1'])
+    expect(alone.corner).toBeUndefined()
+    expect(alone.described.map((el) => el.textContent)).toEqual(['The new panel'])
+    alone.w.unmount()
   })
 })

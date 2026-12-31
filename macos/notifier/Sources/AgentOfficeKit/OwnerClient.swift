@@ -136,6 +136,7 @@ public enum OwnerWrite: Equatable, Sendable {
     case updateMode(UpdateMode)
     case updateChannel(UpdateChannel)
     case unattended(on: Bool)
+    case askOnPages(on: Bool)
 
     public var path: String {
         switch self {
@@ -143,6 +144,7 @@ public enum OwnerWrite: Equatable, Sendable {
         case .installUpdate: return "/api/updates/install"
         case .updateMode, .updateChannel: return "/api/updates/settings"
         case .unattended: return "/api/settings/unattended"
+        case .askOnPages: return "/api/settings/ask-on-pages"
         }
     }
 
@@ -152,7 +154,7 @@ public enum OwnerWrite: Equatable, Sendable {
         case .checkUpdates, .installUpdate: return Data("{}".utf8)
         case .updateMode(let mode): return Data("{\"mode\":\"\(mode.rawValue)\"}".utf8)
         case .updateChannel(let channel): return Data("{\"channel\":\"\(channel.rawValue)\"}".utf8)
-        case .unattended(let on): return Data("{\"on\":\(on)}".utf8)
+        case .unattended(let on), .askOnPages(let on): return Data("{\"on\":\(on)}".utf8)
         }
     }
 

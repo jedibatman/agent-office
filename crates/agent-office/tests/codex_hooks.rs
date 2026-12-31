@@ -272,6 +272,32 @@ fn codex_session_start_counts_held_answers() {
     }
 }
 
+/// Keep Questions on Pages reaches no Codex session: Codex's hooks have no
+/// question check, and its start says nothing about it.
+#[test]
+fn codex_has_no_question_check() {
+    let svc = Service::start();
+    let cookie = svc.pair_browser();
+    let on = json!({"on": true});
+    let path = "/api/settings/ask-on-pages";
+    assert_eq!(svc.browser("POST", path, Some(&cookie), &on).status, 200);
+    svc.publish("p1", SESSION);
+    svc.message("p1", "c1");
+    let start = run(&svc, "session-start", &input(&svc, json!({})));
+    let text = context(&start, "SessionStart");
+    assert!(!text.contains("questions"), "{text}");
+    for tool in [
+        "request_user_input",
+        "request_user_input_async",
+        "AskUserQuestion",
+    ] {
+        let call = input(&svc, json!({"tool_name": tool, "tool_input": {}}));
+        let r = run(&svc, "pre-tool-use", &call);
+        assert_quiet(&r);
+        assert!(r.err.contains("the hook event must be one of"), "{}", r.err);
+    }
+}
+
 /// A helper agent's hook carries its parent's id, and may run after the
 /// parent's turn has ended.
 #[test]

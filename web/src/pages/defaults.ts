@@ -65,7 +65,7 @@ function common(o: Raw): Common {
 function images(v: unknown): ImageRef[] | undefined {
   const frames = list(v).map((frame) => {
     const o = obj(frame)
-    return { asset: text(o.asset), alt: text(o.alt), label: str(o.label) }
+    return { asset: text(o.asset), alt: text(o.alt), label: str(o.label), cover: o.cover === true ? (true as const) : undefined }
   })
   return frames.length > 0 ? frames : undefined
 }

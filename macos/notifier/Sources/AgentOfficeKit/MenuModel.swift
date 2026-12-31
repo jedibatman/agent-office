@@ -1,8 +1,9 @@
 // The menu, built from `MenuState` (D7): pure, so the app only turns the
 // entries into `NSMenuItem`s on every change. In order: a header naming the
 // version and state; when Not Running, Start Service; otherwise the Waiting
-// on You section, the Updates section and Unattended Reopen; and always Quit
-// Agent Office. Sections are set apart by separators.
+// on You section, the Updates section, and Keep Questions on Pages with
+// Unattended Reopen; and always Quit Agent Office. Sections are set apart by
+// separators.
 import Foundation
 
 /// One menu item.
@@ -110,6 +111,7 @@ public enum MenuAction: Equatable, Sendable {
     case setMode(UpdateMode)
     case setChannel(UpdateChannel)
     case setUnattended(Bool)
+    case setAskOnPages(Bool)
     /// Asks first in an alert, then runs `CliCommand.serviceStop` (D9).
     case quit
 
@@ -134,6 +136,7 @@ public enum MenuAction: Equatable, Sendable {
         case .setMode(let mode): return .updateMode(mode)
         case .setChannel(let channel): return .updateChannel(channel)
         case .setUnattended(let on): return .unattended(on: on)
+        case .setAskOnPages(let on): return .askOnPages(on: on)
         default: return nil
         }
     }
@@ -204,14 +207,8 @@ public enum MenuModel {
         } else {
             if let waiting = state.waiting { sections.append(waitingSection(waiting, now: now)) }
             if let updates = state.updates { sections.append(updatesSection(updates, state: state, now: now)) }
-            if let on = state.unattended {
-                let pending = state.pendingUnattended
-                sections.append([
-                    .item(
-                        "unattended", pending ? confirmTitle : "Unattended Reopen", .setUnattended(!on),
-                        enabled: !pending, checked: on)
-                ])
-            }
+            let settings = settingsSection(state)
+            if !settings.isEmpty { sections.append(settings) }
         }
         sections.append([MenuEntry(id: "quit", role: .item, title: "Quit Agent Office", action: .quit, keyEquivalent: "q")])
         return sections.enumerated().flatMap { index, section in
@@ -288,6 +285,22 @@ public enum MenuModel {
         }
         entries.append(MenuEntry(id: "mode", role: .item, title: "Updates", isEnabled: !installing, submenu: modeItems))
         entries.append(MenuEntry(id: "channel", role: .item, title: "Channel", isEnabled: !installing, submenu: channelItems))
+        return entries
+    }
+
+    /// The two settings, each left out until a read names it. Only Unattended
+    /// Reopen waits on the service's dialog.
+    static func settingsSection(_ state: MenuState) -> [MenuEntry] {
+        var entries: [MenuEntry] = []
+        if let on = state.askOnPages {
+            entries.append(.item("ask-on-pages", "Keep Questions on Pages", .setAskOnPages(!on), checked: on))
+        }
+        if let on = state.unattended {
+            let pending = state.pendingUnattended
+            entries.append(.item(
+                "unattended", pending ? confirmTitle : "Unattended Reopen", .setUnattended(!on), enabled: !pending,
+                checked: on))
+        }
         return entries
     }
 

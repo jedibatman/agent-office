@@ -611,6 +611,29 @@ describe('live catch-up', () => {
     h.scope.stop()
   })
 
+  it('ask_on_pages_changed_rereads_only_the_settings', async () => {
+    const h = harness()
+    const view = h.scope.run(() => {
+      h.live.useListing()
+      return { page: h.live.usePage(ref('p1')), settings: h.live.useSettings() }
+    })!
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    h.answer('/api/settings', { unattended: { on: false, on_ms: null }, ask_on_pages: { on: false } })
+    await flush()
+    h.send({ boot: 'b1', seq: 2, event: { type: 'ask_on_pages_changed', on: true } })
+    await flush()
+    // No page and no list shows this setting.
+    expect(h.count('/api/pages/p1')).toBe(0)
+    expect(h.count('/api/pages')).toBe(0)
+    expect(h.count('/api/settings')).toBe(1)
+    h.answer('/api/settings', { unattended: { on: false, on_ms: null }, ask_on_pages: { on: true } })
+    await flush()
+    expect(view.settings.settings.value?.ask_on_pages?.on).toBe(true)
+    h.scope.stop()
+  })
+
   it('settings_change_during_read_reads_again', async () => {
     const h = harness()
     const view = h.scope.run(() => h.live.useSettings())!

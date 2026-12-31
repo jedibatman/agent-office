@@ -163,8 +163,9 @@ pub fn delay_requests(svc: &Service, ms: u64, path: Option<&str>) {
 }
 
 /// A stand-in for the service on a temporary home's socket: it keeps the
-/// body of every `POST /signals`, answers a claim with no answers, and
-/// answers anything else 404 `not_found`.
+/// body of every `POST /signals`, answers a claim with no answers, a `GET`
+/// it was given a reply for with that reply, and anything else 404
+/// `not_found`.
 pub struct FakeService {
     pub tmp: TempDir,
     signals: Arc<Mutex<Vec<Value>>>,
@@ -172,6 +173,11 @@ pub struct FakeService {
 
 impl FakeService {
     pub fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    /// `gets`: the 200 body for each `GET` path.
+    pub fn start_with(gets: &[(&str, &str)]) -> Self {
         let tmp = super::short_tmp();
         let home = tmp.path().join("h");
         fs::create_dir(&home).unwrap();
@@ -180,6 +186,10 @@ impl FakeService {
             UnixListener::bind(agent_office::paths::socket_path(&home).unwrap()).unwrap();
         let signals = Arc::new(Mutex::new(Vec::new()));
         let kept = signals.clone();
+        let gets: Vec<(String, String)> = gets
+            .iter()
+            .map(|(path, body)| (format!("GET {path} "), (*body).to_owned()))
+            .collect();
         // Left blocked on `accept` when the test ends.
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -193,6 +203,10 @@ impl FakeService {
                 } else {
                     let (status, body) = if head.starts_with("POST /answers/claim ") {
                         ("200 OK", r#"{"answers":[]}"#)
+                    } else if let Some((_, body)) =
+                        gets.iter().find(|(get, _)| head.starts_with(get.as_str()))
+                    {
+                        ("200 OK", body.as_str())
                     } else {
                         (
                             "404 Not Found",
@@ -223,6 +237,13 @@ impl FakeService {
         let mut cmd = self.cmd();
         cmd.args(["hook", event]);
         self.sent_by(cmd, stdin)
+    }
+
+    /// Runs `hook <event>` against this stand-in with `stdin`.
+    pub fn run_hook(&self, event: &str, stdin: &Value) -> Run {
+        let mut cmd = self.cmd();
+        cmd.args(["hook", event]);
+        run_with(cmd, &stdin.to_string())
     }
 
     /// Runs the hook `cmd` with `stdin`, and returns the signal bodies it

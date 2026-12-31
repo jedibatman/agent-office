@@ -6,11 +6,19 @@
 //! and on UserPromptSubmit, PostToolUse and Stop delivers held answers as
 //! context the model reads. It always exits 0: on any error it writes
 //! nothing to stdout and one line to stderr, so a hook never fails a turn.
+//! The one error that doesn't silence a hook is SessionStart failing to
+//! read whether questions go on pages: its other lines are still written.
+//!
+//! PreToolUse works differently: it sends no signal and delivers nothing.
+//! While the owner keeps questions on pages, it refuses a tool call that
+//! asks them one elsewhere. If it can't tell, the tool runs. Only a host
+//! with a [`QuestionCheck`] has any of this.
 //!
 //! Time: each request has 3 s; everything before the write has 6 s from
-//! the start; after the write, the ack (and Stop's record) has 3 s. The
-//! write itself goes at the pace of whoever reads stdout (a host reads it at
-//! once), so apart from the write a hook takes at most 9 s, under the
+//! the start; after the write, the ack (and Stop's record) has 3 s. If
+//! SessionStart's settings read uses up the 6 s, its lines are written then.
+//! The write itself goes at the pace of whoever reads stdout (a host reads it
+//! at once), so apart from the write a hook takes at most 9 s, under the
 //! 10 s that the hosts' plugins give a hook. An interruption's hook, which
 //! gets 3 s, only sends its signal and has 2 s in all.
 
@@ -46,6 +54,8 @@ pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
 /// All the time an interruption's hook has.
 pub const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
+/// The limit on SessionStart's read of Keep Questions on Pages.
+const START_SETTING_LIMIT: Duration = Duration::from_secs(1);
 /// How long Stop waits before reading the session's status again, so a
 /// `wait` started just before the stop isn't started twice.
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
@@ -65,6 +75,9 @@ pub struct Profile {
     /// What Stop says about the background `wait`; `None` for a host whose
     /// sessions need none.
     pub waits: Option<WaitAdvice>,
+    /// How questions are kept on pages; `None` for a host whose questions
+    /// aren't checked.
+    pub questions: Option<QuestionCheck>,
     /// The command that takes the answers a delivery left out.
     pub take: &'static str,
     /// The session a hook runs for, from its stdin and the host's variables.
@@ -88,6 +101,16 @@ pub struct WaitAdvice {
     pub restart: &'static str,
 }
 
+/// How a host keeps the owner's questions on pages while the owner wants them
+/// there.
+pub struct QuestionCheck {
+    /// The reason to refuse the tool call in a PreToolUse hook's stdin, or
+    /// `None` when it asks the owner nothing.
+    pub refusal: fn(stdin: &[u8]) -> Result<Option<String>, CliError>,
+    /// SessionStart's line that says so.
+    pub start_line: &'static str,
+}
+
 /// The session a hook runs for, and where.
 pub struct Origin {
     pub session: SessionId,
@@ -102,6 +125,7 @@ pub struct Origin {
 pub enum HookName {
     SessionStart,
     UserPromptSubmit,
+    PreToolUse,
     PostToolUse,
     Stop,
     Interrupt,
@@ -113,20 +137,23 @@ impl HookName {
         match self {
             HookName::SessionStart => "SessionStart",
             HookName::UserPromptSubmit => "UserPromptSubmit",
+            HookName::PreToolUse => "PreToolUse",
             HookName::PostToolUse => "PostToolUse",
             HookName::Stop => "Stop",
             HookName::Interrupt => "Interrupt",
         }
     }
 
-    /// The signal sent when nothing is delivered.
-    fn quiet_signal(self) -> Signal {
+    /// The signal sent when nothing is delivered. PreToolUse sends none:
+    /// PostToolUse marks the same step.
+    fn quiet_signal(self) -> Option<Signal> {
         match self {
-            HookName::SessionStart => Signal::Start,
-            HookName::UserPromptSubmit => Signal::Prompt,
-            HookName::PostToolUse => Signal::Step,
-            HookName::Stop => Signal::StopIdle,
-            HookName::Interrupt => Signal::Interrupt,
+            HookName::SessionStart => Some(Signal::Start),
+            HookName::UserPromptSubmit => Some(Signal::Prompt),
+            HookName::PreToolUse => None,
+            HookName::PostToolUse => Some(Signal::Step),
+            HookName::Stop => Some(Signal::StopIdle),
+            HookName::Interrupt => Some(Signal::Interrupt),
         }
     }
 
@@ -139,10 +166,16 @@ impl HookName {
     }
 
     /// The hook's whole stdout for `text`: a block with `text` as the
-    /// reason for Stop, else `text` as additional context.
+    /// reason for Stop, a refusal of the tool with that reason for
+    /// PreToolUse, else `text` as additional context.
     fn output(self, text: &str) -> Value {
         match self {
             HookName::Stop => json!({"decision": "block", "reason": text}),
+            HookName::PreToolUse => json!({"hookSpecificOutput": {
+                "hookEventName": self.output_name(),
+                "permissionDecision": "deny",
+                "permissionDecisionReason": text,
+            }}),
             _ => json!({"hookSpecificOutput": {
                 "hookEventName": self.output_name(),
                 "additionalContext": text,
@@ -221,48 +254,28 @@ async fn hook(profile: &'static Profile, name: HookName) -> Result<(), CliError>
         _ => PRE_WRITE_LIMIT,
     };
     let deadline = Instant::now() + limit;
-    let (input, ctx) = within(deadline, async {
-        let input = read_input().await?;
+    let (stdin, input, ctx) = within(deadline, async {
+        let stdin = read_stdin().await?;
+        let input: Input = serde_json::from_slice(&stdin)
+            .map_err(|e| CliError::Usage(format!("stdin is not a hook's JSON: {e}")))?;
         let ctx = Context::resolve(profile, &input)?;
-        Ok((input, ctx))
+        Ok((stdin, input, ctx))
     })
     .await?;
     let keep_turn = name.keeps_turn(&input, profile);
     let unattended = (profile.unattended)();
 
-    if input.is_helper() || name == HookName::Interrupt {
+    match name {
+        // First, so a helper agent's question is refused too.
+        HookName::PreToolUse => keep_on_pages(&ctx, &stdin, unattended, deadline).await,
         // Answers go to the main agent, in a turn that goes on: send the
         // signal, deliver nothing.
-        return within(deadline, ctx.record(name.quiet_signal(), keep_turn)).await;
-    }
-    match name {
-        HookName::SessionStart => {
-            let text = within(deadline, async {
-                ctx.record(Signal::Start, keep_turn).await?;
-                let status = ctx.status().await?;
-                let held = status["held"].as_u64().unwrap_or(0);
-                let owns_pages = status["owns_pages"].as_bool() == Some(true);
-                if !owns_pages && held == 0 {
-                    return Ok(None);
-                }
-                // A run agent-office reopened, or any session nobody
-                // attends, gets no advice to keep a wait.
-                let quiet = unattended || run_open(&status);
-                let advice = (!quiet)
-                    .then(|| (profile.session_start_text)(held))
-                    .flatten();
-                let lines = [advice, ctx.skill_line()];
-                let text = lines.into_iter().flatten().collect::<Vec<_>>().join("\n");
-                Ok((!text.is_empty()).then_some(text))
-            })
-            .await?;
-            match text {
-                Some(text) => write_output(&name.output(&text)),
-                None => Ok(()),
-            }
+        _ if input.is_helper() || name == HookName::Interrupt => {
+            within(deadline, ctx.record_quiet(name, keep_turn)).await
         }
+        HookName::SessionStart => session_start(&ctx, keep_turn, unattended, deadline).await,
         HookName::UserPromptSubmit | HookName::PostToolUse => {
-            within(deadline, ctx.record(name.quiet_signal(), false)).await?;
+            within(deadline, ctx.record_quiet(name, false)).await?;
             deliver(&ctx, name, None, deadline, std::future::ready(())).await?;
             Ok(())
         }
@@ -273,6 +286,73 @@ async fn hook(profile: &'static Profile, name: HookName) -> Result<(), CliError>
         HookName::Stop => stop(&ctx, unattended, deadline).await,
         HookName::Interrupt => unreachable!("it only sends its signal"),
     }
+}
+
+/// SessionStart: record it, then say what the session needs to know: its
+/// host's own text and which skill is installed, if it owns pages or has
+/// answers held, and that questions go on pages, if the owner keeps them
+/// there.
+async fn session_start(
+    ctx: &Context,
+    keep_turn: bool,
+    unattended: bool,
+    deadline: Instant,
+) -> Result<(), CliError> {
+    let (mut lines, quiet) = within(deadline, async {
+        ctx.record(Signal::Start, keep_turn).await?;
+        let status = ctx.status().await?;
+        let held = status["held"].as_u64().unwrap_or(0);
+        let owns_pages = status["owns_pages"].as_bool() == Some(true);
+        // A run agent-office reopened, or any session nobody attends, gets
+        // no advice to keep a wait or to ask on a page.
+        let quiet = unattended || run_open(&status);
+        let mut lines = Vec::new();
+        if owns_pages || held > 0 {
+            if !quiet {
+                lines.extend((ctx.profile.session_start_text)(held));
+            }
+            lines.extend(ctx.skill_line());
+        }
+        Ok((lines, quiet))
+    })
+    .await?;
+    // Read last, and its error kept until the lines are written, so a slow
+    // or older service never costs the session the lines above.
+    let mut setting = Ok(());
+    if let Some(check) = ctx.profile.questions.as_ref().filter(|_| !quiet) {
+        match ctx.ask_on_pages(START_SETTING_LIMIT, deadline).await {
+            Ok(true) => lines.push(check.start_line.to_owned()),
+            Ok(false) => {}
+            Err(e) => setting = Err(e),
+        }
+    }
+    if !lines.is_empty() {
+        write_output(&HookName::SessionStart.output(&lines.join("\n")))?;
+    }
+    setting
+}
+
+/// PreToolUse: refuse a question asked outside agent-office while the
+/// owner keeps questions on pages. It only ever refuses: for any other
+/// call, and whenever the setting can't be read, it prints nothing and the
+/// tool runs. In a session nobody attends no one would answer a page, so
+/// it stays out of the way there.
+async fn keep_on_pages(
+    ctx: &Context,
+    stdin: &[u8],
+    unattended: bool,
+    deadline: Instant,
+) -> Result<(), CliError> {
+    let Some(check) = ctx.profile.questions.as_ref().filter(|_| !unattended) else {
+        return Ok(());
+    };
+    let Some(reason) = (check.refusal)(stdin)? else {
+        return Ok(());
+    };
+    if ctx.ask_on_pages(REQUEST_LIMIT, deadline).await? {
+        write_output(&HookName::PreToolUse.output(&reason))?;
+    }
+    Ok(())
 }
 
 /// Stop: deliver held answers, else, in a host whose agent keeps a
@@ -442,6 +522,11 @@ async fn deliver(
     Ok(written)
 }
 
+/// When a read that may take `limit` has to end: never after `deadline`.
+fn read_until(now: Instant, limit: Duration, deadline: Instant) -> Instant {
+    deadline.min(now + limit)
+}
+
 /// Runs `fut` until the pre-write deadline.
 async fn within<T>(
     deadline: Instant,
@@ -460,19 +545,16 @@ fn gave_up(what: &str) -> CliError {
 
 /// Reads all of stdin on its own thread, so a stdin that never closes
 /// can't hold the hook past its deadline.
-async fn read_input() -> Result<Input, CliError> {
+async fn read_stdin() -> Result<Vec<u8>, CliError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let read = std::io::stdin().lock().read_to_end(&mut bytes);
         let _ = tx.send(read.map(|_| bytes));
     });
-    let bytes = rx
-        .await
+    rx.await
         .map_err(|_| CliError::Usage("can't read stdin".into()))?
-        .map_err(|e| CliError::Usage(format!("can't read stdin: {e}")))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|e| CliError::Usage(format!("stdin is not a hook's JSON: {e}")))
+        .map_err(|e| CliError::Usage(format!("can't read stdin: {e}")))
 }
 
 /// Writes one JSON line to stdout and flushes it.
@@ -514,6 +596,27 @@ impl Context {
         let outer = outer_session(host);
         let body = signal_body(host, &self.origin, outer.as_ref(), signal, keep_turn);
         self.client.post("/signals", &body).await.map(|_| ())
+    }
+
+    /// Sends `name`'s quiet signal, if it has one.
+    async fn record_quiet(&self, name: HookName, keep_turn: bool) -> Result<(), CliError> {
+        match name.quiet_signal() {
+            Some(signal) => self.record(signal, keep_turn).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the owner keeps questions on pages, read within `limit` and
+    /// by `deadline`, whichever comes first. A reply that doesn't say on or
+    /// off is an error, as is an older service's 404.
+    async fn ask_on_pages(&self, limit: Duration, deadline: Instant) -> Result<bool, CliError> {
+        let until = read_until(Instant::now(), limit, deadline);
+        let settings = tokio::time::timeout_at(until, self.client.get("/settings"))
+            .await
+            .map_err(|_| gave_up("reading the settings"))??;
+        settings["ask_on_pages"]["on"]
+            .as_bool()
+            .ok_or_else(|| CliError::Service(json!({"code": "unexpected_reply"})))
     }
 
     async fn status(&self) -> Result<Value, CliError> {
@@ -713,6 +816,7 @@ mod tests {
         },
         helper_keeps_turn: true,
         waits: None,
+        questions: None,
         take: "agent-office take --host other",
         resolve: |_| Err(CliError::Usage("no session id".into())),
         unattended: || false,
@@ -748,6 +852,15 @@ mod tests {
         }
         assert!(HookName::Stop.keeps_turn(&helper, &OTHER));
         assert!(!HookName::Stop.keeps_turn(&helper, &first));
+    }
+
+    #[test]
+    fn a_read_ends_at_its_limit_or_the_deadline() {
+        let now = Instant::now();
+        let second = Duration::from_secs(1);
+        assert_eq!(read_until(now, second, now + 5 * second), now + second);
+        let near = now + Duration::from_millis(400);
+        assert_eq!(read_until(now, second, near), near);
     }
 
     #[test]

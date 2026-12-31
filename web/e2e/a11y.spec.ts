@@ -372,7 +372,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
 
     // The Settings view, read-only.
     await page.goto(`${svc.origin}/settings`)
-    await expect(page.locator('.setting-state')).toHaveText(/^On since /)
+    await expect(page.getByRole('region', { name: 'Unattended reopen' }).locator('.setting-state')).toHaveText(/^On since /)
     await check(page, at('the Settings view'))
 
     await page.context().close()
@@ -1741,6 +1741,51 @@ test('a11y_rewriting_light_and_dark', async ({ browser }) => {
       await expect(main(page).getByRole('status').filter({ hasText: 'The agent is rewriting this page.' })).toBeVisible()
       await check(page, `${title} (${scheme})`)
     }
+    await page.context().close()
+  }
+})
+
+test('type_notice_and_kept_text_pass_axe', async ({ browser }) => {
+  test.setTimeout(60_000)
+  const long = 'Keep the old one until the new one has run for a week, then let it go. '.repeat(6)
+  const became = [
+    ['blocks', { summary: 'Now a form.', blocks: [{ type: 'toggle', id: 'ship', label: 'Ship It', default: true }] }],
+    ['report', { format: 'markdown', body: 'Three things were found.' }],
+  ] as const
+  for (const scheme of ['light', 'dark'] as const) {
+    const { page, listed } = await openTab(browser, scheme)
+    listed()
+    for (const width of [1280, 320]) {
+      for (const [type, data] of became) {
+        const id = `${type}-${scheme}-${width}`
+        await page.setViewportSize({ width, height: 800 })
+        await publish(svc, id, 'options', 'Pick a Database', OPTIONS)
+        await page.goto(`${svc.origin}/pages/${id}`)
+        await page.getByRole('radio', { name: 'Other', exact: true }).check()
+        await page.getByRole('textbox', { name: 'Other answer for Database' }).fill(`https://example.com/${'a-long-address/'.repeat(8)}`)
+        await page.getByRole('textbox', { name: 'Note', exact: true }).fill(long)
+        await publish(svc, id, type, 'Pick a Database', data)
+        const line = main(page).locator('.type-line')
+        await expect(line).toContainText(/^The agent changed this page from Options to (Blocks|Report)\./)
+        await expect(line.getByRole('button', { name: 'Got It', exact: true })).toBeVisible()
+        await expect(main(page).locator('.kept-text li')).toHaveCount(2)
+        await clean(page, id)
+        // With a text's tooltip showing too.
+        await main(page).locator('.kept-words').first().hover()
+        await expect(main(page).locator('.kept-text .tip')).toBeVisible()
+        await clean(page, `${id}, with the tooltip`)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${id} scrolls sideways`).toBeLessThanOrEqual(0)
+        await page.mouse.move(0, 0)
+      }
+    }
+    // By keyboard: Got It, then each text's icon and Dismiss.
+    await main(page).getByRole('button', { name: 'Got It', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(main(page).locator('h1')).toBeFocused()
+    await tabTo(page, main(page).getByRole('button', { name: 'Dismiss', exact: true }))
+    expect(await focusMark(page)).toBe('ok')
+    await tabTo(page, main(page).getByRole('button', { name: 'Copy Page note', exact: true }))
+    expect(await focusMark(page)).toBe('ok')
     await page.context().close()
   }
 })
