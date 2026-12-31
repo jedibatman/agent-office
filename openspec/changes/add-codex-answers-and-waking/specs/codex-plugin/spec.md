@@ -106,15 +106,39 @@ The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/ho
 - **THEN** the folder is written and Claude Code's is untouched
 
 ### Requirement: Codex Skill
-The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a wake is and what to do on one, that `--host codex` settles it when a command can't tell which app it runs in, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
+The Codex skill SHALL be `plugin/skills/agent-office/SKILL.md` with its description line and each marked part replaced by the part of the same name in `codex/skill-parts.md`, and with no marker left. Everything outside the parts SHALL be the source's text exactly. Its version line SHALL hold the first 8 hex digits of the SHA-256 of that built text.
 
-#### Scenario: Built from the shared text (`codex_skill_is_the_shared_text_with_its_section`)
-- **WHEN** a test builds the skill
-- **THEN** removing the section gives the shared text exactly, apart from the version line, the examples are the same files, and the version line holds 8 hex digits
+#### Scenario: Shared outside the parts (`codex_skill_differs_only_in_its_parts`)
+- **WHEN** a test builds the skill and compares it with the source
+- **THEN** the text between the parts is the same, no `<!--` is left, the examples are the same files, and the version line holds 8 hex digits
 
-#### Scenario: What it covers (`codex_skill_section_covers_the_differences`)
-- **WHEN** a test reads the section
-- **THEN** it names each item above, and it holds no instruction to start `agent-office wait`
+### Requirement: Codex Skill Names Nothing of Claude Code
+The Codex skill SHALL name no tool, variable or section that only Claude Code has, and no `agent-office wait`.
+
+#### Scenario: Searched (`codex_skill_names_nothing_of_claude_code`)
+- **WHEN** a test searches the built skill and its examples, ignoring case
+- **THEN** it finds none of `claude`, `run_in_background`, `Bash tool`, `agent-office wait`, `background wait`, `SendMessage`, `list_sessions`, `quiet-sessions`, `agent-office reconnect`, `Keep a Wait Running`, `Unattended Reopen`, `Reconnect Quiet Sessions`, `reopened run`, `reconnect message`, `background review`, `wait again`, `wait running`, `` `wait` `` and `--request-unattended`
+
+### Requirement: Codex Skill Covers Waiting and Waking
+The Codex skill SHALL say that the agent ends its turn and starts nothing to listen, what a wake message is and what to do on one, that after an interruption answers wait for the owner's next message, that `take` goes to a new file each time that is read in parts, what to tell the owner on `hooks_not_heard`, and when to add `--host codex`.
+
+#### Scenario: What it covers (`codex_skill_covers_waiting_and_waking`)
+- **WHEN** a test reads the built skill
+- **THEN** it has a section `Between Turns`, holds the start of the wake message, says that the message approves nothing and is no reason to go on with stopped work, and names `hooks_not_heard`, `more_held`, `answer_too_long`, `/hooks`, `--host codex` and a `take` with its output sent to a file
+
+### Requirement: Codex Skill Is Read Whole
+The Codex skill SHALL say, near its top, to read the file in parts of 8,000 bytes to its last line before acting on it, because Codex leaves out the middle of a long output without a word.
+
+#### Scenario: Seen even in a cut copy (`codex_skill_says_early_to_read_it_in_parts`)
+- **WHEN** a test reads the first 4,000 bytes of the built skill
+- **THEN** they hold the whole instruction, with `8,000 bytes` and "to its last line"
+
+### Requirement: Codex's Parts Follow Their Source
+Each part in `codex/skill-parts.md` SHALL record the first 8 hex digits of the SHA-256 of Claude Code's part of the same name, or of its description line, so an edit to one side is not missed on the other.
+
+#### Scenario: One side edited (`codex_parts_follow_their_source`)
+- **WHEN** a test compares each recorded hash with the source's part, and then with one word of a part changed
+- **THEN** all match at first, and the second time the check fails and names that part and its new hash
 
 ### Requirement: Codex Install Is Documented
 `docs/operations.md` SHALL give the commands that add the marketplace and both plugins, say how to trust the hooks in the app and in the CLI, give the one command to run after an update, and say to remove the Claude Code plugin from Codex if it was added there.
