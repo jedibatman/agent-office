@@ -8,7 +8,7 @@ Branch review tier: **T3** (a schema migration, `launchd.rs` and `update/`). Six
 
 Review tier: T0 (no code).
 
-- [ ] 0.1 Fetch; if `origin/main` has moved past `b741e5c7`, merge it with one merge commit. Check that migration 0012 is still free, and update Ordering and Overlap in `design.md`. Test: `openspec validate serve-several-agent-hosts --strict` passes
+- [ ] 0.1 Fetch; if `origin/main` has moved past `d402954a`, merge it with one merge commit. Check that migration 0012 is still free, and update Ordering and Overlap in `design.md`. Test: `openspec validate serve-several-agent-hosts --strict` passes
 - [ ] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
 
 ## 1. Core: Sessions Have a Host

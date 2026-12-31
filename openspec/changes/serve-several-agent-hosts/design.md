@@ -155,7 +155,6 @@ Checked 12/31/2026 against local branches.
 | Branch | Overlap | What to Do |
 |---|---|---|
 | `feat/separate-yes-no-from-choices` | `agent_api.rs` (`status_for`), `pages.rs`, `error.rs`, `shapes.rs`; no migration | Different functions. Whichever lands second merges `main`. Its spec changes touch other requirements |
-| `fix/run-feed-on-linux` | `docs/roadmap.md` | The summary paragraph and the end of Done; merge by hand |
 | `feat/change-page-type` | A plan only today; it will change the publish in `pages.rs` and `agent_api.rs` | Land this change first if both are ready, since that plan's code isn't written |
 | `feat/add-rendered-diff`, `fix/reload-after-update` | Browser only | None |
 

@@ -51,10 +51,10 @@ After a publish from a host woken by a nudge, the CLI SHALL read the session's s
 - **THEN** stderr is empty and only the publish request is sent
 
 ### Requirement: Take Stays Within What the Host Shows
-In a host that cuts long command output, `take` SHALL print at most 20,000 bytes unless stdout is a regular file: whole lines from the first answer on, with the rest released and `{"code": "more_held", "detail"}` on stderr. When the first line alone is longer, it SHALL take nothing and exit 3 with `answer_too_long` and a detail that gives the command writing to a file. Codex is such a host; Claude Code is not.
+In a host that cuts long command output, `take` SHALL print at most 9,000 bytes unless stdout is a regular file: whole lines from the first answer on, with the rest released and `{"code": "more_held", "detail"}` on stderr. When the first line alone is longer, it SHALL take nothing and exit 3 with `answer_too_long` and a detail that gives the command writing to a file. Codex is such a host; Claude Code is not.
 
 #### Scenario: Several answers (`take_in_codex_stops_before_its_limit`)
-- **WHEN** three answers of 9,000 bytes each are held and `take --host codex` writes to a pipe, twice
+- **WHEN** three answers whose lines are 4,000 bytes each are held and `take --host codex` writes to a pipe, twice
 - **THEN** the first prints two whole lines and writes `more_held`, the third answer is Held, and the second prints it
 
 #### Scenario: One long answer (`take_in_codex_sends_a_long_answer_to_a_file`)

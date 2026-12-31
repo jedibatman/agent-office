@@ -24,7 +24,7 @@ Review tier: T2 (timing and concurrency). Claude Code's behaviour must not move.
 
 Review tier: T2 (a new boundary, file locks).
 
-- [ ] 2.1 Start only once D2 in `design.md` is settled; correct the spec "Codex Session Identity" and the first test below to match it. `crates/agent-office/src/host/codex/env.rs`: session id, records folder, the UUID check. `host/codex/mod.rs`: `Codex`, in both lists. Tests in `env.rs`: `codex_session_id_wins_over_thread_id`, `only_a_uuid_is_a_codex_session`; in `host/mod.rs`: `both_host_lists_name_the_same_hosts` passes
+- [ ] 2.1 `crates/agent-office/src/host/codex/env.rs`: session id, records folder, the UUID check. `host/codex/mod.rs`: `Codex`, in both lists. Tests in `env.rs`: `codex_session_id_wins_over_thread_id`, `only_a_uuid_is_a_codex_session`; in `host/mod.rs`: `both_host_lists_name_the_same_hosts` passes
 - [ ] 2.2 `crates/agent-office/src/host/codex/liveness.rs`, using `service::lock::is_held`; `Liveness::Unknown` in `host/mod.rs`, held back like `Open` in `service/runner.rs`. Test in `crates/agent-office/tests/liveness.rs`: `codex_liveness_reads_the_writer_lock`, with another process holding the lock
 - [ ] 2.3 `crates/agent-office/src/host/codex/hook.rs` (the profile) and `host/mod.rs` (`HookArgs` accepts `[event]` and `["--host", id, event]`, anything else warns and exits 0; `interrupt` is a Codex event only). The `interrupt` hook's test needs 5.1's signal, so do that part of 5.1 first. Tests in new `crates/agent-office/tests/codex_hooks.rs`: `codex_hooks_deliver_held_answers`, `codex_hook_ignores_claude_variables`, `codex_hook_fails_open`, `codex_stop_is_quiet_without_a_wait`, `codex_session_start_counts_held_answers`, `codex_helper_hook_keeps_the_turn`, `codex_interrupt_ends_the_turn_quietly`, `codex_budget_counts_bytes`, `codex_records_dir_follows_codex_home` (for the hook); in `hooks.rs`: `claude_hook_ignores_codex_variables`
 - [ ] 2.4 `crates/agent-office/src/service/runner.rs`: `HoldBack::NoResume`, code `no_resume`, for a host whose `can_resume` is false. Test in `runner.rs`: `runner_holds_back_a_host_without_resume`
@@ -93,8 +93,8 @@ Review tier: T2 for 7.1 and 7.2 (a field's meaning), T1 for the rest.
   - Three answers in a row cause one nudge.
   - Click to another chat for two minutes, answer, and see "not listening"; go back, and the answer arrives within 45 s.
   - Interrupt a turn: the page reads "Idle" within seconds. Answer, and see no nudge and "not listening" after 2 minutes; the next message brings the answer.
-  - An answer close to each size limit arrives whole. A 30,000-byte one, which the hooks send to `take`, is written to a file and read to its last line. One just under 20,000 bytes, printed by `take` with no file, is shown whole; if Codex cuts it, lower the limit.
-  - Print both id variables in a main session, a helper agent, a fork, and after `/compact`, and compare them with the id the hooks sent.
+  - An answer close to each size limit arrives whole. A 30,000-byte one, which the hooks send to `take`, is written to a file and read to its last line. One just under 9,000 bytes, printed by `take` with no file, is shown whole.
+  - In the desktop app, fork a chat, publish from the fork and answer: the answer arrives in the fork, not in the original.
   - The agent never starts a wait, and acts on each answer once.
   - A Claude Code session, at the same time, is answered and woken as before.
 
