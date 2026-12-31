@@ -31,6 +31,8 @@ colors:
     on-alert: "#0D1626"
     diff-added: "#FBFFFB"
     diff-removed: "#FFFEFE"
+    change-added: "#CDF2D8"
+    change-removed: "#FBD5D5"
     bar: "#16204A"
     on-bar: "#EDF1F7"
     bar-waiting: "#FBBE4E"
@@ -67,6 +69,8 @@ colors:
     on-alert: "#0D1626"
     diff-added: "#122C21"
     diff-removed: "#3A1820"
+    change-added: "#17452E"
+    change-removed: "#57202B"
     bar: "#070B14"
     on-bar: "#E7EDF8"
     bar-waiting: "#FBBE4E"
@@ -492,6 +496,18 @@ components:
   diff-row-removed-dark:
     backgroundColor: "{colors.dark.diff-removed}"
     textColor: "{colors.dark.ink}"
+  rendered-word-added:
+    backgroundColor: "{colors.light.change-added}"
+    textColor: "{colors.light.ink}"
+  rendered-word-added-dark:
+    backgroundColor: "{colors.dark.change-added}"
+    textColor: "{colors.dark.ink}"
+  rendered-word-removed:
+    backgroundColor: "{colors.light.change-removed}"
+    textColor: "{colors.light.ink}"
+  rendered-word-removed-dark:
+    backgroundColor: "{colors.dark.change-removed}"
+    textColor: "{colors.dark.ink}"
   skeleton-block:
     backgroundColor: "{colors.light.stripe}"
     rounded: "{rounded.sm}"
@@ -560,13 +576,15 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Diff tints (`diff-added`, `diff-removed`):** the grounds of added and removed rows in a diff view (add-code-blocks D12). Every code colour must stay readable on them, so in light they are barely off white; a changed row's real signal is its `+` or `-` mark and a 3 px edge in `working` or `danger`. In dark they are deep green and deep wine.
 
+**Change tints (`change-added`, `change-removed`):** the grounds of added and removed text in a diff shown Rendered (add-rendered-diff D13). No syntax colour is drawn on them, so they are strong enough to find a single word by. Blocks added or removed whole, and changed ones in Split, sit on the same tint at 45% over `surface`.
+
 **Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; everywhere else amber still means waiting on you or, on an agent's icon, an answer that is stuck, and danger still means an error.
 
 **Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code grounds, `surface`, `diff-added` and `diff-removed`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
-- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`; `ink` and `muted` on `diff-added` and `diff-removed`.
+- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`; `ink` and `muted` on `diff-added` and `diff-removed`; `ink`, `muted` and `primary` on `change-added` and `change-removed`.
 - At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit; on `bg`, `surface`, `stripe` and `stripe-hover`, `on-alert` in light and `alert` in dark, whichever sets the warning off in that mode. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
@@ -924,10 +942,17 @@ Code in any Markdown field, and code blocks, draw as a code view: a box on `surf
 
 A `diff` or `patch` fence, or a diff block, draws as a diff view: the code view's box, with the patch shown file by file.
 
-- **File header:** on `stripe`, the collapse toggle with the file's path (old → new for a rename) in `ink` monospace, its counts ("+12 -3") in `muted`, then Split and Copy, text buttons. Copy writes that file's part of the patch exactly, headers included. The header can't be selected.
+- **File header:** on `stripe`, the collapse toggle with the file's path (old → new for a rename) in `ink` monospace, its counts ("+12 -3") in `muted`, then Rendered (Markdown files only), Split and Copy, text buttons. Copy writes that file's part of the patch exactly, headers included. The header can't be selected.
 - **Rows:** each hunk's `@@` line on `stripe` in `muted`, then one row per patch line, never wrapped, starting with its own `+`, `-` or space in `ink`. That mark is the row's text, so added and removed lines are told apart without colour. Added rows sit on `diff-added` with a 3 px `working` edge on the left, removed rows on `diff-removed` with a 3 px `danger` edge. Old and new line numbers are CSS, in `muted` gutters. Code takes its colours from its file's extension, as in a code view.
 - **Unchanged lines:** where hunks skip lines, and above a first hunk that starts after line 1, a `muted` italic marker on `stripe` says "18 unchanged lines" ("1 unchanged line"). The lines aren't in the patch, so it can't open.
 - **Split:** a pressed Split (`aria-pressed`, a `primary` edge) draws the file side by side: old on the left, new on the right, each half the box, with each run's removed and added lines paired in order and context on both sides. Rows keep one line height, so pairs stay level. Only the layout changes, never the text's order.
+- **Rendered:** on a Markdown file, a pressed Rendered (`aria-pressed`, the same edge as Split) draws its hunks as one formatted document in place of the rows, with the unchanged-lines markers between them.
+  - **Words:** added words are underlined on `change-added`; removed words are struck through on `change-removed`. The author's own strikethrough is a dotted line with no tint. The block they are in has a 3 px `control` edge.
+  - **Blocks:** a block, list item or table row added or removed whole sits on the tint at 45%. Blocks and items also have a 3 px `working` or `danger` edge and a `+` or `−` in the margin; a row's words are underlined or struck through.
+  - **Code:** a changed code block marks its lines with a tint, an edge and `+` or `−`, without syntax colours.
+  - **Split:** the old document on the left and the new one on the right, with matching blocks level and a `line` rule between them. A changed block has the tint and edge of its side.
+  - **Notes:** "New file" or "Deleted file", then the document without marks; or "No visible changes when rendered".
+  - It doesn't fold.
 - **Folded lines:** past 20 lines of code a file folds behind Show All, as a code view does. A fold inside a run of removed and added lines falls at the same pair on both sides, and a `muted` italic marker says "N more removed lines" where the removed side folds.
 - **Collapsed files:** in a diff of more than five files, files six onward start collapsed to their headers; every file's toggle (`aria-expanded`) opens and closes it.
 - **Not a patch:** text that doesn't parse as a patch draws as a code view coloured as `diff`.

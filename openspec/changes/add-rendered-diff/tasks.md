@@ -1,10 +1,10 @@
 ## 1. The Model and the Drawing (Review Tier T2)
 
-- [ ] 1.1 In `web/src/text/Markdown.ts`, draw through a `Draw` context (D15), with `markdown.test.ts` unchanged and passing.
-- [ ] 1.2 In `web/src/code/renderedModel.ts`, `isMarkdownFile`, `align` and `renderHunk` (D3, D8 to D11), with `renderedModel.test.ts`: `rendered_words_are_marked`, `rendered_formatting_changes_are_marked`, `rendered_lists_and_tables_pair_their_parts`, `rendered_code_merges_by_line`, `rendered_front_matter_is_code`, `rendered_alignment_gives_up_past_its_limits`.
-- [ ] 1.3 In `web/src/code/RenderedDiff.ts`, draw the model, unified and split (D12 to D14), with `RenderedDiff.test.ts`: `rendered_leaves_hold_the_patch_text_at_their_offsets`, `rendered_repeated_text_has_its_own_offset`, `rendered_strikethrough_is_not_a_removal`, `rendered_draws_no_agent_markup`, `rendered_new_file_draws_clean` (a deleted one too), `rendered_says_when_nothing_shows`.
-- [ ] 1.4 In `web/src/code/DiffView.vue`, the Rendered button and `div.diff-raw` (D3, D4), with `DiffView.test.ts`: `rendered_button_only_on_markdown_files`, `rendered_keeps_the_patch_text` (with the gap markers, Copy, and the button disabled in a preview).
-- [ ] 1.5 In `DESIGN.md`, `web/src/theme.css` and `web/src/code/code.css`, the tokens and styles (D13), with `tokens.test.ts`: `change_tints_meet_contrast`, `design_md_covers_rendered_diffs`.
+- [x] 1.1 In `web/src/text/tokens.ts`, moved out of `Markdown.ts`, draw through a `Draw` context (D15), with `markdown.test.ts` unchanged and passing, and `no-html-sinks.test.ts` naming the new file.
+- [x] 1.2 In `web/src/code/renderedModel.ts`, `isMarkdownFile`, `align` and `renderHunk` (D3, D8 to D11), with `renderedModel.test.ts`: `rendered_words_are_marked`, `rendered_formatting_changes_are_marked`, `rendered_lists_and_tables_pair_their_parts`, `rendered_code_merges_by_line`, `rendered_front_matter_is_code`, `rendered_alignment_gives_up_past_its_limits`.
+- [x] 1.3 In `web/src/code/RenderedDiff.ts`, draw the model, unified and split (D12 to D14), with `RenderedDiff.test.ts`: `rendered_leaves_hold_the_patch_text_at_their_offsets`, `rendered_repeated_text_has_its_own_offset`, `rendered_strikethrough_is_not_a_removal`, `rendered_draws_no_agent_markup`, `rendered_new_file_draws_clean` (a deleted one too), `rendered_says_when_nothing_shows`.
+- [x] 1.4 In `web/src/code/DiffView.vue`, the Rendered button and `div.diff-raw` (D3, D4), with `DiffView.test.ts`: `rendered_button_only_on_markdown_files`, `rendered_keeps_the_patch_text` (with the gap markers, Copy, and the button disabled in a preview).
+- [x] 1.5 In `DESIGN.md`, `web/src/theme.css` and `web/src/code/code.css`, the tokens and styles (D13), with `tokens.test.ts`: `change_tints_meet_contrast`, `design_md_covers_rendered_diffs`.
 
 ## 2. Comments in Rendered (Review Tier T2)
 

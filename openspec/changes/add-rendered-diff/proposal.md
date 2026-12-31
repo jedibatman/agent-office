@@ -23,6 +23,6 @@ None.
 
 ## Impact
 
-- **Web:** `web/src/code/DiffView.vue`, new modules `web/src/code/renderedModel.ts` and `web/src/code/RenderedDiff.ts`, `web/src/text/Markdown.ts` (its element mapping becomes reusable), `web/src/comment/anchor.ts`, new `web/src/comment/rendered.ts`, `web/src/comment/CommentSurface.vue`, `web/src/code/code.css`, `web/src/theme.css`.
+- **Web:** `web/src/code/DiffView.vue`, new modules `web/src/code/renderedModel.ts` and `web/src/code/RenderedDiff.ts`, new `web/src/text/tokens.ts` (the element mapping, moved out of `Markdown.ts`), `web/src/comment/anchor.ts`, new `web/src/comment/rendered.ts`, `web/src/comment/CommentSurface.vue`, `web/src/code/code.css`, `web/src/theme.css`.
 - **Plugin and docs:** `plugin/skills/agent-office/SKILL.md`, `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md`, `docs/architecture/security.md`.
 - **No change** to the service, page data, stored answers, the sanitiser or the CSP. Pages already published get the button.
