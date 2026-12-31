@@ -1375,6 +1375,7 @@ mod tests {
     use ao_core::model::{AnswerId, ClaimToken};
 
     use super::*;
+    use crate::host::fake::FakeHost;
 
     fn id() -> AnswerId {
         AnswerId(ulid::Ulid::generate())
@@ -1443,62 +1444,13 @@ mod tests {
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
 
-    /// A host whose program, liveness verdict and record age the test sets.
-    struct FakeHost {
-        program: StdMutex<Option<PathBuf>>,
-        liveness: StdMutex<Liveness>,
-        quiet_age_ms: StdMutex<Option<i64>>,
-    }
-
-    impl AgentHost for FakeHost {
-        fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
-            self.program.lock().unwrap().clone()
-        }
-
-        fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
-            *self.liveness.lock().unwrap()
-        }
-
-        fn quiet_age_ms(&self, _: &Path, _: &SessionId, _: SystemTime) -> Option<i64> {
-            *self.quiet_age_ms.lock().unwrap()
-        }
-
-        fn resume_command(&self, program: &Path, _: &RunCandidate, _: Option<&Path>) -> Command {
-            Command::new(program)
-        }
-
-        fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
-            false
-        }
-
-        fn delivery_text(&self, _: &[ao_core::Claimed], _: bool) -> (String, Vec<AnswerId>) {
-            (String::new(), Vec::new())
-        }
-
-        fn label_rule(&self) -> ao_core::sessions::LabelRule {
-            Box::new(|_, _| None)
-        }
-
-        fn session_link(&self, _: &str) -> Option<crate::host::SessionLink> {
-            None
-        }
-
-        fn open_label_rule(&self) -> ao_core::sessions::OpenLabelRule {
-            Box::new(|_, _| None)
-        }
-    }
-
     /// The runner holds back on the host's verdicts, not on files of its
     /// own: the records folder here is empty, which the real binding
     /// would read as having no session records.
     #[tokio::test]
     async fn runner_obeys_host_verdicts() {
         let dir = tempfile::tempdir().unwrap();
-        let host = Arc::new(FakeHost {
-            program: StdMutex::new(None),
-            liveness: StdMutex::new(Liveness::Closed),
-            quiet_age_ms: StdMutex::new(None),
-        });
+        let host = Arc::new(FakeHost::new("fake"));
         let (store, _bus) = super::super::store_thread::start(
             dir.path().join("db.sqlite"),
             false,

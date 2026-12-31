@@ -6,6 +6,8 @@
 //! and hands it to the store thread (orphan cleanup) and the runner.
 
 pub mod claude_code;
+#[cfg(test)]
+pub(crate) mod fake;
 
 use std::ffi::OsStr;
 use std::io;
@@ -46,6 +48,8 @@ pub struct SessionLink {
 
 /// The service-side work an agent host binding does.
 pub trait AgentHost: Send + Sync + 'static {
+    /// The id its sessions are stored with, in [`HostId`]'s form.
+    fn id(&self) -> &'static str;
     /// The resume program on `path_env`, then the binding's fallback
     /// folders.
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf>;
@@ -85,6 +89,52 @@ pub trait AgentHost: Send + Sync + 'static {
 /// field alone, never for a stored host this build doesn't know.
 pub fn default_id() -> HostId {
     HostId::parse(claude_code::ID).expect("the binding's id is well formed")
+}
+
+/// The agent hosts the service serves, found by the id a session is stored
+/// with. A stored id that none of them has gets `None`, never another host.
+pub struct Hosts(Vec<Arc<dyn AgentHost>>);
+
+impl Hosts {
+    /// The hosts built into this binary.
+    pub fn built_in() -> Arc<Self> {
+        Self::of(vec![Arc::new(claude_code::ClaudeCode)])
+    }
+
+    /// These hosts. Panics when two have the same id.
+    pub fn of(list: Vec<Arc<dyn AgentHost>>) -> Arc<Self> {
+        for (n, host) in list.iter().enumerate() {
+            let id = host.id();
+            assert!(
+                list[..n].iter().all(|other| other.id() != id),
+                "two agent hosts have the id {id}"
+            );
+        }
+        Arc::new(Self(list))
+    }
+
+    /// The host with this id, if it is one of these.
+    pub fn get(&self, id: &HostId) -> Option<&Arc<dyn AgentHost>> {
+        self.0.iter().find(|host| host.id() == id.as_str())
+    }
+
+    /// Each host's own [`AgentHost::label_rule`] for its sessions.
+    pub fn label_rule(&self) -> LabelRule {
+        let rules: Vec<_> = self.0.iter().map(|h| (h.id(), h.label_rule())).collect();
+        Box::new(move |host, folder| {
+            let (_, rule) = rules.iter().find(|(id, _)| *id == host.as_str())?;
+            rule(host, folder)
+        })
+    }
+
+    /// Each host's own [`AgentHost::open_label_rule`] for its sessions.
+    pub fn open_label_rule(&self) -> OpenLabelRule {
+        let rules: Vec<_> = (self.0.iter().map(|h| (h.id(), h.open_label_rule()))).collect();
+        Box::new(move |host, host_ref| {
+            let (_, rule) = rules.iter().find(|(id, _)| *id == host.as_str())?;
+            rule(host, host_ref)
+        })
+    }
 }
 
 /// The host the service serves.
@@ -168,4 +218,60 @@ pub fn integration_version(home: &Path) -> Option<String> {
 /// `home`, and returns them; the integration itself is kept.
 pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>> {
     claude_code::plugin::remove_temps(home)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeHost;
+    use super::*;
+
+    fn id(id: &str) -> HostId {
+        HostId::parse(id).unwrap()
+    }
+
+    fn two_hosts() -> Arc<Hosts> {
+        Hosts::of(vec![
+            Arc::new(FakeHost::new("first")),
+            Arc::new(FakeHost::new("second")),
+        ])
+    }
+
+    #[test]
+    fn hosts_are_found_by_id() {
+        let hosts = two_hosts();
+        for want in ["first", "second"] {
+            assert_eq!(hosts.get(&id(want)).unwrap().id(), want);
+        }
+        assert!(hosts.get(&id("gone")).is_none());
+
+        // Every host built in has an id a session can hold, and the one a
+        // request without a host means is among them.
+        let built_in = Hosts::built_in();
+        for host in &built_in.0 {
+            assert_eq!(built_in.get(&id(host.id())).unwrap().id(), host.id());
+        }
+        assert!(built_in.get(&default_id()).is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "two agent hosts have the id same")]
+    fn two_hosts_with_one_id_are_refused() {
+        Hosts::of(vec![
+            Arc::new(FakeHost::new("same")),
+            Arc::new(FakeHost::new("other")),
+            Arc::new(FakeHost::new("same")),
+        ]);
+    }
+
+    /// Each host's rule judges its own sessions; a session of a host that
+    /// isn't built in gets nothing from any of them.
+    #[test]
+    fn rules_follow_the_host() {
+        let hosts = two_hosts();
+        for rule in [hosts.label_rule(), hosts.open_label_rule()] {
+            assert_eq!(rule(&id("first"), "x").as_deref(), Some("first x"));
+            assert_eq!(rule(&id("second"), "x").as_deref(), Some("second x"));
+            assert_eq!(rule(&id("gone"), "x"), None);
+        }
+    }
 }

@@ -27,6 +27,10 @@ pub const ID: &str = "claude-code";
 pub struct ClaudeCode;
 
 impl AgentHost for ClaudeCode {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
         resume::find_claude(path_env, home)
     }

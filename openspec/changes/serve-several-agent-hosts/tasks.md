@@ -34,7 +34,7 @@ Review tier: T2 (a wire field).
 
 Review tier: T3 (3.2 edits `update/`, which `AGENTS.md` lists; also exported signatures and concurrency).
 
-- [ ] 3.1 `crates/agent-office/src/host/mod.rs`: `AgentHost::id`, `Hosts`; `host/claude_code/mod.rs`: the id `claude-code`. Tests in `host/mod.rs`: `hosts_are_found_by_id`, `two_hosts_with_one_id_are_refused`, `rules_follow_the_host`
+- [x] 3.1 `crates/agent-office/src/host/mod.rs`: `AgentHost::id`, `Hosts`; `host/claude_code/mod.rs`: the id `claude-code`. Tests in `host/mod.rs`: `hosts_are_found_by_id`, `two_hosts_with_one_id_are_refused`, `rules_follow_the_host`
 - [ ] 3.2 `crates/agent-office/src/service/mod.rs`, `store_thread.rs`, `cli/update.rs`, and the tests in `update/check.rs` and `update/install.rs` that build a host: `Arc<Hosts>` in place of one host, and `default_host` removed. Test: `cargo test -p agent-office` passes with no changed expectation
 - [ ] 3.3 `crates/agent-office/src/service/runner.rs`: `Shared` holds `Hosts`; `drive`, `outside_guards`, the command and `end_orphan_runs` use the candidate's or run's host; `HoldBack::NoHost`. Tests in `runner.rs`: `runner_asks_the_sessions_own_host`, `runner_holds_back_an_unknown_host`, `orphans_are_recognised_by_their_own_host`; `runner_obeys_host_verdicts` passes with its fake wrapped in `Hosts::of`
 - [ ] 3.4 `crates/agent-office/src/service/browser_api.rs`: `open_session` uses `page_host` and that host's link. Tests in `crates/agent-office/tests/browser_api.rs`: `api_open_session_unknown_host_is_409`; `api_open_session_launches_the_owners_link` and `api_owner_status_has_label_and_no_reference` pass unchanged
