@@ -35,5 +35,5 @@ Branch review tier: **T3** (a schema migration). Six reviewers and one verifier,
 
 ## 6. Acceptance
 
-- [x] 6.1 `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, the Swift tests, `pnpm --dir web typecheck`, `test`, `e2e` and `design:lint`, and `openspec validate ask-on-pages --strict` pass. In `e2e`, 673 of 676 pass; `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` also fail on `main` with the older Chromium on the machine used.
+- [x] 6.1 `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, the Swift tests, `pnpm --dir web typecheck`, `test`, `e2e` and `design:lint`, and `openspec validate ask-on-pages --strict` pass. In `e2e`, 711 of 714 pass once `main` is merged in; `find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` also fail on `main` with the older Chromium on the machine used.
 - [x] 6.2 With the setup of 0.1, but the scratch folder's hook runs this branch's binary by its path with `AGENT_OFFICE_HOME` set to a throwaway home whose service it also runs: on refuses a card and an `ask` and lets a recap through, off lets all through, and so does a stopped service. The owner's own service and installed plugin stay as they are.
