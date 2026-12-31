@@ -12,7 +12,7 @@ const input = (raw: Record<string, unknown>) =>
   blocksData({ blocks: [{ id: 'x', label: 'X', ...raw }] }).blocks[0] as BlockInput
 
 const staged = (data: BlocksData, inputs: Staged['inputs'], other: Record<string, string> = {}): Staged => ({
-  ...fresh(data, 1),
+  ...fresh('blocks', data, 1),
   inputs,
   other,
 })

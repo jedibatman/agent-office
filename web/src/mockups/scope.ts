@@ -49,6 +49,8 @@ export interface MockupPage {
   lists: ShallowReactive<Map<string, readonly MockupList[]>>
   /** Opens the view on an item of `list`, registered under `key`; set by the component that draws it. */
   open?: (key: string, list: MockupList, id: string) => void
+  /** Whether the view is open, over the page; set by the component that draws it. */
+  isOpen?: () => boolean
 }
 
 const PAGE: InjectionKey<MockupPage> = Symbol('mockupPage')
@@ -56,19 +58,21 @@ const PAGE: InjectionKey<MockupPage> = Symbol('mockupPage')
 /**
  * Names the page every image under this component belongs to. Its images are
  * let go when the id changes or the component goes, and those a new version
- * of `page`, the page as last read, doesn't name when it arrives.
+ * of `page`, the page as last read, doesn't name when it arrives. Returns
+ * whether the page's full-size view is open now, which hides what is behind it.
  */
 export function provideAssetPage(
   id: MaybeRefOrGetter<string>,
   page?: MaybeRefOrGetter<Pick<PageWithAnswers, 'created_ms' | 'version' | 'data'> | undefined>,
-): void {
+): { viewIsOpen: () => boolean } {
   // Kept by hand: by the time the component goes, its route may name another page.
   let current = toValue(id)
   const version = () => {
     const now = toValue(page)
     return now && `${now.created_ms}:${now.version}`
   }
-  provide(PAGE, { id: () => toValue(id), version, lists: shallowReactive(new Map<string, readonly MockupList[]>()) })
+  const mockups: MockupPage = { id: () => toValue(id), version, lists: shallowReactive(new Map<string, readonly MockupList[]>()) }
+  provide(PAGE, mockups)
   watch(
     () => toValue(id),
     (now) => {
@@ -81,6 +85,7 @@ export function provideAssetPage(
     if (now) keepNamed(toValue(id), toRaw(now.data))
   })
   onScopeDispose(() => forgetPage(current))
+  return { viewIsOpen: () => mockups.isOpen?.() ?? false }
 }
 
 /** The page this component's images belong to; undefined outside a page view. Call it in setup. */

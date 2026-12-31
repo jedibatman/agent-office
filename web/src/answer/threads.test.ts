@@ -7,6 +7,7 @@ const answer = (id: string, made_ms: number, over: Partial<AnswerView> = {}): An
   page: 'p1',
   client_id: `c-${id}`,
   version: 1,
+  page_type: 'options',
   kind: 'message',
   data: { text: id },
   anchor: null,

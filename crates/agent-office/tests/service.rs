@@ -16,7 +16,7 @@ use agent_office::paths;
 use agent_office::service::status_for;
 use ao_core::Error;
 use ao_core::assets::MAX_ASSET_BYTES;
-use ao_core::model::AnswerStatus;
+use ao_core::model::{AnswerStatus, PageType};
 use common::*;
 use serde_json::{Value, json};
 
@@ -267,7 +267,7 @@ fn publish_then_get_over_socket() {
     assert_eq!(reply.status, 200, "{}", reply.body);
     assert_eq!(
         reply.body,
-        json!({"id": "lab-03", "version": 1, "took_over_from": null})
+        json!({"id": "lab-03", "version": 1, "took_over_from": null, "changed_type_from": null})
     );
     let page = svc.get("/pages/lab-03");
     assert_eq!(page.status, 200);
@@ -290,6 +290,19 @@ fn publish_then_get_over_socket() {
     let reply = svc.patch("/pages/lab-03/state", &json!({"status": null}));
     assert_eq!(reply.body, json!({"revision": 3}));
     assert_eq!(svc.get("/pages/lab-03").body["state"].get("status"), None);
+
+    // Another type from its owner: the reply names the type it had.
+    let plan = json!({"sections": [{"heading": "One", "body": "Do it."}], "questions": []});
+    let reply = svc.publish_page("lab-03", "plan", plan.clone(), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"id": "lab-03", "version": 2, "took_over_from": null,
+               "changed_type_from": "options"})
+    );
+    let page = svc.get("/pages/lab-03").body;
+    assert_eq!(page["page_type"], "plan");
+    assert_eq!(page["data"], plan);
 }
 
 #[test]
@@ -686,8 +699,15 @@ fn socket_submit_is_never_person_made() {
     assert_eq!(claimed.status, 200);
     let answers = claimed.body["answers"].as_array().unwrap();
     assert_eq!(answers.len(), 1);
-    assert_eq!(answers[0]["id"], reply.body["id"]);
-    assert_eq!(answers[0]["made_by_person"], false);
+    // The whole answer a claim gives: no client id and no page type.
+    let (token, made_ms) = (&answers[0]["token"], &answers[0]["made_ms"]);
+    assert!(token.is_string() && made_ms.is_i64(), "{}", answers[0]);
+    assert_eq!(
+        answers[0],
+        json!({"id": reply.body["id"], "token": token, "page": "p", "version": 1,
+               "kind": "message", "data": {"text": "from a person, it says"},
+               "anchor": null, "made_ms": made_ms, "made_by_person": false})
+    );
     let stored: bool = db(&svc.home)
         .query_row("SELECT made_by_person FROM answers", [], |r| r.get(0))
         .unwrap();
@@ -2248,6 +2268,11 @@ fn whole_reply_before_a_reset_is_read() {
 #[test]
 fn error_codes_map_to_http_status() {
     use ao_core::Error as E;
+    use ao_core::error::TypeChangeRefusal;
+    let type_refused = |why| E::TypeChangeRefused {
+        current: PageType::Options,
+        why,
+    };
     let all: Vec<(E, u16)> = vec![
         (E::NotFound, 404),
         (E::Exists, 409),
@@ -2274,6 +2299,8 @@ fn error_codes_map_to_http_status() {
             409,
         ),
         (E::PageRewriting, 409),
+        (type_refused(TypeChangeRefusal::LiveRows), 409),
+        (type_refused(TypeChangeRefusal::NotOwner), 409),
         (E::TooLarge { what: "bytes" }, 413),
         (
             E::InvalidData {
@@ -2345,6 +2372,11 @@ fn error_codes_map_to_http_status() {
     );
     let work = svc.publish_page("w", "work", json!({"summary": "s"}), SESSION);
     assert_eq!(work.status, 200, "{}", work.body);
+    check(
+        svc.publish_page("w", "options", options_data(), SESSION),
+        409,
+        "type_change_refused",
+    );
     check(
         svc.delete("/pages/w", &json!({"session": SESSION})),
         409,

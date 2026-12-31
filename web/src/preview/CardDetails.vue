@@ -4,7 +4,7 @@ import AgentMark from '../agent/AgentMark.vue'
 import { INDICATOR_NAMES, INDICATOR_WORDS, indicatorState, pageIndicator, useNow } from '../agent/indicator'
 import { usePagePreview } from '../data/usePagePreview'
 import Icon from '../icons/Icon.vue'
-import { PAGE_TYPE_ICONS } from '../icons/map'
+import { PAGE_TYPE_ICONS, pageTypeWord } from '../icons/map'
 import { ageText } from '../text/age'
 import type { OwnerStatus, PageSummary } from '../types'
 import PagePreview from './PagePreview.vue'
@@ -48,8 +48,7 @@ const agent = computed(() => {
   const hook = o.last_hook_ms === null ? '' : ` · last hook ${ageText(o.last_hook_ms, now.value)}`
   return { state: s, line: `${INDICATOR_WORDS[s]}${hook}` }
 })
-/** The type's own name: "Options", "Report". */
-const typeName = computed(() => `${shown.value.page_type.charAt(0).toUpperCase()}${shown.value.page_type.slice(1)}`)
+const typeName = computed(() => pageTypeWord(shown.value.page_type))
 const undelivered = computed(() => {
   const n = undeliveredCount.value
   return n === 0 ? '' : `${n} ${n === 1 ? 'answer' : 'answers'} not yet delivered`

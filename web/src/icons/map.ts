@@ -5,6 +5,7 @@ import {
   Bell,
   Blocks,
   BrushCleaning,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -12,6 +13,7 @@ import {
   CircleStop,
   Clock,
   Clock3,
+  Copy,
   FileText,
   Funnel,
   Image,
@@ -78,6 +80,9 @@ export const ICONS = {
   clearClosed: BrushCleaning,
   dismiss: X,
   stop: CircleStop,
+  // What you had typed, to copy, and just copied (change-page-type D11).
+  copy: Copy,
+  copied: Check,
   // States.
   waiting: Bell,
   closed: Archive,
@@ -116,7 +121,12 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
   blocks: 'blocks',
 }
 
+/** A page type's own name: "Plan". */
+export function pageTypeWord(type: PageType): string {
+  return `${type.charAt(0).toUpperCase()}${type.slice(1)}`
+}
+
 /** A page type's icon name for assistive technology and its tooltip: "Plan page". */
 export function pageTypeName(type: PageType): string {
-  return `${type.charAt(0).toUpperCase()}${type.slice(1)} page`
+  return `${pageTypeWord(type)} page`
 }

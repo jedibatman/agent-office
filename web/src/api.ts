@@ -2,7 +2,7 @@
 
 import { ref } from 'vue'
 import type { PageData } from './answer/types'
-import type { ErrorBody, PreviewsReply, Settings, StopReply } from './types'
+import type { ErrorBody, PageType, PreviewsReply, Settings, StopReply } from './types'
 
 /** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
 export class ApiError extends Error {
@@ -75,15 +75,19 @@ export function readPreviews(ids: string[]): Promise<PreviewsReply> {
   return api<PreviewsReply>('POST', '/api/page-previews', { ids })
 }
 
+export interface VersionReply {
+  version: number
+  page_type: PageType
+  data: PageData
+}
+
 /**
  * `GET /api/pages/{id}/versions/{v}`: a version of the page the store still
- * keeps. A pruned or never-published version rejects with `version_gone`.
+ * keeps, with the type the page had then. A pruned or never-published version
+ * rejects with `version_gone`.
  */
-export function fetchVersion(pageId: string, version: number): Promise<{ version: number; data: PageData }> {
-  return api<{ version: number; data: PageData }>(
-    'GET',
-    `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`,
-  )
+export function fetchVersion(pageId: string, version: number): Promise<VersionReply> {
+  return api<VersionReply>('GET', `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`)
 }
 
 /**

@@ -53,6 +53,7 @@ const answer = (id: string, fields: Partial<AnswerView> = {}): AnswerView => ({
   page: 'p1',
   client_id: `c-${id}`,
   version: 1,
+  page_type: 'options',
   kind: 'answer',
   data: {},
   anchor: null,
@@ -122,11 +123,11 @@ describe('your answer', () => {
 describe('reading an answer back', () => {
   it('read_answer_round_trips_every_type', () => {
     const cases: [Parameters<typeof buildAnswer>[0], PageData, Staged][] = [
-      ['options', OPTIONS, setNote(setOther(pick(fresh(OPTIONS, 2), 'q:db', 'my'), 'q:host', ' eu '), 'page', 'Thanks')],
+      ['options', OPTIONS, setNote(setOther(pick(fresh('options', OPTIONS, 2), 'q:db', 'my'), 'q:host', ' eu '), 'page', 'Thanks')],
       // A partial decision with a note on one ask.
-      ['decisions', DECISIONS, setNote(pick(fresh(DECISIONS, 2), 'a:y', 'Stop'), 'a:y', 'Not yet')],
-      ['plan', PLAN, setNote(setVerdict(setOther(fresh(PLAN, 2), 'q:gate', 'Both'), 'page', 'changes'), 'page', 'Split it')],
-      ['plan', PLAN, setVerdict(pick(fresh(PLAN, 2), 'q:gate', 'app'), 'page', 'approve')],
+      ['decisions', DECISIONS, setNote(pick(fresh('decisions', DECISIONS, 2), 'a:y', 'Stop'), 'a:y', 'Not yet')],
+      ['plan', PLAN, setNote(setVerdict(setOther(fresh('plan', PLAN, 2), 'q:gate', 'Both'), 'page', 'changes'), 'page', 'Split it')],
+      ['plan', PLAN, setVerdict(pick(fresh('plan', PLAN, 2), 'q:gate', 'app'), 'page', 'approve')],
       [
         'draft',
         DRAFT,
@@ -138,7 +139,7 @@ describe('reading an answer back', () => {
           (s: Staged) => setVerdict(s, 'd:fx', 'skip'),
           (s: Staged) => pickOther(s, 'q:mode'),
           (s: Staged) => setOther(s, 'q:mode', 'Later'),
-        ].reduce((s, f) => f(s), fresh(DRAFT, 2)),
+        ].reduce((s, f) => f(s), fresh('draft', DRAFT, 2)),
       ],
     ]
     for (const [type, data, staged] of cases) {
@@ -149,7 +150,7 @@ describe('reading an answer back', () => {
       // Form state for the version answered, of the page it was made on.
       expect(back!.version).toBe(2)
       expect(back!.created).toBe(7)
-      expect(back!.prints).toEqual(fresh(data, 2, 'Title').prints)
+      expect(back!.prints).toEqual(fresh(type, data, 2, 'Title').prints)
     }
 
     // What the form shows: the picks, Other text and notes as sent.
@@ -177,7 +178,7 @@ describe('reading an answer back', () => {
         { id: 'z', name: 'From Before', change: 'c' },
       ],
     })
-    const s = pick(pick(pick(fresh(data, 1), 'a:x', 'Approve'), 'a:y', 'Post It'), 'a:z', 'Defer')
+    const s = pick(pick(pick(fresh('decisions', data, 1), 'a:x', 'Approve'), 'a:y', 'Post It'), 'a:z', 'Defer')
     const sent = payloadOf('decisions', data, s)
     // What the Submitted tags go by.
     expect(readAnswer('decisions', data, sent, 1)?.values).toEqual({ 'a:x': 'Approve', 'a:y': 'Post It', 'a:z': 'Defer' })
@@ -255,7 +256,7 @@ describe('starting a new version from your answer', () => {
     expect(out.marks).toEqual({ 'q:host': 'changed', 'q:ci': 'changed' })
     // The work is on the version shown, of the same page, with that version's prints.
     expect([out.staged.version, out.staged.created]).toEqual([3, 7])
-    expect(out.staged.prints).toEqual(fresh(o2, 3, 'Title').prints)
+    expect(out.staged.prints).toEqual(fresh('options', o2, 3, 'Title').prints)
     // A removed option leaves its question changed, so nothing carries, and the page note goes with the picks.
     const none = prefill('options', o1, { version: 1, data: { answers: { host: 'gcp', ci: 'gl' }, note: 'Thanks' } }, o2, 2)!
     expect(none.staged.values).toEqual({})
@@ -321,7 +322,7 @@ describe('starting a new version from your answer', () => {
 
 describe('comparing and summarising an answer', () => {
   it('same_as_answer_compares_payloads', () => {
-    const staged = setNote(pick(pick(fresh(OPTIONS, 1), 'q:db', 'my'), 'q:host', 'aws'), 'page', 'Thanks')
+    const staged = setNote(pick(pick(fresh('options', OPTIONS, 1), 'q:db', 'my'), 'q:host', 'aws'), 'page', 'Thanks')
     const sent = payloadOf('options', OPTIONS, staged)
     expect(sameAsAnswer('options', OPTIONS, staged, sent)).toBe(true)
     // Key order and a stored copy's round trip through JSON make no difference.
@@ -334,9 +335,9 @@ describe('comparing and summarising an answer', () => {
     expect(sameAsAnswer('options', OPTIONS, setNote(staged, 'page', 'Thank you'), sent)).toBe(false)
     expect(sameAsAnswer('options', OPTIONS, pickOther(staged, 'q:cache'), sent)).toBe(false)
     // Work that can't be sent never equals an answer.
-    expect(sameAsAnswer('options', OPTIONS, fresh(OPTIONS, 1), { answers: {} })).toBe(false)
+    expect(sameAsAnswer('options', OPTIONS, fresh('options', OPTIONS, 1), { answers: {} })).toBe(false)
     // Read back, an answer equals itself, for every type.
-    const plan = setVerdict(pick(fresh(PLAN, 1), 'q:gate', 'app'), 'page', 'approve')
+    const plan = setVerdict(pick(fresh('plan', PLAN, 1), 'q:gate', 'app'), 'page', 'approve')
     const planSent = payloadOf('plan', PLAN, plan)
     expect(sameAsAnswer('plan', PLAN, readAnswer('plan', PLAN, planSent, 1)!, planSent)).toBe(true)
     expect(sameAsAnswer('plan', PLAN, setVerdict(plan, 'page', 'changes'), planSent)).toBe(false)
@@ -487,7 +488,7 @@ describe('block answers', () => {
       'i:when': '2026-12-24',
     })
     expect([back.other, back.notes, back.version, back.created]).toEqual([{}, { page: 'Thanks' }, 2, 7])
-    expect(back.outline).toEqual(fresh(BLOCKS, 2).outline)
+    expect(back.outline).toEqual(fresh('blocks', BLOCKS, 2).outline)
     // Read back, it builds the answer it came from.
     expect(payloadOf('blocks', BLOCKS, back)).toEqual(sent)
 
@@ -527,7 +528,7 @@ describe('block answers', () => {
   })
 
   it('same_as_block_answer', () => {
-    let s = fresh(BLOCKS, 1)
+    let s = fresh('blocks', BLOCKS, 1)
     s = setInput(s, 'i:keep', 'b')
     s = setInput(s, 'i:more', true)
     s = clearInput(s, 'i:budget')
@@ -572,7 +573,7 @@ describe('block answers', () => {
     expect(same.staged.notes).toEqual({ page: 'Thanks' })
     expect(same.marks).toEqual({})
     expect([same.staged.version, same.staged.created]).toEqual([2, 7])
-    expect(same.staged.outline).toEqual(fresh(BLOCKS, 2).outline)
+    expect(same.staged.outline).toEqual(fresh('blocks', BLOCKS, 2).outline)
 
     // The outline comes from the earlier version's data: a callout removed in version 2 clears
     // the inputs that followed it there, and the note stays with the value that carried.
@@ -582,7 +583,7 @@ describe('block answers', () => {
     const cut = prefill('blocks', BLOCKS, { version: 1, data: sent }, v2, 2)!
     expect(cut.staged.inputs).toEqual({ 'i:keep': 'a' })
     expect(cut.staged.notes).toEqual({ page: 'Thanks' })
-    expect(cut.staged.outline).toEqual(fresh(v2, 2).outline)
+    expect(cut.staged.outline).toEqual(fresh('blocks', v2, 2).outline)
 
     // Nothing with a value carries (a changed choice, then the callout gone): the page note
     // stays behind, even though a cleared input before them carried.

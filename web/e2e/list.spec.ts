@@ -1014,3 +1014,35 @@ test('rewriting_page_is_tagged_and_not_waiting', async ({ page }) => {
   }
   expect(await stillMarked(page), 'never reloaded').toBe(true)
 })
+
+test('list_follows_a_type_change', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await publish(svc, 'other', 'options', 'Other Question', OPTIONS)
+  await pair(page, svc)
+  await mark(page)
+  await leaveList(page)
+  const waitingTitles = main(page).getByRole('region', { name: 'Waiting on You' }).locator('.row-title')
+  const row = allRows(page).filter({ has: page.getByRole('link', { name: 'Pick a Database', exact: true }) })
+  const icon = (name: string) => row.locator('.row-type').getByRole('img', { name, exact: true })
+  await expect(icon('Options page')).toBeVisible()
+  await expect(waitingTitles).toHaveText(['Other Question', 'Pick a Database'])
+
+  // Another kind of question still waits on you.
+  await publish(svc, 'pick', 'plan', 'Pick a Database', { sections: [{ heading: 'Steps', body: 'Move over.' }], ...OPTIONS })
+  await expect(icon('Plan page')).toBeVisible()
+  await expect(row.locator('.row-type').getByRole('img')).toHaveCount(1)
+  await expect(waitingTitles).toHaveText(['Pick a Database', 'Other Question'])
+  await expect(row.locator('.row-state')).toHaveText('Waiting')
+  // A report asks nothing.
+  await publish(svc, 'pick', 'report', 'Pick a Database', { format: 'markdown', body: 'Postgres it is.' })
+  await expect(icon('Report page')).toBeVisible()
+  await expect(waitingTitles).toHaveText(['Other Question'])
+  await expect(row).not.toContainText('Waiting')
+  // Its tile and its card say the same.
+  await main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards', exact: true }).click()
+  const tile = allSection(page).locator('.page-tile', { has: page.getByRole('link', { name: 'Pick a Database', exact: true }) })
+  await expect(tile.getByRole('img', { name: 'Report page', exact: true })).toBeVisible()
+  await publish(svc, 'pick', 'decisions', 'Pick a Database', { asks: [{ id: 'db', name: 'Database', change: 'Use Postgres.', reason: 'We know it.', ifRejected: 'MySQL stays.' }] })
+  await expect(tile.getByRole('img', { name: 'Decisions page', exact: true })).toBeVisible()
+  expect(await stillMarked(page), 'never reloaded').toBe(true)
+})

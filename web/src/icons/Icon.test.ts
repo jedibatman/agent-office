@@ -62,6 +62,8 @@ describe('Icon', () => {
         'reconnecting',
         // add-listening-display: an idle session nothing listens for, and an answer stuck because of it.
         'not-listening', 'undelivered',
+        // change-page-type: what you had typed, to copy, and just copied.
+        'copy', 'copied',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {
