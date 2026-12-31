@@ -8,6 +8,8 @@
       "name": "Sample One Export in Ten",
       "limit": 4000,
       "markdown": true,
+      "recommend": "approve",
+      "why": "The tests pass, and the job stores ten times what anyone reads. If a report needs every export, skip it until that report is changed.",
       "text": "## Summary\n\nKeeps one export in ten instead of every export.\n\n## Before Merge\n\n- None\n\n## After Merge\n\n- Read back the job settings in staging"
     },
     {
@@ -15,7 +17,8 @@
       "target": "Team Chat",
       "name": "Heads-Up to the Team",
       "text": "Heads up: from today's merge the export job keeps one export in ten. Say if that breaks a report you use.",
-      "why": "Posted only if you pick that below."
+      "recommend": "approve",
+      "why": "It names the one thing that changes for other people, so they can object before their numbers move. Approving sends nothing by itself: the question below says who posts it."
     }
   ],
   "questions": [

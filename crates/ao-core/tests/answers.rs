@@ -1307,7 +1307,7 @@ fn decision_choice_must_be_listed() {
         json!({"decisions": {
             "delete-pvc": {"choice": choice},
             "evidence": {"choice": "Approve"},
-            "split": {"choice": "Defer", "note": "later"},
+            "split": {"choice": "Reject", "note": "later"},
         }})
     };
     assert_invalid(
@@ -1321,11 +1321,12 @@ fn decision_choice_must_be_listed() {
     h.submit("d", 1, AnswerKind::Answer, all("Reject"), None)
         .unwrap();
 
-    // Custom choices replace the defaults.
+    // Plain choices replace the defaults.
     h.publish(
         "c",
         PageType::Decisions,
-        json!({"asks": [{"id": "x", "name": "X", "change": "c", "choices": ["Ship", "Hold"]}]}),
+        json!({"confirmOnly": true, "asks": [
+            {"id": "x", "name": "X", "change": "c", "choices": ["Ship", "Hold"]}]}),
     );
     assert_invalid(
         h.submit(

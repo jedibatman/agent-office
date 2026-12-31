@@ -3919,8 +3919,10 @@ fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
         ),
         (
             PageType::Decisions,
-            json!({"asks": [{"id": "x", "name": "X", "change": "C"},
-                            {"id": "y", "name": "Y", "change": "C", "images": images}]}),
+            json!({"asks": [
+                {"id": "x", "name": "X", "change": "C", "reason": "R", "ifRejected": "N"},
+                {"id": "y", "name": "Y", "change": "C", "reason": "R", "ifRejected": "N",
+                 "images": images}]}),
             "asks[1]",
         ),
         (
@@ -4249,7 +4251,10 @@ fn delete_removes_page_images_in_the_same_transaction() {
     let publish = |page: &str, images: &[&str]| {
         let asks: Vec<Value> = images
             .iter()
-            .map(|a| json!({"id": a, "name": "N", "change": "C", "images": [frame(a)]}))
+            .map(|a| {
+                json!({"id": a, "name": "N", "change": "C", "reason": "R", "ifRejected": "N",
+                       "images": [frame(a)]})
+            })
             .collect();
         home.store
             .publish(input(

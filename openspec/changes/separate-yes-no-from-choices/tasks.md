@@ -9,7 +9,7 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 - [ ] 1.3 `error.rs`, `crates/agent-office/src/service/agent_api.rs`: `unclear_choice`, 422, its two sentences; tests in `db.rs`, `service.rs`, `cli.rs`
 - [x] 1.4 `comment_items.rs`, `fixtures/comment_items.json`: the ask's `ifRejected` and `choices` parts (D13), and their row in the comment table of `SKILL.md`, which a Rust test reads
 - [ ] 1.5 A decisions page and a draft page stored before the change still take a Submit (Defer included) and comments; test in `answers.rs`
-- [ ] 1.6 Fixtures and tests that publish the old asks move to the new ones: `decisions.json`, `draft.json`, those in `crates/`, and the decisions and draft examples in `plugin/skills/agent-office/examples/`
+- [x] 1.6 Fixtures and tests that publish the old asks move to the new ones: `decisions.json`, `draft.json`, those in `crates/`, and the decisions and draft examples in `plugin/skills/agent-office/examples/`
 
 ## 2. Browser UI (T1)
 
