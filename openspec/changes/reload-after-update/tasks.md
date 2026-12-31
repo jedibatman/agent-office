@@ -16,7 +16,7 @@
 - [ ] 2.3 The holds (D5): `hasItems` in `web/src/answer/outbox.ts` with a test in `outbox.test.ts`; `web/src/list/ClearClosed.vue`; `web/src/answer/pillHidden.ts` with `a_page_with_an_ask_holds_the_reload` in `pillHidden.test.ts`; `web/src/views/PageView.vue`. `connected` exported from `web/src/live.ts`.
 - [ ] 2.4 `web/src/update/UpdateBar.vue`, in the pinned block under the top bar, with its status outside the block (D2), styled in `web/src/app.css`; `web/src/main.ts` wires the check and the screen change.
 - [ ] 2.5 `web/e2e/update.spec.ts`: every other scenario in the spec, by its name, with an axe check of the bar. The new web app is made by routing `/` in Playwright to a shell that names a renamed copy of the script, then `restart`; the background by overriding `visibilityState`.
-- [ ] 2.6 D9 in `web/src/live.ts`, with `deleted_page_is_not_read_for_other_pages` and `deleted_page_comes_back_when_published_again` in `web/src/live.test.ts`.
+- [x] 2.6 D9 in `web/src/live.ts`, with `deleted_page_is_not_read_for_other_pages` and `deleted_page_comes_back_when_published_again` in `web/src/live.test.ts`.
 
 ## 3. Docs (Review Tier T0)
 
