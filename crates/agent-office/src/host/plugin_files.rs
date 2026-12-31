@@ -179,3 +179,30 @@ fn swap_in(temp: &Path, dest: &Path) -> io::Result<()> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_that_fails_half_way_keeps_the_earlier_copy() {
+        let home = tempfile::tempdir().unwrap();
+        write(home.path(), "plugins", |root| {
+            make_dir(root)?;
+            put(&root.join("a"), b"old")
+        })
+        .unwrap();
+        let failed = write(home.path(), "plugins", |root| {
+            make_dir(root)?;
+            put(&root.join("a"), b"new")?;
+            Err(io::Error::other("the rest"))
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "the rest");
+        assert_eq!(fs::read(home.path().join("plugins/a")).unwrap(), b"old");
+        let left: Vec<_> = fs::read_dir(home.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["plugins"], "no work folder is left");
+    }
+}
