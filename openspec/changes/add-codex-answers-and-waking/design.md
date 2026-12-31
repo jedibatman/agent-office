@@ -55,7 +55,7 @@ Facts from the spike of 12/31/2026, with `codex-cli 0.180.0` and the desktop app
   - **Where it applies.** `publish`, `take`, `answers`, `reply`, `thread`, `delete` and `wait`. `--host` overrides it without asking, and so does a `--session` that equals one of the two ids. A `--session` that equals neither works as it does today. `answer`, `state`, `asset`, `open` and `show` take no session. `quiet-sessions` leaves out both ids, since listing its own session is the worse mistake. Our own fixed texts (the wake message, the "more answers" line) keep `--host codex`: they know their host, and it saves the question.
   - **Used for nothing else.** Not for who gets an answer, wakes, labels, reopening, or anything on screen. The record can't tell a real pair from a leftover variable, so it mustn't grow into "these two belong together" (roadmap, Codex step 8).
   - **Cost.** One column, one short request when both ids are present, and a Claude Code command started inside Codex now needs the service to have heard its hooks. Refusing every time was the first plan. It asked the agent for a flag in every such session, for something the hooks already know. A fixed order would be silently wrong one way round. Walking up the process list depends on program names and on `ps` being allowed.
-  - **Tested in both directions** on 12/31/2026, with the other app's variable set by hand (Context). Task 3.1 repeats it with one app really started inside the other, on the versions then installed. The lookup is used only if both directions pass. Otherwise every command that sees both ids is refused, because a direction we can't see could be the true one.
+  - **Tested in both directions** on 12/31/2026, with the other app's variable set by hand (Context). Task 3.1 repeated it with one app really started inside the other, and both directions pass ([results](#one-app-inside-the-other)), so the lookup is used. Had one failed, every command that sees both ids would be refused, because a direction we can't see could be the true one.
 - **D4 Hooks never guess.** A Codex hook takes its session from stdin and nowhere else, because the variable there can be another session's (tested). The Codex plugin's commands say `--host codex`, and a hook with no `--host` is Claude Code's, as installed today. A build from before this change ignores the new form, warns and exits 0.
 - **D5 The hook code is shared.** `host/hooks.rs` gets today's gate, claim, write, ack and Stop logic, and each host gives it a profile: where the session comes from, the limits and the advice lines. A copy for Codex would be quicker to write, but the timing rules are the subtle part, and two copies would drift.
 - **D6 A helper agent's hooks keep the turn as it is.** A helper's tool call after its parent stopped would mark the parent busy, and a busy session is never woken. Claude Code's rule stays, since nothing there depends on it. A direct push to Claude Code would (D19).
@@ -347,6 +347,21 @@ impl Reach {
 - **Codex's skill and the CLI agree** on every command and code.
 - **Each host's skill reads as one text.** Read both built files from top to bottom, not the source: no sentence that starts in one app and ends in the other, no pointer to a section that isn't there.
 - **No rule is lost in Codex's parts.** Compare the four `rewrite-*` parts with Claude Code's, in the sentences around them.
+
+## One App Inside the Other
+
+Task 3.1, run 12/31/2026 with `codex-cli 0.180.0` and Claude Code 2.1.358: headless runs with scratch homes, a fake local model, no login, and a macOS sandbox that allowed no network but this Mac's own and no read of the owner's folders for either app. Each app's hooks wrote only the ids below.
+
+| Case | Hook's Id on Stdin | The Other App's Id in the Hook | A Command Inside Sees | Result |
+|---|---|---|---|---|
+| Codex started by a command of Claude Code | Its own, in all four hooks | Claude Code's session, in all four | Both ids | Passes |
+| Claude Code started by a command of Codex | Its own, in all four hooks | Codex's session, in all four | Both ids | Passes |
+| The outer session's own hooks, before and after, both ways round | Its own | None | Only its own | Passes |
+| A helper agent in Codex, inside Claude Code | The parent's, with an `agent_id` | Claude Code's session | Both; `CODEX_THREAD_ID` is the helper's own | Passes |
+| A helper agent in Claude Code, inside Codex | The parent's, with an `agent_id` | Codex's session | Both | Passes |
+| A chat on a shared Codex server started with a made-up `CLAUDE_CODE_SESSION_ID` | The chat's own | The made-up id | Both ids | Passes |
+
+Two more things it showed. Codex doesn't set `CODEX_SESSION_ID` or `CODEX_THREAD_ID` for its own hooks, so one found there is always another session's. And a Codex helper agent runs `UserPromptSubmit` too, with its `agent_id`. The desktop apps weren't tried.
 
 ## Baseline
 
