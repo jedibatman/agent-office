@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Skill Explains Decision Cards
-The skill SHALL say: an ask without `choices` is a yes or no, only for a change the agent recommends, with `reason` and `ifRejected`; anything else, advice against something included, is an ask with named choices, each with an `effect`, and the pick marked with a `why`; `confirmOnly` is only for confirming facts; and a reason argues only for the button it marks.
+The skill SHALL say: an ask without `choices` is a yes or no, only for a change the agent recommends, named after the change, with `reason` and `ifRejected`; anything else, advice against something included, is an ask with named choices, each with an `effect`, and the pick marked with a `why`; `confirmOnly` is only for confirming facts; and a reason argues only for the button it marks.
 
 #### Scenario: Skill states the rule (`skill_explains_decision_cards`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`

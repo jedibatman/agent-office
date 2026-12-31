@@ -2522,6 +2522,30 @@ fn plugin_skill_examples_publish() {
     }
 }
 
+/// The ask shown in the skill's Decision Cards section publishes as written.
+#[test]
+fn plugin_skill_inline_ask_publishes() {
+    let skill =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/SKILL.md");
+    let skill = std::fs::read_to_string(skill).unwrap();
+    let ask = skill
+        .split("```json\n")
+        .filter_map(|rest| rest.split("```").next())
+        .find(|json| json.starts_with("{\"id\": \"upgrade\""))
+        .unwrap();
+    let svc = Service::start();
+    let out = cli(&svc)
+        .args(["publish", "--id", "ask", "--type", "decisions"])
+        .args(["--title", "Example", "--data", "-"])
+        .write_stdin(format!("{{\"asks\": [{ask}]}}"))
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out)["version"], 1);
+}
+
 // ---- reply and thread ----
 
 /// Publishes a checks page `p1` and posts a person-made message to it;

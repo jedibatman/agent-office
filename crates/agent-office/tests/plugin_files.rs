@@ -408,6 +408,13 @@ fn skill_examples_explain_their_picks() {
         recommendation_whys(&page, &mut whys);
         assert!(whys.len() > before, "{id} recommends an option");
     }
+    let ask = text
+        .split_once("```json\n{\"id\": \"upgrade\"")
+        .and_then(|(_, rest)| rest.split_once("\n```"))
+        .map(|(rest, _)| format!("{{\"id\": \"upgrade\"{rest}"))
+        .expect("the example ask");
+    let ask: Value = serde_json::from_str(&ask).expect("the ask is JSON");
+    recommendation_whys(&ask, &mut whys);
     let decisions = repo_json("plugin/skills/agent-office/examples/decisions.data.json");
     for ask in decisions["asks"].as_array().expect("asks") {
         let before = whys.len();
@@ -437,14 +444,20 @@ fn skill_explains_decision_cards() {
         "`recommend`",
         "`approve` or `skip`",
         "two or more drafts",
+        "Name the card after the change itself",
+        "Mark your pick, with its `why`",
+        "with a `why` for that button",
+        "Only confirming facts?",
+        "never use it to skip writing effects",
     ] {
         assert!(section.contains(phrase), "the section says `{phrase}`");
     }
     let text = skill();
-    assert!(
-        !text.to_lowercase().contains("reject or defer"),
-        "no line offers Defer as a button"
-    );
+    let defers = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| *word == "Defer")
+        .count();
+    assert_eq!(defers, 1, "Defer is named only among the refused names");
     for (start, fields) in [
         (
             "| decisions |",

@@ -129,8 +129,8 @@ const STRAY_WHY_HELP: &str = "only a recommended option takes a `why`. If this i
 /// What a refused agent does about [`Error::UnclearChoice`] on an ask. Its
 /// skill text may know neither kind of card, so this says all it needs.
 const UNCLEAR_ASK_HELP: &str = "a card is a yes or no, or a choice. Yes or no, only for a change \
-     you recommend: leave out `choices`, and give `reason` (why you recommend approving) and \
-     `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds \
+     you recommend: leave out `choices`, name the card after the change, and give `reason` (why \
+     you recommend approving) and `ifRejected` (what happens if the owner rejects). Choice, for anything else: `choices` holds \
      2 to 4 of {`name`, `effect`, `recommended`?, `why`?}, at most one `recommended`, each `name` \
      up to 80 characters and named after what it does, never Approve, Reject, Defer, Yes or No, \
      nor ending in \"(Recommended)\", with a different `name` and `effect` for each, the effect \

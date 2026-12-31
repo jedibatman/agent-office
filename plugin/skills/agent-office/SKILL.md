@@ -78,8 +78,8 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 
 The owner should know what each button does, and which one you recommend, without asking. So an ask on a decisions page is one of two cards:
 
-- **A yes or no, only for a change you recommend.** Leave out `choices`, and give `reason` (shown under "Why I Recommend Approving") and `ifRejected` (under "If You Reject"): what happens then, in plain words. The buttons are Approve, marked Recommended, and Reject.
-- **A choice, for everything else:** two ways to do it, now or later, or something you advise against. `choices` holds 2 to 4 of `{"name", "effect", "recommended"?, "why"?}`. The `name` (up to 80 characters) says what the button does, such as "Leave It Out" or "Ask Me Friday", never Approve, Reject, Defer, Yes or No. The `effect` says what happens when it is picked. Mark your pick, with its `why`. When you advise against something, mark "Leave It Out" beside "Merge It"; don't ask for approval and argue against it. `reason` and `ifRejected` are refused here: background goes in `change`, and so does what the choice turns on when you have no clear pick.
+- **A yes or no, only for a change you recommend.** Leave out `choices`, and give `reason` (shown under "Why I Recommend Approving") and `ifRejected` (under "If You Reject"): what happens then, in plain words. Name the card after the change itself ("Delete the November Backup"), never as a question with two sides ("Keep or Delete the Backup?"), so Approve can mean only one thing. The buttons are Approve, marked Recommended, and Reject.
+- **A choice, for everything else:** two ways to do it, now or later, or something you advise against. `choices` holds 2 to 4 of `{"name", "effect", "recommended"?, "why"?}`. The `name` (up to 80 characters) says what the button does, such as "Leave It Out" or "Ask Me Friday", never Approve, Reject, Defer, Yes or No. The `effect` says what happens when it is picked. Mark your pick, with its `why`. When you advise against something, mark "Leave It Out" beside "Merge It"; don't ask for approval and argue against it. `reason` and `ifRejected` are refused here: background goes in `change`, and so does what the choice turns on when you have no clear pick. This card is for a step you will carry out; when the owner has to weigh pros and cons, use an options page.
 
 ```json
 {"id": "upgrade", "name": "Should We Take the Color Library Upgrade?",
@@ -92,9 +92,9 @@ The owner should know what each button does, and which one you recommend, withou
 
 - **A reason argues only for the button it marks.** If your `reason` argues for waiting, or for another way, it is a choice, not a yes or no.
 - **Do what the card said.** After Reject, that is `ifRejected`; after a named choice, its `effect`.
-- **Only confirming facts?** On a page where the owner just checks what you found, set the page's `confirmOnly` to `true` and give every ask its `choices` as plain text, such as "Looks Right", "Question" and "Change Needed". They carry no mark and no effect, so never use it to skip writing effects.
+- **Only confirming facts?** On a page where the owner just checks what you found, set the page's `confirmOnly` to `true` and give every ask its `choices` as plain text, such as "Looks Right", "Question" and "Change Needed". Put the fact in `change`. They carry no mark and no effect, so never use it to skip writing effects.
 - **Drafts:** `recommend` is `approve` or `skip`, with a `why` for that button. On a page with two or more drafts each one needs it, since the owner can't tell which you would post. There is no `change`: if you would change the text, change it before you ask.
-- **Refused:** a publish that leaves any of this out exits 3 with `unclear_choice` and what to write. Fix the card; don't pick the other kind to get past it.
+- **Refused:** a publish that leaves any of this out exits 3 with `unclear_choice` (`missing_why` for a marked choice without its `why`) and what to write. Fix the card; don't pick the other kind to get past it.
 
 ## Block Pages
 
