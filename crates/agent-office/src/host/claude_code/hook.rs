@@ -27,17 +27,30 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::delivery::{MAX_ANSWERS, delivery_text, skill_line};
 use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
 use super::plugin::installed_skill_version;
 use crate::cli::client::{Client, segment};
 use crate::cli::take::{Rendered, claim_write_ack};
 use crate::cli::{CliError, folder, warn};
+use crate::host::delivery::{Limit, MAX_ANSWERS, delivery_text, skill_line};
 use crate::paths;
 
 /// `agent-office hook`'s one-line help.
 pub const ABOUT: &str =
     "Run a Claude Code hook: record it and deliver held answers. Always exits 0";
+
+/// The longest delivery text, in UTF-16 code units: the length that Claude
+/// Code's 10,000 cap counts.
+pub const LIMIT: Limit = Limit {
+    max: 9_000,
+    measure: utf16_units,
+};
+/// The command that takes the answers a delivery left out.
+pub const TAKE: &str = "agent-office take";
+
+fn utf16_units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
 
 /// The limit on each request a hook makes.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
@@ -321,7 +334,14 @@ async fn deliver(
     let gate = Gate::new();
     let render = |claimed: &[Claimed]| {
         let full = claimed.len() >= MAX_ANSWERS;
-        let (text, included) = delivery_text(claimed, full, ctx.skill_line().as_deref(), tail);
+        let (text, included) = delivery_text(
+            claimed,
+            full,
+            ctx.skill_line().as_deref(),
+            tail,
+            &LIMIT,
+            TAKE,
+        );
         let mut bytes = name.output(&text).to_string().into_bytes();
         bytes.push(b'\n');
         Rendered { bytes, included }

@@ -1,6 +1,5 @@
 //! The Claude Code binding of the agent host seam.
 
-pub mod delivery;
 pub mod env;
 pub mod hook;
 pub mod liveness;
@@ -18,6 +17,7 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
+use super::delivery::delivery_text;
 use super::{AgentHost, HostTools, Liveness, SessionLink};
 use crate::cli::CliError;
 use crate::version::VERSION;
@@ -68,7 +68,7 @@ impl AgentHost for ClaudeCode {
     /// The text with no tail line, since a run needs no wait, and no skill
     /// line, since the run's SessionStart hook gives it.
     fn delivery_text(&self, claimed: &[Claimed], more: bool) -> (String, Vec<AnswerId>) {
-        delivery::delivery_text(claimed, more, None, None)
+        delivery_text(claimed, more, None, None, &hook::LIMIT, hook::TAKE)
     }
 
     fn label_rule(&self) -> LabelRule {
