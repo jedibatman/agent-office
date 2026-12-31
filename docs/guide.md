@@ -219,11 +219,11 @@ Off by default. While it's on, an agent can't ask you something through its app'
 
 - **A question written as text,** in an ordinary chat message or in the end-of-turn recap. Neither is checked.
 - **Plan approvals and permission prompts.** They are left alone, because refusing one would block the work.
-- **Sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there.
+- **Claude Code sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there. Codex doesn't tell its hooks whether anyone attends, so a question in `codex exec` is refused like any other. If such a run may need to ask you something, switch the setting off first, or tell the agent in its instructions what to do without an answer.
 - **Any question while Agent Office can't be reached,** or takes more than 3 seconds to answer. The card or box then shows as usual, so an agent always has a way to ask you.
 - **A question from an MCP server,** which the server asks and not the agent.
 
-**Sessions already open.** A session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing.
+**Sessions already open.** A Claude Code session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing. In Codex, approve agent-office's hooks once, under Settings > Hooks in the app or with `/hooks` in the CLI, then start a new session.
 
 ## Unattended Reopen
 

@@ -80,7 +80,7 @@ A way for the Host Integration to see a tool call before it runs, and to refuse 
 - Where one tool both asks and reports, the integration must see enough of the call to tell which it is. A report goes through.
 - It only ever refuses. For any other call it says nothing, so the host's own permission rules still decide.
 - It reads the setting for each question. If it can't, the tool runs, so the Agent always has a way to ask.
-- A helper agent's question is refused too. In a session nobody attends, nothing is refused.
+- A helper agent's question is refused too. In a session the **Attended Signal** says nobody attends, nothing is refused; a host without that signal refuses there too.
 - No refusal reaches a question typed as ordinary text. So while the setting is on, the integration also says at session start that questions go on pages, where the host lets it add text then (**In-Turn Delivery**).
 
 **Without it:** Keep Questions on Pages refuses nothing in that host, and the Agent may still ask through the host's own tools.
