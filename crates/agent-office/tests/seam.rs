@@ -21,21 +21,33 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// No `.rs` file in the core crate or this crate names Claude Code outside
-/// `src/host/`, where the binding lives.
+/// The agent hosts' names, in lower case.
+const HOST_NAMES: [&str; 2] = ["claude", "codex"];
+
+/// Whether a line holds a host's name, in any case.
+fn names_a_host(line: &str) -> bool {
+    let line = line.to_lowercase();
+    HOST_NAMES.iter().any(|name| line.contains(name))
+}
+
+/// No `.rs` file in the core crate or this crate names an agent host outside
+/// `src/host/`, where the bindings live.
 #[test]
 fn no_host_terms_outside_the_binding() {
+    assert!(names_a_host("// Claude Code's hooks"));
+    assert!(names_a_host("let id = \"codex\";"));
+
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let binding = crates.join("agent-office/src/host");
+    let bindings = crates.join("agent-office/src/host");
     let mut found = Vec::new();
     for root in ["ao-core/src", "agent-office/src"] {
         for file in rust_files(&crates.join(root)) {
-            if file.starts_with(&binding) {
+            if file.starts_with(&bindings) {
                 continue;
             }
             let text = fs::read_to_string(&file).unwrap();
             for (n, line) in text.lines().enumerate() {
-                if line.to_lowercase().contains("claude") {
+                if names_a_host(line) {
                     let name = file.strip_prefix(&crates).unwrap().display().to_string();
                     found.push(format!("{name}:{}: {}", n + 1, line.trim()));
                 }
@@ -49,39 +61,66 @@ fn no_host_terms_outside_the_binding() {
     );
 }
 
-/// Whether a line names Claude Code other than through the binding's
-/// module (`claude_code`) or its type (`ClaudeCode`).
+/// Whether a line names a host other than through its binding's module
+/// (`claude_code`; `codex::` and `mod codex`) or its type (`ClaudeCode`,
+/// `Codex`). The type `Codex` is also the product's name, so in a comment
+/// it counts only as part of a path.
 fn names_host_outside_binding_paths(line: &str) -> bool {
-    line.replace("claude_code", "")
+    let line = line
+        .replace("claude_code", "")
         .replace("ClaudeCode", "")
-        .to_lowercase()
-        .contains("claude")
+        .replace("codex::Codex", "")
+        .replace("codex::", "")
+        .replace("mod codex", "");
+    let (code, comment) = line.split_once("//").unwrap_or((&line, ""));
+    names_a_host(&code.replace("Codex", "")) || names_a_host(comment)
 }
 
-/// `host/mod.rs` is the seam itself: it reaches the binding only through
-/// `claude_code::` paths and `ClaudeCode`, and names the host no other way.
+/// The files directly in `src/host/` are the seam itself: they reach a
+/// binding only through its module's paths and its type, and name a host no
+/// other way.
 #[test]
 fn host_mod_names_the_binding_only_through_its_module() {
-    assert!(!names_host_outside_binding_paths("pub mod claude_code;"));
-    assert!(!names_host_outside_binding_paths(
-        "    Arc::new(claude_code::ClaudeCode)"
-    ));
-    assert!(names_host_outside_binding_paths(
-        "/// Runs `claude --resume`."
-    ));
-    assert!(names_host_outside_binding_paths("// Claude Code's hooks"));
+    for allowed in [
+        "pub mod claude_code;",
+        "    Arc::new(claude_code::ClaudeCode)",
+        "pub mod codex;",
+        "    Arc::new(codex::Codex)",
+        "use codex::Codex; // see [`codex::Codex`]",
+        "    &[&ClaudeCode, &Codex]",
+    ] {
+        assert!(!names_host_outside_binding_paths(allowed), "{allowed}");
+    }
+    for refused in [
+        "/// Runs `claude --resume`.",
+        "// Claude Code's hooks",
+        "/// Runs `codex exec`.",
+        "// Codex's hooks",
+        "let id = \"codex\";",
+    ] {
+        assert!(names_host_outside_binding_paths(refused), "{refused}");
+    }
 
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host/mod.rs");
-    let text = fs::read_to_string(&file).unwrap();
-    let found: Vec<String> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| names_host_outside_binding_paths(line))
-        .map(|(n, line)| format!("host/mod.rs:{}: {}", n + 1, line.trim()))
-        .collect();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host");
+    let mut files = 0;
+    let mut found = Vec::new();
+    for file in rust_files(&folder) {
+        if file.parent() != Some(folder.as_path()) {
+            continue;
+        }
+        files += 1;
+        let name = file.file_name().unwrap().display().to_string();
+        let text = fs::read_to_string(&file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            if names_host_outside_binding_paths(line) {
+                found.push(format!("host/{name}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(files > 1, "only {files} files checked");
     assert!(
         found.is_empty(),
-        "host terms in host/mod.rs outside claude_code paths:\n{}",
+        "host terms in src/host/ outside binding paths:\n{}",
         found.join("\n")
     );
 }

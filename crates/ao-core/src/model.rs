@@ -471,7 +471,7 @@ mod tests {
     fn host_id_accepts_only_its_form() {
         let longest = format!("a{}", "-9z".repeat(10)) + "b";
         assert_eq!(longest.len(), HostId::MAX_LEN);
-        for good in ["a", "codex", "host-b2", &longest] {
+        for good in ["a", "host", "host-b2", &longest] {
             let id = HostId::parse(good).unwrap();
             assert_eq!((id.as_str(), id.to_string().as_str()), (good, good));
             assert_eq!(serde_json::to_value(&id).unwrap(), json!(good));
@@ -479,7 +479,7 @@ mod tests {
         }
         let too_long = "a".repeat(33);
         for bad in [
-            "", &too_long, "Codex", "coDex", "a b", "a/b", "1a", "-a", "a_b", "a\n", "é",
+            "", &too_long, "Host", "hoSt", "a b", "a/b", "1a", "-a", "a_b", "a\n", "é",
         ] {
             assert!(
                 matches!(HostId::parse(bad), Err(Error::InvalidData { path }) if path == "host"),
