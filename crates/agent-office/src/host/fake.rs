@@ -24,6 +24,8 @@ pub(crate) struct FakeHost {
     pub quiet_age_ms: Mutex<Option<i64>>,
     /// Whether it says every command line is its resume of every session.
     pub claims_commands: bool,
+    /// Whether its delivery text leaves out the first of several answers.
+    pub first_goes_alone: bool,
 }
 
 impl FakeHost {
@@ -36,6 +38,7 @@ impl FakeHost {
             liveness: Mutex::new(Liveness::Closed),
             quiet_age_ms: Mutex::new(None),
             claims_commands: false,
+            first_goes_alone: false,
         }
     }
 }
@@ -74,8 +77,9 @@ impl AgentHost for FakeHost {
     }
 
     fn delivery_text(&self, claimed: &[Claimed], _: bool) -> (String, Vec<AnswerId>) {
-        let ids = claimed.iter().map(|c| c.id).collect();
-        (format!("{} answers", self.id), ids)
+        let skip = usize::from(self.first_goes_alone && claimed.len() > 1);
+        let ids: Vec<_> = claimed.iter().skip(skip).map(|c| c.id).collect();
+        (format!("{} answers: {}", self.id, ids.len()), ids)
     }
 
     fn label_rule(&self) -> LabelRule {

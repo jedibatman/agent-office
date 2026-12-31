@@ -86,7 +86,8 @@ On the same day the owner asked whether the design leaned too much on Claude Cod
 **Step 7: Unattended Reopen in Codex.** An answer to a closed Codex session can start it again, once the owner has said yes to that for Codex.
 
 - *Scope.* `codex exec resume <session> -` as the run command, the lock and the record's age as the guards, Stop and the 15-minute cap, and `--request-unattended` allowed in Codex. The run gets its answers on stdin, never from the queue, since two queued messages lost one in the spike.
-- *Files.* `host/codex/`, `service/runner.rs`; T3.
+- *Files.* `host/codex/`, `service/runner.rs`, a migration; T3.
+- *Which host a run used.* This step adds a `host` column to `runs`, where NULL means "use the session's host". Until now only Claude Code runs exist, so the clean-up after a restart can ask the session's host; with two, a session that changed host in mid-run could leave its old process running.
 - *Consent.* Today's "on" was given for Claude Code and doesn't cover Codex. The owner is asked again, in a prompt that names Codex and says what a run may do. Where that second yes is stored will likely need a migration.
 - *Open questions.* What may a reopened run do? A resumed session keeps its saved sandbox, and the owner's is full access. The spike recommends workspace-write with only agent-office's socket allowed, because nobody is watching; work that needs more would fail and wait for the owner. Does a run started this way end cleanly on Stop? How often do chats close by themselves in the desktop app? Step 2's live check should show it, and if it is most of the time, this step moves up.
 

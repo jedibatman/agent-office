@@ -1611,6 +1611,18 @@ mod tests {
         })
     }
 
+    /// Waits until the runner has no run.
+    async fn runs_end(shared: &Shared) {
+        let done = async {
+            while !shared.runs.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), done)
+            .await
+            .expect("the run ends");
+    }
+
     #[tokio::test]
     async fn runner_asks_the_sessions_own_host() {
         let dir = tempfile::tempdir().unwrap();
@@ -1642,20 +1654,56 @@ mod tests {
             .check(&mut HashMap::new(), &mut Blocked::default())
             .await;
         assert_eq!(pass.holds, [HoldBack::Live], "only the first is held back");
-        let done = async {
-            while !shared.runs.lock().unwrap().is_empty() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(20), done)
-            .await
-            .expect("the run ends");
+        runs_end(&shared).await;
         assert!(!folders[0].join("ran").exists());
         let ran = std::fs::read_to_string(folders[1].join("ran")).unwrap();
         assert_eq!(
             ran,
-            format!("second-program second\n{NOTE}\n\nsecond answers")
+            format!("second-program second\n{NOTE}\n\nsecond answers: 1")
         );
+    }
+
+    /// A lead too long to share the text is asked for again by itself, from
+    /// the same host.
+    #[tokio::test]
+    async fn lead_that_goes_alone_uses_the_sessions_own_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut second = FakeHost::new("second");
+        second.first_goes_alone = true;
+        *second.program.lock().unwrap() = Some(program(dir.path(), "second-program"));
+        *second.quiet_age_ms.lock().unwrap() = Some(60_000);
+        let hosts = Hosts::of(vec![Arc::new(FakeHost::new(DEFAULT)), Arc::new(second)]);
+        let shared = shared_over(dir.path(), hosts).await;
+        let folder = dir.path().to_path_buf();
+        let session = "session-b";
+        shared
+            .store
+            .run(move |s| {
+                hold_answer(s, session, "second", &folder);
+                // A plain comment comes after the Submit, which leads.
+                s.submit_answer(SubmitInput {
+                    page: PageId::parse(session).unwrap(),
+                    version: 1,
+                    kind: AnswerKind::Comment,
+                    client_id: ulid::Ulid::generate().to_string(),
+                    data: json!({"text": "hm"}),
+                    anchor: Some(json!({"item": {"kind": "question", "id": "q"}, "quote": "Q"})),
+                    made_by_person: true,
+                })
+            })
+            .await
+            .unwrap();
+
+        let pass = shared
+            .check(&mut HashMap::new(), &mut Blocked::default())
+            .await;
+        assert_eq!(pass.holds, []);
+        runs_end(&shared).await;
+        let ran = std::fs::read_to_string(dir.path().join("ran")).unwrap();
+        assert!(ran.ends_with("\n\nsecond answers: 1"), "{ran}");
+        // The comment was let go, still held for the next run.
+        let held = shared.store.run(|s| Ok(s.run_candidates()?.len())).await;
+        assert_eq!(held.unwrap(), 1);
     }
 
     #[tokio::test]
