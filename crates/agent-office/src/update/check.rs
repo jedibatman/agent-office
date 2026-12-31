@@ -564,7 +564,7 @@ mod tests {
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
-            crate::host::default_host(),
+            crate::host::Hosts::built_in(),
         )
         .await
         .unwrap();
@@ -631,7 +631,7 @@ mod tests {
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
-            crate::host::default_host(),
+            crate::host::Hosts::built_in(),
         )
         .await
         .unwrap();

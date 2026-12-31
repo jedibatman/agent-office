@@ -23,10 +23,10 @@ use crate::sessions::{LabelRule, OpenLabelRule};
 pub struct Store {
     pub(crate) conn: Connection,
     bus: EventBus,
-    /// How the agent host labels a session's folder, if it has a rule.
+    /// How each agent host labels a session's folder, if there is a rule.
     pub(crate) label_rule: Option<LabelRule>,
-    /// How the agent host labels the control that opens a session, if it
-    /// has a rule.
+    /// How each agent host labels the control that opens a session, if
+    /// there is a rule.
     pub(crate) open_label_rule: Option<OpenLabelRule>,
 }
 
@@ -42,15 +42,17 @@ impl Store {
         })
     }
 
-    /// Sets the agent host's label rule, used for every session label from
-    /// now on (see [`session_label`](crate::sessions::session_label)).
+    /// Sets the label rule, used for every session label from now on (see
+    /// [`session_label`](crate::sessions::session_label)). It is told each
+    /// session's host.
     pub fn set_label_rule(&mut self, rule: LabelRule) {
         self.label_rule = Some(rule);
     }
 
-    /// Sets the agent host's open label rule, used for every
+    /// Sets the open label rule, used for every
     /// [`OwnerStatus::open_label`](crate::model::OwnerStatus::open_label)
-    /// from now on. Without one, every `open_label` is `None`.
+    /// from now on. It is told each session's host. Without one, every
+    /// `open_label` is `None`.
     pub fn set_open_label_rule(&mut self, rule: OpenLabelRule) {
         self.open_label_rule = Some(rule);
     }

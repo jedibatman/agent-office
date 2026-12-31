@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ao_core::model::{
-    AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, QuietPage, QuietSession, SessionId,
+    AnswerKind, AnswerStatus, HostId, OwnerStatus, PageHost, PageId, PageType, QuietPage,
+    QuietSession, SessionId,
 };
 use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
 use ao_core::{Error, Event, PublishInput, Store, SubmitInput};
@@ -16,6 +17,14 @@ const FOLDER: &str = "/work/project";
 const CONFIG: &str = "/work/config";
 /// The clock the tests run on.
 const NOW: i64 = 1_000_000_000;
+
+/// The agent host the tests' sessions run in, unless one says otherwise.
+const HOST_A: &str = "host-a";
+const HOST_B: &str = "host-b";
+
+fn host(id: &str) -> HostId {
+    HostId::parse(id).unwrap()
+}
 
 struct Home {
     dir: TempDir,
@@ -59,6 +68,15 @@ impl Home {
             .unwrap()
     }
 
+    /// The session's host as stored.
+    fn host(&self, session: &str) -> String {
+        self.raw()
+            .query_row("SELECT host FROM sessions WHERE id = ?1", [session], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+
     fn session_count(&self) -> i64 {
         self.raw()
             .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -75,6 +93,7 @@ impl Home {
     ) -> Result<(), Error> {
         self.store.record_signal(
             &SessionId(session.into()),
+            &host(HOST_A),
             Path::new(folder),
             Path::new(CONFIG),
             signal,
@@ -88,6 +107,37 @@ impl Home {
     fn hook(&self, session: &str, signal: Signal, keep_turn: bool, now_ms: i64) {
         self.hook_in(session, FOLDER, signal, keep_turn, now_ms)
             .unwrap();
+    }
+
+    /// A signal from `host` with the host reference `host_ref`.
+    fn hook_from(
+        &self,
+        host: &HostId,
+        session: &str,
+        signal: Signal,
+        host_ref: Option<&str>,
+        now_ms: i64,
+    ) {
+        self.store
+            .record_signal(
+                &SessionId(session.into()),
+                host,
+                Path::new(FOLDER),
+                Path::new(CONFIG),
+                signal,
+                false,
+                None,
+                host_ref,
+                now_ms,
+            )
+            .unwrap();
+    }
+
+    /// Publishes a report page owned by `session`, from `host`.
+    fn publish_from(&self, host: &HostId, page: &str, session: &str) {
+        let mut input = report(page, session);
+        input.host = host.clone();
+        self.store.publish(input).unwrap();
     }
 
     fn status(&self, session: &str, now_ms: i64) -> Result<SessionStatus, Error> {
@@ -125,6 +175,7 @@ impl Home {
                 session: SessionId(session.into()),
                 folder: PathBuf::from(FOLDER),
                 records_dir: PathBuf::from(CONFIG),
+                host: host(HOST_A),
             })
             .unwrap();
     }
@@ -141,6 +192,23 @@ impl Home {
                 made_by_person: true,
             })
             .unwrap()
+    }
+}
+
+/// A report page owned by `session` in `FOLDER`, from `HOST_A`.
+fn report(page: &str, session: &str) -> PublishInput {
+    PublishInput {
+        id: PageId(page.into()),
+        page_type: PageType::Report,
+        title: "A Page".into(),
+        data: json!({"summary": "S", "format": "markdown", "body": "B"}),
+        state: None,
+        create_only: false,
+        unattended_requested: false,
+        session: SessionId(session.into()),
+        host: host(HOST_A),
+        folder: PathBuf::from(FOLDER),
+        records_dir: PathBuf::from(CONFIG),
     }
 }
 
@@ -192,6 +260,7 @@ fn hook_event_registers_new_session() {
     home.store
         .record_signal(
             &SessionId(SESSION_A.into()),
+            &host(HOST_A),
             Path::new("/work/other"),
             Path::new("/work/other-config"),
             Signal::StopIdle,
@@ -307,6 +376,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
     assert_eq!(
         invalid(home.store.record_signal(
             &SessionId(SESSION_A.into()),
+            &host(HOST_A),
             Path::new(FOLDER),
             Path::new("config"),
             e,
@@ -416,6 +486,7 @@ fn hook_with_path(home: &Home, session: &str, path: Option<&str>, now_ms: i64) {
     home.store
         .record_signal(
             &SessionId(session.into()),
+            &host(HOST_A),
             Path::new(FOLDER),
             Path::new(CONFIG),
             Signal::Step,
@@ -485,6 +556,7 @@ fn hook_with_ref(
 ) -> Result<(), Error> {
     home.store.record_signal(
         &SessionId(session.into()),
+        &host(HOST_A),
         Path::new(FOLDER),
         Path::new(CONFIG),
         signal,
@@ -593,6 +665,170 @@ fn host_ref_change_sends_session_changed() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// The session's host
+
+#[test]
+fn signal_sets_the_sessions_host() {
+    let home = Home::new();
+    home.publish_from(&host(HOST_A), "p1", SESSION_A);
+    assert_eq!(home.host(SESSION_A), HOST_A);
+    let mut rx = home.store.subscribe();
+    let mut sent = |from: &str, folder: &str, signal, now_ms| -> Vec<Event> {
+        home.store
+            .record_signal(
+                &SessionId(SESSION_A.into()),
+                &host(from),
+                Path::new(folder),
+                Path::new(CONFIG),
+                signal,
+                false,
+                None,
+                None,
+                now_ms,
+            )
+            .unwrap();
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|envelope| envelope.event)
+            .collect()
+    };
+    let changed = |turn| Event::SessionChanged {
+        session: SessionId(SESSION_A.into()),
+        turn,
+    };
+    let idle = Signal::StopIdle;
+    assert_eq!(sent(HOST_B, "/b", idle, NOW), [changed(Turn::Idle)]);
+    assert_eq!(home.host(SESSION_A), HOST_B);
+    // The folder moves with it.
+    assert_eq!(home.row(SESSION_A).unwrap().0, "/b");
+    assert_eq!(sent(HOST_B, "/b", idle, NOW + 1), [], "the same host");
+    assert_eq!(
+        sent(HOST_A, "/a", Signal::Prompt, NOW + 2),
+        [changed(Turn::Busy)],
+        "a new host and a new turn: one event"
+    );
+    assert_eq!(home.host(SESSION_A), HOST_A);
+    assert_eq!(
+        sent(HOST_B, "/b", Signal::Step, NOW + 3),
+        [changed(Turn::Busy)],
+        "a new host mid-turn"
+    );
+    assert_eq!(home.host(SESSION_A), HOST_B);
+
+    // A session's first signal records its host, which is no change.
+    home.hook_from(&host(HOST_B), SESSION_B, Signal::Start, None, NOW);
+    assert_eq!(home.host(SESSION_B), HOST_B);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn publish_keeps_a_signalled_host() {
+    let home = Home::new();
+    let (a, b) = (host(HOST_A), host(HOST_B));
+    home.hook_from(&a, SESSION_A, Signal::Start, None, NOW);
+    home.publish_from(&b, "p1", SESSION_A);
+    assert_eq!(home.host(SESSION_A), HOST_A);
+
+    // A session that never sent a signal has the host of its latest publish.
+    home.publish_from(&a, "p2", SESSION_B);
+    assert_eq!(home.host(SESSION_B), HOST_A);
+    home.publish_from(&b, "p2", SESSION_B);
+    assert_eq!(home.host(SESSION_B), HOST_B);
+}
+
+/// A [`HostId`] only comes from a check, so a bad one never reaches a signal
+/// or a publish.
+#[test]
+fn malformed_host_is_refused() {
+    let home = Home::new();
+    let too_long = "x".repeat(33);
+    let bad = ["", &too_long, "Host", "a b", "a/b", "1host"];
+    let refused = |value: &str| {
+        let signal = HostId::parse(value).and_then(|host| {
+            home.store.record_signal(
+                &SessionId(SESSION_A.into()),
+                &host,
+                Path::new("/work/other"),
+                Path::new(CONFIG),
+                Signal::Prompt,
+                false,
+                None,
+                None,
+                NOW + 1,
+            )
+        });
+        assert_eq!(invalid(signal), "host", "{value:?}");
+        let publish = HostId::parse(value).and_then(|host| {
+            let mut input = report("p1", SESSION_A);
+            input.host = host;
+            home.store.publish(input).map(|_| ())
+        });
+        assert_eq!(invalid(publish), "host", "{value:?}");
+    };
+    bad.iter().for_each(|value| refused(value));
+    assert_eq!(home.session_count(), 0);
+
+    // An existing row stays as it was.
+    home.hook(SESSION_A, Signal::Start, false, NOW);
+    let before = home.row(SESSION_A);
+    bad.iter().for_each(|value| refused(value));
+    assert_eq!(home.row(SESSION_A), before);
+    assert_eq!(home.host(SESSION_A), HOST_A);
+    assert!(matches!(
+        home.store.page(&PageId("p1".into())),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn two_hosts_keep_their_own_pages_and_answers() {
+    let home = Home::new();
+    // Both in the same folder.
+    let sessions = [(HOST_A, SESSION_A, "p1"), (HOST_B, SESSION_B, "p2")];
+    let held = sessions.map(|(from, session, page)| {
+        home.hook_from(&host(from), session, Signal::Start, None, NOW);
+        home.publish_from(&host(from), page, session);
+        home.message(page)
+    });
+    for ((_, session, page), answer) in sessions.into_iter().zip(held) {
+        let claimed = home
+            .store
+            .claim(&SessionId(session.into()), 8, NOW)
+            .unwrap();
+        assert_eq!(claimed.len(), 1, "{session}");
+        assert_eq!(claimed[0].id, answer, "{session}");
+        assert_eq!(claimed[0].page.as_str(), page, "{session}");
+    }
+}
+
+#[test]
+fn host_change_clears_the_host_ref() {
+    let home = Home::new();
+    home.hook_from(
+        &host(HOST_A),
+        SESSION_A,
+        Signal::Start,
+        Some("local_1"),
+        NOW,
+    );
+    let mut rx = home.store.subscribe();
+    // The stored reference after an idle signal, and how many events it sent.
+    let mut after = |from: &str, reference: Option<&str>, now_ms| -> (Option<String>, usize) {
+        home.hook_from(&host(from), SESSION_A, Signal::StopIdle, reference, now_ms);
+        let sent = std::iter::from_fn(|| rx.try_recv().ok()).count();
+        (host_ref(&home, SESSION_A), sent)
+    };
+    // The same host keeps it.
+    assert_eq!(after(HOST_A, None, NOW + 1), (Some("local_1".into()), 0));
+    assert_eq!(after(HOST_B, None, NOW + 2), (None, 1));
+    assert_eq!(after(HOST_B, Some("b_1"), NOW + 3), (Some("b_1".into()), 1));
+    // A new host's own reference takes the old one's place at once.
+    assert_eq!(
+        after(HOST_A, Some("local_2"), NOW + 4),
+        (Some("local_2".into()), 1)
+    );
+}
+
 #[test]
 fn session_status_reports_open_run() {
     let home = Home::new();
@@ -622,7 +858,7 @@ fn session_status_reports_open_run() {
 /// A rule that labels `/u/one` as `x`, `/u/long` with 100 characters and
 /// `/u/empty` with an empty label, and gives nothing for any other folder.
 fn test_rule() -> LabelRule {
-    Box::new(|folder| match folder {
+    Box::new(|_, folder| match folder {
         "/u/one" => Some("x".into()),
         "/u/long" => Some("é".repeat(100)),
         "/u/empty" => Some(String::new()),
@@ -632,25 +868,28 @@ fn test_rule() -> LabelRule {
 
 #[test]
 fn session_label_uses_rule_then_last_component() {
-    let id = SessionId("abcdefgh-1".into());
+    let (id, a) = (SessionId("abcdefgh-1".into()), host(HOST_A));
     // With no rule, any folder is labelled by its last component.
     for (folder, label) in [
         ("/u/repo/.claude/worktrees/wt", "wt"),
         ("/u/repos/agent-office", "agent-office"),
         ("//u//repo//", "repo"),
     ] {
-        assert_eq!(session_label(folder, &id, None), label, "{folder}");
+        assert_eq!(session_label(folder, &id, &a, None), label, "{folder}");
     }
 
     // With a rule, its label wins; where it gives none, the last component.
     let rule = test_rule();
-    assert_eq!(session_label("/u/one", &id, Some(&rule)), "x");
-    assert_eq!(session_label("/u/two", &id, Some(&rule)), "two");
+    assert_eq!(session_label("/u/one", &id, &a, Some(&rule)), "x");
+    assert_eq!(session_label("/u/two", &id, &a, Some(&rule)), "two");
     // An empty label from the rule counts as none.
-    assert_eq!(session_label("/u/empty", &id, Some(&rule)), "empty");
-    assert_eq!(session_label("/", &id, Some(&rule)), "abcdefgh");
+    assert_eq!(session_label("/u/empty", &id, &a, Some(&rule)), "empty");
+    assert_eq!(session_label("/", &id, &a, Some(&rule)), "abcdefgh");
     // A label from the rule is cut like any other.
-    assert_eq!(session_label("/u/long", &id, Some(&rule)), "é".repeat(64));
+    assert_eq!(
+        session_label("/u/long", &id, &a, Some(&rule)),
+        "é".repeat(64)
+    );
 
     // The store labels sessions with the rule it was given.
     let mut home = Home::new();
@@ -678,6 +917,7 @@ fn session_label_uses_rule_then_last_component() {
 #[test]
 fn session_label_falls_back_and_is_cut() {
     let home = Home::new();
+    let a = host(HOST_A);
     let unknown = SessionId("unknown-session-id".into());
     let statuses = home
         .store
@@ -694,14 +934,14 @@ fn session_label_falls_back_and_is_cut() {
             not_listening_since_ms: None,
         }
     );
-    assert_eq!(session_label("", &unknown, None), "unknown-");
+    assert_eq!(session_label("", &unknown, &a, None), "unknown-");
 
     // Multi-byte characters, so a byte cut would split one.
     let long = "é".repeat(100);
     let folder = format!("/u/{long}");
     let cut = "é".repeat(64);
     let id = SessionId("session-long".into());
-    assert_eq!(session_label(&folder, &id, None), cut);
+    assert_eq!(session_label(&folder, &id, &a, None), cut);
     home.hook_in("session-long", &folder, Signal::Start, false, NOW)
         .unwrap();
     let statuses = home
@@ -795,7 +1035,7 @@ fn owner_status_reports_open_label_from_rule() {
     // With no rule, no reference gives a label.
     assert_eq!(open_labels(&home), [None, None, None, None]);
 
-    home.store.set_open_label_rule(Box::new(|host_ref| {
+    home.store.set_open_label_rule(Box::new(|_, host_ref| {
         host_ref.starts_with("local_").then(|| "Open".into())
     }));
     assert_eq!(open_labels(&home), [Some("Open".into()), None, None, None]);
@@ -817,20 +1057,106 @@ fn page_host_ref_reads_the_owning_session() {
     hook_with_ref(&home, SESSION_A, Signal::Start, Some("local_1"), NOW).unwrap();
     home.publish("p1", SESSION_A);
     assert_eq!(
-        home.store.page_host_ref(&page).unwrap().as_deref(),
-        Some("local_1")
+        home.store.page_host(&page).unwrap(),
+        PageHost {
+            host: Some(host(HOST_A)),
+            host_ref: Some("local_1".into()),
+        }
     );
-    home.publish("p1", SESSION_B);
-    assert_eq!(home.store.page_host_ref(&page).unwrap(), None);
+    home.publish_from(&host(HOST_B), "p1", SESSION_B);
+    assert_eq!(
+        home.store.page_host(&page).unwrap(),
+        PageHost {
+            host: Some(host(HOST_B)),
+            host_ref: None,
+        }
+    );
     assert!(matches!(
-        home.store.page_host_ref(&PageId("missing".into())),
+        home.store.page_host(&PageId("missing".into())),
         Err(Error::NotFound)
     ));
-    // A page whose session row is gone has no reference, but still exists.
+    // A page whose session row is gone has neither, but still exists.
     home.raw()
         .execute("DELETE FROM sessions WHERE id = ?1", [SESSION_B])
         .unwrap();
-    assert_eq!(home.store.page_host_ref(&page).unwrap(), None);
+    assert_eq!(
+        home.store.page_host(&page).unwrap(),
+        PageHost {
+            host: None,
+            host_ref: None,
+        }
+    );
+}
+
+/// Rules for `HOST_A` alone, as a build that knows only that host has: every
+/// folder is labelled `x`, and every reference `Open`.
+fn set_rules_of_host_a(store: &mut Store) {
+    store.set_label_rule(Box::new(|host, _| {
+        (host.as_str() == HOST_A).then(|| "x".into())
+    }));
+    store.set_open_label_rule(Box::new(|host, _| {
+        (host.as_str() == HOST_A).then(|| "Open".into())
+    }));
+}
+
+/// The owner status of each session.
+fn owners<const N: usize>(home: &Home, sessions: [&str; N]) -> [OwnerStatus; N] {
+    let ids = sessions.map(|s| SessionId(s.into()));
+    let mut statuses = home.store.owner_statuses(&ids, NOW).unwrap();
+    ids.map(|id| statuses.remove(&id).unwrap())
+}
+
+#[test]
+fn label_rule_is_the_sessions_host() {
+    let mut home = Home::new();
+    set_rules_of_host_a(&mut home.store);
+    // Both in the same folder.
+    home.hook_from(&host(HOST_A), SESSION_A, Signal::Start, None, NOW);
+    home.hook_from(&host(HOST_B), SESSION_B, Signal::Start, None, NOW);
+    let labels = owners(&home, [SESSION_A, SESSION_B]).map(|o| o.label);
+    assert_eq!(labels, ["x", "project"]);
+}
+
+#[test]
+fn open_label_uses_the_sessions_host() {
+    let mut home = Home::new();
+    set_rules_of_host_a(&mut home.store);
+    let hook = |from, session| {
+        home.hook_from(&host(from), session, Signal::Start, Some("local_1"), NOW);
+    };
+    hook(HOST_A, SESSION_A);
+    hook(HOST_B, SESSION_B);
+    let labels = owners(&home, [SESSION_A, SESSION_B]).map(|o| o.open_label);
+    assert_eq!(labels, [Some("Open".into()), None]);
+}
+
+#[test]
+fn unknown_host_session_keeps_its_pages_and_default_label() {
+    let mut home = Home::new();
+    set_rules_of_host_a(&mut home.store);
+    home.store
+        .record_signal(
+            &SessionId(SESSION_A.into()),
+            &host("gone"),
+            Path::new("/u/repos/alpha"),
+            Path::new(CONFIG),
+            Signal::StopIdle,
+            false,
+            None,
+            Some("local_1"),
+            NOW,
+        )
+        .unwrap();
+    home.publish_from(&host("gone"), "p1", SESSION_A);
+    let answer = home.message("p1");
+
+    let [owner] = owners(&home, [SESSION_A]);
+    assert_eq!((owner.label.as_str(), owner.open_label), ("alpha", None));
+    let claimed = home
+        .store
+        .claim(&SessionId(SESSION_A.into()), 8, NOW)
+        .unwrap();
+    assert_eq!(claimed.iter().map(|c| c.id).collect::<Vec<_>>(), [answer]);
 }
 
 #[test]
@@ -1085,6 +1411,38 @@ fn quiet_candidates_mark_a_reference_that_moved_on() {
 }
 
 #[test]
+fn reference_moves_on_only_within_its_host() {
+    let home = Home::new();
+    let hook = |from, session, now_ms| {
+        let signal = Signal::StopIdle;
+        home.hook_from(&host(from), session, signal, Some("local_1"), now_ms);
+    };
+    home.publish("p1", SESSION_A);
+    home.publish("p2", SESSION_B);
+    hook(HOST_A, SESSION_A, NOW);
+    hook(HOST_B, SESSION_B, NOW + 1);
+    let listed = || -> Vec<(String, Option<HostId>, bool)> {
+        quiet(&home, NOW + 9)
+            .into_iter()
+            .map(|s| (s.id.0, s.host, s.ref_moved_on))
+            .collect()
+    };
+    let row = |session: &str, from, moved_on| (session.to_owned(), Some(host(from)), moved_on);
+    assert_eq!(
+        listed(),
+        [row(SESSION_B, HOST_B, false), row(SESSION_A, HOST_A, false)]
+    );
+
+    // A later session of the same host takes the reference over, for that
+    // host's session alone.
+    hook(HOST_A, "session-later", NOW + 2);
+    assert_eq!(
+        listed(),
+        [row(SESSION_B, HOST_B, false), row(SESSION_A, HOST_A, true)]
+    );
+}
+
+#[test]
 fn quiet_candidates_are_newest_first() {
     let mut home = Home::new();
     // Ids and publish order both disagree with the hook times.
@@ -1123,9 +1481,13 @@ fn quiet_candidates_are_newest_first() {
             row("no-row-session", "no-row-s", Turn::Idle, None),
         ]
     );
+    // An owner with no row has no host.
+    let hosts: Vec<Option<HostId>> = quiet(&home, NOW).into_iter().map(|s| s.host).collect();
+    let a = Some(host(HOST_A));
+    assert_eq!(hosts, [a.clone(), a.clone(), a.clone(), a, None]);
     // The agent host's label rule applies.
     home.store
-        .set_label_rule(Box::new(|_| Some("ruled".into())));
+        .set_label_rule(Box::new(|_, _| Some("ruled".into())));
     assert_eq!(seen(&home)[0].1, "ruled");
 
     // A session's pages run oldest first, whatever their ids.
@@ -1148,7 +1510,7 @@ fn quiet_candidates_are_newest_first() {
         serde_json::to_value(&found[1]).unwrap(),
         json!({
             "id": "session-mid", "label": "ruled", "turn": "idle", "last_hook_ms": NOW - 10,
-            "held": 0, "host_ref": null,
+            "held": 0, "host": HOST_A, "host_ref": null,
             "pages": [{"id": "p-session-mid", "title": "A Page"}],
             "ref_moved_on": false,
         })

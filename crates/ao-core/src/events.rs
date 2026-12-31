@@ -56,8 +56,9 @@ pub enum Event {
     },
     /// The unattended setting was turned on or off.
     SettingChanged { unattended: bool },
-    /// A hook changed the session's turn or its host reference, or refreshed
-    /// a long busy turn. `turn` is the turn after the hook.
+    /// A lifecycle signal changed the session's turn, its agent host or its
+    /// host reference, or refreshed a long busy turn. `turn` is the turn
+    /// after the signal.
     SessionChanged { session: SessionId, turn: Turn },
     /// A person pinned or unpinned the page.
     PagePinned { page: PageId, pinned: bool },

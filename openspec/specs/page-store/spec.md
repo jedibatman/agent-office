@@ -596,3 +596,10 @@ The checks on asks and drafts that fail with `UnclearChoice` SHALL run at publis
 #### Scenario: Page from before the change (`decisions_stored_before_named_choices_still_work`)
 - **WHEN** a stored decisions page has an ask with no `choices` or `ifRejected` and one with string choices, and gets a Submit picking Defer and one of the strings, and a comment on an ask; and a stored page of two drafts with no `recommend` gets a Submit
 - **THEN** all are held for their session
+
+### Requirement: A Publish Names Its Host
+A publish SHALL carry the publishing session's host beside its folder and records folder, and SHALL store all three under the same rule: only while the session has never sent a lifecycle signal (see `session-tracking`, Sessions Record Their Host).
+
+#### Scenario: Folder and host move together (`publish_sets_host_with_the_folder`)
+- **WHEN** a session that never sent a signal publishes from `/q` under `host-a` and then from `/r` under `host-b`
+- **THEN** its folder is `/r` and its host `host-b`; after a signal from `host-a` in `/p`, a third publish from `/r` under `host-b` changes neither

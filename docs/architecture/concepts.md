@@ -96,10 +96,11 @@ The Host Integration, which runs inside each Agent Session, speaks for the host.
 
 ### Office Service to Agent Host
 
-The Reopen Policy uses the first two of these; the third serves the owner.
+Each session is asked about through the binding of its own host. The Reopen Policy uses the Liveness Check and Headless Resume, a Wake by the service would use the Liveness Check too, and the Session Link serves the owner.
 
-- **Liveness Check.** Is this Agent Session open anywhere, and how long ago did its record last change? A reply the check can't read counts as open.
-- **Headless Resume.** Start a closed Agent Session again by id, in its folder, with nobody attending, with a fixed note and the answers as its input. The run is pre-approved to run the Agent Client without asking, and never stops on a prompt; anything else is bounded only by the host's standing permissions and the instructions given. The service caps how long it runs, renews its claims while it lives, and can end it at any time.
+- **Liveness Check.** Is this Agent Session open anywhere, and how long ago did its record last change? If the check can't tell, the Office Service doesn't act: it neither resumes the session nor wakes it.
+- **Wake.** Start a turn in an Agent Session that is open but idle, because it has held answers. This is for a host that is woken by the service, through a command run from outside the session. It claims nothing; the turn it starts takes the answers. Today's host is woken the other way, by a wait its Agent keeps running, so nothing uses this yet ([the two ways](bindings/agent-host/README.md#wake-optional)).
+- **Headless Resume.** Start a closed Agent Session again by id, in its folder, with nobody attending, with a fixed note and the answers as its input. The run is pre-approved to run the Agent Client without asking, and never stops on a prompt; what else it may do must be bounded, by a limit that its host's binding states and enforces ([Headless Resume](bindings/agent-host/README.md#headless-resume-optional)). Today's host falls short of that ([known gaps](README.md#known-gaps)). The service caps how long it runs, renews its claims while it lives, and can end it at any time.
 - **Session Link.** What address brings this session up in the host's own app, and what is the control called? The host's reference for the session goes in; a session without one, or with one not in the host's form, has no link.
 
 ### Owner UI to Office Service

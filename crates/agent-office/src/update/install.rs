@@ -1941,7 +1941,7 @@ pub(crate) mod tests {
             paths::db_path(&home),
             false,
             Duration::from_millis(10),
-            crate::host::default_host(),
+            crate::host::Hosts::built_in(),
         )
         .await
         .unwrap();
@@ -3359,7 +3359,7 @@ pub(crate) mod tests {
             h.store.clone(),
             h.bus.clone(),
             crate::service::runner::RunnerConfig::from_vars(|_| None, false),
-            crate::host::default_host(),
+            crate::host::Hosts::built_in(),
         );
         // A run in the store only, as `/test-hooks/open-run` opens one.
         let session = SessionId::parse("bare-session").unwrap();

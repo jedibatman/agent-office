@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ao_core::{Error, EventBus, Store};
 use tokio::sync::oneshot;
 
-use crate::host::AgentHost;
+use crate::host::Hosts;
 
 type Job = Box<dyn FnOnce(&Store) + Send>;
 
@@ -24,11 +24,11 @@ pub struct StoreHandle {
 }
 
 /// Starts the store thread and waits until it is ready to serve. Right
-/// after opening the database it gives the store `host`'s label rules. Its
-/// next actions are ending the processes of open runs left behind by an
-/// earlier start, as `host` recognises them (SIGTERM, then SIGKILL after
-/// `orphan_grace`), and then closing those runs, so nothing is served, and
-/// no sweep runs, before that.
+/// after opening the database it gives the store the label rules of `hosts`.
+/// Its next actions are ending the processes of open runs left behind by an
+/// earlier start, each as its session's own host recognises it (SIGTERM,
+/// then SIGKILL after `orphan_grace`), and then closing those runs, so
+/// nothing is served, and no sweep runs, before that.
 ///
 /// Returns the handle and the event bus, which callers use off the store
 /// thread (subscribing, the position, `Resync`).
@@ -36,9 +36,9 @@ pub async fn start(
     db: PathBuf,
     hooks_enabled: bool,
     orphan_grace: Duration,
-    host: Arc<dyn AgentHost>,
+    hosts: Arc<Hosts>,
 ) -> Result<(StoreHandle, EventBus), Error> {
-    let (store, bus, _ended) = start_counting(db, hooks_enabled, orphan_grace, host).await?;
+    let (store, bus, _ended) = start_counting(db, hooks_enabled, orphan_grace, hosts).await?;
     Ok((store, bus))
 }
 
@@ -49,7 +49,7 @@ pub async fn start_counting(
     db: PathBuf,
     hooks_enabled: bool,
     orphan_grace: Duration,
-    host: Arc<dyn AgentHost>,
+    hosts: Arc<Hosts>,
 ) -> Result<(StoreHandle, EventBus, usize), Error> {
     let (jobs, rx) = mpsc::channel::<Job>();
     let (ready_tx, ready_rx) = oneshot::channel::<Result<(EventBus, usize), Error>>();
@@ -57,9 +57,9 @@ pub async fn start_counting(
         .name("store".into())
         .spawn(move || {
             let (store, ended) = match Store::open(&db).and_then(|mut s| {
-                s.set_label_rule(host.label_rule());
-                s.set_open_label_rule(host.open_label_rule());
-                let ended = super::runner::end_orphan_runs(&s, orphan_grace, host.as_ref())?;
+                s.set_label_rule(hosts.label_rule());
+                s.set_open_label_rule(hosts.open_label_rule());
+                let ended = super::runner::end_orphan_runs(&s, orphan_grace, &hosts)?;
                 if ended > 0 {
                     tracing::info!(ended, "ended run processes left by an earlier start");
                 }

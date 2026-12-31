@@ -3134,6 +3134,65 @@ fn bootout_line() -> String {
     )
 }
 
+/// Opening the store for an update ends a run the stopped service left
+/// behind, as a service start does.
+#[test]
+fn update_check_ends_a_leftover_run() {
+    use std::os::unix::process::CommandExt;
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    installed_service(&svc, "0.1.0");
+    // Its command line is a resume of the session, and it leads its group.
+    let mut child = StdCommand::new("/bin/sh")
+        .args(["-c", "sleep 60; :", "sh", "--resume", SESSION])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    {
+        let store = ao_core::Store::open(&agent_office::paths::db_path(&svc.home)).unwrap();
+        let session = ao_core::model::SessionId::parse(SESSION).unwrap();
+        store
+            .record_signal(
+                &session,
+                &agent_office::host::default_id(),
+                svc.tmp(),
+                svc.tmp(),
+                ao_core::sessions::Signal::Start,
+                false,
+                None,
+                None,
+                1,
+            )
+            .unwrap();
+        let now = agent_office::service::store_thread::now_ms();
+        let run = store.open_bare_run(&session, now).unwrap();
+        store.set_run_pid(&run, child.id()).unwrap();
+    }
+    let out = update_cli(
+        &svc,
+        &server,
+        &["--check"],
+        &[("AGENT_OFFICE_RUN_GRACE_MS", "200")],
+    );
+    let ended = child.try_wait().unwrap().is_some();
+    if !ended {
+        // SAFETY: a negative pid names the group this test started.
+        unsafe { libc::kill(-libc::pid_t::try_from(child.id()).unwrap(), libc::SIGKILL) };
+        child.wait().unwrap();
+    }
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(ended, "the run's process is still going");
+    let outcome: Option<String> = common::db(&svc.home)
+        .query_row("SELECT outcome FROM runs", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(outcome.as_deref(), Some("service-restarted"));
+}
+
 #[test]
 fn update_check_prints_without_installing() {
     let (_feed, server, _release) = feed_with_release();

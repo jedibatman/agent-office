@@ -324,7 +324,7 @@ async fn stopped(
     owner_only();
     let grace = RunnerConfig::from_env().grace;
     let (store, _bus, orphans) =
-        store_thread::start_counting(paths::db_path(home), false, grace, host::default_host())
+        store_thread::start_counting(paths::db_path(home), false, grace, host::Hosts::built_in())
             .await
             .map_err(|e| CliError::Update(e.into()))?;
     // After the orphans' SIGKILL timers started, so the wait below never

@@ -822,12 +822,16 @@ async fn open_session(
 
 async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionError> {
     let key = id.clone();
-    let link = app
+    let owner = app
         .store
-        .call(move |s| s.page_host_ref(&key))
+        .call(move |s| s.page_host(&key))
         .await
-        .map_err(OpenSessionError::Store)?
-        .and_then(|host_ref| app.host.session_link(&host_ref))
+        .map_err(OpenSessionError::Store)?;
+    // Only the owner session's own host can read its reference.
+    let link = owner
+        .host
+        .zip(owner.host_ref)
+        .and_then(|(host, host_ref)| app.hosts.get(&host)?.session_link(&host_ref))
         .ok_or(OpenSessionError::NoSessionLink)?;
     // The launcher waits for its program, up to 30 s.
     match tokio::task::spawn_blocking(move || launcher::launch(&link.url)).await {

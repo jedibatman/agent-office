@@ -166,7 +166,7 @@ sequenceDiagram
   B->>S: person-made answer that may start a run
   S-->>R: answer_changed, held
   R->>S: run_candidates
-  R->>R: settle 3 s, gap 5 min, free slot, folder, claude found
+  R->>R: settle 3 s, gap 5 min, free slot, session's host built in, folder, claude found
   R->>F: any live process, transcript quiet 20 s
   R->>S: open_run claims up to 8 answers
   R->>K: spawn with the note and answers on stdin
@@ -191,15 +191,16 @@ sequenceDiagram
 
 **Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has sent at least one lifecycle signal, it has no open run, and it holds an eligible answer that isn't only riding along.
 
-**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 5 to 7 ask the agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
+**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 6 to 8 ask the session's own agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
 
 1. The newest answer that may start a run is at least 3 s old (`settle`).
 2. The session's last run started at least 5 minutes ago (`gap`).
 3. Fewer than 2 runs are open (`slots`).
-4. The recorded folder is a directory (`no_folder`).
-5. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
-6. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
-7. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
+4. The session's agent host is built into this version (`no_host`).
+5. The recorded folder is a directory (`no_folder`).
+6. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+7. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
+8. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
 
 Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). It opens nothing unless one of them may start a run. It claims (`claim_for_run`) first the answers that aren't plain, then plain ones that may start a run, then those riding along, each group in `seq` order, so older comments can't crowd out the Submit. The first group present is the run's lead. A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 
@@ -224,7 +225,7 @@ Either way `delete_page` removes the page, its versions, state, replies and answ
 
 The owner can bring up the Agent Session behind a page, where the Agent Host gives it a [Session Link](bindings/agent-host/README.md#what-it-must-provide). Today that is a session in the Claude desktop app's Code tab.
 
-1. **Report.** In a desktop session, each hook sends the app's session id as `host_ref`, and the store keeps the last one it was given. A changed reference sends `session_changed`, so an open page shows the control without a reload (`record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)).
+1. **Report.** In a desktop session, each hook sends the app's session id as `host_ref`, and the store keeps the last one it was given, until a signal from another agent host replaces or clears it. A changed reference sends `session_changed`, so an open page shows the control without a reload (`record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)).
 2. **Offer.** The owner status in the page list, page and preview replies carries `open_label`, the control's text, or null when the session has no link. The browser draws the control only when there is a label, on the page's made-by line and in each row and card.
 3. **Open.** A press posts `{}` to `POST /api/pages/{id}/open-session` ([openSession.ts](../../web/src/agent/openSession.ts)). The service reads the reference of the page's session, asks the binding for the link, and hands it to macOS ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [launcher.rs](../../crates/agent-office/src/launcher.rs)). It stores nothing and sends no event.
 4. **Reply.** `{"opened": true}` means macOS took the link; whether the app then found the session can't be told. A session with no link is refused with `no_session_link` (409), and a launch that fails or runs past 30 s with `open_failed` (500). The browser shows "Not opened" with the code, and nothing on success.
@@ -283,10 +284,10 @@ sequenceDiagram
 3. Remove `<home>/updates/previous/`, since a manual install ends any pending update, unless `update-state.json` names this build as `to` with `from_schema` (the CLI's own update path, below). Warn when the app carries `com.apple.quarantine`. Have LaunchServices register the app (`lsregister -f`); a failure only warns.
 4. Link `~/.local/bin/agent-office` to the app's `agent-office`, replacing a link to the older layout's binary but leaving anything else there alone; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
 5. Move the older layout: unregister and remove `<home>/AgentOfficeNotifier.app` and remove `<home>/bin/agent-office` with their temp copies (`remove_legacy`). A failure only warns.
-6. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`host::write_integration`, which calls `write` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
+6. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`host::write_all`, which for Claude Code calls `write` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 7. Write the service's plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
 8. Do the same for the menu's plist and job; any failure here only warns.
-9. Once the service has started, and only if step 6 wrote the plugin, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`host::refresh_integration`, which calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
+9. Once the service has started, and only if step 6 wrote the plugin, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`HostTools::refresh_integration`, which for Claude Code calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 
 An upgrade by hand is the same command from a newer app. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
 
