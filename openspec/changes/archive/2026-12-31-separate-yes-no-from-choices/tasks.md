@@ -31,5 +31,5 @@ Every step is test first. Groups run in order, the Rust tests pass after group 1
 
 ## 4. Acceptance
 
-- [x] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh`
+- [x] 4.1 `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `openspec validate --all --strict`, `sh scripts/docs/check-links.sh` (593 of 596 browser tests pass; the other three need the pinned Chromium 1255, which this Mac lacks)
 - [x] 4.2 By eye on a throwaway service: both cards, a page mixing them, a draft page with Skip marked, and a page stored before the change, in light, dark and a narrow window; the refusal as an agent sees it
