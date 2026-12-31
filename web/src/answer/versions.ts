@@ -19,8 +19,8 @@ type PageKey = Pick<PageWithAnswers, 'id' | 'created_ms'>
 export interface VersionReads {
   /** What is kept of `version`, if anything. */
   peek(page: PageKey, version: number): VersionData | undefined
-  /** Keeps `version`, which is in hand: `data` as the service gives it. */
-  keep(page: PageKey, version: number, type: PageType, data: unknown): void
+  /** Keeps `version`, which is in hand. */
+  keep(page: PageKey, version: number, type: PageType, data: PageData | undefined): void
   /**
    * `version` as kept, else read from the service, asked once at a time. A
    * read that fails gives undefined, and the next one tries again.
@@ -33,8 +33,8 @@ export function createVersionReads(): VersionReads {
   const reading = new Map<string, Promise<VersionData | undefined>>()
   const keyOf = (page: PageKey, version: number) => `${page.id}:${page.created_ms}:${version}`
 
-  function keep(page: PageKey, version: number, type: PageType, data: unknown): VersionData {
-    const got = { type, data: answerData(type, data) }
+  function keep(page: PageKey, version: number, type: PageType, data: PageData | undefined): VersionData {
+    const got = { type, data }
     kept.set(keyOf(page, version), got)
     return got
   }
@@ -42,7 +42,7 @@ export function createVersionReads(): VersionReads {
   async function ask(page: PageKey, version: number): Promise<VersionData | undefined> {
     try {
       const got = await fetchVersion(page.id, version)
-      return keep(page, version, got.page_type, got.data)
+      return keep(page, version, got.page_type, answerData(got.page_type, got.data))
     } catch {
       return undefined
     } finally {

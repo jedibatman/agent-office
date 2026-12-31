@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
+import { optionsData } from '../pages/defaults'
 import type { PageType } from '../types'
 import { createVersionReads } from './versions'
 
@@ -34,7 +35,7 @@ describe('earlier versions', () => {
 
   it('a_version_in_hand_is_not_read', async () => {
     const reads = createVersionReads()
-    reads.keep(PAGE, 2, 'options', RAW as never)
+    reads.keep(PAGE, 2, 'options', optionsData(RAW))
     expect(reads.peek(PAGE, 2)).toMatchObject({ type: 'options', data: { questions: [{ id: 'db' }] } })
     expect((await reads.read(PAGE, 2))?.type).toBe('options')
     expect(fetchVersion).not.toHaveBeenCalled()
@@ -63,7 +64,7 @@ describe('earlier versions', () => {
 
   it('a_page_published_again_under_the_id_has_its_own_versions', async () => {
     const reads = createVersionReads()
-    reads.keep(PAGE, 1, 'options', RAW as never)
+    reads.keep(PAGE, 1, 'options', optionsData(RAW))
     expect(reads.peek({ ...PAGE, created_ms: 8 }, 1)).toBeUndefined()
     expect(reads.peek({ ...PAGE, id: 'p2' }, 1)).toBeUndefined()
     expect(reads.peek(PAGE, 2)).toBeUndefined()

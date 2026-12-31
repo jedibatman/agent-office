@@ -201,7 +201,7 @@ function readStaged(pageId: string): StoredStaged | undefined {
 export function loadStaged(pageId: string, created: number, type: PageType): Staged | undefined {
   const kept = readStaged(pageId)
   if (!kept || (kept.created !== undefined && kept.created !== created)) return undefined
-  return { ...kept, type: kept.type ?? type }
+  return { type, ...kept }
 }
 
 /** Keeps `s` for this page, so a reload or a crash doesn't lose it. */
