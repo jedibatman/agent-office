@@ -4,8 +4,8 @@ Start from `main` with the page-type change merged. Test first: each test fails 
 
 ## 1. The Store (Review Tier T2)
 
-- [ ] 1.1 `crates/ao-core/tests/pages.rs`: `rejects_bad_image_frames` gains `cover` as `"yes"`, `1` and `null` (`images[0].cover`); `publishes_a_cover_on_options_and_asks` and `rejects_a_second_cover` are new; `rejects_bad_image_blocks` gains a second frame with a cover, and accepts `cover: false`.
-- [ ] 1.2 `crates/ao-core/src/shapes.rs`: `ImageRef.cover`, the rule in `check_images`, and the refusal in the `Block::Image` arm (D1, D4). 1.1 passes.
+- [x] 1.1 `crates/ao-core/tests/pages.rs`: `rejects_bad_image_frames` gains `cover` as `"yes"`, `1` and `null` (`images[0].cover`); `publishes_a_cover_on_options_and_asks` and `rejects_a_second_cover` are new; `rejects_bad_image_blocks` gains a second frame with a cover, and accepts `cover: false`.
+- [x] 1.2 `crates/ao-core/src/shapes.rs`: `ImageRef.cover`, the rule in `check_images`, and the refusal in the `Block::Image` arm (D1, D4). 1.1 passes.
 
 ## 2. The UI (Review Tier T2)
 

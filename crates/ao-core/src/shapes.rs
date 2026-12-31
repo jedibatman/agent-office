@@ -256,6 +256,10 @@ pub struct ImageRef {
     pub alt: String,
     /// Names the frame among the others; required when there are others.
     pub label: Option<String>,
+    /// The frame a card shows, in place of the first. At most one in a list,
+    /// and none in an `image` block.
+    #[serde(default)]
+    pub cover: bool,
 }
 
 /// One proposed change on a decisions page.
@@ -829,14 +833,15 @@ fn check_opt_images(at: &str, images: &Option<Vec<ImageRef>>) -> Result<(), Erro
 
 /// The `images` of whatever sits at `at`: 1 to [`MAX_IMAGES`] frames, each
 /// with a well-formed id and an `alt`, and, when there are two or more, a
-/// label unlike the others'. Whether the store holds them is checked at
-/// publish.
+/// label unlike the others'. At most one is the cover. Whether the store
+/// holds them is checked at publish.
 fn check_images(at: &str, images: &[ImageRef]) -> Result<(), Error> {
     if !(1..=MAX_IMAGES).contains(&images.len()) {
         return Err(invalid(format!("{at}.images")));
     }
     let shown = |text: &str, max: usize| is_display_text(text) && chars_within(text, 1, max);
     let mut labels = HashSet::new();
+    let mut covered = false;
     for (i, image) in images.iter().enumerate() {
         let field = |name: &str| invalid(format!("{at}.images[{i}].{name}"));
         if AssetId::parse(&image.asset).is_err() {
@@ -851,6 +856,9 @@ fn check_images(at: &str, images: &[ImageRef]) -> Result<(), Error> {
         };
         if !labelled {
             return Err(field("label"));
+        }
+        if image.cover && std::mem::replace(&mut covered, true) {
+            return Err(field("cover"));
         }
     }
     Ok(())
@@ -1527,6 +1535,10 @@ impl<'a> BlockWalk<'a> {
             }
             Block::Image(b) => {
                 check_images(at, &b.images)?;
+                // The reader picks the frame here, so a cover would do nothing.
+                if let Some(i) = b.images.iter().position(|image| image.cover) {
+                    return Err(field(&format!("images[{i}].cover")));
+                }
                 check_short_title(b.caption.as_deref()).map_err(|()| field("caption"))?;
             }
             Block::Table(t) => {
