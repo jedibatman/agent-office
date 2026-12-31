@@ -10,7 +10,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 |---|---|---|---|
 | Serve several agent hosts at once | [`serve-several-agent-hosts`](../openspec/changes/serve-several-agent-hosts/) | Planned, waiting for review and the owner's approval. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 1: each session records its host, and the service looks it up; migration 0012 | None |
 | Codex answers and waking | [`add-codex-answers-and-waking`](../openspec/changes/add-codex-answers-and-waking/) | Planned, waiting for review and the owner's approval. Codex step 2: a Codex session publishes, gets answers during a turn and is woken when idle; plugins added by hand | Codex step 1 |
-| Hand over pages from one session to another | [`hand-over-pages`](../openspec/changes/hand-over-pages/) | Proposed, with open questions; wanted before 1/13/2027. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3: a Codex session can read and take over a page a Claude Code session left open | Codex step 1 for the owner's app; best after step 2 |
+| Show any page | [`show-any-page`](../openspec/changes/show-any-page/) | Planned, waiting for review and the owner's approval. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3: one read-only command that prints what a session needs to carry on another session's page | None; Codex step 2 for its Codex part |
 | Install and update the Codex plugins | `install-codex-plugins`, not yet proposed | Planned: [Codex](#codex-as-a-second-agent-host-owner-12312026) step 4 | Codex step 2 |
 | A skill written for Codex | `write-codex-skill`, not yet proposed | Planned: Codex step 5 | Codex step 2; `feat/separate-yes-no-from-choices` merged |
 | Open in Codex, and live open or closed status | `show-codex-sessions`, not yet proposed | Planned: Codex step 6 | Codex step 2 |
@@ -44,11 +44,17 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 ### Codex as a Second Agent Host (Owner, 12/31/2026)
 
-The owner's Claude subscription ends on 1/13/2027, so agent-office has to serve Codex, with Claude Code working unchanged beside it. A spike on 12/31/2026 found that Codex's hooks can deliver answers and that `codex queue` wakes an idle session, and the owner saw it work in the desktop app. The owner settled the shape: hooks deliver, the service wakes idle sessions, and the work ships in steps. Steps 1 and 2 are the useful part and come first. Step 3 has a date: it should land before 1/13/2027, while Claude Code sessions can still leave notes on their pages. Every later step stands alone after step 2, can be done in any order, and must be workable from this page and the code by a session in either app.
+The owner's Claude subscription ends on 1/13/2027, so agent-office has to serve Codex, with Claude Code working unchanged beside it. A spike on 12/31/2026 found that Codex's hooks can deliver answers and that `codex queue` wakes an idle session, and the owner saw it work in the desktop app. The owner settled the shape: hooks deliver, the service wakes idle sessions, and the work ships in steps. Steps 1 and 2 are the useful part and come first. Step 3 is small, and most useful before 1/13/2027. Every later step stands alone after step 2, can be done in any order, and must be workable from this page and the code by a session in either app.
 
 On the same day the owner asked whether the design leaned too much on Claude Code. Two independent evaluations found the foundation neutral: the answers, pages owned by sessions, delivery during a turn, and the signals. The lean was in how waking and "listening" were described. Steps 1 and 2 were revised for that, and their designs record what was weighed and left out: topics that own pages, a bell that carries no answers, reopening closed sessions by default, MCP at the center, and the service running the agents.
 
-**Step 3: Hand Over Pages.** A session in either app can read a page another session left open, take it over on purpose, and act on its answers. The scope and the open questions are in [`hand-over-pages`](../openspec/changes/hand-over-pages/proposal.md).
+**Before 1/13/2027.** What the end of the Claude subscription asks of the owner:
+
+- *Finish or pick up the pages still open in Claude Code sessions.* On 12/31/2026 there were 18, about ten of them waiting for someone to act. Finish what you can while those sessions still run. For the rest, ask a Codex session to carry on the page; step 3 lets it read the page first.
+- *Leave unattended reopen off.* It starts Claude Code, and without a subscription each run would probably fail. After three failed runs an answer is set aside and isn't delivered.
+- *Nothing has to be removed.* `wait`, `quiet-sessions`, reconnect and the Claude Code plugin stay, unused and harmless. Installing or updating warns if `claude` is missing, until step 4 stops that; the warning can be ignored.
+
+**Step 3: Show Any Page.** `agent-office show <page>` prints any page with its state, threads and answers, so a session in either app can carry it on by publishing it again. It is planned in full in [`show-any-page`](../openspec/changes/show-any-page/proposal.md), which also records what was cut from the first idea of handing pages over.
 
 **Step 4: Install and Update the Codex Plugins.** `service install` and the start after an update run `codex plugin` for the owner, so step 2's by-hand commands go away.
 

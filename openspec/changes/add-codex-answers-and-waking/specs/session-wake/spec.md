@@ -84,19 +84,15 @@ The message SHALL be one fixed text, the same for every session. No answer, titl
 - **THEN** the arguments, the environment and the log hold none of them, and the message equals the fixed text
 
 ### Requirement: The Wake Command Is Contained
-The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with the session's recorded `PATH`. It SHALL be killed after 20 s, which counts as sent. A session id that isn't a UUID SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
+The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with the session's recorded `PATH`. It SHALL be killed after 20 s, which counts as sent. No session variable of any host SHALL be set for it. A session id its host refuses SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
 
-#### Scenario: Exact command (`wake_uses_exact_argv_and_env`)
-- **WHEN** wakes run for a session with the default records folder and one with another
-- **THEN** the arguments, folder and `PATH` are as above, `CODEX_HOME` is set only for the second, and no session variable of any host is set
+#### Scenario: Where it runs (`wake_runs_in_the_home_folder_with_the_sessions_path`)
+- **WHEN** a wake runs, with a fake program that records its folder and environment, from a service that has both hosts' session variables set
+- **THEN** the folder is the user's home, `PATH` is the session's, and neither variable is set
 
 #### Scenario: It hangs (`hanging_wake_is_killed_and_not_retried`)
 - **WHEN** the command and a child of its own don't exit
 - **THEN** both are gone soon after 20 s, the log names `wake_timeout`, and it isn't run again for that answer
-
-#### Scenario: Not a UUID (`wake_refuses_an_id_that_is_not_a_uuid`)
-- **WHEN** the session id is `my-session`, which Codex would take as a session's name
-- **THEN** no command runs and the log names `bad_session_id`
 
 ### Requirement: A Wake That Fails
 When the program is missing, the session SHALL be held back as `no_program` and checked again after 30 s. When the command can't start or exits with an error, its record SHALL be taken back and it SHALL be tried again after 30 s, three times in all, then left. The answers SHALL stay held throughout.

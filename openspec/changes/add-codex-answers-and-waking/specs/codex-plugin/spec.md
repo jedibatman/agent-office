@@ -65,6 +65,17 @@ A Codex session SHALL count as open while a process holds the lock on `<records 
 - **WHEN** the check runs with the lock held by another process, with the file there but unlocked, with no file, with no folder, and with a folder that can't be read
 - **THEN** it says open, closed, closed, no records and can't tell, and the folder's contents are unchanged
 
+### Requirement: Codex's Wake Command
+Codex's wake command SHALL be `codex queue --thread <session> --message <fixed text>`. `CODEX_HOME` SHALL be set for it only when the session's records folder isn't the default one, and removed otherwise. A session id that isn't a UUID SHALL be refused, since `--thread` also takes a session's name.
+
+#### Scenario: Exact command (`wake_uses_exact_argv_and_env`)
+- **WHEN** the command is built for a session with the default records folder and one with another
+- **THEN** the arguments are as above, and `CODEX_HOME` is set only for the second
+
+#### Scenario: Not a UUID (`wake_refuses_an_id_that_is_not_a_uuid`)
+- **WHEN** the session id is `my-session`
+- **THEN** no command runs and the log names `bad_session_id`
+
 ### Requirement: The Hooks Plugin Never Changes
 The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/hooks.json`, with a fixed version, and every build SHALL write them byte for byte the same. Its commands SHALL name the host and find `agent-office` in `~/.local/bin` when `PATH` doesn't have it.
 
