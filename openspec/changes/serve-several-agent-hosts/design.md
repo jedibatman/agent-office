@@ -173,15 +173,15 @@ Consumes everything above.
 
 ## Ordering and Overlap
 
-Checked 12/31/2026 against local branches.
+Checked 12/31/2026 against `origin/main` at `3294e798`, which this branch has merged, and against every local and remote branch.
 
 | Branch | Overlap | What to Do |
 |---|---|---|
-| `feat/separate-yes-no-from-choices` | `agent_api.rs` (`status_for`), `pages.rs`, `error.rs`, `shapes.rs`; no migration | Different functions. Whichever lands second merges `main`. Its spec changes touch other requirements |
 | `feat/change-page-type` | A plan only today; it will change the publish in `pages.rs` and `agent_api.rs` | Land this change first if both are ready, since that plan's code isn't written |
-| `feat/add-rendered-diff`, `fix/reload-after-update` | Browser only | None |
+| `fix/comment-gaps` | Browser only | None |
+| `docs/codex-full-skill`, `docs/connect-agent-apps` | Plans only, `docs/roadmap.md` included | Whichever lands second merges `main` |
 
-No branch claims migration 0012. "Resolve a comment" on the roadmap will want the next number.
+`feat/separate-yes-no-from-choices` has merged and added no migration. No branch claims migration 0012. "Resolve a comment" on the roadmap will want the next number.
 
 ## Review Focus
 
