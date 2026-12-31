@@ -20,7 +20,7 @@ Review tier: T3 (a migration).
 - [x] 1.3 `crates/ao-core/src/sessions.rs`: `record_signal` takes and always stores the host, and a changed host sends `SessionChanged`. `crates/ao-core/src/pages.rs`: `PublishInput.host`, stored under the folder's rule. Tests in `crates/ao-core/tests/sessions.rs`: `signal_sets_the_sessions_host`, `publish_keeps_a_signalled_host`, `malformed_host_is_refused`, `two_hosts_keep_their_own_pages_and_answers`; in `crates/ao-core/tests/pages.rs`: `publish_sets_host_with_the_folder`. `publish_does_not_move_hook_recorded_folder` passes with only its setup changed
 - [x] 1.4 `crates/ao-core/src/sessions.rs` and `store.rs`: both rules take the host, `page_host` replaces `page_host_ref`, and `host_refs` partitions by host and reference; `model.rs`: `PageHost` and `QuietSession.host`. Tests in `crates/ao-core/tests/sessions.rs`: `label_rule_is_the_sessions_host`, `open_label_uses_the_sessions_host`, `unknown_host_session_keeps_its_pages_and_default_label`, `reference_moves_on_only_within_its_host`; `page_host_ref_reads_the_owning_session` also checks the host
 - [x] 1.5 `crates/ao-core/src/runs.rs`: the host on `RunCandidate` and `OpenRun`. Test in `crates/ao-core/tests/runs.rs`: `run_candidates_and_open_runs_carry_the_host`
-- [x] 1.6 `crates/agent-office/src/host/mod.rs`: `default_id`. `crates/agent-office/src/service/agent_api.rs`, `store_thread.rs` and `browser_api.rs`: the smallest edits that keep the workspace building, passing `host::default_id()` where a host is now needed. Tests: `default_id_is_the_migrations_default` in `crates/agent-office/tests/service.rs` (a row that a version-11 database held reads the same id), and `cargo test` passes
+- [x] 1.6 `crates/agent-office/src/host/mod.rs`: `default_id`. `crates/agent-office/src/service/agent_api.rs`, `store_thread.rs` and `browser_api.rs`: the smallest edits that keep the workspace building, passing `host::default_id()` where a host is now needed. Tests: `default_id_is_the_migrations_default` in `crates/agent-office/tests/service.rs` (a row that names no host reads the same id), and `cargo test` passes
 
 ## 2. Socket: Requests Name Their Host
 
@@ -63,11 +63,12 @@ Review tier: T1.
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo test`
   - `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, then `cargo build`
-  - `pnpm --dir web e2e`
+  - `pnpm --dir web e2e`, on the installed Chromium build 1243 with no download, through an untracked Playwright config that sets only `executablePath`. Record which build ran, and compare with the three failures under Baseline
   - `git diff --exit-code origin/main -- plugin web/src macos` (nothing changed there)
   - `sh scripts/docs/check-links.sh`
   - `openspec validate serve-several-agent-hosts --strict`
 - [ ] 6.2 Try the upgrade on a copy, never the live home: copy a record backup of the owner's database (ask first) or a database made by the installed release into a scratch `AGENT_OFFICE_HOME`, run this build's `agent-office service check` and `service run` there on a spare port, and read a page and `GET /sessions/<id>`. Record the schema (12), the row counts before and after, and that the installed release then refuses the copy. Test: the counts match
+- [ ] 6.3 Right before the merge: `git fetch origin`, then `git ls-tree --name-only origin/main crates/ao-core/src/migrations/`. If `main` holds a 0012, merge it, renumber as Ordering and Overlap in `design.md` lists, and run 6.1 and 6.2 again. Test: the listing holds no number this branch also uses for another file
 
 When this change is archived, change the Purpose lines of `openspec/specs/session-tracking/spec.md` and `openspec/specs/unattended-reopen/spec.md` from "Claude Code session" to "session"; a change's spec files can't carry a Purpose.
 

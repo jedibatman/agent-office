@@ -173,15 +173,26 @@ Consumes everything above.
 
 ## Ordering and Overlap
 
-Checked 12/31/2026 against `origin/main` at `3294e798`, which this branch has merged, and against every local and remote branch.
+Checked 12/31/2026 against `origin/main` at `3294e798`, which this branch has merged, and against every local and remote branch; `feat/change-page-type` again at `1ee415ab`.
 
 | Branch | Overlap | What to Do |
 |---|---|---|
-| `feat/change-page-type` | A plan only today; it will change the publish in `pages.rs` and `agent_api.rs` | Land this change first if both are ready, since that plan's code isn't written |
+| `feat/change-page-type` | **It claims migration 0012 too** (`0012_version_types.sql`: columns on `page_versions` and `answers`, none on `sessions`), since `660c8acd`. Also `publish` in `pages.rs`, `agent_api.rs`, `browser_api.rs`, `model.rs`, `db.rs` and the tests beside them | In either order. Whichever merges second merges `main` and takes the next migration number (below) |
 | `fix/comment-gaps` | Browser only | None |
 | `docs/codex-full-skill`, `docs/connect-agent-apps` | Plans only, `docs/roadmap.md` included | Whichever lands second merges `main` |
 
-`feat/separate-yes-no-from-choices` has merged and added no migration. No branch claims migration 0012. "Resolve a comment" on the roadmap will want the next number.
+`feat/separate-yes-no-from-choices` has merged and added no migration. "Resolve a comment" on the roadmap will want the number after these two.
+
+**Two branches claim migration 0012.** Whichever merges second takes the next number; `feat/change-page-type`'s plan says the same. If that is this change, 0012 becomes 0013 in:
+
+- the file name `0012_session_host.sql` and the version in its first line;
+- its entry in `crates/ao-core/src/db.rs`, which goes after the other one. `SCHEMA_VERSION` is the count, so it follows;
+- `crates/ao-core/tests/db.rs`: every `user_version` check, `migration_0012_adds_session_host_and_wake`, `.pre-v12`, and the helpers and comments that say version 11 or migration 12. The new test's starting database must hold the other migration too;
+- the specs: every "version 12", "version-11", "Migration 12", `.pre-v12` and the scenario name in `specs/service-lifecycle/spec.md`;
+- `docs/architecture/storage.md`: the migration's row and the "today" count (task 5.2);
+- the number in this file, `proposal.md`, `tasks.md`, the roadmap row, and `add-codex-answers-and-waking/design.md`.
+
+**Never open one home with builds of both branches.** Both call their schema 12, so the second build takes the first one's database as up to date and skips its own migration. It then fails on columns that aren't there, and no later build adds them. Give each branch's build its own scratch `AGENT_OFFICE_HOME`, and never point either at the live home before the numbers differ.
 
 ## Review Focus
 
@@ -207,7 +218,7 @@ Run 12/31/2026 on a Mac at `54c274e5`, before any code. Nothing under `crates/`,
 | `sh scripts/docs/check-links.sh` | Passes |
 | `openspec validate serve-several-agent-hosts --strict` | Passes |
 
-The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). They failed on both runs made here. The older Chromium is the likely cause, not a proven one. Task 6.1 needs build 1255: `pnpm --dir web exec playwright install chromium`.
+The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). They failed on both runs made here. The older Chromium is the likely cause, not a proven one. Task 6.1 stays on build 1243, with no download.
 
 ## Review Record
 
@@ -218,3 +229,4 @@ The three failures are `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `r
 | 3, architecture, 12/31/2026 | The owner asked whether the shape leans too much on Claude Code. Two independent evaluations, a design from scratch and an audit of the code, neither of which saw this plan | The foundation is neutral. The bend is in how waking and "listening" are described, and in the contract page | `nudged_ms` is now `woken_ms`; the contract page is rewritten here (D11, Contract Page, task 5.3); D12 and D13 record what was weighed and left out |
 | 4, architecture confirmation, 12/31/2026 | Two reviews of the round 3 revision | Neither found the design still leaning on Claude Code in a way that holds Codex back. `concepts.md` would have contradicted the new contract page on what limits a reopened run; round 3 named the wrong task | Task 5.3 and Contract Page bring `concepts.md` into line; the task number corrected; D12 points at `show-any-page`, which replaces `hand-over-pages` |
 | 5, the owner's comments, 12/31/2026 | The owner, on the plan page | None for this change. The next one records which of two sessions is inside the other, and a later step connects a host, its approval included, by one act of the owner | Migration 0012 also adds `outer_session` (D9); two lines in Contract Page. Reviewed, nothing material; the approval in Contract Page now rests on the Consent Prompt, not the Owner Channel |
+| 6, the code of groups 0 and 1, 12/31/2026 | A fresh reviewer | The code is sound. The overlap record missed that `feat/change-page-type` claims migration 0012 too. Minor: `default_id_is_the_migrations_default` would break at the next migration; a changed host kept the old host's reference | Ordering and Overlap corrected, with what a renumber touches; task 6.3; the test reads a fresh row; D14 and task 1.7 |
