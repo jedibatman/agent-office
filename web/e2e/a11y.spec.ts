@@ -897,6 +897,62 @@ test('a11y_diff_view_light_and_dark', async ({ browser }) => {
   }
 })
 
+test('a11y_rendered_diff_light_and_dark', async ({ browser }) => {
+  const body = [
+    ' # Sign In',
+    ' ',
+    '-Your session lasts **30 days**. See [the guide](https://example.com/a).',
+    '+Your session lasts **14 days**. See [the guide](https://example.com/a).',
+    ' ',
+    ' Read [the notes](https://example.com/b) too.',
+    ' ',
+    ' - Pair a browser.',
+    '+- Remove a browser.',
+    '-- [ ] Old task here',
+    '+- [x] Old task here',
+    ' ',
+    ' | Limit | Value |',
+    ' |---|---|',
+    '-| Browsers | 5 |',
+    '+| Browsers | 10 |',
+    ' ',
+    ' ```sh',
+    '-npm test',
+    '+pnpm test',
+    ' ```',
+    ' ',
+    '-A paragraph that goes away.',
+    '+```ts',
+    '+const added = 1',
+    '+```',
+  ]
+  const count = (mark: string) => body.filter((line) => line[0] !== mark).length
+  const patch = ['--- a/docs/guide.md', '+++ b/docs/guide.md', `@@ -1,${count('+')} +1,${count('-')} @@`, ...body, ''].join('\n')
+  await publish(svc, 'rendered', 'blocks', 'A Rendered Diff', { blocks: [{ type: 'diff', id: 'diff', patch }] })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/rendered')
+    const toggle = page.getByRole('button', { name: 'Rendered', exact: true })
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.diff-rendered .code-token').first()).toBeAttached({ timeout: 15_000 })
+    await check(page, `a diff shown Rendered (${scheme})`)
+    await page.getByRole('button', { name: 'Split', exact: true }).press('Enter')
+    await expect(page.locator('.rendered-split')).toBeVisible()
+    await check(page, `a diff shown Rendered in Split (${scheme})`)
+    // An unchanged paragraph is on both sides, and its link is reached once.
+    await toggle.focus()
+    const links: string[] = []
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      links.push(await page.evaluate(() => (document.activeElement?.localName === 'a' ? (document.activeElement.textContent ?? '') : '')))
+    }
+    expect(links.filter((text) => text === 'the notes')).toHaveLength(1)
+    await context.close()
+  }
+})
+
 test('split_makes_a_wide_diff_a_tab_stop', async ({ browser }) => {
   // A new file whose lines fit unified but not in Split: Split widens only the
   // code, not its box, and the box must then become a tab stop for axe and the keyboard.
