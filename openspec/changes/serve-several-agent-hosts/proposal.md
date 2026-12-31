@@ -34,6 +34,7 @@ None.
 - `browser-api`: the open control uses the session's own host.
 - `service-lifecycle`: migration 12.
 - `self-update`: integrations are brought to version host by host.
+- `claude-code-plugin`: the installed version is read through `HostTools`.
 
 ## Impact
 

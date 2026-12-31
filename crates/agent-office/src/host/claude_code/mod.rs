@@ -113,6 +113,8 @@ impl HostTools for ClaudeCode {
         plugin::installed_version(home)
     }
 
+    /// When the installed version isn't this build's, and never when none is
+    /// installed: the owner installs the plugin once by hand.
     fn needs_write(&self, home: &Path) -> bool {
         plugin::installed_version(home).is_some_and(|installed| installed != VERSION)
     }

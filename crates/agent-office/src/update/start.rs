@@ -302,6 +302,23 @@ mod tests {
     use super::*;
     use crate::host::fake::FakeTools;
 
+    /// A buffer that log lines are written to. No other unit test may log
+    /// from the lines read here: `tracing` settles once, for every thread,
+    /// whether a line is listened to.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
     fn integrations_are_written_host_by_host() {
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -310,24 +327,33 @@ mod tests {
         let mut current = FakeTools::new("current", &calls);
         current.due = false;
         let last = FakeTools::new("last", &calls);
-        refresh_integrations(&[&first, &current, &last], Path::new("/home"), None);
+        let log = Log::default();
+        let writer = log.clone();
+        let logging = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(logging, || {
+            refresh_integrations(&[&first, &current, &last], Path::new("/home"), None);
+        });
         assert_eq!(
             *calls.lock().unwrap(),
             ["first write", "last write", "last refresh"]
         );
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("first failed"), "{log}");
     }
 
-    /// With the hosts really built in: a home without an integration gets
-    /// none.
+    /// The first built-in host's rule: a home without its integration gets
+    /// none. Another host may have a rule of its own.
     #[test]
     fn missing_integration_is_left_alone() {
         let home = tempfile::tempdir().unwrap();
-        for host in host::tools() {
-            assert!(!host.needs_write(home.path()), "{}", host.id());
-        }
+        let first = host::find_tools(host::tools(), &host::default_id()).unwrap();
+        assert!(!first.needs_write(home.path()));
         // No program can be found on this path, in case one is looked for.
         let nowhere = home.path().join("missing");
-        refresh_integrations(host::tools(), home.path(), Some(nowhere.as_os_str()));
+        refresh_integrations(&[first], home.path(), Some(nowhere.as_os_str()));
         assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
     }
 

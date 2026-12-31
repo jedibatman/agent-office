@@ -165,7 +165,7 @@ pub trait HostTools: Sync {
     /// when none is installed there.
     fn integration_version(&self, home: &Path) -> Option<String>;
     /// Whether a start of the installed service should write the integration
-    /// in `home`: never when none is installed there.
+    /// in `home`, by the host's own rule.
     fn needs_write(&self, home: &Path) -> bool;
     /// Writes the host's integration into `home`, replacing any earlier copy
     /// in one step. `Err` holds install's warning; the earlier copy is kept.
