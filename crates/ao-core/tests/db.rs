@@ -149,7 +149,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -220,6 +220,10 @@ fn open_creates_schema_v1() {
                 ("last_hook_ms", I, false, 0),
                 ("path_env", T, false, 0),
                 ("host_ref", T, false, 0),
+                ("host", T, true, 0),
+                ("woken_ms", I, false, 0),
+                ("interrupted", I, true, 0),
+                ("outer_session", T, false, 0),
             ],
         ),
         (
@@ -434,7 +438,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -461,7 +465,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -528,7 +532,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -626,7 +630,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -773,7 +777,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -1050,8 +1054,44 @@ fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
     dump_columns(conn, |_, _| true)
 }
 
-/// A dump of a migrated database as version 9 would print it: without
-/// `sessions.host_ref`, after checking that it is NULL in every row.
+/// The columns migration 12 adds to `sessions`.
+const SESSION_HOST_COLUMNS: &[Col] = &[
+    ("host", "TEXT", true, 0),
+    ("woken_ms", "INTEGER", false, 0),
+    ("interrupted", "INTEGER", true, 0),
+    ("outer_session", "TEXT", false, 0),
+];
+
+/// Whether migration 12 added the column.
+fn is_session_host_column(table: &str, column: &str) -> bool {
+    table == "sessions" && SESSION_HOST_COLUMNS.iter().any(|c| c.0 == column)
+}
+
+/// Checks that every session holds what migration 12 gives a row that was
+/// there before it.
+fn assert_session_host_defaults(conn: &Connection) {
+    let changed: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sessions
+              WHERE host IS NOT 'claude-code' OR woken_ms IS NOT NULL
+                 OR interrupted IS NOT 0 OR outer_session IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(changed, 0);
+}
+
+/// A dump of a migrated database as version 11 would print it: without the
+/// columns migration 12 adds, after checking their values.
+fn dump_as_v11(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    assert_session_host_defaults(conn);
+    dump_columns(conn, |table, column| !is_session_host_column(table, column))
+}
+
+/// A dump of a migrated database as version 9 would print it: as version 11
+/// would, and without `sessions.host_ref`, after checking that it is NULL in
+/// every row.
 fn dump_as_v9(conn: &Connection) -> Vec<(String, Vec<String>)> {
     let set: i64 = conn
         .query_row(
@@ -1061,8 +1101,9 @@ fn dump_as_v9(conn: &Connection) -> Vec<(String, Vec<String>)> {
         )
         .unwrap();
     assert_eq!(set, 0);
+    assert_session_host_defaults(conn);
     dump_columns(conn, |table, column| {
-        (table, column) != ("sessions", "host_ref")
+        (table, column) != ("sessions", "host_ref") && !is_session_host_column(table, column)
     })
 }
 
@@ -1175,7 +1216,7 @@ fn migration_0006_keeps_every_row_and_accepts_blocks() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     // Migrations 8, 9 and 11 run after the rebuild and add `replies` and the
     // asset tables, empty, and the update tables.
     assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
@@ -1304,7 +1345,7 @@ fn existing_backup_is_kept_and_startup_continues() {
     std::fs::write(&backup, b"an older backup").unwrap();
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
 }
 
@@ -1312,7 +1353,7 @@ fn existing_backup_is_kept_and_startup_continues() {
 fn new_database_gets_no_backup() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert!(!backup_path(&home).exists());
     drop(conn);
     // Nor does opening it again at the current version.
@@ -1348,7 +1389,7 @@ fn racing_openers_apply_0006_once() {
     });
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     let (all, distinct): (i64, i64) = conn
         .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -1434,7 +1475,7 @@ fn migration_7_renames_config_dir_keeping_rows() {
     assert_eq!(before.len(), 2);
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(read(&conn, "records_dir"), before);
     let names: Vec<String> = columns(&conn, "sessions")
         .into_iter()
@@ -1595,7 +1636,7 @@ fn migration_adds_replies_table() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
     assert_eq!(columns(&conn, "replies"), want_columns(REPLIES_COLUMNS));
     assert_eq!(
@@ -1673,7 +1714,7 @@ fn migration_0009_adds_update_tables() {
     assert!(before.iter().any(|(t, r)| t == "replies" && r.len() == 1));
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     let (added, rest): (Vec<_>, Vec<_>) = dump_as_v9(&conn)
         .into_iter()
         .filter(|(t, _)| !ASSET_TABLES.contains(&t.as_str()))
@@ -1770,15 +1811,16 @@ fn migration_10_adds_host_ref_and_keeps_rows() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
+    assert_eq!(user_version(&conn), 12);
     // Checks that every `host_ref` is NULL, too.
     let after: Vec<_> = dump_as_v9(&conn)
         .into_iter()
         .filter(|(t, _)| !ASSET_TABLES.contains(&t.as_str()))
         .collect();
     assert_eq!(after, before);
-    // One nullable text column, added last.
+    // One nullable text column, added last; migration 12 adds the rest.
     sessions_cols.extend(want_columns(&[("host_ref", "TEXT", false, 0)]));
+    sessions_cols.extend(want_columns(SESSION_HOST_COLUMNS));
     assert_eq!(columns(&conn, "sessions"), sessions_cols);
     assert_eq!(fk_check_rows(&conn), 0);
     assert!(!home.path().join("agent-office.sqlite.pre-v10").exists());
@@ -1827,8 +1869,8 @@ fn migration_0011_adds_asset_tables() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 11);
-    let (added, rest): (Vec<_>, Vec<_>) = dump(&conn)
+    assert_eq!(user_version(&conn), 12);
+    let (added, rest): (Vec<_>, Vec<_>) = dump_as_v11(&conn)
         .into_iter()
         .partition(|(t, _)| ASSET_TABLES.contains(&t.as_str()));
     assert_eq!(rest, before);
@@ -1920,4 +1962,58 @@ fn migration_0011_adds_asset_tables() {
         assert_eq!(refusal(refused), SQLITE_CONSTRAINT_FOREIGNKEY, "{what}");
     }
     assert_eq!(fk_check_rows(&conn), 0);
+}
+
+#[test]
+fn migration_0012_adds_session_host_and_wake() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let (before, mut sessions_cols) = {
+        // A version-11 database holding pages, answers and two sessions, one
+        // of them heard from and with a host reference.
+        let conn = v8_database(&path);
+        for sql in [
+            include_str!("../src/migrations/0009_updates.sql"),
+            include_str!("../src/migrations/0010_host_ref.sql"),
+            include_str!("../src/migrations/0011_assets.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 11).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms, turn, \
+                                   last_hook_ms, path_env, host_ref) \
+             VALUES ('s2', '/g', '/d', 4, 5, 'busy', 5, '/bin', 'ref-2');",
+        )
+        .unwrap();
+        (dump(&conn), columns(&conn, "sessions"))
+    };
+    for (table, count) in [("sessions", 2), ("pages", 8), ("answers", 5)] {
+        let (_, held) = before.iter().find(|(t, _)| t == table).unwrap();
+        assert_eq!(held.len(), count, "{table}");
+    }
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 12);
+    // Checks that every row holds the defaults, too.
+    assert_eq!(dump_as_v11(&conn), before);
+    // Four columns, added last.
+    sessions_cols.extend(want_columns(SESSION_HOST_COLUMNS));
+    assert_eq!(columns(&conn, "sessions"), sessions_cols);
+    assert_eq!(fk_check_rows(&conn), 0);
+    // A plain migration: no backup is written.
+    assert!(!home.path().join("agent-office.sqlite.pre-v12").exists());
+
+    // A second open changes nothing, values set since included.
+    conn.execute(
+        "UPDATE sessions SET host = 'host-b', woken_ms = 7, interrupted = 1, \
+                             outer_session = 's1' WHERE id = 's2'",
+        [],
+    )
+    .unwrap();
+    let set = dump(&conn);
+    drop(conn);
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 12);
+    assert_eq!(dump(&conn), set);
 }
