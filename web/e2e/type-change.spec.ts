@@ -1,5 +1,5 @@
-import { type BrowserContext, type Page, type Route, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, publish, startService, stopService } from './harness'
+import { type BrowserContext, type Locator, type Page, type Route, expect, test } from '@playwright/test'
+import { SESSION, type Service, cli, pair, patchState, publish, startService, stopService } from './harness'
 
 // A page that becomes another type at the same address (change-page-type):
 // what happens to the work you hadn't sent.
@@ -99,6 +99,12 @@ async function holdReads(page: Page, id: string): Promise<() => void> {
     await route.continue()
   })
   return go
+}
+
+/** A point in `el`, moved by `by` pixels from its middle. */
+async function middle(el: Locator, by: number): Promise<[number, number]> {
+  const box = (await el.boundingBox())!
+  return [box.x + box.width / 2 + by, box.y + box.height / 2]
 }
 
 /** Another tab on page `id`. */
@@ -308,5 +314,329 @@ test('no_pre_fill_from_an_answer_of_another_type', async ({ page }) => {
       await page.reload()
       await shows(page, 'Two.')
     }
+  }
+})
+
+const panel = (page: Page) => main(page).getByRole('region', { name: 'What You Had Typed', exact: true })
+const words = (page: Page, text: string) => panel(page).locator('.kept-words').filter({ hasText: text })
+/** What the panel lists, as `label, version: text`. */
+const listed = (page: Page) =>
+  main(page)
+    .locator('.kept-text li')
+    .evaluateAll((items) =>
+      items.map((li) => {
+        const of = (part: string) => li.querySelector(part)?.textContent ?? ''
+        return `${of('.kept-name')}, ${of('.kept-version')}: ${of('.kept-words')}`
+      }),
+    )
+const lists = (page: Page, ...lines: string[]) => expect.poll(async () => (await listed(page)).sort()).toEqual([...lines].sort())
+const listsNothing = (page: Page) => expect(panel(page)).toHaveCount(0)
+
+test('typed_text_is_listed_after_a_type_change', async ({ page }) => {
+  const size = { id: 'size', title: 'Size', options: [{ id: 's', name: 'Small' }] }
+  await publish(svc, 'typed', 'options', 'Changing', { summary: 'One.', questions: [QUESTION, size] })
+  await pair(page, svc, '/pages/typed')
+  await listsNothing(page)
+  await page.getByRole('group', { name: 'Host', exact: true }).getByRole('radio', { name: 'Other', exact: true }).check()
+  await page.getByRole('textbox', { name: 'Other answer for Host' }).fill(' Both, <b>slowly</b> ')
+  await radio(page, 'Small').check()
+  await note(page).fill('First line\n  second line\n')
+  await become('typed', 'decisions', 'Two.')
+  await shows(page, 'Two.')
+  await expect(panel(page)).toBeVisible()
+  // Above the form, and nothing took focus.
+  expect(await page.evaluate(() => document.activeElement?.closest('.kept-text') === null)).toBe(true)
+  const order = await main(page)
+    .locator('.kept-text, .answer-form')
+    .evaluateAll((els) => els.map((e) => e.className))
+  expect(order).toEqual(['kept-text card', 'answer-form'])
+  await lists(page, 'Other text for Host, Version 1:  Both, <b>slowly</b> ', 'Page note, Version 1: First line\n  second line\n')
+  // Another change adds nothing, and takes nothing away.
+  await become('typed', 'report', 'Three.')
+  await shows(page, 'Nothing to pick here.')
+  await lists(page, 'Other text for Host, Version 1:  Both, <b>slowly</b> ', 'Page note, Version 1: First line\n  second line\n')
+})
+
+test('clicking_kept_text_copies_it', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  const clear = () => page.evaluate(() => navigator.clipboard.writeText('empty'))
+  await become('copy', 'options', 'One.')
+  await pair(page, svc, '/pages/copy')
+  const text = 'Alpha bravo charlie\nDelta echo foxtrot'
+  await note(page).fill(text)
+  await become('copy', 'plan', 'Two.')
+  await expect(panel(page)).toBeVisible()
+  const kept = words(page, 'Alpha')
+  const icon = panel(page).getByRole('button', { name: 'Copy Page note', exact: true })
+  const status = panel(page).getByRole('status')
+  const tip = panel(page).locator('.tip')
+
+  // Plain to see: the icon always, and under the pointer a pointer, a stripe and a tooltip.
+  await expect(icon).toBeVisible()
+  await expect(icon).toHaveText('')
+  const ground = () => kept.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const before = await ground()
+  await kept.hover()
+  await page.mouse.move(...(await middle(kept, 3)))
+  await expect(tip).toHaveText('Click to copy')
+  expect(await kept.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer')
+  expect(await ground()).not.toBe(before)
+
+  await clear()
+  await kept.click()
+  await expect(status).toHaveText('Copied')
+  await expect(tip).toHaveText('Copied')
+  await expect(icon.locator('svg path')).toHaveAttribute('d', 'M20 6 9 17l-5-5')
+  expect(await clipboard()).toBe(text)
+  // The check, and the words, are there for 2 seconds.
+  await expect(status).toHaveText('')
+  await expect(tip).toHaveText('Click to copy')
+  await expect(icon.locator('svg rect')).toHaveCount(1)
+
+  await clear()
+  await page.mouse.move(0, 0)
+  await icon.focus()
+  await page.keyboard.press('Enter')
+  await expect(status).toHaveText('Copied')
+  expect(await clipboard()).toBe(text)
+  await expect(status).toHaveText('')
+
+  // Dragging across a word selects it.
+  await clear()
+  const box = await kept.evaluate((el) => {
+    const range = document.createRange()
+    const node = el.firstChild!
+    range.setStart(node, 6)
+    range.setEnd(node, 11)
+    const { left, right, top, bottom } = range.getBoundingClientRect()
+    return { left, right, y: (top + bottom) / 2 }
+  })
+  await page.mouse.move(box.left + 1, box.y)
+  await page.mouse.down()
+  await page.mouse.move(box.right, box.y, { steps: 5 })
+  await page.mouse.up()
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('bravo')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 250)))
+  await expect(status).toHaveText('')
+  expect(await clipboard()).toBe('empty')
+  // Your own words are not the page's to comment on.
+  await expect(page.getByRole('group', { name: 'Comment on the selection' })).toHaveCount(0)
+
+  // A copy the browser refuses says so.
+  await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(new Error('no')) }))
+  await icon.click()
+  await expect(status).toHaveText('Copy failed')
+})
+
+test('typed_text_from_blocks_and_drafts_is_listed', async ({ page }) => {
+  await publish(svc, 'inputs', 'blocks', 'Changing', {
+    blocks: [
+      { type: 'field', id: 'name', label: 'Name' },
+      { type: 'number', id: 'count', label: 'Count' },
+      { type: 'date', id: 'day', label: 'Day' },
+      { type: 'choice', id: 'host', label: 'Host', options: HOST },
+      {
+        type: 'rows',
+        id: 'steps',
+        label: 'Steps',
+        columns: ['Step'],
+        rows: [{ id: 'build', cells: ['Build'] }],
+        choices: ['Keep', 'Drop'],
+        note: true,
+      },
+    ],
+  })
+  await pair(page, svc, '/pages/inputs')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada')
+  await page.getByRole('spinbutton', { name: 'Count', exact: true }).fill('12')
+  await page.getByLabel('Day', { exact: true }).fill('2026-12-31')
+  await radio(page, 'GCP').check()
+  await main(page).locator('.rows-note').getByRole('textbox').fill('Not yet')
+  await become('inputs', 'report', 'Two.')
+  await shows(page, 'Nothing to pick here.')
+  await lists(
+    page,
+    'Name, Version 1: Ada',
+    'Count, Version 1: 12',
+    'Day, Version 1: 2026-12-31',
+    'Note on Steps: Build, Version 1: Not yet',
+  )
+
+  const draft = (text: string) => ({ drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text }] })
+  const box = page.getByRole('textbox', { name: 'Text of The PR', exact: true })
+  await publish(svc, 'edits', 'draft', 'Changing', draft('Agent one.'))
+  await page.goto(`${svc.origin}/pages/edits`)
+  await main(page).getByRole('button', { name: 'Edit Text' }).click()
+  await box.fill('My first edit')
+  await publish(svc, 'edits', 'draft', 'Changing', draft('Agent two.'))
+  await expect(main(page).getByRole('tab', { name: 'Earlier Edits (1)' })).toBeVisible()
+  await box.fill('My second edit')
+  await become('edits', 'report', 'Three.')
+  await shows(page, 'Nothing to pick here.')
+  await lists(page, 'Your edit of The PR, Version 2: My second edit', 'Your edit of The PR, Version 1: My first edit')
+})
+
+test('typed_text_is_listed_when_the_tab_was_closed', async ({ page, context }) => {
+  await pair(page, svc)
+  for (const kept of [true, false]) {
+    const id = kept ? 'kept' : 'pruned'
+    await become(id, 'decisions', 'Before.')
+    const tab = await tabOn(context, id)
+    await typeOn(tab, 'decisions', 'Not on a Friday')
+    await expect.poll(async () => JSON.stringify(await staged(tab, id))).toContain('Friday')
+    await tab.close()
+    // The service keeps the last 10 versions.
+    for (let n = kept ? 11 : 2; n <= 12; n++) await become(id, 'options', `Now ${n}.`)
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await shows(page, 'Now 12.')
+    await lists(page, `${kept ? 'Note on Host' : 'Note'}, Version 1: Not on a Friday`)
+    await expect(radio(page, 'GCP')).toBeEnabled()
+    expect(await staged(page, id)).toBeNull()
+    await page.reload()
+    await lists(page, `${kept ? 'Note on Host' : 'Note'}, Version 1: Not on a Friday`)
+  }
+})
+
+test('earlier_edits_are_listed_when_nothing_else_is_unsent', async ({ page, context }) => {
+  const draft = (text: string) => ({ drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text }] })
+  await publish(svc, 'early', 'draft', 'Changing', draft('Agent one.'))
+  await pair(page, svc)
+  const tab = await tabOn(context, 'early')
+  await typeOn(tab, 'draft', 'My edit')
+  await publish(svc, 'early', 'draft', 'Changing', draft('Agent two.'))
+  await expect(main(tab).getByRole('tab', { name: 'Earlier Edits (1)' })).toBeVisible()
+  await expect.poll(() => staged(tab, 'early')).toBeNull()
+  await tab.close()
+  await become('early', 'plan', 'Three.')
+  await page.goto(`${svc.origin}/pages/early`)
+  await lists(page, 'Your edit of The PR, Version 1: My edit')
+  await pickOn(page, 'plan')
+  await radio(page, 'Request Changes').check()
+  await note(page).fill('Slower')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await listsNothing(page)
+  expect(await keptText(page, 'early')).toEqual([])
+})
+
+test('submit_saved_before_a_type_change_keeps_no_text', async ({ page }) => {
+  await pair(page, svc)
+  for (const way of ['open', 'reloaded']) {
+    await become(way, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${way}`)
+    await pickOn(page, 'options')
+    await note(page).fill('Sent with it')
+    // Saved, but the reply is held until the page is another type.
+    let reply = () => {}
+    const gate = new Promise<void>((done) => (reply = done))
+    let stored = () => {}
+    const saving = new Promise<void>((done) => (stored = done))
+    await page.route(`**/api/pages/${way}/answers`, async (route) => {
+      const response = await route.fetch()
+      stored()
+      await gate
+      await route.fulfill({ response }).catch(() => {})
+    })
+    await submitButton(page).click()
+    await saving
+    await become(way, 'plan', 'Two.')
+    if (way === 'reloaded') await page.reload()
+    await shows(page, 'Two.')
+    reply()
+    if (way === 'open') await expect(main(page).getByText(/^Your answer was saved/)).toBeVisible()
+    await expect(radio(page, 'GCP'), way).toBeEnabled()
+    await expect(checked(page), way).toHaveCount(0)
+    await listsNothing(page)
+    expect(await keptText(page, way), way).toEqual([])
+    expect(await staged(page, way), way).toBeNull()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
+})
+
+test('kept_text_goes_on_submit_dismiss_and_close', async ({ page }) => {
+  await pair(page, svc)
+  /** Page `id`, once options, with a note typed on it, as `type`. */
+  const typedThen = async (id: string, type: AnyType) => {
+    await become(id, 'options', 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await note(page).fill('Kept words')
+    await become(id, type, 'Two.')
+    await lists(page, 'Page note, Version 1: Kept words')
+    await page.reload()
+    await lists(page, 'Page note, Version 1: Kept words')
+  }
+  const gone = async (id: string) => {
+    await listsNothing(page)
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `ao:earlier:${id}`), id).toBeNull()
+    await page.reload()
+    await expect(main(page).locator('h1')).toBeVisible()
+    await listsNothing(page)
+  }
+
+  await typedThen('sent', 'blocks')
+  await pickOn(page, 'blocks')
+  await submitButton(page).click()
+  await expect(saved(page)).toBeVisible()
+  await gone('sent')
+
+  await typedThen('dismissed', 'report')
+  await panel(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await listsNothing(page)
+  await expect(main(page).locator('h1')).toBeFocused()
+  await gone('dismissed')
+
+  for (const type of ['plan', 'report'] as const) {
+    await typedThen(`closed-${type}`, type)
+    await patchState(svc, `closed-${type}`, { closed: true })
+    await gone(`closed-${type}`)
+  }
+})
+
+test('two_tabs_keep_typed_text_once', async ({ page, context }) => {
+  await become('two', 'decisions', 'One.')
+  await pair(page, svc, '/pages/two')
+  const other = await tabOn(context, 'two')
+  await typeOn(page, 'decisions', 'Only once')
+  await expect.poll(async () => JSON.stringify(await staged(page, 'two'))).toContain('Only once')
+  await become('two', 'plan', 'Two.')
+  for (const tab of [page, other]) {
+    await shows(tab, 'Two.')
+    await lists(tab, 'Note on Host, Version 1: Only once')
+  }
+  for (const tab of [page, other]) {
+    await tab.reload()
+    await shows(tab, 'Two.')
+    await lists(tab, 'Note on Host, Version 1: Only once')
+  }
+})
+
+test('closed_tabs_typed_text_survives_a_pick_here', async ({ page, context }) => {
+  await pair(page, svc)
+  for (const typed of ['before', 'after']) {
+    const id = `gone-${typed}`
+    await become(id, 'decisions', 'One.')
+    await page.goto(`${svc.origin}/pages/${id}`)
+    const other = await tabOn(context, id)
+    if (typed === 'before') {
+      await typeOn(other, 'decisions', 'From the other tab')
+      await expect.poll(async () => JSON.stringify(await staged(other, id))).toContain('From the other tab')
+      await other.close()
+      await become(id, 'options', 'Two.')
+      await shows(page, 'Two.')
+    } else {
+      await holdReads(other, id)
+      await become(id, 'options', 'Two.')
+      await shows(page, 'Two.')
+      // Stored on the old type after this tab went to the new one.
+      await typeOn(other, 'decisions', 'From the other tab')
+      await expect.poll(async () => JSON.stringify(await staged(other, id))).toContain('From the other tab')
+      await other.close()
+    }
+    await pickOn(page, 'options')
+    await expect.poll(async () => (await staged(page, id))?.type).toBe('options')
+    await page.reload()
+    await lists(page, 'Note on Host, Version 1: From the other tab')
+    await expect(radio(page, 'GCP')).toBeChecked()
   }
 })

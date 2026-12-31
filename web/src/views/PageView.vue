@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import { type Component, computed, nextTick, onScopeDispose, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AnswerList from '../answer/AnswerList.vue'
+import KeptText from '../answer/KeptText.vue'
 import MessageBox from '../answer/MessageBox.vue'
 import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
@@ -21,7 +22,7 @@ import {
 } from '../answer/earlier'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { firstControl } from '../answer/firstControl'
-import { keptText, movedDrafts, splitKept, withKept } from '../answer/keptText'
+import { keptEntries, keptText, movedDrafts, splitKept, withKept } from '../answer/keptText'
 import { buildAnswer } from '../answer/payloads'
 import { forgetPill, pageNotes, pillHidden } from '../answer/pillHidden'
 import {
@@ -215,6 +216,8 @@ const staged = ref<Staged>(nothingStaged('options', 0))
 const marks = ref<Marks>({})
 /** Your edits to draft texts the agent has since changed, offered back with Restore, and stored until you submit. */
 const earlierEdits = ref<EarlierEdits>({})
+/** What you had typed on the page's other types, listed to copy; it goes as earlier edits do. */
+const keptList = computed(() => keptEntries(earlierEdits.value))
 /** The page `staged` belongs to. */
 const stagedFor = ref<string>()
 /**
@@ -627,6 +630,14 @@ function keepEdits(p: PageWithAnswers, added: EarlierEdits): void {
 function dropEdits(p: PageWithAnswers, gone: EarlierEdits): void {
   earlierEdits.value = withoutEdits(earlierEdits.value, gone)
   dropEarlier(p.id, p.created_ms, gone)
+}
+
+/** Dismiss was pressed on what you had typed: the listed texts go, and focus goes to the page's heading. */
+async function dismissKept(): Promise<void> {
+  if (!page.value) return
+  dropEdits(page.value, splitKept(earlierEdits.value).kept)
+  await nextTick()
+  article.value?.querySelector<HTMLElement>('.page-head h1')?.focus({ preventScroll: true })
 }
 
 /** Takes out the earlier edits on the page shown that were on offer in the saved answers `clientIds`, here and in storage. */
@@ -1472,6 +1483,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <RunBanner v-if="openRun" :key="openRun.id" :run="openRun" @ask="askStop" />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
+    <KeptText v-if="keptList.length > 0" :entries="keptList" @dismiss="dismissKept" />
     <p v-if="bannerShown" class="banner" role="status">{{ bannerShown }}</p>
     <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>
     <p v-else-if="waiting && data" class="banner muted restoring-line">Keeping what you had typed…</p>

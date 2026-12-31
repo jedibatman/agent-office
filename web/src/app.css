@@ -685,6 +685,68 @@ textarea {
   line-height: 22px;
 }
 
+/* What you had typed before the page changed type: each text a click copies, with its icon at the right (change-page-type D11). */
+.kept-dismiss {
+  margin-left: auto;
+}
+
+.kept-text > p {
+  margin: var(--ao-spacing-xs) 0 var(--ao-spacing-md);
+}
+
+.kept-text ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kept-text li + li {
+  margin-top: var(--ao-spacing-md);
+}
+
+.kept-label {
+  margin: 0 0 var(--ao-spacing-xs);
+}
+
+.kept-name {
+  margin-right: var(--ao-spacing-xs);
+  font-weight: 600;
+}
+
+/* The text takes the row, so the tooltip hangs from the row's end, under the icon, clear of the window's edge. */
+.kept-text .tip-anchor {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ao-spacing-sm);
+}
+
+.kept-text .tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.kept-words {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px max(var(--ao-spacing-sm), calc(100% - var(--ao-text-max))) 5px var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-stripe);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+
+.kept-words:hover {
+  background: var(--ao-stripe-hover);
+}
+
+.kept-text .icon-button {
+  flex: none;
+}
+
 .mark-new,
 .mark-changed {
   border-color: var(--ao-primary);
