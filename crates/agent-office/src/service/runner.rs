@@ -1203,7 +1203,7 @@ fn outside_guards(
     .ok_or(HoldBack::NoProgram)?;
     match host.liveness(&candidate.records_dir, &candidate.session) {
         Liveness::Closed => {}
-        Liveness::Open => return Err(HoldBack::Live),
+        Liveness::Open | Liveness::Unknown => return Err(HoldBack::Live),
         Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
         Liveness::NoRecords => return Err(HoldBack::NoSessionRecords),
     }
@@ -1497,6 +1497,12 @@ mod tests {
                 Liveness::NoRecords,
                 Some(60_000),
                 HoldBack::NoSessionRecords,
+            ),
+            (
+                found.clone(),
+                Liveness::Unknown,
+                Some(60_000),
+                HoldBack::Live,
             ),
             (
                 found.clone(),

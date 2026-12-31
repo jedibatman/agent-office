@@ -40,6 +40,9 @@ pub enum Liveness {
     /// The host's session records aren't there, so the check can't tell;
     /// the session doesn't count as closed.
     NoRecords,
+    /// The check failed, so it can't tell; the session doesn't count as
+    /// closed, nor as open to a wake.
+    Unknown,
 }
 
 /// Where a session opens in its host's own app.

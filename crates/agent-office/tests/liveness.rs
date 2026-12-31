@@ -1,15 +1,17 @@
 //! The live-process and transcript checks the runner makes before a reopen.
 
 use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime};
 
 use agent_office::host::Liveness;
 use agent_office::host::claude_code::liveness::{
     session_is_live, session_liveness, transcript_age_ms,
 };
+use agent_office::host::codex;
 use ao_core::model::SessionId;
 use serde_json::json;
 
@@ -352,4 +354,90 @@ fn liveness_says_when_an_unknown_file_holds_the_session() {
     assert_eq!(session_liveness(config.path(), &session()), Liveness::Open);
     fs::remove_file(config.path().join("sessions").join(format!("{ID}.json"))).unwrap();
     assert_eq!(session_liveness(config.path(), &session()), Liveness::Open);
+}
+
+/// Another process that holds an exclusive lock on `path`, until dropped.
+struct Locker(Child);
+
+impl Locker {
+    fn lock(path: &Path) -> Self {
+        const HOLD: &str = "open(my $f, '+<', $ARGV[0]) or die; flock($f, 2 | 4) or die; \
+             $| = 1; print \"locked\\n\"; <STDIN>;";
+        let mut child = Command::new("perl")
+            .args(["-e", HOLD])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(line, "locked\n");
+        Self(child)
+    }
+}
+
+impl Drop for Locker {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Every file under `dir`: its name, size and modified time.
+fn listing(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let meta = entry.metadata().unwrap();
+            (entry.path(), meta.len(), meta.modified().unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn codex_liveness_reads_the_writer_lock() {
+    let records = tempfile::tempdir().unwrap();
+    let liveness = || codex::liveness::session_liveness(records.path(), &session());
+    // No folder: nothing says whether the session is open.
+    assert_eq!(liveness(), Liveness::NoRecords);
+
+    let locks = records.path().join("thread-writer-locks");
+    fs::create_dir(&locks).unwrap();
+    let lock = locks.join(format!("{ID}.lock"));
+    // Another session's lock says nothing about this one.
+    let other = locks.join("other.lock");
+    fs::write(&other, "").unwrap();
+    let _other = Locker::lock(&other);
+    let before = listing(&locks);
+    assert_eq!(liveness(), Liveness::Closed, "no file");
+    assert_eq!(listing(&locks), before);
+
+    fs::write(&lock, "").unwrap();
+    let before = listing(&locks);
+    assert_eq!(liveness(), Liveness::Closed, "not locked");
+    {
+        let _held = Locker::lock(&lock);
+        assert_eq!(liveness(), Liveness::Open, "locked");
+        assert_eq!(liveness(), Liveness::Open, "still locked");
+    }
+    assert_eq!(liveness(), Liveness::Closed, "let go");
+    // The check left the lock free for the next process.
+    drop(Locker::lock(&lock));
+    assert_eq!(listing(&locks), before);
+
+    // A folder that can't be read hides whether the file is there.
+    let restore = RestoreMode(locks.clone());
+    fs::set_permissions(&locks, fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(liveness(), Liveness::Unknown);
+    drop(restore);
+    // Nor does a file in the folder's place say anything.
+    fs::remove_dir_all(&locks).unwrap();
+    fs::write(&locks, "").unwrap();
+    assert_eq!(liveness(), Liveness::Unknown);
 }

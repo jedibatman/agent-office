@@ -80,7 +80,7 @@ pub fn session_liveness(records_dir: &Path, session: &SessionId) -> Liveness {
         }
         match file_says_live(&path, session) {
             // One file never says NoRecords; either way it isn't closed.
-            Liveness::Open | Liveness::NoRecords => return Liveness::Open,
+            Liveness::Open | Liveness::NoRecords | Liveness::Unknown => return Liveness::Open,
             Liveness::OpenUnknownRecord => verdict = Liveness::OpenUnknownRecord,
             Liveness::Closed => {}
         }
