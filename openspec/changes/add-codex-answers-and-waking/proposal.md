@@ -15,15 +15,15 @@ After this change a Codex session can publish a page, get the answer during its 
 - **Waking by the service.** When an answer is held for a session that is idle and open, and its host is one the service can wake, the service runs the host's command once. For Codex that is `codex queue` with a fixed message. Claude Code sessions go on waking themselves with a background `wait`. The message never holds an answer. The turn it starts gets the answers from the hooks.
 - **Two Codex plugins**, written to `<home>/codex-plugins/`: `agent-office-hooks`, whose files never change, so the owner trusts it once; and `agent-office`, the skill. They are added to Codex by hand in this change.
 - **A first Codex edition of the skill**: a short Codex section on top of the shared text.
-- **The CLI knows its host.** With both hosts' variables present it asks for `--host` instead of guessing.
+- **The CLI knows its host.** When one app was started from the other, a command sees both session ids. The hooks have recorded which session is inside, and the service answers from that. It asks for `--host` only when it can't tell.
 - **`publish` says when the hooks aren't running**, which is what an agent sees while the owner hasn't trusted them.
 - **One place says whether a session can be reached**, and it asks the session's host. A connected `wait` is Claude Code's answer, no longer everyone's.
 - **The page tells the truth.** A Codex session that is open reads "Idle". One that is closed, whose hooks were never heard, or that has an answer nothing will deliver, reads "Idle, not listening", with today's warning when an answer is stuck.
 - **`take` in Codex never prints more than Codex shows**, so a long answer can't be marked taken while the agent saw only part of it.
 
-Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session, which has to pass `--host`.
+Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session: its commands ask the service which session they belong to, and need `--host` if its hooks haven't run.
 
-Not here: installing or refreshing the Codex plugins automatically, a skill written for Codex throughout, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
+Not here: connecting Codex with one click and refreshing its skill after an update, a skill written for Codex throughout, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
 
 ## Capabilities
 
@@ -45,7 +45,7 @@ Not here: installing or refreshing the Codex plugins automatically, a skill writ
 ## Impact
 
 - `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
-- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: its two columns came with `serve-several-agent-hosts`.
+- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: its three columns came with `serve-several-agent-hosts`.
 - New repo folder `codex/`: the hooks plugin and the skill's Codex section.
 - Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.
 - The service runs one new outside program, `codex`, found on the session's `PATH`. No new dependency.

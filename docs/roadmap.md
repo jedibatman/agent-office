@@ -10,12 +10,13 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 |---|---|---|---|
 | Serve several agent hosts at once | [`serve-several-agent-hosts`](../openspec/changes/serve-several-agent-hosts/) | Planned, waiting for review and the owner's approval. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 1: each session records its host, and the service looks it up; migration 0012 | None |
 | Codex answers and waking | [`add-codex-answers-and-waking`](../openspec/changes/add-codex-answers-and-waking/) | Planned, waiting for review and the owner's approval. Codex step 2: a Codex session publishes, gets answers during a turn and is woken when idle; plugins added by hand | Codex step 1 |
-| Show any page | [`show-any-page`](../openspec/changes/show-any-page/) | Planned, waiting for review and the owner's approval. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3: one read-only command that prints what a session needs to carry on another session's page | None; Codex step 1 for the host it prints, step 2 for its Codex part |
-| Install and update the Codex plugins | `install-codex-plugins`, not yet proposed | Planned: [Codex](#codex-as-a-second-agent-host-owner-12312026) step 4 | Codex step 2 |
+| Connect Codex, and Claude Code | `connect-agent-hosts`, not yet proposed | Planned (owner, 12/31/2026): [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3. One act of the owner installs and approves a host's integration. A design round with mock-ups comes first | Codex step 2; the design round |
+| Show any page | [`show-any-page`](../openspec/changes/show-any-page/) | Planned, waiting for the owner's approval; goes before step 3 if time runs short, since only it is tied to 1/13/2027. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 4: one read-only command that prints what a session needs to carry on another session's page | None; Codex step 1 for the host it prints, step 2 for its Codex part |
 | A skill written for Codex | `write-codex-skill`, not yet proposed | Planned: Codex step 5 | Codex step 2; `feat/separate-yes-no-from-choices` merged |
 | Open in Codex, and live open or closed status | `show-codex-sessions`, not yet proposed | Planned: Codex step 6 | Codex step 2 |
 | Unattended reopen in Codex | `add-codex-reopen`, not yet proposed | Planned: Codex step 7 | Codex step 2; the owner's pick on permissions |
 | Sandboxed Codex sessions | `allow-codex-sandbox`, not yet proposed | Planned: Codex step 8 | Codex step 2 |
+| Tell the session that started another | `tell-outer-session`, not yet proposed | Planned: Codex step 9 | Codex steps 2 and 4; a setup where one app starts the other |
 | Require the Linux check before a merge | Not yet proposed | Planned (owner, 12/30/2026; [`run-suites-on-pull-requests`](../openspec/changes/archive/2026-12-30-run-suites-on-pull-requests/) Q1): once `Linux suites` has run ten times in a row with no false failure (a red run that wasn't the change's fault), make it a required check on `main`. Branches needn't be up to date with `main`. Changing the setting needs the owner's yes | Test every pull request on Linux (done) |
 | Wake by direct push, as an opt-in | Not yet proposed | Planned (owner, 12/21/2026), second route in [0002](decisions/0002-wake-by-session-push.md): the service messages a session's own inbox, off by default; the plan must settle how agent-office knows a push was held by a bypass-mode session | The reconnect change (done) |
 | Report an issue from Agent Office | Not yet proposed | Planned (owner, 12/23/2026): "functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature'", landing in the GitHub issue forms | GitHub issue parity (done) |
@@ -44,29 +45,36 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 ### Codex as a Second Agent Host (Owner, 12/31/2026)
 
-The owner's Claude subscription ends on 1/13/2027, so agent-office has to serve Codex, with Claude Code working unchanged beside it. A spike on 12/31/2026 found that Codex's hooks can deliver answers and that `codex queue` wakes an idle session, and the owner saw it work in the desktop app. The owner settled the shape: hooks deliver, the service wakes idle sessions, and the work ships in steps. Steps 1 and 2 are the useful part and come first. Step 3 is small, and most useful before 1/13/2027. Every later step stands alone after step 2, can be done in any order, and must be workable from this page and the code by a session in either app.
+The owner's Claude subscription ends on 1/13/2027, so agent-office has to serve Codex, with Claude Code working unchanged beside it. A spike on 12/31/2026 found that Codex's hooks can deliver answers and that `codex queue` wakes an idle session, and the owner saw it work in the desktop app. The owner settled the shape: hooks deliver, the service wakes idle sessions, and the work ships in steps. Steps 1 and 2 are the useful part and come first. Step 3 makes connecting an app one act of the owner. Step 4 is small and the only one tied to 1/13/2027, so it goes before step 3 if time runs short. Every later step stands alone after step 2, can be done in any order, and must be workable from this page and the code by a session in either app.
 
 On the same day the owner asked whether the design leaned too much on Claude Code. Two independent evaluations found the foundation neutral: the answers, pages owned by sessions, delivery during a turn, and the signals. The lean was in how waking and "listening" were described. Steps 1 and 2 were revised for that, and their designs record what was weighed and left out: topics that own pages, a bell that carries no answers, reopening closed sessions by default, MCP at the center, and the service running the agents.
 
 **Before 1/13/2027.** What the end of the Claude subscription asks of the owner:
 
-- *Finish or pick up the pages still open in Claude Code sessions.* On 12/31/2026 there were 18, about ten of them waiting for someone to act. Finish what you can while those sessions still run. For the rest, ask a Codex session to carry on the page; step 3 lets it read the page first.
+- *Finish or pick up the pages still open in Claude Code sessions.* On 12/31/2026 there were 18, about ten of them waiting for someone to act. Finish what you can while those sessions still run. For the rest, ask a Codex session to carry on the page; step 4 lets it read the page first.
 - *Leave unattended reopen off.* It starts Claude Code, and without a subscription each run would probably fail. After three failed runs an answer is set aside and isn't delivered.
-- *Nothing has to be removed.* `wait`, `quiet-sessions`, reconnect and the Claude Code plugin stay, unused and harmless. Installing or updating warns if `claude` is missing, until step 4 stops that; the warning can be ignored.
+- *Nothing has to be removed.* `wait`, `quiet-sessions`, reconnect and the Claude Code plugin stay, unused and harmless. Installing or updating warns if `claude` is missing, until step 3 stops that; the warning can be ignored.
 
-**Step 3: Show Any Page.** `agent-office show <page>` prints any page with its state, threads and answers, so a session in either app can carry it on by publishing it again. It is planned in full in [`show-any-page`](../openspec/changes/show-any-page/proposal.md), which also records what was cut from the first idea of handing pages over.
+**Step 3: Connect Codex, and Claude Code.** One act of the owner installs an app's integration and approves it, in place of commands typed by hand.
 
-**Step 4: Install and Update the Codex Plugins.** `service install` and the start after an update run `codex plugin` for the owner, so step 2's by-hand commands go away.
+- *The owner's words* (12/31/2026). "The approval could be as simple as a deliberate action by the user to install or integrate with codex." Installing never happens by itself, and there is no second approval to look for.
+- *Scope.* "Connect Codex" asks for one confirm that says plainly what connecting does: which hooks will run, and when. On a yes it adds the marketplace and both plugins and approves the hooks plugin's hooks. `service install`, an update, or finding `codex` on the Mac may only offer it. After that an update refreshes the skill plugin and nothing else; the hooks plugin stays frozen. Disconnecting undoes exactly what connecting did.
+- *Both apps, one shape.* Claude Code's marketplace is registered by hand today. Its connect does that and installs the plugin. Connect, disconnect, refresh and "is it connected?" are the same four questions for every host, and each host's binding does its own part. A setup made by hand reads as connected: the one Claude Code owners have today, and the one step 2 needs once for its live test.
+- *Where.* The starting point is the menu bar app with the service's own confirm dialog, because [controls belong in a menu bar app](#owner-request-12112026), not in browser screens. The first-run experience and the final look are for the design round, which comes first, with mock-ups, and runs separately. No OpenSpec change is written until it is done. The request goes through the Owner Channel only; the agents' socket and the CLI have no way to make it.
+- *Also here.* Name the installed skill in Codex's deliveries, as Claude Code's hooks do. Warn about a missing `claude` only while Claude Code is connected.
+- *What it builds on* (`codex-cli 0.180.0`). The app server's `hooks/list` gives each hook's `key`, `command`, `currentHash` and `trustStatus` (`managed`, `untrusted`, `trusted` or `modified`). The approval is `trusted_hash` under `[hooks.state."<key>"]` in `config.toml`; writing it by hand worked in the spike. `config/batchWrite` is documented for writing that file. We haven't tried it for this key.
+- *What it does to `hooks_not_heard`.* "Installed, not approved" becomes a fact read from Codex, so `publish` can say exactly that and point to Connect. `hooks_not_heard` stays for the rest: hooks that are approved and still silent, and a Codex that can't be asked.
+- *Risks.* The `hooks.state` key isn't documented and the app server is marked experimental, so a Codex update can break the approval. Connect therefore approves only hooks whose commands are exactly the ones Agent Office ships, only the hashes it has just read, and no other plugin's, and reads the result back. If Codex answers in any way we don't expect, it approves nothing and points to Settings > Hooks in Codex. It also edits a file that is the owner's.
+- *Files.* `host/mod.rs`, `host/codex/plugin.rs`, `host/claude_code/plugin.rs`, `launchd.rs`, `update/start.rs`, `service/browser_api.rs`, `service/dialog.rs`, `macos/notifier/`, `docs/architecture/security.md`; T3.
+- *Open questions.* Does a Codex that is already running see a new approval, or only after a restart? When is `hooks/list` asked, since it starts a program? Does `codex plugin list --json` show an installed plugin's version reliably? What does Disconnect remove from a setup made by hand, which Connect didn't make? Can it disconnect an app whose program is already gone, as `claude` may be after 1/13/2027?
 
-- *Scope.* Add the marketplace and both plugins when `codex` is found; after an update, run `codex plugin add` for the skill plugin only. Never touch the hooks plugin once it is installed and its files match. Say clearly when the hooks still need trusting. Name the installed skill in Codex's deliveries, as Claude Code's hooks do. Stop warning about a missing `claude` on a Mac that no longer uses it.
-- *Files.* `host/codex/plugin.rs`, `launchd.rs`, `update/start.rs`; T3.
-- *Open questions.* Should install add the plugins by itself the first time, or only refresh what the owner added, as with Claude Code? How is "no longer uses Claude Code" told: no `claude` on `PATH`, or no plugin registered? Does `codex plugin list --json` show an installed plugin's version reliably?
+**Step 4: Show Any Page.** `agent-office show <page>` prints any page with its state, threads and answers, so a session in either app can carry it on by publishing it again. It is planned in full in [`show-any-page`](../openspec/changes/show-any-page/proposal.md), which also records what was cut from the first idea of handing pages over.
 
 **Step 5: A Skill Written for Codex.** One source for the rules both hosts share, and a part for each host, in place of step 2's section on top of Claude Code's text.
 
 - *Scope.* Mark the host's parts of `SKILL.md` (session id, deliveries, waiting, unattended runs, reconnecting) and build each host's skill from it. Claude Code's built text stays byte for byte the same in the first commit.
 - *Files.* `plugin/skills/agent-office/SKILL.md`, `codex/skill-section.md`, `host/plugin_files.rs`; T3, since agents follow it.
-- *Open questions.* Did step 2's live check show agents following the wrong text? If so this goes before step 4.
+- *Open questions.* Did step 2's live check show agents following the wrong text? If so this goes before step 3.
 
 **Step 6: Open in Codex, and Live Open or Closed Status.** The page's open control works for Codex sessions, and a page on screen notices when its session closes or opens.
 
@@ -86,6 +94,13 @@ On the same day the owner asked whether the design leaned too much on Claude Cod
 - *Scope.* Say how to allow it, and have exit code 4 name the sandbox as a likely cause in Codex. The rule `prefix_rule(pattern=["agent-office"], decision="allow")` worked in the spike for plain commands.
 - *Files.* `docs/operations.md`, `cli/client.rs`; T1.
 - *Open questions.* Can a permission profile allow the socket and still block the internet? One try gave no answer.
+
+**Step 9: Tell the Session That Started Another.** When one app starts a session in the other, the outer session can learn what became of the inner one's page.
+
+- *Scope* (owner, 12/31/2026). One session acts on an answer: the one that owns the page. The outer one may be told of it. It may take the page over once the inner one has ended, which is the usual case, because a `codex exec` or `claude -p` run is mostly gone by the time the owner answers. Step 2 already records which session is outside, and step 4 lets the outer one read the page.
+- *Files.* `ao-core`'s `sessions.rs`, `host/hooks.rs`, `service/waker.rs`, the skill; T3.
+- *Open questions.* When is it told: when the page is published, when it is answered, or only when the inner session has ended? Who may take over: the outer agent by itself, or only when the owner says so? How is a real pair told from a leftover variable? The record looks the same for both, for example for every chat on a shared Codex server that was first started from a Claude Code session, and telling that session would be wrong.
+- *Why not now.* Nothing in the owner's setup starts one app from the other. If that changes, this moves up to right after step 4.
 
 ### Owner Request (12/17/2026)
 

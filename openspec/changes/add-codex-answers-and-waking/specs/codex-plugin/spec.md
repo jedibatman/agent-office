@@ -12,7 +12,7 @@ In Codex the session id SHALL be `CODEX_SESSION_ID`, else `CODEX_THREAD_ID`, and
 - **THEN** the recorded folder is `~/.codex`, that folder, and that path under the current directory
 
 ### Requirement: Codex Hooks Deliver Answers
-`agent-office hook --host codex <event>` SHALL behave as Claude Code's hook does for the same event (`claude-code-plugin`: failing open, time limits, claim, write, ack) with the host `codex`, the session from stdin `session_id` and the folder from stdin `cwd`, except as the requirements below say. It SHALL read no Claude Code variable and send no host reference.
+`agent-office hook --host codex <event>` SHALL behave as Claude Code's hook does for the same event (`claude-code-plugin`: failing open, time limits, claim, write, ack) with the host `codex`, the session from stdin `session_id` and the folder from stdin `cwd`, except as the requirements below say. It SHALL read Claude Code's session id only to send it as `outer_session`, no other Claude Code variable, and send no host reference.
 
 #### Scenario: Each delivery point (`codex_hooks_deliver_held_answers`)
 - **WHEN** an answer is held and each of `user-prompt-submit`, `post-tool-use` and `stop` runs with `--host codex`
@@ -20,7 +20,7 @@ In Codex the session id SHALL be `CODEX_SESSION_ID`, else `CODEX_THREAD_ID`, and
 
 #### Scenario: Started from Claude Code (`codex_hook_ignores_claude_variables`)
 - **WHEN** a Codex hook runs with Claude Code's session id, desktop id, project folder and attended variables all set
-- **THEN** the signal carries the stdin session and folder, Codex's records folder and no `host_ref`
+- **THEN** the signal carries the stdin session and folder, Codex's records folder, Claude Code's session id as `outer_session` and no `host_ref`; without those variables, or with a malformed id, it carries no `outer_session`
 
 #### Scenario: Service down (`codex_hook_fails_open`)
 - **WHEN** a Codex hook runs with no service listening, with stdin that isn't JSON, or with an unknown event or host
@@ -99,7 +99,7 @@ The Codex plugin `agent-office-hooks` SHALL hold only its manifest and `hooks/ho
 - **THEN** the folder is written and Claude Code's is untouched
 
 ### Requirement: Codex Skill
-The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a wake is and what to do on one, passing `--host codex` on every command that takes a session, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
+The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right after its title and saying it wins over the text below it. The section SHALL cover: the session id, that no wait is ever started, what a wake is and what to do on one, that `--host codex` settles it when a command can't tell which app it runs in, sending `take` to a file and reading it in parts, that unattended reopen and reconnecting don't apply, and what to tell the owner on `hooks_not_heard`.
 
 #### Scenario: Built from the shared text (`codex_skill_is_the_shared_text_with_its_section`)
 - **WHEN** a test builds the skill
@@ -107,7 +107,7 @@ The Codex skill SHALL be the shared `SKILL.md` with a Codex section placed right
 
 #### Scenario: What it covers (`codex_skill_section_covers_the_differences`)
 - **WHEN** a test reads the section
-- **THEN** it names each item above, every command line in it that accepts `--host` has `--host codex`, the commands it lists as needing the flag are exactly those that accept it (`wait` aside), and it holds no instruction to start `agent-office wait`
+- **THEN** it names each item above, and it holds no instruction to start `agent-office wait`
 
 ### Requirement: Codex Install Is Documented
 `docs/operations.md` SHALL give the commands that add the marketplace and both plugins, say how to trust the hooks in the app and in the CLI, give the one command to run after an update, and say to remove the Claude Code plugin from Codex if it was added there.

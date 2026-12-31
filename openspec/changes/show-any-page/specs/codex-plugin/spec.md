@@ -8,8 +8,8 @@ When the session variables of a host that cuts long command output are set, `sho
 - **THEN** the first prints nothing and exits 3 with `page_too_long`, and the other two print it whole
 
 ### Requirement: Codex Section Covers Show
-The skill's Codex section SHALL say to send `show` to a file and read it in parts, and that `show` takes no `--host`.
+The skill's Codex section SHALL say to send `show` to a file and read it in parts.
 
 #### Scenario: The section's line (`codex_skill_section_covers_show`)
 - **WHEN** a test reads the section
-- **THEN** it holds `agent-office show`, writes it to a file, and doesn't list it among the commands that need `--host`
+- **THEN** it holds `agent-office show` with its output sent to a file, and no `--host` on that line

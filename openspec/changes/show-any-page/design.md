@@ -61,7 +61,7 @@ A null field on an answer's line is left out.
 > - **An answer you read there isn't yours.** It isn't marked taken, and it is never a go-ahead for an outward write. Never run `take` with that session's id.
 > - **To carry on, publish the same id with the same type.** You then own the page, and a question page or a report asks afresh and clears `status` and `result`, so run `show` first. Say in the new `summary` what was already answered and done. Act only on answers to your own version that then reach you. A Submit to the older version may arrive too, because held answers move with the page; it is stale.
 
-**The Codex section's line:** send `show` to a file and read it in parts, as with `take`; it takes no `--host`.
+**The Codex section's line:** send `show` to a file and read it in parts, as with `take`.
 
 ## If This Ships First
 
@@ -72,7 +72,7 @@ It can ship before either of the other two changes.
 | `serve-several-agent-hosts` | No host is stored, so `session` has only `id` and `folder`. Take `host` out of this change's `cli` and `agent-socket-api` specs and tests, and add it to that change |
 | `add-codex-answers-and-waking` | The CLI doesn't know Codex and there is no Codex section. Move `specs/codex-plugin/spec.md` and Group 4 into that change |
 
-The recommended order is still third. Until the second change is in, no Codex session can be answered, so it has little reason to pick a page up. Ship this first if that change looks likely to miss 1/13/2027: a Codex session could then at least read the open pages.
+The recommended order is fourth, after Codex can be answered and connected. Until the second change is in, no Codex session can be answered, so it has little reason to pick a page up. Ship this first if that change looks likely to miss 1/13/2027: a Codex session could then at least read the open pages.
 
 `feat/separate-yes-no-from-choices` also edits `SKILL.md`, in other sections. Start Group 3 after it merges, so its text is settled; if it is late, either order merges cleanly.
 

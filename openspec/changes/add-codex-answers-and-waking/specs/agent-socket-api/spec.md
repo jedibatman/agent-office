@@ -22,3 +22,12 @@ The socket SHALL serve `GET /quiet-sessions`, returning `{sessions: [...]}`: the
 #### Scenario: Hosts that need no wait (`quiet_sessions_route_leaves_out_hosts_the_service_wakes`)
 - **WHEN** a Claude Code session and a Codex session each own an open page with no `wait`
 - **THEN** only the Claude Code session is returned
+
+## ADDED Requirements
+
+### Requirement: Inner Session Route
+`POST /signals` SHALL take an optional `outer_session`; missing and null mean none, and a malformed one SHALL get 422 `invalid_data` naming it. The socket SHALL serve `GET /inner-session?a=&b=`, answering `{"inner": id}`, or `{"inner": null, "reason": "unknown" | "contradiction"}`, per session-tracking "Which of Two Sessions Is Inside". It SHALL change nothing, and SHALL NOT be served on loopback TCP.
+
+#### Scenario: Recorded, then read (`inner_session_over_socket`)
+- **WHEN** a signal for one session carries another's id as `outer_session`, that one has sent a signal too, and a client asks about the pair, then about two unknown ids, then with a bad id
+- **THEN** it gets the first session, then null with `unknown`, then 422 naming `a` or `b`

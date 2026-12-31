@@ -55,23 +55,34 @@ When the host says nobody attends the session and no `--timeout` is given, `wait
 ## ADDED Requirements
 
 ### Requirement: Which Host a Command Runs Under
-Commands that need a session SHALL take `--host <id>`. The host SHALL be the one `--host` names; else the one whose session variable equals `--session`; else the only one whose variable is set; else, with `--session`, Claude Code. With several set and neither flag, the command SHALL exit 2, naming the hosts found and `--host`, and send nothing. An unknown `--host` SHALL exit 2 listing the known ones.
+Commands that need a session SHALL take `--host <id>`. The host SHALL be the one `--host` names; else the one whose session variable equals `--session`; else the only one whose variable is set; else, with `--session`, Claude Code; else the one the service names (Two Hosts Present). An unknown `--host` SHALL exit 2 listing the known ones.
 
 #### Scenario: One host (`caller_is_the_only_host_present`)
 - **WHEN** `publish` runs with only Claude Code's session variable set, and then with only Codex's
 - **THEN** the sessions' hosts are `claude-code` and `codex`, and the first request has no `host` field
 
-#### Scenario: Both present (`both_hosts_present_is_refused_without_a_flag`)
-- **WHEN** `publish`, `take` and `wait` run with both hosts' session variables set, as in Codex started from Claude Code or the other way round
-- **THEN** each exits 2 naming `claude-code`, `codex` and `--host`, and nothing is written or taken
-
 #### Scenario: The flag settles it (`host_flag_picks_that_hosts_session`)
 - **WHEN** both variables are set and `publish` runs with `--host codex`, then with `--host claude-code`
-- **THEN** each page belongs to that host's session, with that host's records folder
+- **THEN** each page belongs to that host's session, with that host's records folder, and the service isn't asked which is inside
 
 #### Scenario: A session given by hand (`session_flag_matches_its_host`)
 - **WHEN** both variables are set and `take` and `publish` run with `--session` equal to the Codex id, and with an id neither names
 - **THEN** none is refused; the first page's session is `codex` and the second's `claude-code`
+
+### Requirement: Two Hosts Present
+When several hosts' session variables are set and neither flag settles it, a command that needs a session SHALL ask the service which session is inside the other, and run as that one. When the service can't tell, the command SHALL exit 2, naming the hosts found and `--host`, and write and take nothing.
+
+#### Scenario: Either way round (`both_hosts_present_picks_the_inner_session`)
+- **WHEN** a Codex hook has run with Claude Code's session variable set, and each of `publish`, `take`, `answers`, `answer`, `reply`, `thread`, `delete` and `wait --timeout 1` then runs with both set, and in another run the same the other way round
+- **THEN** each acts for the Codex session in the first, and for the Claude Code session in the second
+
+#### Scenario: No record (`both_hosts_present_is_refused_without_a_record`)
+- **WHEN** the same commands run with both variables set and no hook ever heard, and with only one of the two sessions heard
+- **THEN** each exits 2 naming `claude-code`, `codex` and `--host`, and nothing is written or taken
+
+#### Scenario: Each names the other (`both_hosts_present_is_refused_when_records_contradict`)
+- **WHEN** each session's last hook saw the other's id, and `publish` runs with both set; then the Codex session's next hook sees none, and it runs again
+- **THEN** the first exits 2, and the second acts for the Claude Code session
 
 ### Requirement: Wait Refuses Where It Can't Wake
 In a host the service wakes, `wait` without `--timeout` SHALL exit 3 before connecting, writing `{"code": "wait_not_needed", "detail"}` on stderr with a detail that says to end the turn and that agent-office wakes the session. With `--timeout` it SHALL wait as usual.
