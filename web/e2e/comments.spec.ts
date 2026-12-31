@@ -2293,6 +2293,33 @@ test('index_show_pins_the_thread_at_its_highlight', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('show_scrolls_sideways_to_the_words', async ({ page }) => {
+  // The words are past the right edge of a long line of code, and of a wide table.
+  const cells = Array.from({ length: 14 }, (_, i) => `ConfigurationSetting${i}`)
+  const body = ['```ts', `const long = '${'x'.repeat(260)}' // far words`, '```', '', `| ${cells.join(' | ')} |`, `|${'---|'.repeat(14)}`, `| ${cells.map((_, i) => `cell ${i}`).join(' | ')} |`].join('\n')
+  await publish(svc, 'wide', 'report', 'Wide Report', { format: 'markdown', body })
+  await pair(page, svc, '/pages/wide')
+  await expect(page.locator('.report-host')).toContainText('far words')
+  for (const words of ['far words', 'cell 13']) {
+    await comment(page, 'wide', words)
+    const row = page.locator('.comment-index [data-comment-thread]').filter({ hasText: `About ${words}` })
+    await row.getByRole('button', { name: /^Show/ }).click()
+    await expect(pinnedCard(page)).toBeVisible()
+    const seen = await page.evaluate((text) => {
+      const range = [...CSS.highlights.get('ao-comment')!].find((r) => r.toString() === text) as Range
+      const r = range.getBoundingClientRect()
+      for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
+        const box = el.getBoundingClientRect()
+        if (el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX !== 'visible' && (r.left < box.left || r.right > box.right)) return false
+      }
+      return r.width > 0
+    }, words)
+    expect(seen, words).toBe(true)
+    await page.keyboard.press('Escape')
+  }
+  expect(await page.evaluate(() => window.scrollX)).toBe(0)
+})
+
 test('refused_comment_shows_in_the_index_until_dismissed', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)

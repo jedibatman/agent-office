@@ -850,7 +850,8 @@ function onClickOutside(e: MouseEvent): void {
 
 /**
  * Show for a thread (the index or the pill, D22): its highlight scrolled to
- * the middle of the window (above the sheet under 56 rem), or its item's
+ * the middle of the window (above the sheet under 56 rem), and into sight in a
+ * table or code that scrolls sideways, or its item's
  * marker, and its card pinned with focus inside. With neither (D25), the card
  * opens beside the thread's index row, which is brought into view first if it
  * isn't. The page has opened the folded groups around its item; code closed
@@ -871,6 +872,7 @@ async function showThread(id: string): Promise<boolean> {
     if (disposed) return false
   }
   const range = drawnNow()[0]?.ranges[0]
+  if (range) scrollAcross(range)
   const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
   if (r) {
     // In the middle of the window below the top bar, or, where the thread opens in the sheet, which
@@ -884,6 +886,22 @@ async function showThread(id: string): Promise<boolean> {
   }
   pinThread(id, { focus: true })
   return pinned.value === id && pinnedShown.value
+}
+
+/**
+ * Scrolls the boxes a range is in, such as a wide table or a long line of
+ * code, sideways until it shows: to the middle, or from its start when it is
+ * wider than the box. One that shows already is left alone.
+ */
+function scrollAcross(range: Range): void {
+  for (let el = range.startContainer.parentElement; el; el = el.parentElement) {
+    if (el.scrollWidth <= el.clientWidth || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue
+    const words = [...range.getClientRects()].find((box) => box.width > 0)
+    if (!words) return
+    const left = el.getBoundingClientRect().left + el.clientLeft
+    if (words.left >= left && words.right <= left + el.clientWidth) continue
+    el.scrollLeft += words.left - left - Math.max(0, (el.clientWidth - words.width) / 2)
+  }
 }
 
 /** Shows the diff again for comments whose words Rendered doesn't show. Says whether there were any. */
