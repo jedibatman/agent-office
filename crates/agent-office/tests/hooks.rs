@@ -1569,6 +1569,7 @@ fn pre_tool_use_refuses_a_question_in_the_turn_box() {
         json!({"recap": "Done.", "actions": ["commit"]}),
         json!({"recap": "Done.", "actions": [{"label": "Create PR"}], "ask": ""}),
         json!({"recap": "Done.", "ask": "Merge it?", "blocked": true}),
+        json!({"recap": "Done.", "ask": {"text": "Merge it?"}}),
     ] {
         let r = pre(&svc, &call(&svc, TURN_BOX, asks.clone()));
         assert_eq!(refusal(&r), format!("{REFUSAL}{RECAP_ALONE}"), "{asks}");
@@ -1579,6 +1580,7 @@ fn pre_tool_use_refuses_a_question_in_the_turn_box() {
         json!({"recap": "Done.", "ask": "", "actions": []}),
         json!({"recap": "Done.", "ask": " \n\t", "actions": []}),
         json!({"recap": "Done.", "ask": null, "actions": null}),
+        json!({"recap": "Done.", "ask": true, "actions": 5}),
         json!({}),
     ] {
         let r = pre(&svc, &call(&svc, TURN_BOX, quiet.clone()));
@@ -1920,4 +1922,25 @@ fn session_start_keeps_its_advice_without_the_setting() {
     let r = run(&svc, "session-start", &other);
     assert_quiet(&r);
     assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+}
+
+/// The record and the status take 5.6 s of the 6 s before the write, so
+/// the settings read gets what is left, not its whole second.
+#[cfg(debug_assertions)]
+#[test]
+fn session_start_reads_the_setting_in_the_time_left() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    keep_questions(&svc, true);
+    delay_requests(&svc, 2_800, None);
+    let start = input(&svc, "SessionStart", json!({"source": "resume"}));
+    let r = run(&svc, "session-start", &start);
+    let text = context(&r, "SessionStart");
+    assert!(text.contains("agent-office wait"), "{text}");
+    assert!(!text.contains(QUESTION_LINE), "{text}");
+    assert!(
+        r.elapsed < Duration::from_millis(6_400),
+        "took {:?}",
+        r.elapsed
+    );
 }

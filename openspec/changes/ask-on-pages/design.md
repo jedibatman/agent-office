@@ -106,3 +106,4 @@ Checked 12/31/2026.
 | Group 1, store, 12/31/2026 | A fresh reviewer | No material findings | D8 corrected: a later setting still needs a small migration for its row. A misplaced test comment moved |
 | Group 2, routes, 12/31/2026 | A fresh reviewer | No material findings | `settings_route_reports_a_failed_read` added, shown failing when a failed read is reported as off |
 | Group 4, screens, 12/31/2026 | A fresh reviewer | No material findings | The card's description no longer claims to stop a question written into a recap. Two tests now cover the description and the menu item's state during the other setting's dialog, each shown failing on wrong code |
+| Group 3, hook, 12/31/2026 | A fresh reviewer | No material findings | Two tests added, each shown failing on wrong code: the time left at SessionStart, and an `ask` that isn't text. 194 cases gave the same output as before with the setting off |
