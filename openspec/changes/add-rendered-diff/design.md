@@ -72,6 +72,6 @@ Offsets (D5, D6) and highlights (D7) in lists, tables, quotes and code; reports 
 
 12/31/2026, on the branch with `main` merged in: typecheck clean; 579 unit tests and 1,035 Rust tests pass; `design:lint` has no errors; `check-links.sh` and `openspec validate --strict` pass. Of 604 browser tests in Chromium, 601 pass; the other three (`find_in_page_reveals_a_folded_line`, `report_with_script_onerror_and_javascript_link_runs_nothing`, `markdown_report_renders_table_in_shadow_root`) fail on `main` too with the Chromium on this machine, which is older than the one Playwright asks for.
 
-In WebKit, `rendered.spec.ts` passes except `cancel_in_rendered_keeps_the_selection` and `leaving_rendered_opens_the_fold_of_a_comment`; on `main`, existing tests of commenting from the keyboard and of folding code fail there as well.
+In WebKit, 11 of the 14 tests in `rendered.spec.ts` pass. `cancel_in_rendered_keeps_the_selection` stops at pressing Comment from the keyboard, and `leaving_rendered_opens_the_fold_of_a_comment` and `switching_views_opens_the_fold_of_a_comment_on_code` stop at closing a fold by hand, after their other steps pass. Existing tests stop at the same two steps on `main`.
 
 Offsets: in this repo's 1,243 Markdown file changes, unified and Split, every drawn character that isn't in a code view lands on itself in the patch, and so it does in 1,500 random diffs.
