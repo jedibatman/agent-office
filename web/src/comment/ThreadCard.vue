@@ -224,8 +224,8 @@ function position(): void {
     const away = last !== undefined && was !== undefined && (was + height <= last.scroll + topInset() || was >= last.scroll + last.height)
     if (from) at = away && was !== undefined ? was : from.y + GAP
     const head = sy + topInset() + MARGIN
-    // As it opens, one whose words start behind the top bar, or above the window, starts below the bar.
-    if (!last && !props.sentFrom && at < head && bottom !== undefined && bottom > sy + topInset()) at = head
+    // One whose words start behind the top bar, or above the window, starts below the bar.
+    if (!away && !props.sentFrom && at < head && bottom !== undefined && bottom > sy + topInset()) at = head
     const tallest = vh * TALLEST
     // A sent card is kept off its words at the greatest height its reply can give it.
     if (covers(clear, left, width, at, at + (props.sentFrom ? tallest : height))) at = Math.max(...clear.map((b) => b.top + b.height)) + GAP

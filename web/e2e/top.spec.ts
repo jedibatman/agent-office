@@ -414,12 +414,26 @@ test('what_is_scrolled_to_stops_below_the_top_bar', async ({ page }) => {
   await expectClear(page, row.first(), 'a reply')
   await expect(pill(page)).toHaveCount(0)
   await scrollTo(page, 0)
-  await reply(svc, 'rep', message, Array.from({ length: 13 }, (_, i) => `Line ${i + 1}.`).join('\n\n'))
+  await reply(svc, 'rep', message, Array.from({ length: 12 }, (_, i) => `Line ${i + 1}.`).join('\n\n'))
   await expect(row).toHaveCount(2)
   const tall = await edges(row.last())
   expect(tall.bottom - tall.top).toBeGreaterThan(447)
+  expect(tall.bottom - tall.top).toBeLessThan(500)
   await pillShow(page).click()
   expect((await edges(row.last())).bottom, 'a tall reply shows its end').toBeLessThanOrEqual(500)
+
+  // Show for a thread whose words are gone, with its row behind the bar: pressed by script, as a press would scroll to it.
+  await publish(svc, 'rep', 'report', 'Long Report', { format: 'markdown', body: `${FILLER}\n\nOther words.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Other words.')
+  const goneRow = indexRow(page, 'About it.')
+  await main(page).evaluate((el) => {
+    el.style.paddingBottom = '600px'
+  })
+  await scrollBy(page, (await edges(goneRow)).top - 20)
+  expect((await edges(goneRow)).top, 'the row starts behind the bar').toBeLessThan(53)
+  await goneRow.getByRole('button', { name: /^Show/ }).evaluate((el: HTMLElement) => el.click())
+  await expect(pinnedCard(page)).toBeVisible()
+  await expectClear(page, goneRow, 'the row of a thread without its words')
 
   // Submit with a required input unanswered.
   await page.goto(`${svc.origin}/pages/blk`)

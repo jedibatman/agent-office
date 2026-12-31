@@ -80,6 +80,16 @@ describe('ThreadCard', () => {
     }
     // Words that start behind the bar and end below it: the window is 553 to 1,500 on the page there.
     expect(await styleOf(cardOn([[540, 20], [560, 20]], true))).toMatchObject({ top: '561px' })
+    // Still so once it is placed again, as a resize does; one scrolled out of sight stays there.
+    const again = cardOn([[540, 20], [560, 20]], true)
+    await again.setProps({ anchorBoxes: [[540, 20], [560, 20]].map(([top, height]) => ({ left: 100, top: top!, width: 200, height: height! })) })
+    expect((again.element as HTMLElement).style.top).toBe('561px')
+    vi.stubGlobal('scrollY', 900)
+    window.dispatchEvent(new Event('scroll'))
+    vi.stubGlobal('scrollY', 500)
+    await again.setProps({ anchorBoxes: [{ left: 100, top: 540, width: 200, height: 40 }] })
+    expect((again.element as HTMLElement).style.top).toBe('540px')
+    again.unmount()
     // Of which only the last few pixels show.
     expect(await styleOf(cardOn([[536, 20]], true))).toMatchObject({ top: '561px' })
     // Words that start below it: level with them.
