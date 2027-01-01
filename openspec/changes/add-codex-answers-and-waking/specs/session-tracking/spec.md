@@ -1,3 +1,20 @@
+## MODIFIED Requirements
+
+### Requirement: Lifecycle Signals Are Checked
+A `signal` that neither Lifecycle Signals Record Activity nor Interrupted Turns names, a bad session id, or a relative `folder` or `records_dir` SHALL be refused with `InvalidData` naming the field (422 `invalid_data` on the socket), writing nothing. A body with a field the route doesn't know, such as `event`, `source` or `config_dir`, SHALL be refused with 422 `invalid_data`.
+
+#### Scenario: Unknown event (`unknown_hook_event_is_refused`)
+- **WHEN** a signal named `pre_compact` or `session_start` is parsed
+- **THEN** it is refused with `InvalidData{path:"signal"}`
+
+#### Scenario: Bad session or folder in the store (`record_hook_refuses_bad_session_or_relative_folder`)
+- **WHEN** a signal carries a session id starting with `-` or a relative folder
+- **THEN** it is refused with `InvalidData` naming `session` or `folder`, and no row is written
+
+#### Scenario: Bad fields on the socket (`post_session_hook_refuses_bad_fields`)
+- **WHEN** `POST /signals` carries a bad `session`, a relative `folder` or `records_dir`, or an unknown `signal`
+- **THEN** it gets 422 `invalid_data` naming that field
+
 ## ADDED Requirements
 
 ### Requirement: Interrupted Turns

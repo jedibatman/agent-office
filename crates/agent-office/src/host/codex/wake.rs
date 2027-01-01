@@ -207,8 +207,13 @@ mod tests {
         fs::create_dir(&plain).unwrap();
         fs::write(plain.join("codex"), "").unwrap();
         assert_eq!(found(None), Ok(usual));
-        // Neither a relative folder nor a file that can't be run counts.
-        let folders = ["bin".into(), plain, dir.path().join("bin")];
+        // Neither a relative folder, though it leads to a program, nor a
+        // file that can't be run counts.
+        let here = std::env::current_dir().unwrap();
+        let mut relative: PathBuf = here.components().skip(1).map(|_| "..").collect();
+        relative.push(dir.path().join("bin").strip_prefix("/").unwrap());
+        assert!(relative.is_relative() && relative.join("codex").is_file());
+        let folders = [relative, plain, dir.path().join("bin")];
         assert_eq!(found(Some(&folders)), Ok(given));
         assert_eq!(found(Some(&folders[..2])), Err("no_program"));
         assert_eq!(found(Some(&[])), Err("no_program"));

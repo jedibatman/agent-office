@@ -126,3 +126,22 @@ Migration 14 SHALL add the `settings` table (`name`, `is_on`, `changed_ms`) with
 #### Scenario: Settings table added (`migration_adds_settings_table`)
 - **WHEN** a version-13 database with a page, a session and Unattended Reopen on is opened, then opened again
 - **THEN** the schema version is 15, every earlier row reads back unchanged, `settings` holds that one row, `PRAGMA foreign_key_check` is empty, no `.pre-v14` file exists, and the second open changes nothing
+
+### Requirement: Idle Footprint
+One minute after start, with no activity, the service's resident memory SHALL be under 30 MB, and it SHALL do no polling beyond the 5 s lease sweep and the hourly prune. A sweep with no lease to expire SHALL take no write lock. The reopen runner SHALL set a recheck timer only while an eligible answer is held and held back by a guard, and the wake loop only while an answer is held for a session of a host the service wakes.
+
+#### Scenario: Idle sweep takes no write lock (`sweep_with_nothing_to_expire_takes_no_write_lock`)
+- **WHEN** the lease sweep runs while no Claimed answer's lease has ended
+- **THEN** it returns without opening a write transaction
+
+#### Scenario: Idle memory (acceptance check, task 8.3)
+- **WHEN** `ps -o rss` is read one minute after the service starts
+- **THEN** it shows under 30 MB
+
+#### Scenario: No runner timer without candidates (`runner_sets_no_timer_without_candidates`)
+- **WHEN** the setting is on and no eligible answer is held
+- **THEN** the runner has no recheck timer set
+
+#### Scenario: No wake timer without answers (`the_timer_runs_only_while_an_answer_is_held`)
+- **WHEN** no session of a host the service wakes has an answer held, and later one does
+- **THEN** the wake loop has no recheck timer at first, and one of at most 30 s after

@@ -76,10 +76,13 @@ Open the Terminal app. Paste each command below, press Return, and wait for it t
 **1. Check that the two commands are there.**
 
 ```bash
-command -v codex agent-office
+command -v agent-office
+ls ~/.local/bin/codex /opt/homebrew/bin/codex /usr/local/bin/codex
 ```
 
-It should print two lines, one ending in `codex` and one in `agent-office`. You need the `codex` command even if you only use Codex in the desktop app, because Agent Office wakes your sessions with it. If there is no line for `codex`, install [Codex's CLI](https://learn.chatgpt.com/docs/codex/cli) and open a new Terminal window. Its line must start with `/opt/homebrew/bin`, `/usr/local/bin` or the `.local/bin` in your home folder, because Agent Office looks nowhere else. If yours is somewhere else, as with a Node version manager such as nvm, install it with Homebrew too; without that, everything works except waking. If there is no line for `agent-office`, `~/.local/bin` isn't on your `PATH`: add it, then open a new window.
+The first should print a line that ends in `agent-office`. If it prints nothing, `~/.local/bin` isn't on your `PATH`: add it, then open a new window.
+
+The second looks for `codex` in the three folders Agent Office looks in. One hit is enough, and "No such file or directory" for the others is fine. You need the `codex` command even if you only use Codex in the desktop app, because Agent Office wakes your sessions with it. If there is no hit, install [Codex's CLI](https://learn.chatgpt.com/docs/codex/cli) with Homebrew. Do that too if you have it somewhere else, as with a Node version manager such as nvm: without it, everything works except waking.
 
 **2. Only if you once added Claude Code's agent-office plugin to Codex,** remove it. Its hooks would report your Codex sessions as Claude Code's. If you aren't sure, run `codex plugin list` and look for `agent-office@agent-office`.
 
@@ -377,7 +380,7 @@ The page says "Idle, not listening", or your answer stays undelivered. Your answ
 - **The hooks aren't trusted.** The agent may have told you `hooks_not_heard` when it published. Open Settings > Hooks in the app, or type `/hooks` in the CLI, and trust all six hooks of `agent-office-hooks`. Then send the session a message. If they aren't listed, add the plugins again ([steps](#install-the-codex-plugins)). If they are trusted already, this version of Codex may not run them.
 - **The session is closed.** Codex closes a session when you quit, and may close one about a minute after you click to another chat. Open it again: a waiting answer arrives within about 45 seconds, or at once if you send a message. With no answer waiting, reload the page to see that it is open.
 - **You interrupted its last turn.** Codex holds back anything sent to it after that, so Agent Office sends nothing. Your answers go with your next message.
-- **Agent Office can't find `codex`.** It looks in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, and nowhere else: not in your `PATH`, not in a Node version manager's folders, and not inside the desktop app. Check with `command -v codex`. If yours is elsewhere, install it with Homebrew too.
+- **Agent Office can't find `codex`.** It looks in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, and nowhere else: not in your `PATH`, not in a Node version manager's folders, and not inside the desktop app. Check with `ls ~/.local/bin/codex /opt/homebrew/bin/codex /usr/local/bin/codex`: one hit is enough, and "No such file or directory" for the others is fine. If there is none, install it with Homebrew, even if you have it elsewhere.
 - **You set `CODEX_HOME` to a folder other than `~/.codex`.** Agent Office doesn't wake those sessions. Codex's settings in that folder can start programs, and any agent that can reach Agent Office could name a folder of its own. Your answers go with your next message. The same holds for another name of the same folder, such as a link to it. `~/.codex` may itself be a link.
 - **The session was woken and left the answer.** It isn't woken again for the same answer, so that no answer can use up turns in a loop. Send it a message.
 - **One command has been running for over 30 minutes.** The page can then say "not listening" although the turn is still going. The answer arrives when the command ends.

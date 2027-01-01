@@ -11,6 +11,13 @@ A host's sessions SHALL be woken in one of two ways, named by its binding and a 
 - **WHEN** a candidate mechanism is tried 20 times in a row against an idle open Code-tab session
 - **THEN** it qualifies only if every one of the 20 deliveries arrives in under 5 s
 
+### Requirement: Session Identity From Claude Code
+In Claude Code, agent-office SHALL identify the asking session by Claude Code's own `CLAUDE_CODE_SESSION_ID`, available to hooks and to Bash, without an add-on. Hooks read the stdin `session_id` first, which decision 0001 found always equal to it. M0 records whether the id stays the same across `--resume`, `/clear` and compaction, and M3 follows that record.
+
+#### Scenario: Hooks and Bash see the session id (manual: decision 0001)
+- **WHEN** a hook or a Bash command runs in a Code-tab or terminal session
+- **THEN** `CLAUDE_CODE_SESSION_ID` is set and names that session
+
 ## ADDED Requirements
 
 ### Requirement: The Service Wakes an Idle Open Session

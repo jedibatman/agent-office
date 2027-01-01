@@ -10,7 +10,8 @@
 //! interrupted, closed or can't be judged is left alone.
 //!
 //! It also says when a session has become one that nothing reaches, which no
-//! stored change does: when it is found closed, and when an answer gets
+//! stored change does: when its wake is held back for a reason that doesn't
+//! pass by itself (any code not in `PASSING`), and when an answer gets
 //! stuck ([`stuck_since`]). Then a page that shows the session reads again.
 //!
 //! The command gets nothing of the answers, and the logs hold ids and codes

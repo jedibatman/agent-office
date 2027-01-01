@@ -303,6 +303,9 @@ fn codex_skill_covers_waiting_and_waking() {
         "Start nothing else",
         "don't resume work that the owner stopped",
         "come with the owner's next message",
+        "**Some sessions are never woken:** one with `CODEX_HOME` set to a folder other than `~/.codex`, \
+         and any on a Mac with no `codex` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`.",
+        "don't promise to be woken",
         "agent-office take > \"$f\"",
         "f=$(mktemp)",
         "`hooks_not_heard`",

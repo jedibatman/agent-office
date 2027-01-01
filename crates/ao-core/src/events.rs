@@ -78,9 +78,9 @@ pub enum Event {
     UpdateChanged,
     /// Whether anything brings the session its answers may have changed: its
     /// first wait connected, its last one disconnected, or the service, which
-    /// wakes it, found it closed or an answer stuck. It doesn't say which: a
-    /// client reads the owner status again. Nothing is stored for it, so it
-    /// follows no commit.
+    /// wakes it, held its wake back for a reason that doesn't pass by itself
+    /// or found an answer stuck. It doesn't say which: a client reads the
+    /// owner status again. Nothing is stored for it, so it follows no commit.
     ListeningChanged { session: SessionId },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,

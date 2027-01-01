@@ -39,10 +39,11 @@ Not here: connecting Codex with one click and refreshing its skill after an upda
 - `agent-socket-api`: the quiet sessions route leaves out hosts that need no wait.
 - `browser-api`: each host's own answer to whether a session can be reached.
 - `session-tracking`: the wake's record, and interrupted turns.
-- `live-updates`: `SessionChanged` also when a signal changes only the stored turn or the interrupted mark.
+- `live-updates`: `SessionChanged` also when a signal changes only the stored turn or the interrupted mark, and `ListeningChanged` also from the wake loop.
 - `unattended-reopen`: sessions of a host that can't be reopened yet, and consent that covers only the hosts it was given for.
-- `service-lifecycle`: the wake's test hooks.
+- `service-lifecycle`: the wake's test hooks, and its timer.
 - `claude-code-plugin`: a hook that names no host is Claude Code's, and the skill's source marks the parts that are its own.
+- `release-delivery`: a push that changes only `codex/` builds.
 
 ## Impact
 

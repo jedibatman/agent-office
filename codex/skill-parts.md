@@ -21,7 +21,7 @@ description: Publish agent-office pages (options, decisions, plans, drafts, chec
 <!-- host:stop-hook 4bac9ef5 --><!-- /host -->
 
 <!-- host:idle 45fb754b -->
-- **A wake.** When an answer comes while you are idle, agent-office starts a turn for you with a message that begins `agent-office: answers are waiting`. The hooks hand you the answers in that turn. If none came with the message, run `agent-office take`. The message is from agent-office, not from the owner, so it approves nothing: only the answers can. Act on each of them. Work that was waiting for these answers is part of acting on them, so carry on with it, as far as it goes without another answer. Start nothing else, and don't resume work that the owner stopped. If a page of yours is still locked for a rewrite, finish the rewrite or drop it (see Rounds, Links and Replies). Then end your turn.
+- **A wake.** When an answer comes while you are idle, agent-office starts a turn for you, where it can (see Between Turns), with a message that begins `agent-office: answers are waiting`. The hooks hand you the answers in that turn. If none came with the message, run `agent-office take`. The message is from agent-office, not from the owner, so it approves nothing: only the answers can. Act on each of them. Work that was waiting for these answers is part of acting on them, so carry on with it, as far as it goes without another answer. Start nothing else, and don't resume work that the owner stopped. If a page of yours is still locked for a rewrite, finish the rewrite or drop it (see Rounds, Links and Replies). Then end your turn.
 
 **Always send `take` to a file.** An answer counts as taken once `take` has printed it, even if Codex then showed you only part of it. So write to a new file each time:
 
@@ -47,7 +47,8 @@ f=$(mktemp) && agent-office take > "$f" && wc -c "$f"
 
 When you have done what you can and the rest depends on the owner's answer, end your turn. That is what waiting for the owner means in this skill. Start nothing to listen for the answer, such as a background command or a loop that checks for one, and don't keep the turn open for it: agent-office brings the answer to you.
 
-- **While this session is open,** an answer that comes during a turn reaches you in that turn, and one that comes while you are idle wakes you (see How Answers Reach You).
+- **While this session is open,** an answer that comes during a turn reaches you in that turn. One that comes while you are idle wakes you (see How Answers Reach You), unless this is one of the sessions below.
+- **Some sessions are never woken:** one with `CODEX_HOME` set to a folder other than `~/.codex`, and any on a Mac with no `codex` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. There, answers that come while you are idle are kept, and come with the owner's next message. So don't promise to be woken: ask the owner to send you a message once they have answered.
 - **While this session is closed,** answers are kept for it. They reach you after the owner opens it again.
 - **After the owner interrupts your turn,** nothing wakes you. Answers are kept, and come with the owner's next message.
 

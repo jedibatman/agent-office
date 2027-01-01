@@ -2555,12 +2555,16 @@ fn api_owner_reads_carry_not_listening_since() {
     assert!((dropping..=dropped).contains(&since), "{since}");
 }
 
+#[cfg(debug_assertions)]
+const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
+
 /// A service with one Codex session, which owns page `p`, and the folder of
-/// its records. Test hooks are on and name no folder, so no wake finds a
-/// `codex`.
+/// its records. The only `codex` a wake can find is the fake one, so what
+/// holds a wake back is the session and not a missing program.
 #[cfg(debug_assertions)]
 struct CodexRig {
     svc: Service,
+    _programs: tempfile::TempDir,
     records: PathBuf,
     port: u16,
     token: String,
@@ -2571,7 +2575,15 @@ impl CodexRig {
     const SESSION: &str = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
 
     fn start(more: &[(&str, &str)]) -> Self {
-        let mut envs = vec![("AGENT_OFFICE_TEST_HOOKS", "1")];
+        let programs = tempfile::tempdir().unwrap();
+        // `copy` keeps the fixture's mode, which lets it run.
+        fs::copy(FAKE_CODEX, programs.path().join("codex")).unwrap();
+        let folder = programs.path().to_str().unwrap();
+        let mut envs = vec![
+            ("AGENT_OFFICE_TEST_HOOKS", "1"),
+            ("AGENT_OFFICE_WAKE_FOLDER", folder),
+            ("AO_FAKE_DIR", folder),
+        ];
         envs.extend_from_slice(more);
         let svc = Service::start_with(&envs);
         let records = user_home(&svc.home).join(".codex");
@@ -2579,6 +2591,7 @@ impl CodexRig {
         let (port, token) = (port(&svc), pair(&svc));
         Self {
             svc,
+            _programs: programs,
             records,
             port,
             token,
@@ -2618,6 +2631,19 @@ impl CodexRig {
 
     fn since(&self) -> Value {
         since_in_each_read_of(self.port, &self.token, Self::SESSION)
+    }
+
+    /// Waits for the log to say that a wake was held back for `reason`, and
+    /// checks that it gives no other.
+    fn held_back(&self, reason: &str) {
+        let line = |reason: &str| {
+            let session = Self::SESSION;
+            format!("wake held back session={session} reason=\"{reason}")
+        };
+        wait_for_log(&self.svc, &line(&format!("{reason}\"")));
+        let log = self.svc.log();
+        let all = log.matches(&line("")).count();
+        assert_eq!(all, log.matches(&line(reason)).count(), "{log}");
     }
 }
 
@@ -2694,6 +2720,7 @@ fn closed_session_with_an_answer_sends_listening_changed() {
     wait_event(&mut events, |e| {
         e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
     });
+    rig.held_back("closed");
     assert_eq!(rig.since(), heard);
 
     // Later looks find it closed still, and don't say so again.
@@ -2724,6 +2751,7 @@ fn session_with_another_codex_home_is_not_listening() {
     wait_event(&mut events, |e| {
         e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
     });
+    rig.held_back("other_codex_home");
     assert_eq!(rig.since(), heard);
 }
 
@@ -2744,6 +2772,7 @@ fn missing_lock_folder_sends_listening_changed() {
     wait_event(&mut events, |e| {
         e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
     });
+    rig.held_back("no_session_records");
     assert_eq!(rig.since(), heard);
 }
 

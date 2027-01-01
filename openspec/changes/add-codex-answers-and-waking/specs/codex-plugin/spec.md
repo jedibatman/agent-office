@@ -184,6 +184,13 @@ The Codex skill SHALL say that the agent ends its turn and starts nothing to lis
 - **WHEN** a test reads the built skill
 - **THEN** it has a section `Between Turns`, holds the start of the wake message, says that the message approves nothing, that work which was waiting for the answers goes on, and that nothing else starts and work the owner stopped stays stopped, and names `hooks_not_heard`, `more_held`, `answer_too_long`, `/hooks`, `--host codex` and a `take` with its output sent to a file
 
+### Requirement: Codex Skill Never Promises a Wake That Can't Come
+The Codex skill SHALL say that a session with a `CODEX_HOME` other than `~/.codex`, and any on a Mac without `codex` in the three folders a wake searches, is never woken. It SHALL tell the agent not to promise a wake there, and to ask the owner for a message once they have answered.
+
+#### Scenario: What it says (`codex_skill_covers_waiting_and_waking`)
+- **WHEN** a test reads the built skill
+- **THEN** it holds that rule and names `CODEX_HOME` and the three folders
+
 ### Requirement: Codex Skill Is Read Whole
 The Codex skill SHALL say, near its top, to read the file in parts of 8,000 bytes to its last line before acting on it, because Codex leaves out the middle of a long output without a word.
 

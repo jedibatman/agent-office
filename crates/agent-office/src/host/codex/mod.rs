@@ -264,12 +264,15 @@ mod tests {
             home: Some(Path::new("/elsewhere")),
             ..open
         };
+        // Without a home there is no usual folder, and no wake.
+        let no_home = ReachFacts { home: None, ..open };
         for (facts, want) in [
             (unheard, 10),
             (interrupted, 20),
             (stuck, 30),
             (no_row, 20),
             (elsewhere, 20),
+            (no_home, 20),
         ] {
             assert_eq!(since(facts), Some(want), "{facts:?}");
             // A `wait` changes nothing: its end wakes no session here.

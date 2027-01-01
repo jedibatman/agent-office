@@ -27,6 +27,17 @@ Besides the events in "Change Events After Commit", the service SHALL send `Sess
 - **WHEN** `agent-office wait` is waiting for a session and that session's turn changes and one of its pages is pinned
 - **THEN** `wait` keeps waiting, and returns only when an answer is held for it
 
+### Requirement: Listening Events
+Besides the events in "Change Events After Commit", the service SHALL send `ListeningChanged {session}` when a session's connected waits go from none to one or from one to none, as Listening Events of the Wake Loop says, and at no other time. None of this is stored, so this event alone follows no commit: it SHALL be sent after the count has changed. A read that carries a position SHALL read the count after that position, so a client that applies events with a higher `seq` misses no change.
+
+#### Scenario: First and last wait (`first_and_last_wait_send_listening_changed`)
+- **WHEN** two waits for a session connect one after the other, and then disconnect one after the other
+- **THEN** subscribers receive exactly two `ListeningChanged` events for it, one at the first connect and one at the last disconnect
+
+#### Scenario: A read after the event shows the change (`read_after_listening_event_shows_the_change`)
+- **WHEN** a wait connects and disconnects many times, and after each `ListeningChanged` a client reads the page list before the wait changes again
+- **THEN** each read shows the wait's current state
+
 ## REMOVED Requirements
 
 ### Requirement: When a Turn Counts as Changed
@@ -57,3 +68,18 @@ A signal that leaves the turn busy SHALL also count as changing it when it falls
 #### Scenario: Hooks seconds apart refresh once per window (`busy_hooks_seconds_apart_refresh_each_window`)
 - **WHEN** a session turns busy at the start of a 5-minute window and a `step` arrives every 30 seconds for 12 minutes
 - **THEN** it sends `SessionChanged` with `busy` for the turn change and once more at the first signal of each window crossed (5 and 10 minutes in), and nothing else
+
+### Requirement: Listening Events of the Wake Loop
+The service SHALL also send `ListeningChanged {session}` when it finds that it can't wake a session with a held answer, for a reason that doesn't pass by itself, and when such a session's answer gets stuck (`session-wake`, "A Stuck Answer Shows"): once each time. A wait for a turn to settle, for another wake or for an update passes by itself and SHALL send none.
+
+#### Scenario: Closed (`closed_session_with_an_answer_sends_listening_changed`, `each_closing_is_announced_once`)
+- **WHEN** an answer is held for an idle Codex session that is closed, and the service looks several times
+- **THEN** one `ListeningChanged` is sent for it, and one more when it was opened and is found closed again
+
+#### Scenario: Other reasons (`missing_lock_folder_sends_listening_changed`, `session_with_another_codex_home_is_not_listening`)
+- **WHEN** an answer is held for an idle Codex session whose lock folder is missing, and for one with another `CODEX_HOME`
+- **THEN** `ListeningChanged` is sent for each
+
+#### Scenario: Stuck (`timed_out_wake_reads_not_listening`)
+- **WHEN** a wake is cut off, no signal follows for 2 minutes and the answer is still held
+- **THEN** one `ListeningChanged` is sent

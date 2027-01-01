@@ -34,3 +34,14 @@
 #### Scenario: In the source (`skill_says_to_load_a_newer_version`)
 - **WHEN** a test reads Claude Code's built text
 - **THEN** the unstamped line is there once, before the first `## ` heading, with the rule to load the skill again
+
+### Requirement: Plugin Files
+The repo SHALL hold a plugin in `plugin/`: `.claude-plugin/plugin.json` naming it `agent-office`, `skills/agent-office/SKILL.md`, and `hooks/hooks.json` with one command hook, `timeout` 10, for each of the five events that Hook Command Never Fails a Turn names. `post-tool-use` SHALL match `*` and `pre-tool-use` `AskUserQuestion|mcp__ccd_turn__wrap_up`. `.claude-plugin/marketplace.json` at the repo root SHALL be named `agent-office` and list the plugin with source `./plugin`.
+
+#### Scenario: Hooks name the CLI (`plugin_hooks_run_the_hook_command`)
+- **WHEN** a test reads `plugin/hooks/hooks.json`
+- **THEN** each of the five events has exactly one command hook, its command is `agent-office hook <event>` with the matching event, and its timeout is 10
+
+#### Scenario: Marketplace lists the plugin (`marketplace_lists_the_plugin`)
+- **WHEN** a test reads `.claude-plugin/marketplace.json` and `plugin/.claude-plugin/plugin.json`
+- **THEN** the marketplace is named `agent-office` and has one plugin named `agent-office` with source `./plugin`, matching the plugin's own name
