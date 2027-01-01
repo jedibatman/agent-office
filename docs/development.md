@@ -7,9 +7,10 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | Path | What It Holds |
 |---|---|
 | `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
-| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the hook code and delivery text that hosts share in `src/host/hooks.rs` and `delivery.rs`, and the Claude Code binding in `src/host/claude_code/`: its side of the hooks, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the hook code and delivery text that hosts share in `src/host/hooks.rs` and `delivery.rs`, and one binding for each agent host: `src/host/claude_code/` and `src/host/codex/`. No `.rs` file under either crate's `src/`, outside `src/host/`, may name either of them, not even in a comment; `tests/seam.rs` checks that. |
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
-| `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
+| `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. Its `SKILL.md` is also the source of Codex's skill ([Editing the Skill](#editing-the-skill)). |
+| `codex/` | What goes into Codex: the hooks plugin (`hooks-plugin/`), and Codex's text for the marked parts of the skill (`skill-parts.md`). The binary embeds both, and writes them out as two plugins. **Don't change `hooks-plugin/` once a stable release has carried it.** Codex stops running all its hooks until the owner approves them again. `tests/codex_plugin.rs` holds its checksum and fails on any change. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
 | `macos/notifier/` | The app's main program (the notifier), a Swift package (`Package.swift`: the `AgentOfficeKit` library and its tests, and the `agent-office-notifier` executable), the app's `Info.plist`, its build, check, icon and version scripts |
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
@@ -50,6 +51,16 @@ The last step makes the one app, `${CARGO_TARGET_DIR:-target}/app/Agent Office.a
 Don't open the built app with `open` or a double-click: it carries the installed app's id, so macOS would register the build in its place.
 
 `pnpm --dir web dev` runs Vite's dev server, which forwards `/api` to a running service (`AGENT_OFFICE_PORT`, else 4790). Its headers are not the product's CSP.
+
+## Editing the Skill
+
+Both apps' skills come from one file, [`plugin/skills/agent-office/SKILL.md`](../plugin/skills/agent-office/SKILL.md). It is Claude Code's whole text. Where Codex needs other words, a pair of comments marks the part, `<!-- host:<name> -->` and `<!-- /host -->`, and [`codex/skill-parts.md`](../codex/skill-parts.md) has Codex's text under the same name.
+
+- **A rule for both apps goes outside the markers.** Both agents then read it, and there is nothing more to do.
+- **After a change inside a marked part, look at the same part in `codex/skill-parts.md`** and change it too if it needs it. Each part there records a short hash of Claude Code's text. `cargo test -p agent-office --test codex_plugin` fails until it matches, and names the part and the new hash. Put the hash in only once you have looked.
+- **A new marked part needs both sides.** One that is missing on either side, misspelled or left open fails the same tests.
+
+Then read both texts from top to bottom. No sentence may begin in one app and end in the other.
 
 ## Design and the App Icon
 

@@ -290,7 +290,7 @@ pub fn stamp(built: &str) -> io::Result<String>;
 | `delete-later` | Not in a reopened run | Empty |
 | `between-turns` | Keep a Wait Running, Unattended Reopen, Reconnect Quiet Sessions | One short section, Between Turns. End your turn when you are done, and start nothing to listen. Answers wake you while the session is open; in a closed one they wait until the owner opens it. After the owner interrupts you, nothing wakes you: answers wait for their next message. On `hooks_not_heard`, tell the owner that Codex hasn't run agent-office's hooks and to approve them under Settings > Hooks in the app or with `/hooks` in the CLI, and run `take` until then |
 
-**Why 8,000 bytes a part.** Codex cuts the middle out of a command's output over about 40,000 characters, and at 10,000 bytes for a model it doesn't know. The shared text alone is about 47,000 bytes, so an agent that prints the file at once can miss a rule in the middle and not know it. The `reload` part starts about 1,200 bytes in, so even a cut copy shows it. Codex's built skill is 52,353 bytes, so the cost is seven short reads each time the skill is loaded, and an eighth that comes back empty and says it was the last. Splitting the skill into files would need fewer, but it changes Claude Code's skill too (D12).
+**Why 8,000 bytes a part.** Codex cuts the middle out of a command's output over about 40,000 characters, and at 10,000 bytes for a model it doesn't know. The shared text alone is about 47,000 bytes, so an agent that prints the file at once can miss a rule in the middle and not know it. The `reload` part starts about 1,200 bytes in, so even a cut copy shows it. Codex's built skill is 55,126 bytes, so the cost is seven short reads each time the skill is loaded, and an eighth that comes back empty and says it was the last. Splitting the skill into files would need fewer, but it changes Claude Code's skill too (D12).
 
 **Images** need no part. Mock-Ups names no app: the agent makes an image file, adds it with `agent-office asset add` and publishes its id. Task 8.3 does it once in Codex.
 
@@ -346,6 +346,9 @@ As built:
 - The loop's `ListeningChanged` for a session it finds closed is sent for `no_session_records` and `liveness_unknown` too, since the page reads the same there. It is sent once, until the session is found open or holds nothing. A session that is both closed and stuck gets one for each.
 - An open session whose turn still counts as busy but has gone stale, or for which no `codex` is found, reads "Idle" until an answer is stuck. That is D14's cost, and the page then says so within two and a half minutes.
 - In the browser tests, a helper process (`perl`) holds the lock, and the harness refuses to hold one for a service without test hooks, which could start the real `codex`.
+
+- The contract page for agent hosts changed in more places than planned. Its table of methods had to gain the new ones (`woken_by`, `wake_command`, `unreachable_since`, `can_resume`, `wait_refusal`, `hook_profile`, `hooks_not_heard`, `take_limit`) and lose `unattended`, and its paragraph on the hooks said that they have no method, which the shared `Profile` ended.
+- The install steps ask for the `codex` command even where only the desktop app is used, because the wake doesn't use the copy inside the app.
 
 `fill` gathers the facts, asks the session's host and writes the answer. `Waiters::fill` goes. A session whose host isn't built in gets `no_wait_since_ms`, as today. Codex's lock check opens one file and takes microseconds, so it runs in the handler.
 

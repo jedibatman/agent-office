@@ -4818,6 +4818,7 @@ fn publish_warns_when_codex_hooks_are_not_heard() {
         "Settings > Hooks",
         "/hooks",
         "can't reach",
+        "If they are trusted there already, this version of Codex may not run them.",
         "agent-office take --host codex",
     ] {
         assert!(note.contains(says), "{says}: {note}");

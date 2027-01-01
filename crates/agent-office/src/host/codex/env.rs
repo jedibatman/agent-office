@@ -23,8 +23,8 @@ pub const WAIT_NOT_NEEDED_DETAIL: &str = "this session needs no background wait,
 /// whose hooks was ever heard.
 pub const HOOKS_NEVER_HEARD_DETAIL: &str = "Codex hasn't run agent-office's hooks in this \
     session, so answers can't reach it. Ask the owner to trust the hooks: under Settings > Hooks \
-    in the app, or with /hooks in the CLI. Until then, run agent-office take --host codex to get \
-    answers.";
+    in the app, or with /hooks in the CLI. If they are trusted there already, this version of \
+    Codex may not run them. Until then, run agent-office take --host codex to get answers.";
 
 /// The same where hooks were heard before, but not in this turn. Two
 /// harmless cases look alike, so it says no more than that.

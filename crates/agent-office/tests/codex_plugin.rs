@@ -378,3 +378,19 @@ fn codex_parts_follow_their_source() {
         assert!(!parts.contains(hash), "it names the new hash");
     }
 }
+
+/// The owner types these by hand, so the docs must hold them as they are.
+#[test]
+fn operations_gives_codex_install() {
+    let operations = fs::read_to_string(repo("docs/operations.md")).unwrap();
+    for phrase in [
+        "codex plugin marketplace add",
+        "codex plugin add agent-office-hooks@agent-office-codex",
+        "codex plugin add agent-office@agent-office-codex",
+        "codex plugin remove agent-office@agent-office\n",
+        "`/hooks`",
+        "Settings > Hooks",
+    ] {
+        assert!(operations.contains(phrase), "{phrase}");
+    }
+}

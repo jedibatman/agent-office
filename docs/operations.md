@@ -1,6 +1,6 @@
 # Agent Office Operations
 
-Install from a GitHub release (no login needed): run the `agent-office service install` inside the release's `Agent Office.app`, which puts the app in `~/Applications`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours the Mac is awake, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. The app is `~/Applications/Agent Office.app`; your data lives in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release (no login needed): run the `agent-office service install` inside the release's `Agent Office.app`, which puts the app in `~/Applications`, and register the plugin once in each agent app you use: Claude Code's from `<home>/claude-plugin`, Codex's two from `<home>/codex-plugins`. Claude Code's is then kept current; Codex's takes one command after each update. After that the service updates itself: it checks a signed update feed every 6 hours the Mac is awake, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. The app is `~/Applications/Agent Office.app`; your data lives in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 
@@ -27,10 +27,10 @@ The release holds one app, `Agent Office.app`: its `agent-office` is the service
 1. Copies the app to `~/Applications/Agent Office.app`, replacing an earlier copy in one step, so a running service keeps going until it restarts. Run from the installed app (for example as `agent-office service install` through the link), it copies nothing. It registers the app with macOS.
 2. Links `~/.local/bin/agent-office` to the app's `agent-office`, unless something else is already there, which it leaves alone with a warning. It warns too when `~/.local/bin` isn't on your `PATH`.
 3. Moves an older layout: it removes `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`, and points a link that ran the old binary at the app.
-4. Writes the Claude Code plugin to `<home>/claude-plugin/`, at the binary's own version.
+4. Writes the Claude Code plugin to `<home>/claude-plugin/` and Codex's two plugins to `<home>/codex-plugins/`, at the binary's own version.
 5. Writes the LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist` and restarts the service.
 6. Writes the menu bar app's LaunchAgent `~/Library/LaunchAgents/local.agent-office.menu.plist` and restarts the menu. A failure here only warns: the service runs without the menu, and loads it again at its next start.
-7. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
+7. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)). It runs nothing of Codex's ([Update Codex's Skill](#update-codexs-skill)).
 
 **Moving from an older layout.** Releases before the one app installed `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`. An updater from those releases can't install an app release: it stops with `signature_mismatch`. Move by hand once, as soon as the first app release is out: download it and run its `service install` as above. Until then, `agent-office update --mode off` stops the older updater from trying; once the app is installed, set the mode back with `agent-office update --mode notify` (or `--mode auto`).
 
@@ -66,6 +66,74 @@ claude plugin marketplace remove agent-office --scope project
 ```bash
 claude plugin marketplace remove agent-office --scope user
 ```
+
+## Install the Codex Plugins
+
+Do this once if you use Codex. You add two plugins: `agent-office-hooks` brings your answers into a Codex session, and `agent-office` is the skill that teaches the agent to make pages. Agent Office must be installed first ([Install From a Release](#install-from-a-release)).
+
+Open the Terminal app. Paste each command below, press Return, and wait for it to finish before the next one.
+
+**1. Check that the two commands are there.**
+
+```bash
+command -v codex agent-office
+```
+
+It should print two lines, one ending in `codex` and one in `agent-office`. You need the `codex` command even if you only use Codex in the desktop app, because Agent Office wakes your sessions with it. If there is no line for `codex`, install [Codex's CLI](https://learn.chatgpt.com/docs/codex/cli) and open a new Terminal window. If there is no line for `agent-office`, `~/.local/bin` isn't on your `PATH`: add it, then open a new window.
+
+**2. Only if you once added Claude Code's agent-office plugin to Codex,** remove it. Its hooks would report your Codex sessions as Claude Code's. If you aren't sure, run `codex plugin list` and look for `agent-office@agent-office`.
+
+```bash
+codex plugin remove agent-office@agent-office
+```
+
+**3. Tell Codex where the plugins are.** Agent Office has already written them there.
+
+```bash
+codex plugin marketplace add ~/"Library/Application Support/agent-office/codex-plugins"
+```
+
+If you set `AGENT_OFFICE_HOME`, use `"$AGENT_OFFICE_HOME/codex-plugins"` instead.
+
+**4. Add both plugins.**
+
+```bash
+codex plugin add agent-office-hooks@agent-office-codex
+codex plugin add agent-office@agent-office-codex
+```
+
+**5. Trust the hooks.** Codex runs no hook until you have approved it, and may not say so. Do one of these:
+
+- **In the desktop app:** quit and reopen it, then open Settings > Hooks. Find the hooks of `agent-office-hooks` and trust them, all six.
+- **In the CLI:** run `codex`, type `/hooks` and press Return. Find the same six and trust them.
+
+The six are SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop and Interrupt. Each runs a command that holds `agent-office hook --host codex`. You approve them once: this plugin stays the same when Agent Office updates. (Before the first stable release that has it, it may still change, and Codex then asks you again.)
+
+**6. Check it.** Start a new Codex session and ask the agent: "Publish a small agent-office test page." Open the page with the link it gives you, or with `agent-office open`. The line under the page's title should say Working or Idle. If it says "Idle, not listening", see [A Codex Session Doesn't Get Its Answers](#a-codex-session-doesnt-get-its-answers).
+
+**Each answer to an idle session uses a little of your Codex plan.** Agent Office wakes the session with one short message, which starts a turn ([what it costs](guide.md#codex-sessions)).
+
+**A sandboxed session can't use Agent Office.** Codex's sandbox keeps the `agent-office` command from the service, and it exits with code 4. The session needs full access, or a Codex rule that lets `agent-office` run outside the sandbox.
+
+### Update Codex's Skill
+
+After each Agent Office update, run this once. Codex keeps its own copy of the skill, and Agent Office doesn't change anything in Codex for you.
+
+```bash
+codex plugin add agent-office@agent-office-codex
+```
+
+Then start new sessions; an open one goes on with the text it has read. Leave the hooks plugin alone: it doesn't change, and it stays trusted. If you forget this command, answers still arrive, but the agent doesn't know what is new.
+
+### Remove the Codex Plugins
+
+```bash
+codex plugin remove agent-office-hooks@agent-office-codex
+codex plugin remove agent-office@agent-office-codex
+codex plugin marketplace remove agent-office-codex
+```
+
+Once the hooks plugin is gone, no new session is woken and no answer arrives by itself. Answers you already gave stay held. `service uninstall` changes nothing in Codex, so run these too if you remove Agent Office.
 
 ## Upgrade
 
@@ -157,6 +225,8 @@ claude plugin update agent-office@agent-office --scope user
 
 A missing `claude` or a failed step is only a warning. On a first install, before the marketplace is registered ([Install the Claude Code Plugin](#install-the-claude-code-plugin)), these warnings are expected. Otherwise, if install warned, run those two commands yourself. Then `/reload-plugins` or restart open sessions.
 
+If you use Codex, run its one command too ([Update Codex's Skill](#update-codexs-skill)).
+
 ## Back Up
 
 Keep a release folder: `service uninstall` removes the app, and restarting needs that folder's `service install`.
@@ -227,7 +297,7 @@ The other commands (`publish`, `state`, `delete`, `asset`, `answer`, `reply`, `t
 | 3 | The service refused the request, or the command did, as `wait` does where it can't help; `{code, detail}` on stderr |
 | 4 | The service can't be reached |
 
-`hook` always exits 0, so a hook never fails a Claude Code turn. `agent-office update` is covered in [The `update` Command](#the-update-command).
+`hook` always exits 0, so a hook never fails an agent's turn. `agent-office update` is covered in [The `update` Command](#the-update-command).
 
 ## Files and Logs
 
@@ -236,6 +306,7 @@ The other commands (`publish`, `state`, `delete`, `asset`, `answer`, `reply`, `t
 | `<home>/agent-office.sqlite` (with `-wal` and `-shm`) | The database |
 | `<home>/agent-office.sqlite.pre-vN` | The copy made before a table rebuild |
 | `<home>/claude-plugin/` | The plugin marketplace Claude Code installs from |
+| `<home>/codex-plugins/` | The plugin marketplace Codex installs from, with both of its plugins |
 | `<home>/agent-office.sock`, `<home>/socket-token` | The agents' socket and its token, new on every start |
 | `<home>/service.json` | The port the service bound and its pid |
 | `<home>/service.lock` | Held while the service runs |
@@ -257,7 +328,7 @@ The home holds data, never the installed app (only downloads and the kept previo
 
 ### The Service Can't Be Reached (Exit Code 4)
 
-An agent command printed `{"code": "unreachable", ...}` and exited 4. Run `agent-office service status`. If it says `not running`, run `agent-office service install`. If it stays down, read `~/Library/Logs/agent-office/service.log`: the service writes why it stopped there, and launchd restarts it at most every 10 seconds.
+An agent command printed `{"code": "unreachable", ...}` and exited 4. Run `agent-office service status`. If it says `not running`, run `agent-office service install`. If it says `running` and the agent is in Codex, the session is probably sandboxed ([Install the Codex Plugins](#install-the-codex-plugins)). If it stays down, read `~/Library/Logs/agent-office/service.log`: the service writes why it stopped there, and launchd restarts it at most every 10 seconds.
 
 ### Not Paired
 
@@ -268,6 +339,28 @@ The browser has no session, or its session was removed or expired after 30 days 
 Open System Settings › Notifications, find Agent Office and switch it on. macOS may never ask: in testing it listed the app there switched off and refused every post until it was switched on by hand. While it is off, the service log shows the notifier exiting with code 3. A rebuilt app may need switching on again.
 
 Since 12/7/2026 the helper's id is `local.agent-office.notify`. The first build with it shows up as a new Agent Office entry to switch on. The older entry (id `local.agent-office.notifier`, stuck with a blank icon) can be switched off. Clear its notifications too: clicking one may no longer open anything.
+
+### A Codex Session Doesn't Get Its Answers
+
+The page says "Idle, not listening", or your answer stays undelivered. Your answers are kept. To hand them over now, open that session in Codex and send it any message. If nothing arrives even then, its hooks aren't running (the first case below): tell it to run `agent-office take --host codex`. Then look for the cause:
+
+- **The hooks aren't trusted.** The agent may have told you `hooks_not_heard` when it published. Open Settings > Hooks in the app, or type `/hooks` in the CLI, and trust all six hooks of `agent-office-hooks`. Then send the session a message. If they aren't listed, add the plugins again ([steps](#install-the-codex-plugins)). If they are trusted already, this version of Codex may not run them.
+- **The session is closed.** Codex closes a session when you quit, and may close one about a minute after you click to another chat. Open it again: a waiting answer arrives within about 45 seconds, or at once if you send a message.
+- **You interrupted its last turn.** Codex holds back anything sent to it after that, so Agent Office sends nothing. Your answers go with your next message.
+- **Agent Office can't find `codex`.** It looks in the `PATH` the session's hooks reported, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It doesn't use the copy inside the desktop app. Check with `command -v codex`.
+- **The session was woken and left the answer.** It isn't woken again for the same answer, so that no answer can use up turns in a loop. Send it a message.
+- **One command has been running for over 30 minutes.** The page can then say "not listening" although the turn is still going. The answer arrives when the command ends.
+
+The service's log says why it held a wake back: look for `wake held back` in `~/Library/Logs/agent-office/service.log`.
+
+| Reason in the Log | What It Means |
+|---|---|
+| `closed` | The session isn't open |
+| `no_session_records`, `liveness_unknown` | Agent Office can't tell whether it is open. If every session shows this, a Codex update may have moved the files it reads; please report it |
+| `no_program` | No `codex` command was found |
+| `settle`, `wake_out` | Nothing is wrong: the last turn has only just ended, or a wake is on its way |
+| `update_hold` | An update is being installed; it is tried again afterwards |
+| `bad_session_id` | The id isn't one of Codex's |
 
 ### Every Prompt and Stop Is Blocked
 

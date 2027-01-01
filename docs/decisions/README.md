@@ -8,6 +8,7 @@ Recorded decisions live in two places, decision records in this folder and the n
 |---|---|
 | [0001](0001-wake-idle-session.md) | Waking an idle open session: a background `agent-office wait` (owner's pick, 12/3/2026) |
 | [0002](0002-wake-by-session-push.md) | Waking a session by messaging it: surgical reconnect first, then direct push as an opt-in, beside the wait (owner's pick, 12/21/2026) |
+| [0003](0003-wake-codex-by-queue.md) | Waking an idle Codex session: the service runs `codex queue` once, and the hooks deliver (owner's pick, 12/31/2026) |
 
 ## Decisions in Archived Changes
 
