@@ -493,21 +493,23 @@ The three failures are the ones [`serve-several-agent-hosts`](../archive/2026-12
 
 ## Final Checks
 
-Run 12/31/2026 on a Mac, without the real `codex`. Everything in 8.1 ran on the code as committed; later edits touch only text in `docs/` and here, after which the link check and the validation ran again.
+Run 12/31/2026 on a Mac, without the real `codex`. Everything in 8.1 ran on `80d90504`. Only this file and `tasks.md` changed after it, and then the link check and the validation ran again.
 
 | Command | Result |
 |---|---|
 | `cargo fmt --check` | Passes |
 | `cargo clippy --all-targets -- -D warnings` | Passes |
-| `cargo test` | 1270 passed, 0 failed, 3 ignored |
+| `cargo test` | 1272 passed, 0 failed, 3 ignored |
 | `pnpm --dir web typecheck`, `build`, `test`, then `cargo build` | Pass; 701 unit tests in 92 files. The build goes first, as in the baseline |
-| `pnpm --dir web e2e` | **Can't pass here as written:** the Chromium this Playwright wants isn't installed. On build 1243, as in the baseline: 718 passed, 3 failed, the same three as there |
+| `pnpm --dir web e2e` on the installed Chromium build 1243, no download | 717 passed, 4 failed, all four also failing on `main` (below) |
 | `git diff --exit-code origin/main -- plugin/hooks plugin/.claude-plugin plugin/skills/agent-office/examples macos .claude-plugin` | Passes |
 | `SKILL.md` without markers, against `origin/main`'s | No difference |
 | `sh scripts/docs/check-links.sh` | Passes |
 | `openspec validate add-codex-answers-and-waking --strict` | Passes |
 
-The tests in `wake.rs` also ran 20 times in a row, 26 passed each time.
+Three browser tests fail every time: `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). By name, they are exactly the three in the [baseline](#baseline), which ran on `main` at `3bb0f90b`. They failed again on `main` at `cc8a95dc`, where this branch starts. The fourth, `set_aside_resend_survives_a_reload` (`answer.spec.ts`), fails now and then, always waiting for the resent answer to show in the list. It passed in the full run before this one. Repeated 120 times, it failed 12 times here and 15 times on `main` at `cc8a95dc`, at the same line, so this change didn't cause it. Nobody has looked into whether the test or the app is at fault. The Chromium that Playwright wants isn't installed here, so the suite ran through the baseline's kind of config, with the binary in `target/debug`.
+
+`sh scripts/release/test.sh` passes too. The tests in `wake.rs` also ran 20 times in a row, 26 passed each time.
 
 **Ten minutes with a closed session (8.2).** The built debug service, a scratch home and the fake `codex`, with one Codex session that had an answer held and a free lock. A second service with an empty home ran beside it.
 
@@ -537,3 +539,5 @@ It logged `closed` once a minute. To show that the setup could wake at all, the 
 | 13, the fixes and the merge, 12/31/2026 | The reviewer of round 12 | None. "No further material findings"; all five fixes confirmed, and the merge is sound. Minor: D11 froze the hooks plugin at the merge; 8.3 let a hook that is listed but never runs pass; two manifests read as two safety nets; `hooks_not_heard` blames only a missing approval | D11, the note on both manifests and 8.3 say so now. 7.4 has the words for `hooks_not_heard` |
 | 14, the owner's decision, 12/31/2026 | The owner | Keep Questions on Pages works in Codex too, from the start | D24, D17 and task 4.6 |
 | 15, the question check and group 5, 12/31/2026 | A reviewer of both parts | None. "No further material findings". Minor: the rule that compared times left an answer held and never due after a failed claim or a takeover, and changed answers' times; a signal dated just ahead of the clock skipped the settle time; the guide and flows said nothing is refused in an unattended session, which is true only of Claude Code; nobody has seen Plan mode publish | A mark on each answer and migration 0015 (D8); settling compares the distance; both docs limited; Plan mode in 8.3 |
+| 16, group 6's review, 12/31/2026 | A reviewer of the wake loop | None. "No further material findings", with four minor ones | Fixed in `0bafc24a` |
+| 17, group 7's review, 12/31/2026 | A reviewer of reachability and the docs | M1: the docs told the owner of a sandboxed session to allow `agent-office` with a command rule, which covers plain commands only, so publishing would stay blocked. Minor: reopening a chat announces nothing; removing the hooks plugin doesn't stop the wakes of a chat already heard from; two rules for announcing a closed session had no test | M1: network access for workspace-write, which the spike tried, and two lines in 8.3 for what it didn't. D14 and the guide name the reopened chat. D13 corrected. `each_closing_is_announced_once` and `missing_lock_folder_sends_listening_changed` |

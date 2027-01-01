@@ -79,7 +79,7 @@ Review tier: T2 for 7.1 and 7.2 (a field's meaning), T1 for the rest.
 
 ## 8. Acceptance
 
-- [ ] 8.1 Run and record in `design.md`:
+- [x] 8.1 Run and record in `design.md`:
   - `cargo fmt --check`
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo test`
