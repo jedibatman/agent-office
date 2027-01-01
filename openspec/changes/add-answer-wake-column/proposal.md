@@ -12,7 +12,12 @@ The owner chose this on 1/1/2027 over two others: releasing 0.4.0 as it was, wit
 - Nothing writes or reads the column yet, so nothing changes for the owner or for agents.
 - The 0.4.0 release notes say why the column is there.
 
-`add-codex-answers-and-waking` keeps the code that uses the column and drops its own copy of the migration when it takes in `main`.
+`add-codex-answers-and-waking` keeps the code that uses the column. Its plan on `main` still says that it needs no migration; the mark on each answer came later, on its own branch (D8 there), which isn't merged. When that branch takes in `main`, it has to:
+
+- take this copy of migration 0015, its comment included;
+- move `Answer Wake Mark Migration` in its `service-lifecycle` delta from ADDED to MODIFIED, or archiving it fails;
+- say in its design that a failed start goes back to a version with this column, not to `serve-several-agent-hosts` or later, and that going back by hand can leave an old mark on an answer whose page then changes hands;
+- move its text from `docs/releases/0.4.0.md` to the next version's notes.
 
 ## Capabilities
 
