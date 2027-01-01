@@ -15,6 +15,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 use super::hooks::Profile;
 use super::{
     AgentHost, HostTools, Liveness, ReachFacts, SessionLink, WakeBy, WakeTarget, claude_code,
+    program,
 };
 use crate::cli::CliError;
 
@@ -102,14 +103,16 @@ impl AgentHost for FakeHost {
         self.woken_by
     }
 
-    /// The target's program, else its own, with the session as its one
-    /// argument.
+    /// Its own program, or `wake-program` in the target's folders if it has
+    /// any, with the session as its one argument.
     fn wake_command(
         &self,
         target: &WakeTarget<'_>,
     ) -> Result<tokio::process::Command, &'static str> {
-        let own = self.program.lock().unwrap().clone();
-        let program = target.program.map(Path::to_owned).or(own);
+        let program = match target.folders {
+            Some(folders) => program::find_in("wake-program", folders),
+            None => self.program.lock().unwrap().clone(),
+        };
         let mut cmd = tokio::process::Command::new(program.ok_or("no_program")?);
         cmd.arg(target.session.as_str());
         Ok(cmd)

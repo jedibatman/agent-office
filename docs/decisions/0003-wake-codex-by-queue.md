@@ -35,6 +35,7 @@ The numbers are the decisions in the change's design, which has the full reasons
 - **The hooks carry the answers** (D21). The other design only rings a bell, and the agent always fetches. That is one path instead of two, but it costs a step for every batch, and delivery through hooks was seen to work with a real model.
 - **An answer gets at most one wake** (D7, D8), and one more each time another session takes its page over. Every wake marks the answers it covers, before its command starts. If the agent leaves an answer lying, nothing wakes it again for that answer: the page says so instead. Two rare cases can cost more turns: a wake that crosses a delivery, and an error that hides a message which was sent after all. That one can cost three turns, or more if the service restarts in between.
 - **Nothing is sent into a doubt** (D9, D10, D16). A session that is closed, interrupted, or can't be judged isn't woken. One with a held answer is looked at again every 30 s. That runs no program and uses no model.
+- **What a session reports never chooses what runs** (D10). The service runs the first `codex` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, with a fixed `PATH` and without `CODEX_HOME`. It wakes no session whose records folder isn't exactly `~/.codex`. At first it used the `PATH` and the folder that the session's hooks had reported. The branch's review showed the hole in that: in the sandbox setting we recommend, an agent's command can send a report for any session, so it could have the service run a program of its own outside the sandbox. A folder is as good as a program here, because Codex's settings can name one to run.
 - **A closed session isn't reopened** (D22). A reopened Codex session would have the owner's full access with nobody watching, so the two keys of [rule 8](../architecture/concepts.md#rules-that-hold-everywhere) stay. The cost is that an answer to a closed chat waits until the owner opens it.
 - **The page tells the truth about it** (D14, D20). Each agent host answers for its own sessions whether an answer would reach them now. An open Codex session reads "Idle". One that is closed, interrupted, never heard from, or has had an answer waiting for 2 minutes reads "Idle, not listening".
 - **One wake loop for every such host** (D19). Nothing in it names Codex. The host gives the command and says whether a session is open.
@@ -44,12 +45,14 @@ The numbers are the decisions in the change's design, which has the full reasons
 
 - **Codex usage.** One short turn per wake, normally one wake for one or more answers. Three answers given in a row cause one wake if the later ones are there before the turn begins.
 - **Time.** Up to 10 s in the tests for Codex to start the turn, and up to 3 s before that when the last turn has only just ended.
+- **Waking for some setups.** A `codex` installed elsewhere, as nvm does, isn't found, and a session with its own `CODEX_HOME` isn't woken. Their answers arrive during a turn and with the owner's next message, and the page says "not listening": at once for the folder, and after an answer has waited two minutes for the missing `codex`.
 - **Two things nobody promises us:** the lock file, which isn't documented, and `codex queue`, which is young. If either changes, wakes stop, and pages say "not listening" rather than promise a delivery.
 
 ## What Would Reopen This
 
 - **OpenAI drops or changes `codex queue`.** The app server is then the next thing to try.
 - **A background command's end, or an MCP message, starts a turn** in the CLI and the desktop app. Either could replace the queue.
+- **People turn up who install `codex` elsewhere or use their own `CODEX_HOME`, and want wakes.** Then the owner approves the program and the folder once, in a dialog of the service's own, which an agent can't answer through the socket. Until then a dialog is a screen and a setting for nobody we know of.
 - **Codex runs queued messages after an interruption.** Then the check for an interrupted turn goes.
 - **Chats in the desktop app turn out to close most of the time.** Then reopening a closed Codex session moves up the [roadmap](../roadmap.md#codex-as-a-second-agent-host-owner-12312026). The two keys don't go.
 - **Wakes cost the owner more than they're worth.** There is no switch today (D13). A closed chat is never woken, so closing one stops them for it. Removing the hooks plugin stops them only for sessions never heard. The connect switch of the roadmap's next step is what will turn them off for Codex as a whole.

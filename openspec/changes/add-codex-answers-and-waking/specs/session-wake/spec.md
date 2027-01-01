@@ -105,16 +105,16 @@ A wake SHALL claim nothing. The service SHALL check again that an answer is stil
 ### Requirement: A Wake Carries No Content
 The message SHALL be one fixed text, the same for every session. No answer, title, page id or label SHALL be in it, in the command's arguments or environment, or in the log.
 
-#### Scenario: Nothing leaks (`wake_carries_no_answer_text`)
+#### Scenario: Nothing leaks (`wake_carries_no_answer_text`, `the_loop_adds_nothing_to_the_hosts_command`)
 - **WHEN** a wake runs for an answer and a page with known words in them
-- **THEN** the arguments, the environment and the log hold none of them, and the message equals the fixed text
+- **THEN** the arguments and the log hold none of them, nothing but the host's command sets a variable, and the message equals the fixed text
 
 ### Requirement: The Wake Command Is Contained
-The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with the session's recorded `PATH`. It SHALL be killed after 20 s, which counts as sent, and so does a command that a signal ended. No session variable of any host SHALL be set for it. A session id its host refuses SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
+The command SHALL run without a shell, in its own process group, with no input and its output thrown away, in the user's home folder, with a `PATH` the service fixes. It SHALL be killed after 20 s, which counts as sent, and so does a command that a signal ended. No session variable of any host SHALL be set for it. A session id its host refuses SHALL never reach it. Wakes SHALL run one at a time, none while an update holds new runs.
 
-#### Scenario: Where it runs (`wake_runs_in_the_home_folder_with_the_sessions_path`)
-- **WHEN** a wake runs, with a fake program that records its folder and environment, from a service that has both hosts' session variables set
-- **THEN** the folder is the user's home, `PATH` is the session's, and neither variable is set
+#### Scenario: Where it runs (`wake_runs_in_the_home_folder_with_a_fixed_path`)
+- **WHEN** a wake runs, with a fake program that records its folder and those variables, from a service that has both hosts' session variables and `CODEX_HOME` set
+- **THEN** the folder is the user's home, `PATH` is the fixed one and not the session's, and none of those variables is set
 
 #### Scenario: What it prints (`wake_output_is_thrown_away`)
 - **WHEN** the command prints a known word on its output and another on its errors
@@ -123,6 +123,13 @@ The command SHALL run without a shell, in its own process group, with no input a
 #### Scenario: It hangs (`hanging_wake_is_killed_and_not_retried`)
 - **WHEN** the command and a child of its own don't exit
 - **THEN** both are gone soon after 20 s, the log names `wake_timeout`, and it isn't run again for that answer
+
+### Requirement: A Report Never Chooses What Runs
+Nothing that a signal or a page reported SHALL choose a wake's program, its `PATH` or the folder it takes its settings from, since a sandboxed agent can send a signal for any session.
+
+#### Scenario: A planted program (`wake_never_runs_a_program_from_a_reported_path`)
+- **WHEN** a signal over the socket reports a `PATH` whose first folder holds a planted `codex`, and an answer is then held
+- **THEN** the planted program never runs, and the one in the usual place does
 
 ### Requirement: An Ordinary Stop Begins No Wake
 Once the service is told to stop, by a signal or by an update's restart, it SHALL begin no wake. One that is recorded and whose command hasn't started SHALL be taken back before the service exits. A crash at that point SHALL stay undetected: the answers then wait for the session's next hook or the next new answer.

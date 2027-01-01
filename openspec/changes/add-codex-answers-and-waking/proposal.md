@@ -22,7 +22,7 @@ After this change a Codex session can publish a page, get the answer during its 
 - **The page tells the truth.** A Codex session that is open reads "Idle". One that is closed, whose hooks were never heard, or that has an answer nothing will deliver, reads "Idle, not listening", with today's warning when an answer is stuck.
 - **`take` in Codex never prints more than Codex shows**, so a long answer can't be marked taken while the agent saw only part of it.
 
-Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session: its commands ask the service which session they belong to, and need `--host` if its hooks haven't run.
+Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session: its commands ask the service which session they belong to, and need `--host` unless both sessions' hooks have run.
 
 Not here: connecting Codex with one click and refreshing its skill after an update, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
 
@@ -51,4 +51,4 @@ Not here: connecting Codex with one click and refreshing its skill after an upda
 - New repo folder `codex/`: the hooks plugin and Codex's parts of the skill. `plugin/skills/agent-office/SKILL.md` gains markers, and no other word of it changes.
 - `.github/workflows/release.yml`: a push that changes only `codex/` starts a build, as one to `plugin/` does.
 - Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.
-- The service runs one new outside program, `codex`, found on the session's `PATH`. No new dependency.
+- The service runs one new outside program, `codex`, found in one of three fixed folders. No new dependency.

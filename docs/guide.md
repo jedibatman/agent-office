@@ -198,9 +198,10 @@ An answer the agent doesn't pick up is never sent again and again. There is no s
 - **It is closed.** Codex may close a chat about a minute after you click to another one. Open it again. A waiting answer then arrives within about 45 seconds. With none waiting, Codex says nothing until the next turn, so reload the page to see "Idle".
 - **You interrupted its last turn.** Your answers go with your next message.
 - **Codex doesn't run agent-office's hooks in it,** usually because you haven't [trusted them](operations.md#install-the-codex-plugins) yet.
+- **You set `CODEX_HOME` to another folder.** Agent Office wakes only sessions that keep their records in `~/.codex` ([why](operations.md#a-codex-session-doesnt-get-its-answers)). Your answers still arrive while the session works, and with your next message.
 - **An answer has waited for two minutes,** so something went wrong with the wake.
 
-Sending the session a message fixes all of these but the third. More causes are in [Troubleshooting](operations.md#a-codex-session-doesnt-get-its-answers). "Idle" alone means that the session is open and Agent Office would wake it. If it can't for a reason it hasn't noticed yet, the page says so about two and a half minutes after you answer.
+Sending the session a message brings your answers in all of these but the third. More causes are in [Troubleshooting](operations.md#a-codex-session-doesnt-get-its-answers). "Idle" alone means that the session is open and Agent Office would wake it. If it can't for a reason it hasn't noticed yet, the page says so about two and a half minutes after you answer.
 
 **What doesn't work in Codex yet.** [Unattended Reopen](#unattended-reopen), and a button that opens the page's session. [Reconnecting](#reconnecting-your-sessions) isn't needed there.
 

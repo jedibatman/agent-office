@@ -58,29 +58,22 @@ pub const STOP_GRACE: Duration = Duration::from_secs(2);
 /// A held-back line is logged at most this often per session and code.
 const HOLD_LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// The codes of a session that isn't open, or that nobody can tell is.
-const NOT_OPEN: [&str; 3] = ["closed", "no_session_records", "liveness_unknown"];
+/// The codes that say only "not at this moment". Any other may mean that the
+/// session no longer reads as reachable.
+const PASSING: [&str; 3] = ["update_hold", "wake_out", "settle"];
 
-/// The program a wake runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WakeProgram {
-    /// The one the session's host finds.
-    OfHost,
-    /// A test's stand-in.
-    StandIn(PathBuf),
-    /// None at all: test hooks are on and name no stand-in, so a test can't
-    /// reach a real session.
-    None,
-}
-
-/// The loop's timings and program. Only test hooks can change them.
+/// The loop's timings, and where its program is. Only test hooks can change
+/// them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WakeConfig {
     pub settle_ms: i64,
     pub limit: Duration,
     pub out_ms: i64,
     pub recheck: Duration,
-    pub program: WakeProgram,
+    /// The folders a host's wake program is looked for in, and no other;
+    /// `None` for the host's own. Always given while test hooks are on, if
+    /// only as none at all, so a test can't find a real program.
+    pub folders: Option<Vec<PathBuf>>,
 }
 
 impl WakeConfig {
@@ -91,8 +84,8 @@ impl WakeConfig {
     }
 
     /// The defaults, with the overrides `get` gives when `test_hooks` is
-    /// on: `AGENT_OFFICE_WAKE_PROGRAM` (a program path, without which no
-    /// wake runs) and the positive millisecond counts
+    /// on: `AGENT_OFFICE_WAKE_FOLDER` (a folder, without which no program is
+    /// found) and the positive millisecond counts
     /// `AGENT_OFFICE_WAKE_SETTLE_MS`, `_LIMIT_MS`, `_OUT_MS` and
     /// `_RECHECK_MS`. With test hooks off, nothing is read.
     pub fn from_vars(get: impl Fn(&str) -> Option<String>, test_hooks: bool) -> Self {
@@ -106,17 +99,13 @@ impl WakeConfig {
         let signed = |var: &str, default: i64| {
             i64::try_from(ms(var, default.unsigned_abs())).unwrap_or(default)
         };
-        let stand_in = given("AGENT_OFFICE_WAKE_PROGRAM").filter(|v| !v.is_empty());
+        let folder = given("AGENT_OFFICE_WAKE_FOLDER").filter(|v| !v.is_empty());
         Self {
             settle_ms: signed("AGENT_OFFICE_WAKE_SETTLE_MS", SETTLE_MS),
             limit: Duration::from_millis(ms("AGENT_OFFICE_WAKE_LIMIT_MS", LIMIT_MS)),
             out_ms: signed("AGENT_OFFICE_WAKE_OUT_MS", OUT_MS),
             recheck: Duration::from_millis(ms("AGENT_OFFICE_WAKE_RECHECK_MS", RECHECK_MS)),
-            program: match stand_in {
-                Some(program) => WakeProgram::StandIn(program.into()),
-                None if test_hooks => WakeProgram::None,
-                None => WakeProgram::OfHost,
-            },
+            folders: test_hooks.then(|| folder.map(PathBuf::from).into_iter().collect()),
         }
     }
 }
@@ -227,9 +216,9 @@ struct Wakes {
     /// The sessions whose last try failed, while they have an answer Held.
     failed: HashMap<SessionId, Failed>,
     logged: HashMap<(SessionId, &'static str), Instant>,
-    /// The sessions with an answer Held that were last found closed, or that
-    /// nobody can tell are open. Each was announced once.
-    not_open: HashSet<SessionId>,
+    /// The sessions with an answer Held that were last held back with a code
+    /// that isn't [`PASSING`]. Each was announced once.
+    told: HashSet<SessionId>,
     /// The sessions with a stuck answer, and since when. Each was announced
     /// once, and again only for another time.
     stuck: HashMap<SessionId, i64>,
@@ -259,7 +248,7 @@ impl Wakes {
             runner,
             failed: HashMap::new(),
             logged: HashMap::new(),
-            not_open: HashSet::new(),
+            told: HashSet::new(),
             stuck: HashMap::new(),
         }
     }
@@ -327,7 +316,7 @@ impl Wakes {
         };
         self.failed.retain(|session, _| holding.contains(session));
         self.logged.retain(|_, at| at.elapsed() < HOLD_LOG_EVERY);
-        self.not_open.retain(|session| holding.contains(session));
+        self.told.retain(|session| holding.contains(session));
         self.announce_stuck(owners);
         let mut again = (!holding.is_empty()).then_some(recheck);
         for candidate in candidates {
@@ -338,13 +327,12 @@ impl Wakes {
             }
             match self.ready(&candidate).await {
                 Ok(command) => {
-                    self.not_open.remove(&candidate.session);
+                    self.told.remove(&candidate.session);
                     return Pick::Due(candidate.session, Box::new(command));
                 }
                 Err(hold) => {
                     again = again.min(Some(Instant::now() + hold.again));
-                    if NOT_OPEN.contains(&hold.code)
-                        && self.not_open.insert(candidate.session.clone())
+                    if !PASSING.contains(&hold.code) && self.told.insert(candidate.session.clone())
                     {
                         self.bus.listening_changed(candidate.session.clone());
                     }
@@ -391,11 +379,7 @@ impl Wakes {
                 again,
             });
         }
-        let program = match &self.config.program {
-            WakeProgram::OfHost => None,
-            WakeProgram::StandIn(program) => Some(program.clone()),
-            WakeProgram::None => return Err(later("no_program")),
-        };
+        let folders = self.config.folders.clone();
         let home = self.user_home.clone().ok_or_else(|| later("no_home"))?;
         // The candidates are of these hosts only.
         let host = self.hosts.get(&candidate.host).cloned();
@@ -406,9 +390,8 @@ impl Wakes {
             let mut command = host.wake_command(&WakeTarget {
                 session: &candidate.session,
                 records_dir: &candidate.records_dir,
-                path_env: candidate.path_env.as_deref(),
-                home: Some(&home),
-                program: program.as_deref(),
+                home: &home,
+                folders: folders.as_deref(),
             })?;
             command.current_dir(&home);
             match host.liveness(&candidate.records_dir, &candidate.session) {
@@ -740,7 +723,7 @@ mod tests {
     #[test]
     fn wake_overrides_need_test_hooks() {
         let vars: HashMap<&str, &str> = [
-            ("AGENT_OFFICE_WAKE_PROGRAM", "/elsewhere/wake-program"),
+            ("AGENT_OFFICE_WAKE_FOLDER", "/elsewhere"),
             ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
             ("AGENT_OFFICE_WAKE_LIMIT_MS", "2"),
             ("AGENT_OFFICE_WAKE_OUT_MS", "3"),
@@ -753,7 +736,7 @@ mod tests {
             limit: Duration::from_secs(20),
             out_ms: 120_000,
             recheck: Duration::from_secs(30),
-            program: WakeProgram::OfHost,
+            folders: None,
         };
         assert_eq!(WakeConfig::from_vars(get, false), usual);
         let given = WakeConfig {
@@ -761,27 +744,26 @@ mod tests {
             limit: Duration::from_millis(2),
             out_ms: 3,
             recheck: Duration::from_millis(4),
-            program: WakeProgram::StandIn("/elsewhere/wake-program".into()),
+            folders: Some(vec!["/elsewhere".into()]),
         };
         assert_eq!(WakeConfig::from_vars(get, true), given);
-        // With test hooks on, the program is the only one that must be given.
+        // With test hooks on, the folder is the only one that must be given.
         for empty in [None, Some(String::new())] {
             let config = WakeConfig::from_vars(|k| get(k).and(empty.clone()), true);
-            let program = WakeProgram::None;
+            let folders = Some(Vec::new());
             assert_eq!(
                 config,
                 WakeConfig {
-                    program,
+                    folders,
                     ..usual.clone()
                 }
             );
         }
     }
 
-    /// The host here finds a program, as a real one would on the session's
-    /// `PATH`.
+    /// The host here has a program of its own, as a real one would.
     #[tokio::test]
-    async fn test_hooks_without_wake_program_run_nothing() {
+    async fn test_hooks_without_wake_folder_run_nothing() {
         let mut rig = Rig::with(
             |_| {},
             |config| *config = WakeConfig::from_vars(|_| None, true),
@@ -794,10 +776,26 @@ mod tests {
         assert_eq!(rig.due().await, ["s1"], "nothing was recorded");
 
         // Only the missing name held it back.
-        let stand_in = program(rig.dir.path(), "exit 0");
-        rig.wakes.config.program = WakeProgram::StandIn(stand_in);
+        rig.wakes.config.folders = Some(vec![rig.dir.path().to_owned()]);
         rig.step().await;
         assert_eq!(rig.ran(), ["s1"]);
+    }
+
+    /// What a wake is given comes from its host alone, so nothing of the
+    /// answer or the page can be in it.
+    #[tokio::test]
+    async fn the_loop_adds_nothing_to_the_hosts_command() {
+        let mut rig = Rig::with(|host| host.session_vars = &["SESSION_OF_THE_HOST"], |_| {}).await;
+        rig.answered("s1").await;
+        let Pick::Due(_, command) = rig.wakes.pick().await else {
+            panic!("not picked: {:?}", rig.codes());
+        };
+        let command = command.as_std();
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["s1"]);
+        assert_eq!(command.get_current_dir(), Some(rig.dir.path()));
+        // The host here sets none, and its session's is taken away.
+        let changed: Vec<_> = command.get_envs().collect();
+        assert_eq!(changed, [("SESSION_OF_THE_HOST".as_ref(), None)]);
     }
 
     #[tokio::test]
@@ -845,8 +843,8 @@ mod tests {
         assert_eq!(rig.ran(), ["s1"]);
     }
 
-    /// Each time a session is found not open, whatever the reason, and once
-    /// each time.
+    /// Each time a session is found that can't be woken as it is, whatever the
+    /// reason, and once each time.
     #[tokio::test]
     async fn each_closing_is_announced_once() {
         /// How many announcements came since the last time it was asked.
@@ -879,7 +877,22 @@ mod tests {
             assert_eq!(told(&mut events), 0, "open");
         }
 
-        // So may one that held nothing in between.
+        // So is a reason of the host's own.
+        let program = rig.host.program.lock().unwrap().take();
+        assert_eq!(rig.picks().await, None);
+        assert_eq!(told(&mut events), 1, "refused by its host");
+        assert_eq!(rig.picks().await, None);
+        assert_eq!(told(&mut events), 0, "refused again");
+        *rig.host.program.lock().unwrap() = program;
+        assert_eq!(rig.picks().await, Some(session("s1")));
+
+        // Nothing is said of a reason that passes by itself.
+        rig.wakes.runner.hold_new_runs();
+        assert_eq!(rig.picks().await, None);
+        assert_eq!(told(&mut events), 0, "an update");
+        rig.wakes.runner.release_new_runs();
+
+        // One that held nothing in between may close again.
         *rig.host.liveness.lock().unwrap() = Liveness::Closed;
         assert_eq!(rig.picks().await, None);
         assert_eq!(told(&mut events), 1);

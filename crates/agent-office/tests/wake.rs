@@ -1,6 +1,6 @@
 //! The wake loop against a real service, with the fake `codex` from
 //! `tests/fixtures/fake-codex.sh` in place of the real one (through the
-//! `AGENT_OFFICE_WAKE_PROGRAM` test hook) and a temporary records folder.
+//! `AGENT_OFFICE_WAKE_FOLDER` test hook), in a home of its own.
 //!
 //! Every service here has test hooks on, so without that variable no wake
 //! runs at all. Each test ends what the fake started, pass or fail.
@@ -52,13 +52,16 @@ struct Rig {
 
 impl Rig {
     fn new(more: &[(&str, &str)]) -> Self {
-        Self::with_program(Some(FAKE), more)
+        let rig = Self::without_codex(Some("bin"), more);
+        put_codex(&rig.tmp.path().join("bin"));
+        rig
     }
 
-    fn with_program(program: Option<&str>, more: &[(&str, &str)]) -> Self {
+    /// Wakes look for `codex` in `folder` of the temporary folder, which is
+    /// empty; with none given, nowhere.
+    fn without_codex(folder: Option<&str>, more: &[(&str, &str)]) -> Self {
         let tmp = short_tmp();
         fs::create_dir(tmp.path().join("fake")).unwrap();
-        fs::create_dir_all(tmp.path().join("records/thread-writer-locks")).unwrap();
         let fake = tmp.path().join("fake");
         let mut envs = vec![
             ("AGENT_OFFICE_TEST_HOOKS", "1"),
@@ -66,11 +69,12 @@ impl Rig {
             ("AGENT_OFFICE_WAKE_RECHECK_MS", "200"),
             ("AO_FAKE_DIR", fake.to_str().unwrap()),
         ];
-        envs.extend(program.map(|program| ("AGENT_OFFICE_WAKE_PROGRAM", program)));
+        let folder = folder.map(|folder| tmp.path().join(folder));
+        envs.extend((folder.as_ref()).map(|f| ("AGENT_OFFICE_WAKE_FOLDER", f.to_str().unwrap())));
         envs.extend_from_slice(more);
         let mut svc = Service::new(&envs);
-        // Where a wake runs.
-        fs::create_dir(user_home(&svc.home)).unwrap();
+        // In the home, where a wake runs.
+        fs::create_dir_all(user_home(&svc.home).join(".codex/thread-writer-locks")).unwrap();
         svc.launch();
         Self {
             svc,
@@ -81,7 +85,7 @@ impl Rig {
     }
 
     fn records(&self) -> PathBuf {
-        self.tmp.path().join("records")
+        user_home(&self.svc.home).join(".codex")
     }
 
     fn fake(&self, name: &str) -> PathBuf {
@@ -97,24 +101,39 @@ impl Rig {
         fs::write(self.fake("mode"), mode).unwrap();
     }
 
-    /// The `PATH` every session here reports.
+    /// The `PATH` every session here reports: one that names a folder of its
+    /// own first.
     fn path(&self) -> String {
-        format!("{}:/usr/bin:/bin", self.tmp.path().join("bin").display())
+        format!(
+            "{}:/usr/bin:/bin",
+            self.tmp.path().join("reported").display()
+        )
     }
 
     /// Records a lifecycle signal of a Codex session.
     fn signal(&self, session: &str, signal: &str) {
+        self.signal_from(session, signal, &self.records());
+    }
+
+    /// As [`Self::signal`], naming these records.
+    fn signal_from(&self, session: &str, signal: &str, records: &Path) {
         let reply = self.svc.post(
             "/signals",
             &json!({"session": session, "host": "codex", "folder": "/work/project",
-                    "records_dir": self.records(), "signal": signal, "path": self.path()}),
+                    "records_dir": records, "signal": signal, "path": self.path()}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
     }
 
     /// Opens the session, as Codex does: takes the lock of its records.
     fn open(&mut self, session: &str) {
-        let locks = self.records().join("thread-writer-locks");
+        self.open_in(session, &self.records());
+    }
+
+    /// Holds the lock of an open session in these records.
+    fn open_in(&mut self, session: &str, records: &Path) {
+        let locks = records.join("thread-writer-locks");
+        fs::create_dir_all(&locks).unwrap();
         let lock = File::create(locks.join(format!("{session}.lock"))).unwrap();
         assert!(FileExt::try_lock_exclusive(&lock).unwrap());
         self.open.push((session.to_owned(), lock));
@@ -122,11 +141,16 @@ impl Rig {
 
     /// Publishes a page named after the session, titled `title`.
     fn publish(&self, session: &str, title: &str) {
+        self.publish_from(session, title, &self.records());
+    }
+
+    /// As [`Self::publish`], naming these records.
+    fn publish_from(&self, session: &str, title: &str, records: &Path) {
         let reply = self.svc.post(
             "/pages",
             &json!({"id": session, "page_type": "checks", "title": title, "data": {},
                     "session": session, "host": "codex", "folder": "/work/project",
-                    "records_dir": self.records()}),
+                    "records_dir": records}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
@@ -233,13 +257,75 @@ fn put_codex(dir: &Path) {
     fs::set_permissions(dir.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// What keeps every test in this repository away from the real `codex`: a
-/// service with test hooks on runs only the stand-in it was given.
+/// A program an agent planted: run, it leaves a `<name>.ran` beside itself.
+fn plant(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "#!/bin/sh\n: > \"$0.ran\"\n").unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn planted_ran(path: &Path) -> bool {
+    PathBuf::from(format!("{}.ran", path.display())).exists()
+}
+
+/// A command in an agent's sandbox can reach the socket and send a signal
+/// for any session. Were the `PATH` in it used, the service would run that
+/// agent's program outside the sandbox.
 #[test]
-fn no_wake_program_runs_no_codex() {
-    let mut rig = Rig::with_program(None, &[]);
-    // Both places a wake looks in first.
-    put_codex(&rig.tmp.path().join("bin"));
+fn wake_never_runs_a_program_from_a_reported_path() {
+    let mut rig = Rig::new(&[]);
+    let planted = rig.tmp.path().join("reported/codex");
+    plant(&planted);
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    wait_for("a wake", || {
+        (planted_ran(&planted) || rig.wakes(SESSION) == 1).then_some(())
+    });
+    assert!(
+        !planted_ran(&planted),
+        "the service ran the planted program"
+    );
+    rig.looks();
+    assert!(!planted_ran(&planted));
+    assert_eq!(rig.wakes(SESSION), 1);
+}
+
+/// The other way in: Codex's own settings can name a program, and it takes
+/// them from the folder that `CODEX_HOME` names.
+#[test]
+fn wake_never_uses_a_reported_codex_home() {
+    let mut rig = Rig::new(&[]);
+    let planted = rig.tmp.path().join("planted");
+    plant(&planted.join("sign-in"));
+    rig.idle(SESSION);
+    // An agent signals for that session, naming a folder of its own, in
+    // which the session looks open. A page it publishes carries the folder
+    // as well.
+    rig.open_in(SESSION, &planted);
+    rig.publish_from(SESSION, "A Page", &planted);
+    rig.signal_from(SESSION, "stop_idle", &planted);
+    rig.answer(SESSION);
+    wait_for("a look at the session", || {
+        let held_back = rig.svc.log().contains("other_codex_home");
+        (held_back || planted_ran(&planted.join("sign-in"))).then_some(())
+    });
+    rig.looks();
+    assert!(
+        !planted_ran(&planted.join("sign-in")),
+        "the service ran the planted program"
+    );
+    assert_eq!(rig.wakes(SESSION), 0);
+    // The session's own next signal puts it right.
+    rig.signal(SESSION, "stop_idle");
+    rig.wait_woken(SESSION, 1);
+}
+
+/// What keeps every test in this repository away from the real `codex`: a
+/// service with test hooks on looks only in the folder it was given.
+#[test]
+fn no_wake_folder_runs_no_codex() {
+    let mut rig = Rig::without_codex(None, &[]);
+    // Where a wake would look first.
     put_codex(&user_home(&rig.svc.home).join(".local/bin"));
     rig.idle(SESSION);
     let id = rig.answer(SESSION);
@@ -440,7 +526,7 @@ fn wake_carries_no_answer_text() {
     rig.wait_logged(SESSION, "woken");
     let argv = rig.fake_text("1.argv");
     assert_eq!(argv.lines().last(), Some(MESSAGE));
-    for given in [argv, rig.fake_text("1.env"), rig.svc.log()] {
+    for given in [argv, rig.fake_text("1.vars"), rig.svc.log()] {
         for word in ["marmalade", "Quince", "damson", "medlar", answer] {
             assert!(!given.contains(word), "{word} in: {given}");
         }
@@ -448,7 +534,7 @@ fn wake_carries_no_answer_text() {
 }
 
 #[test]
-fn wake_runs_in_the_home_folder_with_the_sessions_path() {
+fn wake_runs_in_the_home_folder_with_a_fixed_path() {
     // As in a service started by hand inside a session of both hosts.
     let mut rig = Rig::new(&[
         ("CODEX_SESSION_ID", OTHER),
@@ -461,14 +547,18 @@ fn wake_runs_in_the_home_folder_with_the_sessions_path() {
     rig.wait_woken(SESSION, 1);
     let home = user_home(&rig.svc.home).canonicalize().unwrap();
     assert_eq!(Path::new(rig.fake_text("1.cwd").trim()), home);
-    let env = rig.fake_text("1.env");
+    let vars = rig.fake_text("1.vars");
     let value = |name: &str| {
         let start = format!("{name}=");
-        env.lines().find_map(|line| line.strip_prefix(&start))
+        vars.lines().find_map(|line| line.strip_prefix(&start))
     };
-    assert_eq!(value("PATH"), Some(rig.path().as_str()));
-    assert_eq!(value("CODEX_HOME"), rig.records().to_str());
+    let fixed = format!(
+        "{}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        user_home(&rig.svc.home).display()
+    );
+    assert_eq!(value("PATH"), Some(fixed.as_str()));
     for name in [
+        "CODEX_HOME",
         "CODEX_SESSION_ID",
         "CODEX_THREAD_ID",
         "CLAUDE_CODE_SESSION_ID",
@@ -536,7 +626,7 @@ fn failed_wake_is_retried_up_to_three_times() {
 
 #[test]
 fn missing_program_holds_the_wake_back() {
-    let mut rig = Rig::with_program(Some("/nonexistent/codex"), &[]);
+    let mut rig = Rig::without_codex(Some("empty"), &[]);
     rig.idle(SESSION);
     let id = rig.answer(SESSION);
     rig.wait_logged(SESSION, "no_program");

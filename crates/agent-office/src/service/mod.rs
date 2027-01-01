@@ -339,7 +339,12 @@ async fn serve(
     );
     let wakes = waker::WakeConfig::from_env();
     let waiters = waiters::Waiters::new(now_ms());
-    let reach = reach::Reach::new(waiters.clone(), Arc::clone(&hosts), wakes.out_ms);
+    let reach = reach::Reach::new(
+        waiters.clone(),
+        Arc::clone(&hosts),
+        paths::user_home().ok(),
+        wakes.out_ms,
+    );
     let waker = waker::spawn(
         store.clone(),
         &bus,

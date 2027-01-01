@@ -10,7 +10,7 @@ Each owner status in `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page
 ## ADDED Requirements
 
 ### Requirement: When a Session Can't Be Reached
-For a session whose host the service wakes, `not_listening_since_ms` SHALL be null while the session has sent a signal, its last turn wasn't interrupted, its host says it is open and it has no stuck answer (`session-wake`, A Stuck Answer Shows). Otherwise it SHALL be the time that answer has been stuck since, else the time of the last signal, else the service's start. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
+For a session whose host the service wakes, `not_listening_since_ms` SHALL be null while the session has sent a signal, its last turn wasn't interrupted, its host would wake it from its records folder and says it is open, and it has no stuck answer (`session-wake`, A Stuck Answer Shows). Otherwise it SHALL be the time that answer has been stuck since, else the time of the last signal, else the service's start. Connected waits SHALL NOT count. No reply SHALL hold the host or the records folder.
 
 #### Scenario: Open and closed (`api_owner_codex_session_follows_its_lock`)
 - **WHEN** the page of an idle Codex session is read while its lock is held, and after the lock is released
@@ -23,6 +23,10 @@ For a session whose host the service wakes, `not_listening_since_ms` SHALL be nu
 #### Scenario: Hooks never heard (`api_owner_unheard_codex_session_is_not_listening`)
 - **WHEN** a Codex session that never sent a signal owns a page, with its lock held
 - **THEN** `not_listening_since_ms` is the service's start
+
+#### Scenario: Another records folder (`session_with_another_codex_home_is_not_listening`)
+- **WHEN** an open Codex session has its records in a folder other than `~/.codex`, and an answer is then held
+- **THEN** `not_listening_since_ms` is the time of its last signal, before the answer and after it, and one `ListeningChanged` is sent
 
 #### Scenario: Told to look again (`closed_session_with_an_answer_sends_listening_changed`)
 - **WHEN** an answer is held for an idle Codex session found closed

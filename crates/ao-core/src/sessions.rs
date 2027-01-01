@@ -129,8 +129,6 @@ pub struct WakeCandidate {
     pub session: SessionId,
     pub host: HostId,
     pub records_dir: PathBuf,
-    /// The `PATH` its hooks last reported.
-    pub path_env: Option<String>,
     pub last_hook_ms: i64,
     /// The last wake.
     pub woken_ms: Option<i64>,
@@ -159,7 +157,7 @@ pub struct WakeMark {
 /// answers arrived. `?1` is a JSON list of hosts, or null for any; `?2` a
 /// session, or null for all.
 const WAKE_SQL: &str = "
-    SELECT s.id, s.host, s.records_dir, s.path_env, s.last_hook_ms, s.woken_ms
+    SELECT s.id, s.host, s.records_dir, s.last_hook_ms, s.woken_ms
       FROM sessions s
       JOIN pages p ON p.session_id = s.id
       JOIN answers a ON a.page_id = p.id AND a.status = 'held' AND a.woken_ms IS NULL
@@ -177,9 +175,8 @@ fn wake_row(r: &Row<'_>) -> rusqlite::Result<WakeCandidate> {
         session: SessionId(r.get(0)?),
         host: r.get(1)?,
         records_dir: PathBuf::from(r.get::<_, String>(2)?),
-        path_env: r.get(3)?,
-        last_hook_ms: r.get(4)?,
-        woken_ms: r.get(5)?,
+        last_hook_ms: r.get(3)?,
+        woken_ms: r.get(4)?,
     })
 }
 

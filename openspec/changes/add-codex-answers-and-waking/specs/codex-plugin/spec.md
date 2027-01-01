@@ -109,15 +109,33 @@ A Codex session SHALL count as open while a process holds the lock on `<records 
 - **THEN** it says open, closed, closed, no records and can't tell, and the folder's contents are unchanged
 
 ### Requirement: Codex's Wake Command
-Codex's wake command SHALL be `codex queue --thread <session> --message <fixed text>`. `CODEX_HOME` SHALL be set for it only when the session's records folder isn't the default one, and removed otherwise. A session id that isn't a UUID SHALL be refused, since `--thread` also takes a session's name.
+Codex's wake command SHALL be `codex queue --thread <session> --message <fixed text>`. A session id that isn't a UUID SHALL be refused, since `--thread` also takes a session's name.
 
 #### Scenario: Exact command (`wake_uses_exact_argv_and_env`)
-- **WHEN** the command is built for a session with the default records folder and one with another
-- **THEN** the arguments are as above, and `CODEX_HOME` is set only for the second
+- **WHEN** the command is built for a session with its records in `~/.codex`
+- **THEN** the arguments are as above, `PATH` is the three folders and then `/usr/bin:/bin:/usr/sbin:/sbin`, and `CODEX_HOME` is removed
 
 #### Scenario: Not a UUID (`wake_refuses_an_id_that_is_not_a_uuid`)
 - **WHEN** the session id is `my-session`
 - **THEN** no command runs and the log names `bad_session_id`
+
+### Requirement: What a Codex Wake Runs
+A wake SHALL run the first `codex` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, with the service's fixed `PATH` and without `CODEX_HOME`. It SHALL ignore the reported `PATH`. A session whose records folder isn't exactly `~/.codex` SHALL NOT be woken (`other_codex_home`).
+
+#### Scenario: Where it is looked for (`codex_is_found_in_the_given_folders_only`)
+- **WHEN** `codex` is in the usual folder, in a test's own folder, in a relative one, and somewhere as a file that can't be run
+- **THEN** only the first is found, or with a test's folders only the second
+
+#### Scenario: A planted folder (`wake_never_uses_a_reported_codex_home`)
+- **WHEN** a page and a signal sent over the socket name a planted folder in which the session looks open and whose settings start a program
+- **THEN** the program never runs and the log names `other_codex_home`, and after the session's own next signal it is woken
+
+### Requirement: Which Folder Is Exactly the Usual One
+The records folder SHALL count as exactly `~/.codex` when it has the same name: the reported path, part by part, is `.codex` in the user's home. A doubled or trailing slash and a `.` part change nothing. A `..`, and a link elsewhere that leads to `~/.codex`, make it another name. `~/.codex` MAY itself be a link. Nothing on disk SHALL be looked at to decide it.
+
+#### Scenario: What "exactly" means (`wake_refuses_records_outside_the_usual_folder`)
+- **WHEN** `~/.codex` is a link the owner made, and the records folder is given by that name, with extra slashes or `.` parts, with a `..`, as the link's target, as another link to it, as a folder inside it and as a relative path
+- **THEN** the first two are woken and the rest are held back as `other_codex_home`
 
 ### Requirement: The Hooks Plugin Never Changes
 The Codex plugin `agent-office-hooks` SHALL hold only `hooks/hooks.json` and its manifest, once at its root and once in `.codex-plugin/`, with a fixed version. The manifest at the root SHALL name the hooks file, and every build SHALL write them byte for byte the same. Its commands SHALL name the host and find `agent-office` in `~/.local/bin` when `PATH` doesn't have it.

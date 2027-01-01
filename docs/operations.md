@@ -79,7 +79,7 @@ Open the Terminal app. Paste each command below, press Return, and wait for it t
 command -v codex agent-office
 ```
 
-It should print two lines, one ending in `codex` and one in `agent-office`. You need the `codex` command even if you only use Codex in the desktop app, because Agent Office wakes your sessions with it. If there is no line for `codex`, install [Codex's CLI](https://learn.chatgpt.com/docs/codex/cli) and open a new Terminal window. If there is no line for `agent-office`, `~/.local/bin` isn't on your `PATH`: add it, then open a new window.
+It should print two lines, one ending in `codex` and one in `agent-office`. You need the `codex` command even if you only use Codex in the desktop app, because Agent Office wakes your sessions with it. If there is no line for `codex`, install [Codex's CLI](https://learn.chatgpt.com/docs/codex/cli) and open a new Terminal window. Its line must start with `/opt/homebrew/bin`, `/usr/local/bin` or the `.local/bin` in your home folder, because Agent Office looks nowhere else. If yours is somewhere else, as with a Node version manager such as nvm, install it with Homebrew too; without that, everything works except waking. If there is no line for `agent-office`, `~/.local/bin` isn't on your `PATH`: add it, then open a new window.
 
 **2. Only if you once added Claude Code's agent-office plugin to Codex,** remove it. Its hooks would report your Codex sessions as Claude Code's. If you aren't sure, run `codex plugin list` and look for `agent-office@agent-office`.
 
@@ -122,7 +122,7 @@ Add these two lines at the end, and save. If the first line is already there, pu
 network_access = true
 ```
 
-We recommend this over full access because commands still can't write outside the session's workspace. What you give up: every command in those sessions can then reach the internet, so it could also send out what it can read. Without the change, [publishing stays blocked](#codexs-sandbox).
+We recommend this over full access because commands still can't write files outside the session's workspace. What you give up: every command in those sessions can then reach the internet and other programs' services on this Mac, so it could also send out what it can read. Agent Office is one of those services. A command that reaches it can act on other sessions' pages, and can answer a page as if it were you, so the workspace isn't the whole boundary. If you don't trust your Codex agents that far, leave these lines out: [publishing then stays blocked](#codexs-sandbox). The lines do nothing for a read-only session.
 
 **7. Check it.** Quit and reopen Codex. Start a new session and ask the agent: "Publish a small agent-office test page." Open the page with the link it gives you, or with `agent-office open`. The line under the page's title should say Working or Idle. If it says "Idle, not listening", see [A Codex Session Doesn't Get Its Answers](#a-codex-session-doesnt-get-its-answers).
 
@@ -134,10 +134,12 @@ Codex's sandbox decides what the agent's commands may do. Whether `agent-office`
 
 | The Session's Setting | Does `agent-office` Work? |
 |---|---|
-| Read-only | No, exit code 4 |
+| Read-only | No, exit code 4, whatever `network_access` says |
 | Workspace-write, as Codex sets it up | No, exit code 4 |
 | Workspace-write with `network_access = true` | Yes. Recommended, and set in step 6 above |
 | Full access | Yes, with nothing to change. The agent can then also write anywhere your account can |
+
+In the two settings where it works, a command can also do in Agent Office what your other agents can, and answer as you ([step 6](#install-the-codex-plugins) says what that means).
 
 What is blocked is what the agent runs itself, such as `publish`, `take` and `state`. The hooks run outside the sandbox, so your answers still arrive. You would see an agent that gets your answers but can't put up a page or update one.
 
@@ -375,7 +377,8 @@ The page says "Idle, not listening", or your answer stays undelivered. Your answ
 - **The hooks aren't trusted.** The agent may have told you `hooks_not_heard` when it published. Open Settings > Hooks in the app, or type `/hooks` in the CLI, and trust all six hooks of `agent-office-hooks`. Then send the session a message. If they aren't listed, add the plugins again ([steps](#install-the-codex-plugins)). If they are trusted already, this version of Codex may not run them.
 - **The session is closed.** Codex closes a session when you quit, and may close one about a minute after you click to another chat. Open it again: a waiting answer arrives within about 45 seconds, or at once if you send a message. With no answer waiting, reload the page to see that it is open.
 - **You interrupted its last turn.** Codex holds back anything sent to it after that, so Agent Office sends nothing. Your answers go with your next message.
-- **Agent Office can't find `codex`.** It looks in the `PATH` the session's hooks reported, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It doesn't use the copy inside the desktop app. Check with `command -v codex`.
+- **Agent Office can't find `codex`.** It looks in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, and nowhere else: not in your `PATH`, not in a Node version manager's folders, and not inside the desktop app. Check with `command -v codex`. If yours is elsewhere, install it with Homebrew too.
+- **You set `CODEX_HOME` to a folder other than `~/.codex`.** Agent Office doesn't wake those sessions. Codex's settings in that folder can start programs, and any agent that can reach Agent Office could name a folder of its own. Your answers go with your next message. The same holds for another name of the same folder, such as a link to it. `~/.codex` may itself be a link.
 - **The session was woken and left the answer.** It isn't woken again for the same answer, so that no answer can use up turns in a loop. Send it a message.
 - **One command has been running for over 30 minutes.** The page can then say "not listening" although the turn is still going. The answer arrives when the command ends.
 
@@ -385,7 +388,8 @@ The service's log says why it held a wake back: look for `wake held back` in `~/
 |---|---|
 | `closed` | The session isn't open |
 | `no_session_records`, `liveness_unknown` | Agent Office can't tell whether it is open. If every session shows this, a Codex update may have moved the files it reads; please report it |
-| `no_program` | No `codex` command was found |
+| `no_program` | No `codex` command was found in the three folders it looks in |
+| `other_codex_home` | The session's `CODEX_HOME` isn't `~/.codex` |
 | `settle`, `wake_out` | Nothing is wrong: the last turn has only just ended, or a wake is on its way |
 | `update_hold` | An update is being installed; it is tried again afterwards |
 | `bad_session_id` | The id isn't one of Codex's |
@@ -443,6 +447,8 @@ Releases are signed with a self-signed certificate. Its public half is committed
 - **Pruning.** The workflow keeps the newest 20 prereleases, deleting older ones with their tags, and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
 - **Pulling a bad release.** Delete it with `gh release delete v<version> --repo jedibatman/agent-office`. The feed still names it, so installs of it stop at `download_failed` until the next release's `feed` job rebuilds the feed without it. Don't re-run the deleted release's workflow run: its guard would publish it again. A Mac that already installed it needs a newer release (fix forward).
+
+Before the first stable release that carries the Codex hooks plugin, the hands-on test with the owner must have passed (task 8.3 of [Codex answers and waking](roadmap.md#in-progress-and-planned)). That release freezes the plugin: a later change would stop its hooks in every Codex until they are approved again.
 
 To make a stable release:
 

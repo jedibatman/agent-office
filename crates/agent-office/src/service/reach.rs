@@ -3,6 +3,7 @@
 //! is the only code besides [`waiters`](super::waiters) that reads the wait
 //! counts; what they mean is the session's host's to say.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ao_core::model::{HostId, OwnerStatus, SessionId};
@@ -17,15 +18,22 @@ use crate::host::{Hosts, ReachFacts, WakeBy};
 pub struct Reach {
     waiters: Waiters,
     hosts: Arc<Hosts>,
+    user_home: Option<PathBuf>,
     /// How long an answer waits before it counts as stuck.
     out_ms: i64,
 }
 
 impl Reach {
-    pub fn new(waiters: Waiters, hosts: Arc<Hosts>, out_ms: i64) -> Self {
+    pub fn new(
+        waiters: Waiters,
+        hosts: Arc<Hosts>,
+        user_home: Option<PathBuf>,
+        out_ms: i64,
+    ) -> Self {
         Self {
             waiters,
             hosts,
+            user_home,
             out_ms,
         }
     }
@@ -43,6 +51,7 @@ impl Reach {
             Some(host) => host.unreachable_since(&ReachFacts {
                 session,
                 records_dir: owner.records_dir.as_deref(),
+                home: self.user_home.as_deref(),
                 no_wait_since_ms,
                 last_hook_ms: owner.last_hook_ms,
                 interrupted: owner.interrupted,
@@ -67,7 +76,7 @@ impl Reach {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use ao_core::sessions::Turn;
     use ao_core::{EventBus, Store};
@@ -116,13 +125,14 @@ mod tests {
         by_facts.unreachable_since = |facts| {
             assert_eq!(facts.session.as_str(), "s1");
             assert_eq!(facts.records_dir, Some(Path::new("/work/records")));
+            assert_eq!(facts.home, Some(Path::new("/home/owner")));
             assert_eq!(facts.last_hook_ms, Some(7_000));
             assert!(facts.interrupted);
             assert_eq!(facts.started_ms, STARTED);
             facts.stuck_since_ms
         };
         let hosts = Hosts::of(vec![Arc::new(by_wait), Arc::new(by_facts)]);
-        let reach = Reach::new(waiters.clone(), hosts, OUT);
+        let reach = Reach::new(waiters.clone(), hosts, Some("/home/owner".into()), OUT);
         let id = session("s1");
         let since = |host| {
             let mut owner = owner(host);
@@ -153,7 +163,7 @@ mod tests {
         let mut woken = FakeHost::new("woken");
         woken.woken_by = WakeBy::Service;
         let hosts = Hosts::of(vec![Arc::new(FakeHost::new("own-wait")), Arc::new(woken)]);
-        let reach = Reach::new(waiters.clone(), hosts, OUT);
+        let reach = Reach::new(waiters.clone(), hosts, Some("/home/owner".into()), OUT);
         let id = session("s1");
         let lacks = |host: Option<&str>| {
             let host = host.map(|id| HostId::parse(id).unwrap());

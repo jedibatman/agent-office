@@ -62,13 +62,13 @@ pub enum WakeBy {
 #[derive(Debug, Clone, Copy)]
 pub struct WakeTarget<'a> {
     pub session: &'a SessionId,
+    /// As the session's hooks reported it. Any agent can report one.
     pub records_dir: &'a Path,
-    /// The `PATH` the session's hooks reported.
-    pub path_env: Option<&'a str>,
     /// The user's home.
-    pub home: Option<&'a Path>,
-    /// The program to run instead of the host's own: the test hook's.
-    pub program: Option<&'a Path>,
+    pub home: &'a Path,
+    /// The folders to look for the program in, instead of the host's own:
+    /// the test hook's.
+    pub folders: Option<&'a [PathBuf]>,
 }
 
 /// What the service knows about whether a session's answers can reach it, for
@@ -78,6 +78,8 @@ pub struct ReachFacts<'a> {
     pub session: &'a SessionId,
     /// `None` when the service has no row of the session.
     pub records_dir: Option<&'a Path>,
+    /// The user's home.
+    pub home: Option<&'a Path>,
     /// Since when no `wait` for it has been connected; `None` while one is.
     pub no_wait_since_ms: Option<i64>,
     /// When its last signal came; `None` when none ever did.

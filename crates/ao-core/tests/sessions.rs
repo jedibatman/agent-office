@@ -1848,7 +1848,6 @@ fn wake_candidates_say_what_a_wake_needs() {
             session: Home::id("early"),
             host: host(HOST_A),
             records_dir: CONFIG.into(),
-            path_env: Some("/bin".into()),
             last_hook_ms: NOW - 9_000,
             woken_ms: Some(NOW - 60_000),
         }

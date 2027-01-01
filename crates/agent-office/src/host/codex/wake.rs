@@ -1,11 +1,12 @@
 //! How an idle Codex session is woken: `codex queue` puts one fixed message in
 //! it from outside, and that starts a turn, in which the hooks deliver.
 
+use std::path::Path;
+
 use tokio::process::Command;
 
 use super::env::is_session_id;
 use crate::host::{WakeTarget, program};
-use crate::service::process::is_executable;
 
 /// The one message every wake sends. It holds no answer, and names the
 /// command for a turn whose hooks handed over nothing. What the agent then
@@ -13,31 +14,41 @@ use crate::service::process::is_executable;
 pub const MESSAGE: &str = "agent-office: answers are waiting for this session. If none came with \
     this message, run `agent-office take --host codex` and act on each.";
 
+/// Whether a session's records are in `~/.codex`, the folder Codex uses when
+/// nothing names another. The names are compared and nothing on disk is
+/// looked at: a `..`, or a link somewhere else that leads there, isn't it,
+/// while a doubled or trailing slash changes nothing. `~/.codex` may itself
+/// be a link, since Codex would follow the same one.
+pub fn in_usual_folder(records_dir: &Path, home: &Path) -> bool {
+    records_dir == home.join(".codex")
+}
+
 /// `codex queue --thread <session> --message <MESSAGE>`, argv only, with the
-/// session's `PATH` and, for a records folder other than `~/.codex`,
-/// `CODEX_HOME` (removed otherwise). The program is the target's, else the
-/// first `codex` found (see [`program::find`]); without one it is held back
-/// as `no_program`. `--thread` also takes a session's name, so an id that
-/// isn't Codex's own is held back as `bad_session_id`.
+/// first `codex` in the target's folders, else in the usual ones, and a fixed
+/// `PATH`. Nothing a session reported chooses what runs, because the service
+/// runs it outside any agent's sandbox, and any agent can report for any
+/// session. That goes for the records folder too: Codex's settings there can
+/// name programs. So `CODEX_HOME` is never set, and a session with another
+/// folder is held back as `other_codex_home`. `--thread` also takes a
+/// session's name, so an id that isn't Codex's own is held back as
+/// `bad_session_id`; with no program found it is `no_program`.
 pub fn wake_command(target: &WakeTarget<'_>) -> Result<Command, &'static str> {
     if !is_session_id(target.session.as_str()) {
         return Err("bad_session_id");
     }
-    let program = match target.program {
-        Some(program) => is_executable(program).then(|| program.to_owned()),
-        None => program::find("codex", target.path_env, target.home),
+    if !in_usual_folder(target.records_dir, target.home) {
+        return Err("other_codex_home");
     }
-    .ok_or("no_program")?;
-    let mut cmd = Command::new(program);
+    let home = Some(target.home);
+    let program = match target.folders {
+        Some(folders) => program::find_in("codex", folders),
+        None => program::find_in("codex", &program::usual_folders(home)),
+    };
+    let mut cmd = Command::new(program.ok_or("no_program")?);
     cmd.args(["queue", "--thread", target.session.as_str()])
         .args(["--message", MESSAGE])
-        .env("PATH", program::path(target.path_env, target.home));
-    let usual = target.home.map(|home| home.join(".codex"));
-    if usual.as_deref() == Some(target.records_dir) {
-        cmd.env_remove("CODEX_HOME");
-    } else {
-        cmd.env("CODEX_HOME", target.records_dir);
-    }
+        .env("PATH", program::path(None, home))
+        .env_remove("CODEX_HOME");
     Ok(cmd)
 }
 
@@ -45,8 +56,8 @@ pub fn wake_command(target: &WakeTarget<'_>) -> Result<Command, &'static str> {
 mod tests {
     use std::ffi::OsStr;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::{Path, PathBuf};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
 
     use ao_core::model::SessionId;
 
@@ -85,45 +96,28 @@ mod tests {
     fn wake_uses_exact_argv_and_env() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
-        let codex = program(dir.path(), "bin");
+        let codex = program(&home, ".local/bin");
         let session = SessionId(ID.into());
-        let usual = home.join(".codex");
-        let own_path = format!("{}:/usr/bin", dir.path().join("bin").display());
         let target = WakeTarget {
             session: &session,
-            records_dir: &usual,
-            path_env: Some(&own_path),
-            home: Some(&home),
-            program: None,
+            records_dir: &home.join(".codex"),
+            home: &home,
+            folders: None,
         };
         let (ran, args, envs) = parts(&target).unwrap();
         assert_eq!(Path::new(&ran), codex);
         let message = "agent-office: answers are waiting for this session. If none came with \
                        this message, run `agent-office take --host codex` and act on each.";
         assert_eq!(args, ["queue", "--thread", ID, "--message", message]);
-        let path = |path: &str| ("PATH".to_owned(), Some(path.to_owned()));
-        let unset = ("CODEX_HOME".to_owned(), None);
-        assert_eq!(envs, [unset.clone(), path(&own_path)]);
-
-        // Another records folder is named, and no `PATH` gets the usual one.
-        let elsewhere = dir.path().join("elsewhere");
-        let target = WakeTarget {
-            records_dir: &elsewhere,
-            path_env: None,
-            program: Some(&codex),
-            ..target
-        };
-        let (_, same_args, envs) = parts(&target).unwrap();
-        assert_eq!(same_args, args);
-        let records = Some(elsewhere.to_str().unwrap().to_owned());
-        let usual_path = format!(
+        let path = format!(
             "{}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             home.display()
         );
-        assert_eq!(
-            envs,
-            [("CODEX_HOME".to_owned(), records), path(&usual_path)]
-        );
+        let set = [
+            ("CODEX_HOME".to_owned(), None),
+            ("PATH".to_owned(), Some(path)),
+        ];
+        assert_eq!(envs, set);
     }
 
     /// `--thread` also takes a session's name, so anything but an id could
@@ -131,51 +125,93 @@ mod tests {
     #[test]
     fn wake_refuses_an_id_that_is_not_a_uuid() {
         let dir = tempfile::tempdir().unwrap();
-        let codex = program(dir.path(), "bin");
+        program(dir.path(), ".local/bin");
         for id in ["my-session", "", "--help", &ID[1..]] {
             let session = SessionId(id.into());
             let target = WakeTarget {
                 session: &session,
-                records_dir: dir.path(),
-                path_env: None,
-                home: Some(dir.path()),
-                program: Some(&codex),
+                records_dir: &dir.path().join(".codex"),
+                home: dir.path(),
+                folders: None,
             };
             assert_eq!(parts(&target).unwrap_err(), "bad_session_id", "{id:?}");
         }
     }
 
+    /// Only the name counts, so what is on disk can't make another folder
+    /// pass for `~/.codex`.
     #[test]
-    fn codex_is_found_on_path_then_in_the_usual_places() {
+    fn wake_refuses_records_outside_the_usual_folder() {
         let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        program(&home, ".local/bin");
+        // The owner's own link: `~/.codex` leads to another folder.
+        let moved = dir.path().join("moved");
+        fs::create_dir(&moved).unwrap();
+        symlink(&moved, home.join(".codex")).unwrap();
+        // Someone else's, which leads to `~/.codex`.
+        let link = dir.path().join("link");
+        symlink(home.join(".codex"), &link).unwrap();
         let session = SessionId(ID.into());
-        let found = |path_env: Option<&str>, program: Option<&Path>| {
+        let command = |records: &Path| {
             let target = WakeTarget {
                 session: &session,
-                records_dir: dir.path(),
-                path_env,
-                home: Some(dir.path()),
-                program,
+                records_dir: records,
+                home: &home,
+                folders: None,
+            };
+            parts(&target).map(|_| ())
+        };
+        let text = home.to_str().unwrap();
+        for same in ["/.codex", "/.codex/", "//.codex", "/./.codex/."] {
+            let records = format!("{text}{same}");
+            assert_eq!(command(Path::new(&records)), Ok(()), "{same}");
+        }
+        for other in [
+            "/.codex/..",
+            "/.codex/../.codex",
+            "/.codex/sub",
+            "",
+            "/.Codex",
+        ] {
+            let records = format!("{text}{other}");
+            let refused = Err("other_codex_home");
+            assert_eq!(command(Path::new(&records)), refused, "{other}");
+        }
+        for other in [
+            moved.as_path(),
+            &link,
+            Path::new(".codex"),
+            Path::new("~/.codex"),
+        ] {
+            assert_eq!(command(other), Err("other_codex_home"), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn codex_is_found_in_the_given_folders_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = SessionId(ID.into());
+        let found = |folders: Option<&[PathBuf]>| {
+            let target = WakeTarget {
+                session: &session,
+                records_dir: &dir.path().join(".codex"),
+                home: dir.path(),
+                folders,
             };
             parts(&target).map(|(ran, ..)| PathBuf::from(ran))
         };
-        let on_path = program(dir.path(), "bin");
         let usual = program(dir.path(), ".local/bin");
+        let given = program(dir.path(), "bin");
         let plain = dir.path().join("plain");
         fs::create_dir(&plain).unwrap();
         fs::write(plain.join("codex"), "").unwrap();
+        assert_eq!(found(None), Ok(usual));
         // Neither a relative folder nor a file that can't be run counts.
-        let path = format!(
-            "bin:{}:{}",
-            plain.display(),
-            dir.path().join("bin").display()
-        );
-        assert_eq!(found(Some(&path), None), Ok(on_path));
-        assert_eq!(found(Some("/nonexistent"), None), Ok(usual.clone()));
-        assert_eq!(found(None, None), Ok(usual));
-        // A test's stand-in is the only one tried.
-        let missing = dir.path().join("missing");
-        assert_eq!(found(Some(&path), Some(&missing)), Err("no_program"));
+        let folders = ["bin".into(), plain, dir.path().join("bin")];
+        assert_eq!(found(Some(&folders)), Ok(given));
+        assert_eq!(found(Some(&folders[..2])), Err("no_program"));
+        assert_eq!(found(Some(&[])), Err("no_program"));
     }
 
     /// The skill tells the agent how the message begins.

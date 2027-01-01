@@ -63,10 +63,15 @@ impl AgentHost for Codex {
     }
 
     /// Unless a wake would bring it an answer: its hooks were heard, its last
-    /// turn wasn't cut short, no answer is stuck, and its lock says it is
-    /// open. Waits don't count, since their end wakes no session here.
+    /// turn wasn't cut short, no answer is stuck, its records are in the
+    /// folder wakes use, and its lock says it is open. Waits don't count,
+    /// since their end wakes no session here.
     fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64> {
-        let open = |dir| liveness::session_liveness(dir, facts.session) == Liveness::Open;
+        let open = |dir: &Path| {
+            let usual = |home| wake::in_usual_folder(dir, home);
+            facts.home.is_some_and(usual)
+                && liveness::session_liveness(dir, facts.session) == Liveness::Open
+        };
         let reached = facts.last_hook_ms.is_some()
             && !facts.interrupted
             && facts.stuck_since_ms.is_none()
@@ -210,14 +215,17 @@ mod tests {
     }
 
     /// It can be reached only while it is open, its hooks were heard, its
-    /// last turn wasn't cut short and no answer is stuck. Waits say nothing.
+    /// last turn wasn't cut short, no answer is stuck and its records are in
+    /// `~/.codex`. Waits say nothing.
     #[test]
     fn a_session_is_reached_only_when_a_wake_would_work() {
         let dir = tempfile::tempdir().unwrap();
         let session = SessionId("01a2cdd4-fc70-7993-a345-ce9c25805c5d".into());
+        let records = dir.path().join(".codex");
         let open = ReachFacts {
             session: &session,
-            records_dir: Some(dir.path()),
+            records_dir: Some(&records),
+            home: Some(dir.path()),
             no_wait_since_ms: Some(1),
             last_hook_ms: Some(20),
             interrupted: false,
@@ -228,8 +236,8 @@ mod tests {
         // No lock folder: nobody can tell.
         assert_eq!(since(open), Some(20));
 
-        let locks = dir.path().join("thread-writer-locks");
-        fs::create_dir(&locks).unwrap();
+        let locks = records.join("thread-writer-locks");
+        fs::create_dir_all(&locks).unwrap();
         let lock = File::create(locks.join(format!("{session}.lock"))).unwrap();
         assert_eq!(since(open), Some(20), "closed");
         assert!(FileExt::try_lock_exclusive(&lock).unwrap());
@@ -251,7 +259,18 @@ mod tests {
             records_dir: None,
             ..open
         };
-        for (facts, want) in [(unheard, 10), (interrupted, 20), (stuck, 30), (no_row, 20)] {
+        // Open as well, but in a folder no wake uses.
+        let elsewhere = ReachFacts {
+            home: Some(Path::new("/elsewhere")),
+            ..open
+        };
+        for (facts, want) in [
+            (unheard, 10),
+            (interrupted, 20),
+            (stuck, 30),
+            (no_row, 20),
+            (elsewhere, 20),
+        ] {
             assert_eq!(since(facts), Some(want), "{facts:?}");
             // A `wait` changes nothing: its end wakes no session here.
             let with_wait = ReachFacts {

@@ -2556,11 +2556,12 @@ fn api_owner_reads_carry_not_listening_since() {
 }
 
 /// A service with one Codex session, which owns page `p`, and the folder of
-/// its records. Test hooks are on, so no wake can run the real `codex`.
+/// its records. Test hooks are on and name no folder, so no wake finds a
+/// `codex`.
 #[cfg(debug_assertions)]
 struct CodexRig {
     svc: Service,
-    dir: tempfile::TempDir,
+    records: PathBuf,
     port: u16,
     token: String,
 }
@@ -2570,15 +2571,15 @@ impl CodexRig {
     const SESSION: &str = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
 
     fn start(more: &[(&str, &str)]) -> Self {
-        let dir = short_tmp();
-        fs::create_dir(dir.path().join("thread-writer-locks")).unwrap();
         let mut envs = vec![("AGENT_OFFICE_TEST_HOOKS", "1")];
         envs.extend_from_slice(more);
         let svc = Service::start_with(&envs);
+        let records = user_home(&svc.home).join(".codex");
+        fs::create_dir_all(records.join("thread-writer-locks")).unwrap();
         let (port, token) = (port(&svc), pair(&svc));
         Self {
             svc,
-            dir,
+            records,
             port,
             token,
         }
@@ -2589,7 +2590,7 @@ impl CodexRig {
             "/pages",
             &json!({"id": "p", "page_type": "checks", "title": "A Page", "data": {},
                     "session": Self::SESSION, "host": "codex", "folder": "/u/repos/alpha",
-                    "records_dir": self.dir.path()}),
+                    "records_dir": self.records}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
@@ -2599,7 +2600,7 @@ impl CodexRig {
         let reply = self.svc.post(
             "/signals",
             &json!({"session": Self::SESSION, "host": "codex", "folder": "/u/repos/alpha",
-                    "records_dir": self.dir.path(), "signal": signal}),
+                    "records_dir": self.records, "signal": signal}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
         db(&self.svc.home)
@@ -2609,7 +2610,7 @@ impl CodexRig {
 
     /// Opens the session, as Codex does, until the lock is dropped.
     fn open(&self) -> File {
-        let locks = self.dir.path().join("thread-writer-locks");
+        let locks = self.records.join("thread-writer-locks");
         let lock = File::create(locks.join(format!("{}.lock", Self::SESSION))).unwrap();
         assert!(fs4::fs_std::FileExt::try_lock_exclusive(&lock).unwrap());
         lock
@@ -2634,7 +2635,7 @@ fn api_owner_codex_session_follows_its_lock() {
     let _wait = rig.svc.events_for(CodexRig::SESSION);
     assert_eq!(rig.since(), heard);
 
-    let records = rig.dir.path().to_str().unwrap();
+    let records = rig.records.to_str().unwrap();
     for reply in [
         get(rig.port, &rig.token, "/api/pages"),
         get(rig.port, &rig.token, "/api/pages/p"),
@@ -2681,9 +2682,7 @@ fn api_owner_unheard_codex_session_is_not_listening() {
 #[cfg(debug_assertions)]
 #[test]
 fn closed_session_with_an_answer_sends_listening_changed() {
-    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
     let rig = CodexRig::start(&[
-        ("AGENT_OFFICE_WAKE_PROGRAM", fake),
         ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
         ("AGENT_OFFICE_WAKE_RECHECK_MS", "100"),
     ]);
@@ -2704,18 +2703,40 @@ fn closed_session_with_an_answer_sends_listening_changed() {
     assert_eq!(next["session"], SESSION);
 }
 
+/// A session whose records are elsewhere is never woken, so its page doesn't
+/// say that anything is listening, though it is open.
+#[cfg(debug_assertions)]
+#[test]
+fn session_with_another_codex_home_is_not_listening() {
+    let mut rig = CodexRig::start(&[
+        ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
+        ("AGENT_OFFICE_WAKE_RECHECK_MS", "100"),
+    ]);
+    let usual = rig.records.clone();
+    rig.records = usual.with_file_name("other");
+    fs::create_dir_all(rig.records.join("thread-writer-locks")).unwrap();
+    let _lock = rig.open();
+    let heard = rig.signal("stop_idle");
+    rig.publish();
+    assert_eq!(rig.since(), heard);
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    rig.svc.message("p", "c1");
+    wait_event(&mut events, |e| {
+        e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
+    });
+    assert_eq!(rig.since(), heard);
+}
+
 /// Without the folder of locks nobody can tell whether the session is open,
 /// so nothing wakes it, and the page is told to look again.
 #[cfg(debug_assertions)]
 #[test]
 fn missing_lock_folder_sends_listening_changed() {
-    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
     let rig = CodexRig::start(&[
-        ("AGENT_OFFICE_WAKE_PROGRAM", fake),
         ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
         ("AGENT_OFFICE_WAKE_RECHECK_MS", "100"),
     ]);
-    fs::remove_dir(rig.dir.path().join("thread-writer-locks")).unwrap();
+    fs::remove_dir(rig.records.join("thread-writer-locks")).unwrap();
     let heard = rig.signal("stop_idle");
     rig.publish();
     let mut events = Events::open_tcp(rig.port, &rig.token);
