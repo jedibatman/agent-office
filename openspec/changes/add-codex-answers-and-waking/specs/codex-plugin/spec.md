@@ -1,3 +1,7 @@
+## Purpose
+
+The Codex side of agent-office: how a command knows which Codex session it acts for, the hooks that deliver answers and report what a session is doing, the two plugins that carry the hooks and the skill, and the command that wakes an idle session.
+
 ## ADDED Requirements
 
 ### Requirement: Codex Session Identity

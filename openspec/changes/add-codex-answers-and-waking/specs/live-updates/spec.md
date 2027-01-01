@@ -28,7 +28,7 @@ Besides the events in "Change Events After Commit", the service SHALL send `Sess
 - **THEN** `wait` keeps waiting, and returns only when an answer is held for it
 
 ### Requirement: Listening Events
-Besides the events in "Change Events After Commit", the service SHALL send `ListeningChanged {session}` when a session's connected waits go from none to one or from one to none, as Listening Events of the Wake Loop says, and at no other time. None of this is stored, so this event alone follows no commit: it SHALL be sent after the count has changed. A read that carries a position SHALL read the count after that position, so a client that applies events with a higher `seq` misses no change.
+Besides the events in "Change Events After Commit", the service SHALL send `ListeningChanged {session}` when a session's connected waits go from none to one or from one to none, or when Listening Events of the Wake Loop says so, and only then. This event alone follows no commit: it SHALL be sent after the count has changed. A read that carries a position SHALL read the count after that position, so a client that applies events with a higher `seq` misses no change.
 
 #### Scenario: First and last wait (`first_and_last_wait_send_listening_changed`)
 - **WHEN** two waits for a session connect one after the other, and then disconnect one after the other

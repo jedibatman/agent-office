@@ -114,6 +114,6 @@ Review tier: T2 for 7.1 and 7.2 (a field's meaning), T1 for the rest.
   - `codex` is in one of the three folders a wake looks in, and the session's records are in `~/.codex`.
   - A Claude Code session, at the same time, is answered and woken as before.
 
-When this change is archived, make the Purpose line of `openspec/specs/session-wake/spec.md` say "an agent session that is idle but still open" and name both decisions, 0001 and 0003.
+When this change is archived, make the Purpose line of `openspec/specs/session-wake/spec.md` say "an agent session that is idle but still open" and name both decisions, 0001 and 0003. In the same commit, point the links to this folder in `codex.md`, decision 0003 and `docs/roadmap.md` at the archived one, and give task 8.3, which is archived unticked, a roadmap row of its own under work in progress: it must pass before the first stable tag that carries the hooks plugin.
 
 After the merge (tracked in the roadmap, not here): update to the next release, run the one refresh command, and check the hooks are still trusted.
