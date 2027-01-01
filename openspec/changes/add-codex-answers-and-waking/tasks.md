@@ -89,7 +89,7 @@ Review tier: T2 for 7.1 and 7.2 (a field's meaning), T1 for the rest.
   - `sed -E '/^<!-- (host:[a-z-]+|\/host) -->$/d; s/<!-- (host:[a-z-]+|\/host) -->//g' plugin/skills/agent-office/SKILL.md`, compared with `git show origin/main:plugin/skills/agent-office/SKILL.md`, shows no difference
   - `sh scripts/docs/check-links.sh`
   - `openspec validate add-codex-answers-and-waking --strict`
-- [ ] 8.2 With the fake `codex` and a scratch home, run the built service for 10 minutes with one Codex session that has an answer held and a free lock. Record that no program ran and the CPU time used. Test: no line in the fake's log
+- [x] 8.2 With the fake `codex` and a scratch home, run the built service for 10 minutes with one Codex session that has an answer held and a free lock. Record that no program ran and the CPU time used. Test: no line in the fake's log
 - [ ] 8.3 With the owner, who says yes first, because these use Codex turns and change `~/.codex`. On a build installed the usual way, record each in `design.md`:
   - Remove the stopgap plugin, add both plugins, and trust the hooks in the app, all by hand this once. Note what the screen shows, and what `codex plugin list --json` and the app server's `hooks/list` say afterwards: the next step, Connect Codex, has to read this as connected.
   - Every one of the six hooks has run in the desktop app, `PreToolUse` included, with a manifest both at the plugin's root and in `.codex-plugin/`. Being listed isn't enough. The app's engine is another build than the one tested by hand. If any hook doesn't run, ship `.codex-plugin/` alone. Do this before the first stable tag, which freezes the plugin (D11).

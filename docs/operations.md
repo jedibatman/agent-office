@@ -133,7 +133,7 @@ codex plugin remove agent-office@agent-office-codex
 codex plugin marketplace remove agent-office-codex
 ```
 
-Once the hooks plugin is gone, no new session is woken and no answer arrives by itself. Answers you already gave stay held. `service uninstall` changes nothing in Codex, so run these too if you remove Agent Office.
+New sessions are then never woken, and no answer reaches them by itself. A session that ran the hooks before can still be woken while it is open, so close those you want left alone. Answers you already gave stay held. `service uninstall` changes nothing in Codex, so run these too if you remove Agent Office.
 
 ## Upgrade
 
@@ -351,7 +351,7 @@ The page says "Idle, not listening", or your answer stays undelivered. Your answ
 - **The session was woken and left the answer.** It isn't woken again for the same answer, so that no answer can use up turns in a loop. Send it a message.
 - **One command has been running for over 30 minutes.** The page can then say "not listening" although the turn is still going. The answer arrives when the command ends.
 
-The service's log says why it held a wake back: look for `wake held back` in `~/Library/Logs/agent-office/service.log`.
+The service's log says why it held a wake back: look for `wake held back` in `~/Library/Logs/agent-office/service.log`. `wake failed` there means that `codex` couldn't be started or gave an error, which is tried three times. `wake cut off` means that it took over 20 seconds, or that the service stopped meanwhile.
 
 | Reason in the Log | What It Means |
 |---|---|

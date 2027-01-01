@@ -52,4 +52,4 @@ The numbers are the decisions in the change's design, which has the full reasons
 - **A background command's end, or an MCP message, starts a turn** in the CLI and the desktop app. Either could replace the queue.
 - **Codex runs queued messages after an interruption.** Then the check for an interrupted turn goes.
 - **Chats in the desktop app turn out to close most of the time.** Then reopening a closed Codex session moves up the [roadmap](../roadmap.md#codex-as-a-second-agent-host-owner-12312026). The two keys don't go.
-- **Wakes cost the owner more than they're worth.** There is no switch today (D13). Removing the hooks plugin from Codex stops them, and a setting would be a small change.
+- **Wakes cost the owner more than they're worth.** There is no switch today (D13). Removing the hooks plugin from Codex stops them for new sessions only, since a session heard before still counts as heard. A setting would be a small change.

@@ -346,9 +346,9 @@ As built:
 - The loop's `ListeningChanged` for a session it finds closed is sent for `no_session_records` and `liveness_unknown` too, since the page reads the same there. It is sent once, until the session is found open or holds nothing. A session that is both closed and stuck gets one for each.
 - An open session whose turn still counts as busy but has gone stale, or for which no `codex` is found, reads "Idle" until an answer is stuck. That is D14's cost, and the page then says so within two and a half minutes.
 - In the browser tests, a helper process (`perl`) holds the lock, and the harness refuses to hold one for a service without test hooks, which could start the real `codex`.
-
 - The contract page for agent hosts changed in more places than planned. Its table of methods had to gain the new ones (`woken_by`, `wake_command`, `unreachable_since`, `can_resume`, `wait_refusal`, `hook_profile`, `hooks_not_heard`, `take_limit`) and lose `unattended`, and its paragraph on the hooks said that they have no method, which the shared `Profile` ended.
 - The install steps ask for the `codex` command even where only the desktop app is used, because the wake doesn't use the copy inside the app.
+- D13 says that waking can be stopped by removing the hooks plugin. That holds only for sessions that never ran the hooks. One heard before keeps its last signal, so it can still be woken while it is open. The docs say so.
 
 `fill` gathers the facts, asks the session's host and writes the answer. `Waiters::fill` goes. A session whose host isn't built in gets `no_wait_since_ms`, as today. Codex's lock check opens one file and takes microseconds, so it runs in the handler.
 
@@ -491,6 +491,33 @@ Run 12/31/2026 on a Mac, before any code. The code is `main`'s at `3bb0f90b`.
 | `openspec validate add-codex-answers-and-waking --strict` | Passes |
 
 The three failures are the ones [`serve-several-agent-hosts`](../archive/2026-12-31-serve-several-agent-hosts/design.md#baseline) recorded: `find_in_page_reveals_a_folded_line` (`code.spec.ts`), `report_with_script_onerror_and_javascript_link_runs_nothing` and `markdown_report_renders_table_in_shadow_root` (`report.spec.ts`). The browser suite ran through an untracked Playwright config that sets only `executablePath`, because the Chromium that this Playwright wants isn't installed here. The full run took a copy of the binary from outside a `debug` folder, so the harness refused 20 tests that open a session. Those 20 and the three were run again with the same binary in `target/debug`: the 20 passed and the three failed again.
+
+## Final Checks
+
+Run 12/31/2026 on a Mac, without the real `codex`. Everything in 8.1 ran on the code as committed; later edits touch only text in `docs/` and here, after which the link check and the validation ran again.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Passes |
+| `cargo clippy --all-targets -- -D warnings` | Passes |
+| `cargo test` | 1270 passed, 0 failed, 3 ignored |
+| `pnpm --dir web typecheck`, `build`, `test`, then `cargo build` | Pass; 701 unit tests in 92 files. The build goes first, as in the baseline |
+| `pnpm --dir web e2e` | **Can't pass here as written:** the Chromium this Playwright wants isn't installed. On build 1243, as in the baseline: 718 passed, 3 failed, the same three as there |
+| `git diff --exit-code origin/main -- plugin/hooks plugin/.claude-plugin plugin/skills/agent-office/examples macos .claude-plugin` | Passes |
+| `SKILL.md` without markers, against `origin/main`'s | No difference |
+| `sh scripts/docs/check-links.sh` | Passes |
+| `openspec validate add-codex-answers-and-waking --strict` | Passes |
+
+The tests in `wake.rs` also ran 20 times in a row, 26 passed each time.
+
+**Ten minutes with a closed session (8.2).** The built debug service, a scratch home and the fake `codex`, with one Codex session that had an answer held and a free lock. A second service with an empty home ran beside it.
+
+| Service | Programs Run | CPU Time at the Start | After 10 Minutes | Used |
+|---|---|---|---|---|
+| With the held answer | 0 | 0.06 s | 0.15 s | 0.09 s |
+| Empty | 0 | 0.04 s | 0.10 s | 0.06 s |
+
+It logged `closed` once a minute. To show that the setup could wake at all, the lock was then taken, and the same service woke the session 3.1 s later.
 
 ## Review Record
 

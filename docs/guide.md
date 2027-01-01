@@ -186,9 +186,10 @@ Codex sessions publish the same pages, and you answer them the same way. The [se
 
 - You answer again after the woken turn has ended. That is a new wake.
 - A wake crosses an answer that was just delivered. The extra turn has nothing to do and ends at once.
+- Another session takes over the page while your answer waits. That session is woken for it too.
 - Codex fails just as it takes the message. Agent Office may then send it again, up to three times, and more if the service restarts in between. This is rare.
 
-An answer the agent doesn't pick up is never sent again and again. There is no switch for waking. To stop it, [remove the hooks plugin](operations.md#remove-the-codex-plugins).
+An answer the agent doesn't pick up is never sent again and again. There is no switch for waking. New sessions are never woken once you [remove the hooks plugin](operations.md#remove-the-codex-plugins), but a session that ran the hooks before can still be, while it is open.
 
 **What "Idle, not listening" means for a Codex session.** An answer wouldn't reach it now, for one of these reasons:
 
