@@ -109,11 +109,39 @@ codex plugin add agent-office@agent-office-codex
 
 The six are SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop and Interrupt. Each runs a command that holds `agent-office hook --host codex`. You approve them once: this plugin stays the same when Agent Office updates. (Before the first stable release that has it, it may still change, and Codex then asks you again.)
 
-**6. Check it.** Start a new Codex session and ask the agent: "Publish a small agent-office test page." Open the page with the link it gives you, or with `agent-office open`. The line under the page's title should say Working or Idle. If it says "Idle, not listening", see [A Codex Session Doesn't Get Its Answers](#a-codex-session-doesnt-get-its-answers).
+**6. Let sandboxed sessions reach Agent Office.** Skip this if your sessions have full access. Otherwise Codex runs commands in a sandbox with no network, which also keeps `agent-office` from its service: the agent can't publish a page and gets exit code 4. Open Codex's settings file:
+
+```bash
+touch ~/.codex/config.toml && open -e ~/.codex/config.toml
+```
+
+Add these two lines at the end, and save. If the first line is already there, put only the second one under it.
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+We recommend this over full access because commands still can't write outside the session's workspace. What you give up: every command in those sessions can then reach the internet, so it could also send out what it can read. Without the change, [publishing stays blocked](#codexs-sandbox).
+
+**7. Check it.** Quit and reopen Codex. Start a new session and ask the agent: "Publish a small agent-office test page." Open the page with the link it gives you, or with `agent-office open`. The line under the page's title should say Working or Idle. If it says "Idle, not listening", see [A Codex Session Doesn't Get Its Answers](#a-codex-session-doesnt-get-its-answers).
 
 **Each answer to an idle session uses a little of your Codex plan.** Agent Office wakes the session with one short message, which starts a turn ([what it costs](guide.md#codex-sessions)).
 
-**A sandboxed session can't use Agent Office.** Codex's sandbox keeps the `agent-office` command from the service, and it exits with code 4. The session needs full access, or a Codex rule that lets `agent-office` run outside the sandbox.
+### Codex's Sandbox
+
+Codex's sandbox decides what the agent's commands may do. Whether `agent-office` works in a session depends on it:
+
+| The Session's Setting | Does `agent-office` Work? |
+|---|---|
+| Read-only | No, exit code 4 |
+| Workspace-write, as Codex sets it up | No, exit code 4 |
+| Workspace-write with `network_access = true` | Yes. Recommended, and set in step 6 above |
+| Full access | Yes, with nothing to change. The agent can then also write anywhere your account can |
+
+What is blocked is what the agent runs itself, such as `publish`, `take` and `state`. The hooks run outside the sandbox, so your answers still arrive. You would see an agent that gets your answers but can't put up a page or update one.
+
+A Codex rule that allows `agent-office` isn't enough. It covers only plain commands, and the agent publishes with the page's data in the same command, which a rule doesn't match ([Codex's rules](https://learn.chatgpt.com/docs/agent-configuration/rules)).
 
 ### Update Codex's Skill
 
@@ -133,7 +161,7 @@ codex plugin remove agent-office@agent-office-codex
 codex plugin marketplace remove agent-office-codex
 ```
 
-New sessions are then never woken, and no answer reaches them by itself. A session that ran the hooks before can still be woken while it is open, so close those you want left alone. Answers you already gave stay held. `service uninstall` changes nothing in Codex, so run these too if you remove Agent Office.
+To stop the wakes for one chat, archive it or quit Codex: a closed chat is never woken. If you open it again, a waiting answer wakes it. Interrupting a running turn also holds wakes until your next message. Removing the plugins doesn't stop the wakes of a chat that has already run the hooks, so close it too. New chats are never woken without them. Answers you already gave stay held. `service uninstall` changes nothing in Codex, so run these too if you remove Agent Office.
 
 ## Upgrade
 
@@ -328,7 +356,7 @@ The home holds data, never the installed app (only downloads and the kept previo
 
 ### The Service Can't Be Reached (Exit Code 4)
 
-An agent command printed `{"code": "unreachable", ...}` and exited 4. Run `agent-office service status`. If it says `not running`, run `agent-office service install`. If it says `running` and the agent is in Codex, the session is probably sandboxed ([Install the Codex Plugins](#install-the-codex-plugins)). If it stays down, read `~/Library/Logs/agent-office/service.log`: the service writes why it stopped there, and launchd restarts it at most every 10 seconds.
+An agent command printed `{"code": "unreachable", ...}` and exited 4. Run `agent-office service status`. If it says `not running`, run `agent-office service install`. If it says `running` and the agent is in Codex, the session is probably sandboxed ([Codex's Sandbox](#codexs-sandbox)). If it stays down, read `~/Library/Logs/agent-office/service.log`: the service writes why it stopped there, and launchd restarts it at most every 10 seconds.
 
 ### Not Paired
 
@@ -345,7 +373,7 @@ Since 12/7/2026 the helper's id is `local.agent-office.notify`. The first build 
 The page says "Idle, not listening", or your answer stays undelivered. Your answers are kept. To hand them over now, open that session in Codex and send it any message. If nothing arrives even then, its hooks aren't running (the first case below): tell it to run `agent-office take --host codex`. Then look for the cause:
 
 - **The hooks aren't trusted.** The agent may have told you `hooks_not_heard` when it published. Open Settings > Hooks in the app, or type `/hooks` in the CLI, and trust all six hooks of `agent-office-hooks`. Then send the session a message. If they aren't listed, add the plugins again ([steps](#install-the-codex-plugins)). If they are trusted already, this version of Codex may not run them.
-- **The session is closed.** Codex closes a session when you quit, and may close one about a minute after you click to another chat. Open it again: a waiting answer arrives within about 45 seconds, or at once if you send a message.
+- **The session is closed.** Codex closes a session when you quit, and may close one about a minute after you click to another chat. Open it again: a waiting answer arrives within about 45 seconds, or at once if you send a message. With no answer waiting, reload the page to see that it is open.
 - **You interrupted its last turn.** Codex holds back anything sent to it after that, so Agent Office sends nothing. Your answers go with your next message.
 - **Agent Office can't find `codex`.** It looks in the `PATH` the session's hooks reported, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It doesn't use the copy inside the desktop app. Check with `command -v codex`.
 - **The session was woken and left the answer.** It isn't woken again for the same answer, so that no answer can use up turns in a loop. Send it a message.

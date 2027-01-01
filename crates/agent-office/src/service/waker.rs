@@ -845,6 +845,51 @@ mod tests {
         assert_eq!(rig.ran(), ["s1"]);
     }
 
+    /// Each time a session is found not open, whatever the reason, and once
+    /// each time.
+    #[tokio::test]
+    async fn each_closing_is_announced_once() {
+        /// How many announcements came since the last time it was asked.
+        fn told(events: &mut broadcast::Receiver<Envelope>) -> usize {
+            let id = session("s1");
+            std::iter::from_fn(|| events.try_recv().ok())
+                .filter(
+                    |e| matches!(&e.event, Event::ListeningChanged { session } if *session == id),
+                )
+                .count()
+        }
+        let mut rig = Rig::new().await;
+        let mut events = rig.bus.subscribe();
+        rig.answered("s1").await;
+        for liveness in [
+            Liveness::Closed,
+            Liveness::NoRecords,
+            Liveness::Unknown,
+            Liveness::OpenUnknownRecord,
+            Liveness::Closed,
+        ] {
+            *rig.host.liveness.lock().unwrap() = liveness;
+            assert_eq!(rig.picks().await, None);
+            assert_eq!(told(&mut events), 1, "{liveness:?}");
+            assert_eq!(rig.picks().await, None);
+            assert_eq!(told(&mut events), 0, "{liveness:?} again");
+            // Found open, it may close again.
+            *rig.host.liveness.lock().unwrap() = Liveness::Open;
+            assert_eq!(rig.picks().await, Some(session("s1")));
+            assert_eq!(told(&mut events), 0, "open");
+        }
+
+        // So may one that held nothing in between.
+        *rig.host.liveness.lock().unwrap() = Liveness::Closed;
+        assert_eq!(rig.picks().await, None);
+        assert_eq!(told(&mut events), 1);
+        rig.store(|s| s.claim(&session("s1"), 8, now_ms())).await;
+        assert_eq!(rig.picks().await, None);
+        rig.answered("s1").await;
+        assert_eq!(rig.picks().await, None);
+        assert_eq!(told(&mut events), 1, "a new answer");
+    }
+
     #[tokio::test]
     async fn no_wake_while_an_update_holds_runs() {
         let mut rig = Rig::new().await;

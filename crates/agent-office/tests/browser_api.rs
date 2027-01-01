@@ -2704,6 +2704,28 @@ fn closed_session_with_an_answer_sends_listening_changed() {
     assert_eq!(next["session"], SESSION);
 }
 
+/// Without the folder of locks nobody can tell whether the session is open,
+/// so nothing wakes it, and the page is told to look again.
+#[cfg(debug_assertions)]
+#[test]
+fn missing_lock_folder_sends_listening_changed() {
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
+    let rig = CodexRig::start(&[
+        ("AGENT_OFFICE_WAKE_PROGRAM", fake),
+        ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
+        ("AGENT_OFFICE_WAKE_RECHECK_MS", "100"),
+    ]);
+    fs::remove_dir(rig.dir.path().join("thread-writer-locks")).unwrap();
+    let heard = rig.signal("stop_idle");
+    rig.publish();
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    rig.svc.message("p", "c1");
+    wait_event(&mut events, |e| {
+        e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
+    });
+    assert_eq!(rig.since(), heard);
+}
+
 #[test]
 fn read_after_listening_event_shows_the_change() {
     let svc = Service::start();
