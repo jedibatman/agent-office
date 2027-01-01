@@ -8,6 +8,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| The column Codex waking needs | [`add-answer-wake-column`](../openspec/changes/add-answer-wake-column/) | In progress (owner, 1/1/2027): the database change of Codex step 2, by itself and unused, so that 0.4.0 carries it and the version with Codex can be put back by itself | None |
 | Codex answers and waking | [`add-codex-answers-and-waking`](../openspec/changes/add-codex-answers-and-waking/) | Planned (owner approved, 12/31/2026). Codex step 2: a Codex session publishes, gets answers during a turn and is woken when idle, with a skill written for it; plugins added by hand | Codex step 1 (done) |
 | Connect Codex, and Claude Code | `connect-agent-hosts`, not yet proposed | Planned (owner, 12/31/2026): [Codex](#codex-as-a-second-agent-host-owner-12312026) step 3. One act of the owner installs and approves a host's integration. A design round with mock-ups comes first | Codex step 2; the design round |
 | Show any page | [`show-any-page`](../openspec/changes/show-any-page/) | Planned (owner approved, 12/31/2026); goes before step 3 if time runs short, since only it is tied to 1/13/2027. [Codex](#codex-as-a-second-agent-host-owner-12312026) step 4: one read-only command that prints what a session needs to carry on another session's page | None; Codex step 1 (done) for the host it prints, step 2 for its Codex part |
