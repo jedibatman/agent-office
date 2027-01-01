@@ -1,6 +1,6 @@
 ## Why
 
-An update that doesn't start is undone by itself only while the database's schema hasn't moved ([When an Update Doesn't Start](../../../docs/operations.md#when-an-update-doesnt-start)). Codex step 2 ([`add-codex-answers-and-waking`](../add-codex-answers-and-waking/)) needs one more column: a mark on each answer for the wake that covered it. If that column arrived with Codex, a Codex version that doesn't start would leave Agent Office down until a fix is released.
+An update that doesn't start is undone by itself only while the database's schema hasn't moved ([When an Update Doesn't Start](../../../../docs/operations.md#when-an-update-doesnt-start)). Codex step 2 ([`add-codex-answers-and-waking`](../../add-codex-answers-and-waking/)) needs one more column: a mark on each answer for the wake that covered it. If that column arrived with Codex, a Codex version that doesn't start would leave Agent Office down until a fix is released.
 
 So the column goes first, by itself and unused. 0.4.0 carries it, next to the schema changes it already has, and the version with Codex then changes no schema.
 
