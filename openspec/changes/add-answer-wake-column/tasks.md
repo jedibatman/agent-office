@@ -11,5 +11,5 @@ Review tier: T3 (a schema migration).
 
 ## 3. Acceptance
 
-- [ ] 3.1 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `sh scripts/docs/check-links.sh` and `openspec validate --all --strict` pass.
-- [ ] 3.2 A build of this branch put over a copy of a version-14 database, and then the Codex branch's build over that: the second leaves the schema at 15.
+- [x] 3.1 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `sh scripts/docs/check-links.sh` and `openspec validate --all --strict` pass.
+- [x] 3.2 `service check` on one throwaway home with an older build, this branch's, the Codex branch's and this branch's again: the schema goes to 15 with this branch and stays there, and this branch still opens what the Codex build left.
