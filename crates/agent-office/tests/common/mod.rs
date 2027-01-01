@@ -402,7 +402,8 @@ pub fn spawn_service_from(
         .env_remove("CODEX_SESSION_ID")
         .env_remove("CODEX_THREAD_ID")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        // Both in the log, as launchd keeps them.
+        .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log));
     for (k, v) in envs {
         cmd.env(k, v);

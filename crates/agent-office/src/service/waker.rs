@@ -387,8 +387,8 @@ impl Wakes {
     }
 
     /// Records the wake and runs its command to its end. It is taken back
-    /// when nothing was sent, and stays recorded when something was or may
-    /// have been. Never dropped half-way, so what is recorded holds.
+    /// when the command failed, and stays recorded when the message was sent
+    /// or may have been. Never dropped half-way, so what is recorded holds.
     async fn wake(
         &mut self,
         session: SessionId,
@@ -472,8 +472,8 @@ impl Wakes {
         }
     }
 
-    /// Takes back a wake that sent nothing. If that fails it stays recorded,
-    /// and the answers wait for the session's next hook.
+    /// Takes back a wake that never ran or failed. If that fails it stays
+    /// recorded, and the answers wait for the session's next hook.
     async fn take_back(&self, session: &SessionId, mark: WakeMark) {
         let id = session.clone();
         if let Err(e) = self.store.run(move |s| s.cancel_wake(&id, &mark)).await {
@@ -500,7 +500,9 @@ impl Wakes {
 enum Ended {
     /// The host has the message.
     Sent,
-    /// It said itself that nothing was sent, or it never started.
+    /// It never started, or ended with an error, which almost always means
+    /// that nothing was sent. So it is tried again, at the risk of one more
+    /// short turn (the design's D8 names the case).
     Failed,
     /// It was cut off, so it may have been sent. The code says by what.
     Unknown(&'static str),

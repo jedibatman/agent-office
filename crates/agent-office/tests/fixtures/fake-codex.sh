@@ -3,7 +3,8 @@
 #
 # Called as `codex queue --thread <session> --message <text>`. For its nth
 # call it writes into $AO_FAKE_DIR/<n>.* its argv, working folder,
-# environment and stdin, then adds a line `<session>` to `calls`, and acts on
+# environment and stdin, prints `fake-says-out` and, on stderr,
+# `fake-says-err`, then adds a line `<session>` to `calls`, and acts on
 # line n of the `mode` file there, or on its last line when it has fewer:
 #   ok           exit 0 (also when there is no mode file)
 #   exit1        exit 1
@@ -25,6 +26,8 @@ printf '%s\n' "$@" > "$dir/$n.argv"
 pwd -P > "$dir/$n.cwd"
 env > "$dir/$n.env"
 cat > "$dir/$n.stdin"
+echo fake-says-out
+echo fake-says-err >&2
 
 case "$mode" in
     hang)

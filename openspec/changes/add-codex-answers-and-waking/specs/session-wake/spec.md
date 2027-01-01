@@ -51,7 +51,7 @@ A session that is closed, or whose host can't tell, SHALL NOT be woken. Its answ
 - **THEN** no wake runs, and the log names `no_session_records` or `liveness_unknown`
 
 ### Requirement: One Wake per Waiting Batch
-An answer SHALL cause at most one wake of the session it was made for, and one more each time a session takes over its page. While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
+An answer SHALL cause at most one wake of the session it was made for, and one more each time a session takes over its page. A wake whose command failed doesn't count (A Wake That Fails). While a wake is out, meaning it was sent less than 2 minutes ago and the session has sent no signal since, no other SHALL run. The wake SHALL be recorded before the command starts, so a crash never sends a second one.
 
 #### Scenario: Several answers (`answers_in_a_row_share_one_wake`)
 - **WHEN** three answers become held 1 s apart for an idle open session
@@ -115,6 +115,10 @@ The command SHALL run without a shell, in its own process group, with no input a
 #### Scenario: Where it runs (`wake_runs_in_the_home_folder_with_the_sessions_path`)
 - **WHEN** a wake runs, with a fake program that records its folder and environment, from a service that has both hosts' session variables set
 - **THEN** the folder is the user's home, `PATH` is the session's, and neither variable is set
+
+#### Scenario: What it prints (`wake_output_is_thrown_away`)
+- **WHEN** the command prints a known word on its output and another on its errors
+- **THEN** the service's log holds neither
 
 #### Scenario: It hangs (`hanging_wake_is_killed_and_not_retried`)
 - **WHEN** the command and a child of its own don't exit

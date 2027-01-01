@@ -9,6 +9,11 @@
 //! the order their answers came, so once a session answered later has been
 //! woken, an earlier one that was due would have been too (see
 //! [`Rig::looks`]).
+//!
+//! Debug builds only: a release build ignores test hooks, and its loop would
+//! look for the real `codex`.
+
+#![cfg(debug_assertions)]
 
 mod common;
 
@@ -471,6 +476,22 @@ fn wake_runs_in_the_home_folder_with_the_sessions_path() {
         assert_eq!(value(name), None, "{name}");
     }
     assert_eq!(rig.fake_text("1.stdin"), "");
+}
+
+/// What the command prints could hold anything, so the log never gets it.
+#[test]
+fn wake_output_is_thrown_away() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    // The fake prints before it notes the call, and the log line comes after
+    // the command's end.
+    rig.wait_woken(SESSION, 1);
+    rig.wait_logged(SESSION, "session woken");
+    let log = rig.svc.log();
+    for word in ["fake-says-out", "fake-says-err"] {
+        assert!(!log.contains(word), "{word} in: {log}");
+    }
 }
 
 #[test]
