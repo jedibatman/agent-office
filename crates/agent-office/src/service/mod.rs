@@ -10,6 +10,7 @@ pub mod dialog;
 pub mod lock;
 pub mod notify;
 pub mod process;
+pub mod reach;
 pub mod runner;
 pub mod shell;
 pub mod store_thread;
@@ -336,10 +337,13 @@ async fn serve(
         runner_config,
         Arc::clone(&hosts),
     );
+    let wakes = waker::WakeConfig::from_env();
+    let waiters = waiters::Waiters::new(now_ms());
+    let reach = reach::Reach::new(waiters.clone(), Arc::clone(&hosts), wakes.out_ms);
     let waker = waker::spawn(
         store.clone(),
         &bus,
-        waker::WakeConfig::from_env(),
+        wakes,
         Arc::clone(&hosts),
         runner.clone(),
     );
@@ -362,7 +366,8 @@ async fn serve(
     let state = agent_api::AppState {
         store,
         bus,
-        waiters: waiters::Waiters::new(now_ms()),
+        waiters,
+        reach,
         runner: runner.clone(),
         hosts,
         dialog: dialog::dialog_program_from_env(),

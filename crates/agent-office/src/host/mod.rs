@@ -71,6 +71,25 @@ pub struct WakeTarget<'a> {
     pub program: Option<&'a Path>,
 }
 
+/// What the service knows about whether a session's answers can reach it, for
+/// its host to judge.
+#[derive(Debug, Clone, Copy)]
+pub struct ReachFacts<'a> {
+    pub session: &'a SessionId,
+    /// `None` when the service has no row of the session.
+    pub records_dir: Option<&'a Path>,
+    /// Since when no `wait` for it has been connected; `None` while one is.
+    pub no_wait_since_ms: Option<i64>,
+    /// When its last signal came; `None` when none ever did.
+    pub last_hook_ms: Option<i64>,
+    /// The owner cut its last turn short.
+    pub interrupted: bool,
+    /// Since when an answer has been stuck on its way to it.
+    pub stuck_since_ms: Option<i64>,
+    /// When the service started.
+    pub started_ms: i64,
+}
+
 /// Where a session opens in its host's own app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLink {
@@ -110,6 +129,10 @@ pub trait AgentHost: Send + Sync + 'static {
         &self,
         target: &WakeTarget<'_>,
     ) -> Result<tokio::process::Command, &'static str>;
+    /// Since when nothing can bring the session an answer while it is idle,
+    /// in milliseconds; `None` while something can. Blocking, but short: it
+    /// may look at one file.
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64>;
     /// Whether a session of the host can be reopened with nobody attending
     /// it. When not, its answers stay held until the session takes them.
     fn can_resume(&self) -> bool;

@@ -176,6 +176,14 @@ For a session the service wakes, an answer SHALL be stuck when the turn reads id
 - **WHEN** a woken session runs a turn and ends it with the answer still Held
 - **THEN** `not_listening_since_ms` is set 2 minutes after the turn's last signal, and null again once the answer is Taken
 
+#### Scenario: The last try failed (`answer_left_after_the_last_try_reads_not_listening`)
+- **WHEN** the third try of a wake fails and the answer stays Held
+- **THEN** `not_listening_since_ms` is set 2 minutes after that try, and one `ListeningChanged` is sent
+
+#### Scenario: The hook that claimed it died (`answer_of_a_hook_that_died_reads_not_listening`)
+- **WHEN** a hook claims the answer a wake covered and ends without an ack, and the claim's lease ends
+- **THEN** no second wake runs for it, and `not_listening_since_ms` is set 2 minutes after the session's last signal
+
 ### Requirement: The Service Leaves Other Hosts Alone
 The service SHALL run no wake command for a session of a host whose agents keep their own wait.
 

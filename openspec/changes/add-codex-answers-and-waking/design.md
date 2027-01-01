@@ -340,6 +340,13 @@ impl Reach {
 }
 ```
 
+As built:
+
+- `Reach::new` takes the waiters, the hosts and the stuck time. The service's start comes from `Waiters::started_ms()`, so there is one such time.
+- The loop's `ListeningChanged` for a session it finds closed is sent for `no_session_records` and `liveness_unknown` too, since the page reads the same there. It is sent once, until the session is found open or holds nothing. A session that is both closed and stuck gets one for each.
+- An open session whose turn still counts as busy but has gone stale, or for which no `codex` is found, reads "Idle" until an answer is stuck. That is D14's cost, and the page then says so within two and a half minutes.
+- In the browser tests, a helper process (`perl`) holds the lock, and the harness refuses to hold one for a service without test hooks, which could start the real `codex`.
+
 `fill` gathers the facts, asks the session's host and writes the answer. `Waiters::fill` goes. A session whose host isn't built in gets `no_wait_since_ms`, as today. Codex's lock check opens one file and takes microseconds, so it runs in the handler.
 
 ## Edge Cases

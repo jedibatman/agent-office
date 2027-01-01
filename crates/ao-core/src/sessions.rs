@@ -366,7 +366,8 @@ impl Store {
     /// and host reference. An id with no row is labelled from its id
     /// and reads idle, with no hook, run or open label. Ids that fail the id
     /// format are refused with `InvalidData{path:"session"}`. The store
-    /// can't see connected waits, so `not_listening_since_ms` is `None`.
+    /// can't tell what reaches a session, so `not_listening_since_ms` is
+    /// `None`.
     pub fn owner_statuses(
         &self,
         ids: &[SessionId],

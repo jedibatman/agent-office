@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ao_core::EventBus;
-use ao_core::model::{OwnerStatus, SessionId};
+use ao_core::model::SessionId;
 
 use super::store_thread::now_ms;
 
@@ -77,12 +77,9 @@ impl Waiters {
         }
     }
 
-    /// Puts [`not_listening_since`](Self::not_listening_since) in
-    /// `session`'s owner status. Every reply that carries an owner status
-    /// calls this after its store call, so the count is read after the
-    /// reply's position and no `ListeningChanged` is missed.
-    pub fn fill(&self, session: &SessionId, owner: &mut OwnerStatus) {
-        owner.not_listening_since_ms = self.not_listening_since(session.as_str());
+    /// When the service started.
+    pub fn started_ms(&self) -> i64 {
+        self.started_ms
     }
 
     /// The map, even if a thread panicked while holding it: nothing that
@@ -221,23 +218,8 @@ mod tests {
         let since = waiters.not_listening_since("c").unwrap();
         assert!((before..=after).contains(&since), "{since}");
 
-        // A new wait clears it, and `fill` puts what is known in the field.
+        // A new wait clears it.
         let _c3 = waiters.join(&sid("c"), &bus);
-        let mut owner = OwnerStatus {
-            label: "project".into(),
-            turn: ao_core::Turn::Idle,
-            last_hook_ms: None,
-            run_open: false,
-            open_label: None,
-            not_listening_since_ms: None,
-            host: None,
-            records_dir: None,
-            interrupted: false,
-            waiting_since_ms: None,
-        };
-        waiters.fill(&sid("a"), &mut owner);
-        assert_eq!(owner.not_listening_since_ms, Some(STARTED));
-        waiters.fill(&sid("c"), &mut owner);
-        assert_eq!(owner.not_listening_since_ms, None);
+        assert_eq!(waiters.not_listening_since("c"), None);
     }
 }

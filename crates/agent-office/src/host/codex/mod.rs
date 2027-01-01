@@ -18,7 +18,7 @@ use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::delivery::delivery_text;
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, WakeTarget};
+use super::{AgentHost, HostTools, Liveness, ReachFacts, SessionLink, WakeBy, WakeTarget};
 use crate::cli::CliError;
 use crate::version::VERSION;
 
@@ -60,6 +60,19 @@ impl AgentHost for Codex {
         target: &WakeTarget<'_>,
     ) -> Result<tokio::process::Command, &'static str> {
         wake::wake_command(target)
+    }
+
+    /// Unless a wake would bring it an answer: its hooks were heard, its last
+    /// turn wasn't cut short, no answer is stuck, and its lock says it is
+    /// open. Waits don't count, since their end wakes no session here.
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64> {
+        let open = |dir| liveness::session_liveness(dir, facts.session) == Liveness::Open;
+        let reached = facts.last_hook_ms.is_some()
+            && !facts.interrupted
+            && facts.stuck_since_ms.is_none()
+            && facts.records_dir.is_some_and(open);
+        let since = facts.stuck_since_ms.or(facts.last_hook_ms);
+        (!reached).then(|| since.unwrap_or(facts.started_ms))
     }
 
     fn can_resume(&self) -> bool {
@@ -172,7 +185,10 @@ impl HostTools for Codex {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, File};
+
     use ao_core::sessions::session_label;
+    use fs4::fs_std::FileExt;
 
     use super::*;
     use crate::host::Hosts;
@@ -191,5 +207,58 @@ mod tests {
         assert_eq!(hosts.open_label_rule()(&id, "local_1"), None);
         let label = session_label("/u/project", &session, &id, Some(&hosts.label_rule()));
         assert_eq!(label, "project");
+    }
+
+    /// It can be reached only while it is open, its hooks were heard, its
+    /// last turn wasn't cut short and no answer is stuck. Waits say nothing.
+    #[test]
+    fn a_session_is_reached_only_when_a_wake_would_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = SessionId("01a2cdd4-fc70-7993-a345-ce9c25805c5d".into());
+        let open = ReachFacts {
+            session: &session,
+            records_dir: Some(dir.path()),
+            no_wait_since_ms: Some(1),
+            last_hook_ms: Some(20),
+            interrupted: false,
+            stuck_since_ms: None,
+            started_ms: 10,
+        };
+        let since = |facts: ReachFacts<'_>| Codex.unreachable_since(&facts);
+        // No lock folder: nobody can tell.
+        assert_eq!(since(open), Some(20));
+
+        let locks = dir.path().join("thread-writer-locks");
+        fs::create_dir(&locks).unwrap();
+        let lock = File::create(locks.join(format!("{session}.lock"))).unwrap();
+        assert_eq!(since(open), Some(20), "closed");
+        assert!(FileExt::try_lock_exclusive(&lock).unwrap());
+        assert_eq!(since(open), None);
+
+        let unheard = ReachFacts {
+            last_hook_ms: None,
+            ..open
+        };
+        let interrupted = ReachFacts {
+            interrupted: true,
+            ..open
+        };
+        let stuck = ReachFacts {
+            stuck_since_ms: Some(30),
+            ..open
+        };
+        let no_row = ReachFacts {
+            records_dir: None,
+            ..open
+        };
+        for (facts, want) in [(unheard, 10), (interrupted, 20), (stuck, 30), (no_row, 20)] {
+            assert_eq!(since(facts), Some(want), "{facts:?}");
+            // A `wait` changes nothing: its end wakes no session here.
+            let with_wait = ReachFacts {
+                no_wait_since_ms: None,
+                ..facts
+            };
+            assert_eq!(since(with_wait), Some(want), "{facts:?}");
+        }
     }
 }

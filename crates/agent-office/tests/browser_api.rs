@@ -2494,9 +2494,13 @@ fn api_owner_status_has_label_and_no_reference() {
 
 /// `not_listening_since_ms` of [`SESSION`] in the page list.
 fn listed_since(port: u16, token: &str) -> Value {
+    listed_since_of(port, token, SESSION)
+}
+
+fn listed_since_of(port: u16, token: &str, session: &str) -> Value {
     let list = get(port, token, "/api/pages");
     assert_eq!(list.status, 200, "{}", list.text());
-    let owner = &list.json()["sessions"][SESSION];
+    let owner = &list.json()["sessions"][session];
     assert!(owner.get("not_listening_since_ms").is_some(), "{owner}");
     owner["not_listening_since_ms"].clone()
 }
@@ -2504,7 +2508,12 @@ fn listed_since(port: u16, token: &str) -> Value {
 /// The same field in the page list, the page and its preview, which must
 /// agree.
 fn since_in_each_read(port: u16, token: &str) -> Value {
-    let list = listed_since(port, token);
+    since_in_each_read_of(port, token, SESSION)
+}
+
+/// The same for the session that owns page `p`.
+fn since_in_each_read_of(port: u16, token: &str, session: &str) -> Value {
+    let list = listed_since_of(port, token, session);
     let page = get(port, token, "/api/pages/p").json()["owner"].clone();
     let preview = previews(port, token, &json!({"ids": ["p"]})).json()["pages"][0]["owner"].clone();
     for (what, owner) in [("page", page), ("preview", preview)] {
@@ -2544,6 +2553,155 @@ fn api_owner_reads_carry_not_listening_since() {
     let dropped = now_ms();
     let since = since_in_each_read(port, &token).as_i64().unwrap();
     assert!((dropping..=dropped).contains(&since), "{since}");
+}
+
+/// A service with one Codex session, which owns page `p`, and the folder of
+/// its records. Test hooks are on, so no wake can run the real `codex`.
+#[cfg(debug_assertions)]
+struct CodexRig {
+    svc: Service,
+    dir: tempfile::TempDir,
+    port: u16,
+    token: String,
+}
+
+#[cfg(debug_assertions)]
+impl CodexRig {
+    const SESSION: &str = "01a2cdd4-fc70-7993-a345-ce9c25805c5d";
+
+    fn start(more: &[(&str, &str)]) -> Self {
+        let dir = short_tmp();
+        fs::create_dir(dir.path().join("thread-writer-locks")).unwrap();
+        let mut envs = vec![("AGENT_OFFICE_TEST_HOOKS", "1")];
+        envs.extend_from_slice(more);
+        let svc = Service::start_with(&envs);
+        let (port, token) = (port(&svc), pair(&svc));
+        Self {
+            svc,
+            dir,
+            port,
+            token,
+        }
+    }
+
+    fn publish(&self) {
+        let reply = self.svc.post(
+            "/pages",
+            &json!({"id": "p", "page_type": "checks", "title": "A Page", "data": {},
+                    "session": Self::SESSION, "host": "codex", "folder": "/u/repos/alpha",
+                    "records_dir": self.dir.path()}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    /// Records a signal; returns its time.
+    fn signal(&self, signal: &str) -> i64 {
+        let reply = self.svc.post(
+            "/signals",
+            &json!({"session": Self::SESSION, "host": "codex", "folder": "/u/repos/alpha",
+                    "records_dir": self.dir.path(), "signal": signal}),
+        );
+        assert_eq!(reply.status, 204, "{}", reply.body);
+        db(&self.svc.home)
+            .query_row("SELECT last_hook_ms FROM sessions", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// Opens the session, as Codex does, until the lock is dropped.
+    fn open(&self) -> File {
+        let locks = self.dir.path().join("thread-writer-locks");
+        let lock = File::create(locks.join(format!("{}.lock", Self::SESSION))).unwrap();
+        assert!(fs4::fs_std::FileExt::try_lock_exclusive(&lock).unwrap());
+        lock
+    }
+
+    fn since(&self) -> Value {
+        since_in_each_read_of(self.port, &self.token, Self::SESSION)
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_owner_codex_session_follows_its_lock() {
+    let rig = CodexRig::start(&[]);
+    let lock = rig.open();
+    let heard = rig.signal("stop_idle");
+    rig.publish();
+    assert_eq!(rig.since(), Value::Null);
+    drop(lock);
+    assert_eq!(rig.since(), heard);
+    // Its own `wait` would change nothing, connected or not.
+    let _wait = rig.svc.events_for(CodexRig::SESSION);
+    assert_eq!(rig.since(), heard);
+
+    let records = rig.dir.path().to_str().unwrap();
+    for reply in [
+        get(rig.port, &rig.token, "/api/pages"),
+        get(rig.port, &rig.token, "/api/pages/p"),
+        previews(rig.port, &rig.token, &json!({"ids": ["p"]})),
+    ] {
+        assert_eq!(reply.status, 200);
+        for private in ["codex", records] {
+            assert!(!reply.text().contains(private), "{private}");
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_owner_interrupted_session_is_not_listening() {
+    let rig = CodexRig::start(&[]);
+    let _lock = rig.open();
+    rig.signal("prompt");
+    rig.publish();
+    assert_eq!(rig.since(), Value::Null);
+    let interrupted = rig.signal("interrupt");
+    assert_eq!(rig.since(), interrupted);
+    rig.signal("prompt");
+    assert_eq!(rig.since(), Value::Null);
+    rig.signal("stop_idle");
+    assert_eq!(rig.since(), Value::Null);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_owner_unheard_codex_session_is_not_listening() {
+    let starting = now_ms();
+    let rig = CodexRig::start(&[]);
+    let started = now_ms();
+    let _lock = rig.open();
+    rig.publish();
+    let since = rig.since().as_i64().expect("nothing reaches it");
+    assert!((starting..=started).contains(&since), "{since}");
+    // Its first hook is enough.
+    rig.signal("step");
+    assert_eq!(rig.since(), Value::Null);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn closed_session_with_an_answer_sends_listening_changed() {
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-codex.sh");
+    let rig = CodexRig::start(&[
+        ("AGENT_OFFICE_WAKE_PROGRAM", fake),
+        ("AGENT_OFFICE_WAKE_SETTLE_MS", "1"),
+        ("AGENT_OFFICE_WAKE_RECHECK_MS", "100"),
+    ]);
+    let heard = rig.signal("stop_idle");
+    rig.publish();
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    rig.svc.message("p", "c1");
+    wait_event(&mut events, |e| e["type"] == "answer_changed");
+    wait_event(&mut events, |e| {
+        e["type"] == "listening_changed" && e["session"] == CodexRig::SESSION
+    });
+    assert_eq!(rig.since(), heard);
+
+    // Later looks find it closed still, and don't say so again.
+    thread::sleep(Duration::from_millis(500));
+    let _wait = rig.svc.events_for(SESSION);
+    let next = wait_event(&mut events, |e| e["type"] == "listening_changed");
+    assert_eq!(next["session"], SESSION);
 }
 
 #[test]

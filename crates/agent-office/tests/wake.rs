@@ -24,7 +24,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::hooks::{cmd_in, spawn_with, status_of};
-use common::{Service, db, short_tmp, user_home, wait_exit};
+use common::{Events, Service, db, short_tmp, user_home, wait_exit};
 use fs4::fs_std::FileExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -547,6 +547,186 @@ fn missing_program_holds_the_wake_back() {
         .post("/answers/claim", &json!({"session": SESSION, "max": 8}));
     assert_eq!(claimed.body["answers"][0]["id"], id.as_str());
     assert_eq!(marks(&rig, SESSION), [None]);
+}
+
+// ---- What the owner reads ----
+
+/// A paired browser that looks at [`SESSION`]'s page.
+struct Browser {
+    cookie: String,
+    events: Events,
+}
+
+impl Browser {
+    fn new(rig: &Rig) -> Self {
+        let cookie = rig.svc.pair_browser();
+        let port = rig.svc.info()["port"].as_u64().unwrap() as u16;
+        let events = Events::open_tcp(port, &cookie);
+        Self { cookie, events }
+    }
+
+    /// `not_listening_since_ms` of the page's owner.
+    fn since(&self, rig: &Rig) -> Option<i64> {
+        let path = format!("/api/pages/{SESSION}");
+        let page = rig
+            .svc
+            .browser("GET", &path, Some(&self.cookie), &json!({}));
+        assert_eq!(page.status, 200, "{}", page.text());
+        let owner = &page.json()["owner"];
+        assert!(owner.get("not_listening_since_ms").is_some(), "{owner}");
+        owner["not_listening_since_ms"].as_i64()
+    }
+
+    /// Waits until the service says that a page of [`SESSION`] may read
+    /// otherwise, for no change of its turn or its answers.
+    fn told(&mut self) {
+        while self.events.next().data["event"]
+            != json!({"type": "listening_changed", "session": SESSION})
+        {}
+    }
+
+    /// How often the service says so from now on, over a few looks of the
+    /// loop.
+    fn told_again(&mut self, rig: &Rig) -> usize {
+        thread::sleep(Duration::from_millis(700));
+        // Another session's wait ends the count.
+        let _wait = rig.svc.events_for(OTHER);
+        let mut times = 0;
+        loop {
+            let event = self.events.next().data["event"].clone();
+            if event["type"] == "listening_changed" {
+                match event["session"].as_str() {
+                    Some(SESSION) => times += 1,
+                    _ => return times,
+                }
+            }
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.unwrap().as_millis() as i64
+}
+
+/// A time of [`SESSION`]'s row.
+fn time(rig: &Rig, column: &str) -> i64 {
+    let sql = format!("SELECT {column} FROM sessions WHERE id = ?1");
+    db(&rig.svc.home)
+        .query_row(&sql, [SESSION], |r| r.get(0))
+        .unwrap()
+}
+
+/// How long an answer waits in the tests below before it counts as stuck.
+const STUCK_MS: i64 = 2_500;
+const STUCK: (&str, &str) = ("AGENT_OFFICE_WAKE_OUT_MS", "2500");
+
+/// Expects [`SESSION`] to read as reachable until its answer has waited
+/// [`STUCK_MS`] since `from`, and then, once the service has said so one
+/// time, as out of reach since then.
+fn gets_stuck(rig: &Rig, browser: &mut Browser, from: i64) {
+    let since = browser.since(rig);
+    assert!(
+        since.is_none() || now_ms() >= from + STUCK_MS,
+        "stuck {} ms early",
+        from + STUCK_MS - now_ms()
+    );
+    browser.told();
+    assert!(now_ms() >= from + STUCK_MS);
+    assert_eq!(browser.since(rig), Some(from));
+    assert_eq!(browser.told_again(rig), 0);
+}
+
+#[test]
+fn lost_stop_reads_not_listening() {
+    let mut rig = Rig::new(&[]);
+    rig.idle(SESSION);
+    rig.signal(SESSION, "step");
+    rig.answer(SESSION);
+    rig.svc.stop();
+    let long_ago = now_ms() - 31 * 60_000;
+    let db = db(&rig.svc.home);
+    db.execute("UPDATE sessions SET last_hook_ms = ?1", [long_ago])
+        .unwrap();
+    db.execute("UPDATE answers SET made_ms = ?1", [long_ago + 1])
+        .unwrap();
+    rig.svc.launch();
+    assert_eq!(Browser::new(&rig).since(&rig), Some(long_ago + 1));
+    rig.looks();
+    assert_eq!(rig.wakes(SESSION), 0);
+}
+
+#[test]
+fn timed_out_wake_reads_not_listening() {
+    let mut rig = Rig::new(&[STUCK, ("AGENT_OFFICE_WAKE_LIMIT_MS", "200")]);
+    rig.mode("hang\nok");
+    rig.idle(SESSION);
+    rig.answer(SESSION);
+    rig.wait_logged(SESSION, "wake_timeout");
+    rig.svc.restart();
+    let mut browser = Browser::new(&rig);
+    let woken = time(&rig, "woken_ms");
+    gets_stuck(&rig, &mut browser, woken);
+    assert_eq!(rig.wakes(SESSION), 1);
+}
+
+#[test]
+fn answer_left_by_a_woken_turn_reads_not_listening() {
+    let mut rig = Rig::new(&[STUCK]);
+    rig.idle(SESSION);
+    let mut browser = Browser::new(&rig);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.signal(SESSION, "prompt");
+    rig.signal(SESSION, "stop_idle");
+    let ended = time(&rig, "last_hook_ms");
+    gets_stuck(&rig, &mut browser, ended);
+    assert_eq!(rig.wakes(SESSION), 1);
+
+    let claim = json!({"session": SESSION, "max": 8});
+    let claimed = rig.svc.post("/answers/claim", &claim).body["answers"][0].clone();
+    let items = json!({"items": [{"id": claimed["id"], "token": claimed["token"]}]});
+    assert_eq!(rig.svc.post("/answers/ack", &items).status, 200);
+    assert_eq!(browser.since(&rig), None);
+}
+
+/// Every try fails, so nothing will bring the answer.
+#[test]
+fn answer_left_after_the_last_try_reads_not_listening() {
+    let mut rig = Rig::new(&[STUCK]);
+    rig.mode("exit1");
+    rig.idle(SESSION);
+    let mut browser = Browser::new(&rig);
+    rig.answer(SESSION);
+    rig.wait_woken(SESSION, 3);
+    let last_try = time(&rig, "woken_ms");
+    gets_stuck(&rig, &mut browser, last_try);
+    assert_eq!(rig.wakes(SESSION), 3);
+}
+
+/// The wake did its part, and the hook that took the answer never delivered
+/// it.
+#[test]
+fn answer_of_a_hook_that_died_reads_not_listening() {
+    let mut rig = Rig::new(&[STUCK, ("AGENT_OFFICE_SWEEP_MS", "50")]);
+    rig.idle(SESSION);
+    let mut browser = Browser::new(&rig);
+    let id = rig.answer(SESSION);
+    rig.wait_woken(SESSION, 1);
+    rig.signal(SESSION, "prompt");
+    let claim = json!({"session": SESSION, "max": 8});
+    let claimed = rig.svc.post("/answers/claim", &claim);
+    assert_eq!(claimed.body["answers"][0]["id"], id.as_str());
+    rig.signal(SESSION, "stop_idle");
+    let ended = time(&rig, "last_hook_ms");
+    db(&rig.svc.home)
+        .execute("UPDATE answers SET lease_until_ms = 1", [])
+        .unwrap();
+    wait_for("the claim to end", || {
+        (status_of(&rig.svc, &id) == "held").then_some(())
+    });
+    gets_stuck(&rig, &mut browser, ended);
+    assert_eq!(rig.wakes(SESSION), 1);
 }
 
 #[test]

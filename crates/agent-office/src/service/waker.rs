@@ -9,11 +9,15 @@
 //! never repeated once the command may have sent it. A session that is busy,
 //! interrupted, closed or can't be judged is left alone.
 //!
+//! It also says when a session has become one that nothing reaches, which no
+//! stored change does: when it is found closed, and when an answer gets
+//! stuck ([`stuck_since`]). Then a page that shows the session reads again.
+//!
 //! The command gets nothing of the answers, and the logs hold ids and codes
 //! only.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
@@ -53,6 +57,9 @@ pub const MAX_TRIES: u32 = 3;
 pub const STOP_GRACE: Duration = Duration::from_secs(2);
 /// A held-back line is logged at most this often per session and code.
 const HOLD_LOG_EVERY: Duration = Duration::from_secs(60);
+
+/// The codes of a session that isn't open, or that nobody can tell is.
+const NOT_OPEN: [&str; 3] = ["closed", "no_session_records", "liveness_unknown"];
 
 /// The program a wake runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,7 +148,7 @@ pub fn spawn(
     // Subscribed before the first look, so nothing in between is missed.
     let events = bus.subscribe();
     let (stop, stopped) = watch::channel(false);
-    let wakes = Wakes::new(store, config, hosts, runner);
+    let wakes = Wakes::new(store, bus.clone(), config, hosts, runner);
     let task = tokio::spawn(wakes.run(events, stopped));
     Waker { stop, task }
 }
@@ -210,6 +217,7 @@ async fn stopping(stop: &mut watch::Receiver<bool>) {
 /// The loop's state.
 struct Wakes {
     store: StoreHandle,
+    bus: EventBus,
     config: WakeConfig,
     user_home: Option<PathBuf>,
     hosts: Arc<Hosts>,
@@ -219,6 +227,12 @@ struct Wakes {
     /// The sessions whose last try failed, while they have an answer Held.
     failed: HashMap<SessionId, Failed>,
     logged: HashMap<(SessionId, &'static str), Instant>,
+    /// The sessions with an answer Held that were last found closed, or that
+    /// nobody can tell are open. Each was announced once.
+    not_open: HashSet<SessionId>,
+    /// The sessions with a stuck answer, and since when. Each was announced
+    /// once, and again only for another time.
+    stuck: HashMap<SessionId, i64>,
 }
 
 struct Failed {
@@ -230,12 +244,14 @@ struct Failed {
 impl Wakes {
     fn new(
         store: StoreHandle,
+        bus: EventBus,
         config: WakeConfig,
         hosts: Arc<Hosts>,
         runner: RunnerHandle,
     ) -> Self {
         Self {
             store,
+            bus,
             config,
             user_home: paths::user_home().ok(),
             woken: hosts.woken_by_service(),
@@ -243,6 +259,8 @@ impl Wakes {
             runner,
             failed: HashMap::new(),
             logged: HashMap::new(),
+            not_open: HashSet::new(),
+            stuck: HashMap::new(),
         }
     }
 
@@ -294,9 +312,13 @@ impl Wakes {
         let hosts = self.woken.clone();
         let read = self
             .store
-            .run(move |s| Ok((s.wake_candidates(&hosts)?, s.sessions_holding(&hosts)?)))
+            .run(move |s| {
+                let holding = s.sessions_holding(&hosts)?;
+                let owners = s.owner_statuses(&holding, now_ms())?;
+                Ok((s.wake_candidates(&hosts)?, holding, owners))
+            })
             .await;
-        let (candidates, holding) = match read {
+        let (candidates, holding, owners) = match read {
             Ok(read) => read,
             Err(e) => {
                 tracing::error!(code = e.code(), "sessions due a wake could not be read");
@@ -305,6 +327,8 @@ impl Wakes {
         };
         self.failed.retain(|session, _| holding.contains(session));
         self.logged.retain(|_, at| at.elapsed() < HOLD_LOG_EVERY);
+        self.not_open.retain(|session| holding.contains(session));
+        self.announce_stuck(owners);
         let mut again = (!holding.is_empty()).then_some(recheck);
         for candidate in candidates {
             let tried = self.failed.get(&candidate.session).map(|f| f.again);
@@ -313,14 +337,38 @@ impl Wakes {
                 continue;
             }
             match self.ready(&candidate).await {
-                Ok(command) => return Pick::Due(candidate.session, Box::new(command)),
+                Ok(command) => {
+                    self.not_open.remove(&candidate.session);
+                    return Pick::Due(candidate.session, Box::new(command));
+                }
                 Err(hold) => {
                     again = again.min(Some(Instant::now() + hold.again));
+                    if NOT_OPEN.contains(&hold.code)
+                        && self.not_open.insert(candidate.session.clone())
+                    {
+                        self.bus.listening_changed(candidate.session.clone());
+                    }
                     self.log_hold(candidate.session, hold.code);
                 }
             }
         }
         Pick::Wait(again)
+    }
+
+    /// Says once for each session whose answer got stuck that it no longer
+    /// reads as reachable.
+    fn announce_stuck(&mut self, owners: BTreeMap<SessionId, OwnerStatus>) {
+        let now = now_ms();
+        let stuck: HashMap<_, _> = owners
+            .into_iter()
+            .filter_map(|(id, owner)| Some((id, stuck_since(&owner, self.config.out_ms, now)?)))
+            .collect();
+        for (session, since) in &stuck {
+            if self.stuck.get(session) != Some(since) {
+                self.bus.listening_changed(session.clone());
+            }
+        }
+        self.stuck = stuck;
     }
 
     /// The candidate's command, if nothing holds the wake back. Whether the
@@ -574,7 +622,7 @@ mod tests {
             let runner = runner::spawn(store.clone(), bus.clone(), runs, Arc::clone(&hosts));
             let mut config = WakeConfig::from_vars(|_| None, false);
             set_config(&mut config);
-            let mut wakes = Wakes::new(store, config, hosts, runner);
+            let mut wakes = Wakes::new(store, bus.clone(), config, hosts, runner);
             wakes.user_home = Some(dir.path().to_owned());
             let (stop, stopped) = watch::channel(false);
             Self {

@@ -13,7 +13,9 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use super::hooks::Profile;
-use super::{AgentHost, HostTools, Liveness, SessionLink, WakeBy, WakeTarget, claude_code};
+use super::{
+    AgentHost, HostTools, Liveness, ReachFacts, SessionLink, WakeBy, WakeTarget, claude_code,
+};
 use crate::cli::CliError;
 
 /// The id a request without a host means. A test of an unknown host gives
@@ -37,6 +39,7 @@ pub(crate) struct FakeHost {
     pub woken_by: WakeBy,
     /// Runs whenever its liveness is asked for, before it answers.
     pub on_liveness: Option<Box<dyn Fn() + Send + Sync>>,
+    pub unreachable_since: fn(&ReachFacts<'_>) -> Option<i64>,
 }
 
 impl FakeHost {
@@ -54,6 +57,7 @@ impl FakeHost {
             session_vars: &[],
             woken_by: WakeBy::Agent,
             on_liveness: None,
+            unreachable_since: |facts| facts.no_wait_since_ms,
         }
     }
 }
@@ -109,6 +113,10 @@ impl AgentHost for FakeHost {
         let mut cmd = tokio::process::Command::new(program.ok_or("no_program")?);
         cmd.arg(target.session.as_str());
         Ok(cmd)
+    }
+
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64> {
+        (self.unreachable_since)(facts)
     }
 
     fn can_resume(&self) -> bool {

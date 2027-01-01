@@ -39,11 +39,12 @@ use super::auth::{self, Auth};
 use super::browser_api;
 use super::browser_auth::{self, Guard};
 use super::dialog::{self, Confirm};
+use super::reach::Reach;
 use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
-use crate::host::{self, Hosts, WakeBy};
+use crate::host::{self, Hosts};
 use crate::update::Updates;
 use crate::update::install::{self, Caller, Request};
 
@@ -64,7 +65,9 @@ pub const EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
 pub struct AppState {
     pub store: StoreHandle,
     pub bus: EventBus,
+    /// Counts the connected waits; [`Reach`] says what they mean.
     pub waiters: Waiters,
+    pub reach: Reach,
     /// Stops unattended runs (the browser's Stop route).
     pub runner: RunnerHandle,
     /// Makes the link that opens a page's session (the browser's
@@ -907,7 +910,7 @@ async fn session_status(
         .call(move |s| s.session_status(&session, now_ms()))
         .await
         .map_err(fail)?;
-    let waiting = app.waiters.count(status.id.as_str()) > 0;
+    let waiting = app.reach.has_wait(&status.id);
     Ok(Json(SessionReply { status, waiting }))
 }
 
@@ -957,11 +960,7 @@ async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
         .call(|s| s.quiet_candidates(now_ms()))
         .await
         .map_err(|e| ApiError::new(ROUTE, e))?;
-    let own_wait = |s: &QuietSession| {
-        let host = s.host.as_ref().and_then(|id| app.hosts.get(id));
-        host.is_none_or(|host| host.woken_by() == WakeBy::Agent)
-    };
-    sessions.retain(|s| own_wait(s) && app.waiters.count(s.id.as_str()) == 0);
+    sessions.retain(|s| app.reach.lacks_a_wait(&s.id, s.host.as_ref()));
     tracing::info!(
         route = ROUTE,
         sessions = sessions.len(),

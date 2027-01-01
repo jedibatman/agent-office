@@ -10,7 +10,8 @@ export type Turn = 'busy' | 'idle'
  * folder (never the folder itself), its turn with the service's stale-turn
  * rule applied when read, its last hook, whether it has an open unattended
  * run, the words for the control that opens it (null when it can't be
- * opened), and since when no wait is connected for it (null while one is).
+ * opened), and since when nothing can bring it an answer while it is idle
+ * (null while something can).
  */
 export interface OwnerStatus {
   label: string

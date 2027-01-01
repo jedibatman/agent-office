@@ -77,8 +77,8 @@ impl Store {
     /// Every page plus the position it was read at. An event that follows a
     /// commit is sent only from a store call, so none can land between the
     /// two reads. [`Event::ListeningChanged`] may, and does no harm: it
-    /// changes nothing stored, and whoever reports the connected waits
-    /// counts them after this position, so the change is in that count.
+    /// changes nothing stored, and whoever reports whether a session can be
+    /// reached looks after this position, so the change is in that reply.
     pub fn snapshot(&self) -> Result<Snapshot, Error> {
         let pages = self.pages()?;
         let (boot, seq) = self.position();

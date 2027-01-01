@@ -694,9 +694,12 @@ impl Events {
         }
     }
 
-    /// The next event on the stream.
+    /// The next event on the stream. Keep-alives don't count, so a test
+    /// for an event that never comes fails.
     pub fn next(&mut self) -> Frame {
+        let deadline = Instant::now() + IO_TIMEOUT;
         loop {
+            assert!(Instant::now() < deadline, "no event came");
             if let Some(end) = self.pending.find("\n\n") {
                 let text: String = self.pending.drain(..end + 2).collect();
                 let mut id = None;
