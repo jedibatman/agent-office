@@ -5,10 +5,17 @@
 //! The order is claim, print, flush, ack. If the answers can't be written
 //! (stdout closed, say), they are released and stay Held, so an answer is
 //! never lost: at worst a reader that saw part of the output sees it again.
+//! In a host that shows only so much of a command's output, `take` prints
+//! only whole answers that fit, unless its output is a file: an answer cut
+//! short would count as taken. The rest stay Held.
+//!
 //! While the write is blocked the claims are renewed every 10 s, well
 //! inside the 30 s lease.
 
+use std::cell::Cell;
+use std::fs::File;
 use std::io::Write;
+use std::os::fd::AsFd;
 use std::time::Duration;
 
 use ao_core::Claimed;
@@ -62,31 +69,83 @@ impl<'a> From<&'a Claimed> for Line<'a> {
 }
 
 pub async fn run(args: TakeArgs, client: &Client) -> Result<(), CliError> {
-    let session = args.session.resolve()?;
-    claim_write_ack(
+    let caller = args.session.resolve(client).await?;
+    let limit = caller.host.take_limit().filter(|_| !stdout_is_a_file());
+    let too_long = Cell::new(None);
+    let delivered = claim_write_ack(
         client,
-        &session,
+        &caller.session,
         args.max as usize,
-        render_lines,
+        |claimed| {
+            let (rendered, stopped_at) = render_lines(claimed, limit);
+            too_long.set(stopped_at);
+            rendered
+        },
         std::io::stdout(),
     )
-    .await
-    .map(|_| ())
+    .await?;
+    let (Some(limit), Some(bytes)) = (limit, too_long.get()) else {
+        return Ok(());
+    };
+    // Left out answers were given back, or, if that failed, come back when
+    // their leases end.
+    let (state, again) = match delivered.release_failed {
+        false => ("still held", ""),
+        true => ("held again within 30 s", " then"),
+    };
+    if delivered.taken.is_empty() {
+        let mut take = caller.host.hook_profile().take.to_owned();
+        if args.session.session.is_some() {
+            take = format!("{take} --session {}", caller.session);
+        }
+        return Err(CliError::Refused(json!({
+            "code": "answer_too_long",
+            "detail": format!(
+                "nothing was taken, and every answer is {state}: the first is {bytes} bytes, and \
+                 output past {limit} may be cut. Write it to a file{again} with \
+                 `f=$(mktemp) && {take} > \"$f\" && echo \"$f\"`, and read that file in parts."
+            ),
+        })));
+    }
+    let detail = format!(
+        "{} answer(s) left out and {state}, since output past {limit} bytes may be cut. Run the \
+         same command again{again}.",
+        delivered.left_out
+    );
+    warn(&json!({"code": "more_held", "detail": detail}).to_string());
+    Ok(())
 }
 
-/// `take`'s output: every claimed answer, one JSON line each. An answer
-/// that can't be printed is left out, so it is released, never acked.
-fn render_lines(claimed: &[Claimed]) -> Rendered {
+/// Whether stdout is a regular file, which holds everything written to it.
+fn stdout_is_a_file() -> bool {
+    let file = std::io::stdout()
+        .as_fd()
+        .try_clone_to_owned()
+        .map(File::from);
+    file.and_then(|f| f.metadata()).is_ok_and(|m| m.is_file())
+}
+
+/// `take`'s output: the claimed answers, one JSON line each, from the first
+/// up to the one that would pass `limit` bytes, whose length is returned
+/// too. An answer that isn't printed, or can't be, is left out, so it is
+/// released, never acked.
+fn render_lines(claimed: &[Claimed], limit: Option<usize>) -> (Rendered, Option<usize>) {
     let mut bytes = Vec::new();
     let mut included = Vec::new();
+    let mut stopped_at = None;
     for c in claimed {
-        if let Some(line) = answer_line(c) {
-            bytes.extend(line.into_bytes());
-            bytes.push(b'\n');
-            included.push(c.id);
+        let Some(mut line) = answer_line(c) else {
+            continue;
+        };
+        line.push('\n');
+        if limit.is_some_and(|limit| bytes.len() + line.len() > limit) {
+            stopped_at = Some(line.len());
+            break;
         }
+        bytes.extend(line.into_bytes());
+        included.push(c.id);
     }
-    Rendered { bytes, included }
+    (Rendered { bytes, included }, stopped_at)
 }
 
 /// One answer as the JSON line `take` prints, without the line end; `None`
@@ -108,6 +167,11 @@ pub struct Rendered {
 pub struct Delivered {
     pub taken: Vec<AnswerId>,
     pub ack_failed: bool,
+    /// How many claimed answers the renderer left out.
+    pub left_out: usize,
+    /// Whether giving those back failed: they are Held again only when their
+    /// leases end.
+    pub release_failed: bool,
 }
 
 /// Claims up to `max` of the session's held answers, renders them, writes
@@ -134,17 +198,22 @@ pub async fn claim_write_ack<W: Write + Send + 'static>(
         return Ok(Delivered {
             taken: Vec::new(),
             ack_failed: false,
+            left_out: 0,
+            release_failed: false,
         });
     }
     let rendered = render(&claimed);
     let (included, left_out): (Vec<&Claimed>, Vec<&Claimed>) = claimed
         .iter()
         .partition(|c| rendered.included.contains(&c.id));
-    if !left_out.is_empty() {
-        // Best effort: if the release fails, the leases run out and the
-        // answers are Held again.
-        let _ = client.post("/answers/release", &items(&left_out)).await;
-    }
+    // Best effort: if the release fails, the leases run out and the answers
+    // are Held again.
+    let release_failed = !left_out.is_empty()
+        && client
+            .post("/answers/release", &items(&left_out))
+            .await
+            .is_err();
+    let left_out = left_out.len();
     let items = items(&included);
 
     if let Err(e) = write_while_renewing(client, &items, out, rendered.bytes).await {
@@ -162,6 +231,8 @@ pub async fn claim_write_ack<W: Write + Send + 'static>(
         return Ok(Delivered {
             taken,
             ack_failed: false,
+            left_out,
+            release_failed,
         });
     }
     let ack_failed = match client.post("/answers/ack", &items).await {
@@ -184,7 +255,12 @@ pub async fn claim_write_ack<W: Write + Send + 'static>(
             true
         }
     };
-    Ok(Delivered { taken, ack_failed })
+    Ok(Delivered {
+        taken,
+        ack_failed,
+        left_out,
+        release_failed,
+    })
 }
 
 /// The `{items: [{id, token}]}` body of a renew, ack or release.

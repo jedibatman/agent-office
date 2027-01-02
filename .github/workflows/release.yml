@@ -16,6 +16,7 @@ on:
       - '!openspec/**'
       - '!**/*.md'
       - 'plugin/**'
+      - 'codex/**'
       - 'THIRD-PARTY-NOTICES.md'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   # Started by hand (gh workflow run release.yml), it runs like a push to the
@@ -143,6 +144,12 @@ jobs:
         id: notices_are_current
         if: steps.guard.outputs.publish == 'true'
         run: sh scripts/release/notices.sh --check
+
+      # Here too, since a push to main skips the test job: a hooks plugin that
+      # changed stops answers in Codex, and a skill part out of step is wrong.
+      - name: Check Codex's plugins and skill
+        if: steps.guard.outputs.publish == 'true'
+        run: cargo test --locked --test codex_plugin
 
       - name: Build the binary
         if: steps.guard.outputs.publish == 'true'

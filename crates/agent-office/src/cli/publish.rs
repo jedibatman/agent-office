@@ -8,8 +8,9 @@ use clap::Args;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use serde_json::json;
 
-use super::client::Client;
-use super::{CliError, SessionArg, emit, folder, read_json, records_dir, service_port};
+use super::client::{Client, segment};
+use super::{Caller, CliError, SessionArg, emit, folder, read_json, service_port, warn};
+use crate::host;
 
 #[derive(Args)]
 pub struct PublishArgs {
@@ -45,9 +46,15 @@ pub fn page_type_parser() -> impl TypedValueParser<Value = PageType> {
 }
 
 pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), CliError> {
-    let session = args.session.resolve()?;
+    let caller = args.session.resolve(client).await?;
+    if args.request_unattended && !caller.host.can_resume() {
+        return Err(CliError::Usage(format!(
+            "--request-unattended: agent-office can't reopen a {} session unattended",
+            caller.host.id()
+        )));
+    }
     let folder = folder()?;
-    let records_dir = records_dir()?;
+    let records_dir = caller.host.records_dir()?;
     if args.data == "-" && args.state.as_deref() == Some("-") {
         return Err(CliError::Usage(
             "only one of --data and --state can read stdin".into(),
@@ -66,10 +73,15 @@ pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), 
         "data": data,
         "create_only": args.create_only,
         "unattended_requested": args.request_unattended,
-        "session": session,
+        "session": caller.session,
         "folder": folder,
         "records_dir": records_dir,
     });
+    // Named only when the service would take a request without one for
+    // another host's.
+    if caller.host.id() != host::default_id().as_str() {
+        body["host"] = json!(caller.host.id());
+    }
     if let Some(state) = state {
         body["state"] = state;
     }
@@ -86,5 +98,28 @@ pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), 
         "took_over_from": reply["took_over_from"],
         "changed_type_from": reply["changed_type_from"],
         "url": url,
-    }))
+    }))?;
+    note_silent_hooks(&caller, client).await;
+    Ok(())
+}
+
+/// Tells the agent when the session's hooks aren't running, in a host where
+/// answers need them: they were never heard, or they were and this turn
+/// reads idle, though the agent is publishing in it. The page is published
+/// either way, so a read that fails says nothing.
+async fn note_silent_hooks(caller: &Caller, client: &Client) {
+    if caller.host.hooks_not_heard(false).is_none() {
+        return;
+    }
+    let path = format!("/sessions/{}", segment(&caller.session));
+    let Ok(status) = client.get(&path).await else {
+        return;
+    };
+    let heard = !status["last_hook_ms"].is_null();
+    if heard && status["turn"] != "idle" {
+        return;
+    }
+    if let Some(detail) = caller.host.hooks_not_heard(heard) {
+        warn(&json!({"code": "hooks_not_heard", "detail": detail}).to_string());
+    }
 }

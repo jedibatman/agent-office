@@ -8,8 +8,14 @@
 //! with.
 
 pub mod claude_code;
+pub mod codex;
+pub mod delivery;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod hooks;
+pub mod plugin_files;
+pub mod program;
+pub mod skill;
 
 use std::ffi::OsStr;
 use std::io;
@@ -24,6 +30,7 @@ use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use crate::cli::CliError;
+use hooks::Profile;
 
 /// What the liveness check found for a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +44,52 @@ pub enum Liveness {
     /// The host's session records aren't there, so the check can't tell;
     /// the session doesn't count as closed.
     NoRecords,
+    /// The check failed, so it can't tell; the session doesn't count as
+    /// closed, nor as open to a wake.
+    Unknown,
+}
+
+/// Who starts a turn in an idle session when an answer comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeBy {
+    /// The session's own agent, by keeping a background `wait` running.
+    Agent,
+    /// The service, so the session needs no `wait`.
+    Service,
+}
+
+/// What a host needs to build the command that wakes a session.
+#[derive(Debug, Clone, Copy)]
+pub struct WakeTarget<'a> {
+    pub session: &'a SessionId,
+    /// As the session's hooks reported it. Any agent can report one.
+    pub records_dir: &'a Path,
+    /// The user's home.
+    pub home: &'a Path,
+    /// The folders to look for the program in, instead of the host's own:
+    /// the test hook's.
+    pub folders: Option<&'a [PathBuf]>,
+}
+
+/// What the service knows about whether a session's answers can reach it, for
+/// its host to judge.
+#[derive(Debug, Clone, Copy)]
+pub struct ReachFacts<'a> {
+    pub session: &'a SessionId,
+    /// `None` when the service has no row of the session.
+    pub records_dir: Option<&'a Path>,
+    /// The user's home.
+    pub home: Option<&'a Path>,
+    /// Since when no `wait` for it has been connected; `None` while one is.
+    pub no_wait_since_ms: Option<i64>,
+    /// When its last signal came; `None` when none ever did.
+    pub last_hook_ms: Option<i64>,
+    /// The owner cut its last turn short.
+    pub interrupted: bool,
+    /// Since when an answer has been stuck on its way to it.
+    pub stuck_since_ms: Option<i64>,
+    /// When the service started.
+    pub started_ms: i64,
 }
 
 /// Where a session opens in its host's own app.
@@ -52,6 +105,10 @@ pub struct SessionLink {
 pub trait AgentHost: Send + Sync + 'static {
     /// The id its sessions are stored with, in [`HostId`]'s form.
     fn id(&self) -> &'static str;
+    /// The variables its sessions carry a session id in. A program the
+    /// service starts for a session of another host must not inherit them: a
+    /// service started by hand inside a session has that session's.
+    fn session_vars(&self) -> &'static [&'static str];
     /// The resume program on `path_env`, then the binding's fallback
     /// folders.
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf>;
@@ -62,14 +119,34 @@ pub trait AgentHost: Send + Sync + 'static {
     /// exists. Negative when it changed after `now`.
     fn quiet_age_ms(&self, records_dir: &Path, session: &SessionId, now: SystemTime)
     -> Option<i64>;
+    /// Who wakes the host's idle sessions.
+    fn woken_by(&self) -> WakeBy;
+    /// The command that starts a turn in an idle session: program, arguments
+    /// and environment, the same text for every session and nothing of any
+    /// answer. The caller sets the folder, the process group and the stdio,
+    /// and takes every host's [`Self::session_vars`] off it. `Err` is the
+    /// code the wake is held back with. Asked only of a host whose
+    /// [`Self::woken_by`] is [`WakeBy::Service`].
+    fn wake_command(
+        &self,
+        target: &WakeTarget<'_>,
+    ) -> Result<tokio::process::Command, &'static str>;
+    /// Since when nothing can bring the session an answer while it is idle,
+    /// in milliseconds; `None` while something can. Blocking, but short: it
+    /// may look at one file.
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64>;
+    /// Whether a session of the host can be reopened with nobody attending
+    /// it. When not, its answers stay held until the session takes them.
+    fn can_resume(&self) -> bool;
     /// Program, args, `PATH` and host environment for a headless resume of
     /// `run`; the caller sets the folder, the process group and the stdio.
+    /// `None` when [`Self::can_resume`] is false.
     fn resume_command(
         &self,
         program: &Path,
         run: &RunCandidate,
         home: Option<&Path>,
-    ) -> tokio::process::Command;
+    ) -> Option<tokio::process::Command>;
     /// Whether a process command line is a resume of `session`.
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool;
     /// Delivery text for a run's input, and the answers it shows. It says
@@ -100,7 +177,10 @@ pub struct Hosts(Vec<Arc<dyn AgentHost>>);
 impl Hosts {
     /// The hosts built into this binary.
     pub fn built_in() -> Arc<Self> {
-        Self::of(vec![Arc::new(claude_code::ClaudeCode)])
+        Self::of(vec![
+            Arc::new(claude_code::ClaudeCode),
+            Arc::new(codex::Codex),
+        ])
     }
 
     /// These hosts. Panics when two have the same id.
@@ -118,6 +198,24 @@ impl Hosts {
     /// The host with this id, if it is one of these.
     pub fn get(&self, id: &HostId) -> Option<&Arc<dyn AgentHost>> {
         self.0.iter().find(|host| host.id() == id.as_str())
+    }
+
+    /// Every host's [`AgentHost::session_vars`], but not those of the host
+    /// with the id `except`.
+    pub fn session_vars(&self, except: Option<&str>) -> Vec<&'static str> {
+        let others = self.0.iter().filter(|host| Some(host.id()) != except);
+        others
+            .flat_map(|host| host.session_vars())
+            .copied()
+            .collect()
+    }
+
+    /// The hosts whose idle sessions the service wakes.
+    pub fn woken_by_service(&self) -> Vec<HostId> {
+        let woken = (self.0.iter()).filter(|host| host.woken_by() == WakeBy::Service);
+        woken
+            .map(|host| HostId::parse(host.id()).expect("a binding's id is well formed"))
+            .collect()
     }
 
     /// Each host's own [`AgentHost::label_rule`] for its sessions.
@@ -146,14 +244,26 @@ pub trait HostTools: Sync {
     /// The id its sessions are stored with; the same as
     /// [`AgentHost::id`].
     fn id(&self) -> &'static str;
+    /// What the host's hooks do in their own way.
+    fn hook_profile(&self) -> &'static Profile;
     /// The session id the host gives this process, if any.
     fn session_from_env(&self) -> Option<String>;
     /// The folder where the host keeps the session's records, as an absolute
     /// path.
     fn records_dir(&self) -> Result<PathBuf, CliError>;
-    /// Whether the host runs this session with nobody attending it, where a
-    /// background `wait` would keep the session running for good.
-    fn unattended(&self) -> bool;
+    /// Whether a page may ask for its session to be reopened unattended; the
+    /// same as [`AgentHost::can_resume`].
+    fn can_resume(&self) -> bool;
+    /// Why this session must not start a `wait` with no end: the refusal's
+    /// code and detail, or `None` when it may.
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)>;
+    /// What a publish tells the agent when the session's hooks were never
+    /// heard, or were `heard` before and not in this turn. `None` in a host
+    /// whose sessions get their answers without them.
+    fn hooks_not_heard(&self, heard: bool) -> Option<&'static str>;
+    /// The most bytes of a command's output the host is sure to show the
+    /// agent whole; `None` when it has no such limit.
+    fn take_limit(&self) -> Option<usize>;
     /// The address that a session of the host sends a message to, to reach
     /// the session `host_ref` refers to; `None` when the reference isn't in
     /// the host's form.
@@ -180,9 +290,8 @@ pub trait HostTools: Sync {
 }
 
 /// The hosts built into this binary, in the order of [`Hosts::built_in`].
-/// The first is the one the CLI runs in.
 pub fn tools() -> &'static [&'static dyn HostTools] {
-    &[&claude_code::ClaudeCode]
+    &[&claude_code::ClaudeCode, &codex::Codex]
 }
 
 /// The host with this id among `tools`.
@@ -225,25 +334,62 @@ pub fn sweep_all(tools: &[&dyn HostTools], home: &Path) -> (Vec<PathBuf>, io::Re
     (removed, outcome)
 }
 
-// The command line's own words and the hook command, which are still one
-// host's.
-
 /// `--session` help: where the session id comes from without it.
-pub const SESSION_HELP: &str = claude_code::env::SESSION_HELP;
-/// `wait --timeout` help.
-pub const WAIT_TIMEOUT_HELP: &str = claude_code::env::WAIT_TIMEOUT_HELP;
-/// The `detail` of `wait`'s refusal in a session nobody attends.
-pub const UNATTENDED_DETAIL: &str = claude_code::env::UNATTENDED_DETAIL;
+pub fn session_help() -> String {
+    format!(
+        "The session id; defaults to `{}` or `{}`",
+        claude_code::env::SESSION_VAR,
+        codex::env::SESSION_VAR
+    )
+}
+
+/// `--host` help.
+pub fn host_help() -> String {
+    let known: Vec<_> = tools().iter().map(|host| host.id()).collect();
+    format!(
+        "The agent host the session runs in: {}. Needed only when agent-office can't tell",
+        known.join(" or ")
+    )
+}
+
+/// `wait --timeout` help: when each host refuses a `wait` without it.
+pub fn wait_timeout_help() -> String {
+    format!(
+        "Give up after this many seconds; without it, wait forever (refused without it {}, and {})",
+        codex::env::NO_ENDLESS_WAIT,
+        claude_code::env::NO_ENDLESS_WAIT
+    )
+}
+
+// The hook command's own words, which are still one host's.
 
 /// `agent-office hook`'s one-line help.
 pub const HOOK_ABOUT: &str = claude_code::hook::ABOUT;
 
 pub use claude_code::hook::HookArgs;
 
-/// Runs the agent host's integration hook (`agent-office hook`). It always
-/// exits 0, so a hook never fails the host's turn.
+/// Runs an agent host's integration hook: `agent-office hook <event>` is the
+/// default host's, `agent-office hook --host <id> <event>` the one's it
+/// names. Anything else is refused with a warning. It always exits 0, so a
+/// hook never fails the host's turn.
 pub fn run_integration_hook(args: HookArgs) -> ExitCode {
-    claude_code::hook::run(args)
+    let args: Vec<&str> = args.event.iter().map(String::as_str).collect();
+    let default = default_id();
+    let (id, event) = match args[..] {
+        ["--host", id, ref event @ ..] => (id, event),
+        ["--host"] => ("", &[][..]),
+        ref event => (default.as_str(), event),
+    };
+    let Some(host) = tools().iter().find(|host| host.id() == id) else {
+        let known: Vec<_> = tools().iter().map(|host| host.id()).collect();
+        return hooks::refuse("host", &known);
+    };
+    // None or several is no event's name, and is refused as one.
+    let event = match event {
+        [event] => event,
+        _ => "",
+    };
+    hooks::run(host.hook_profile(), event)
 }
 
 #[cfg(test)]
@@ -279,6 +425,22 @@ mod tests {
             assert_eq!(built_in.get(&id(host.id())).unwrap().id(), host.id());
         }
         assert!(built_in.get(&default_id()).is_some());
+    }
+
+    #[test]
+    fn session_vars_can_leave_one_host_out() {
+        let mut second = FakeHost::new("second");
+        second.session_vars = &["SECOND_ID", "SECOND_THREAD"];
+        let mut first = FakeHost::new(DEFAULT);
+        first.session_vars = &["FIRST_ID"];
+        let hosts = Hosts::of(vec![Arc::new(first), Arc::new(second)]);
+        let all = ["FIRST_ID", "SECOND_ID", "SECOND_THREAD"];
+        assert_eq!(hosts.session_vars(None), all);
+        assert_eq!(hosts.session_vars(Some(DEFAULT)), all[1..]);
+        assert_eq!(hosts.session_vars(Some("second")), all[..1]);
+        for host in &Hosts::built_in().0 {
+            assert!(!host.session_vars().is_empty(), "{}", host.id());
+        }
     }
 
     #[test]

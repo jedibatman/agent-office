@@ -1463,6 +1463,52 @@ fn install_refreshes_the_plugin_through_claude() {
 }
 
 #[test]
+fn install_writes_codex_plugins() {
+    let s = Setup::new();
+    // A `codex` that leaves a mark when it runs.
+    let bin = s.tmp.path().join("codexbin");
+    let mark = s.tmp.path().join("codex-ran");
+    fs::create_dir_all(&bin).unwrap();
+    let script = format!("#!/bin/sh\ntouch '{}'\n", mark.display());
+    fs::write(bin.join("codex"), script).unwrap();
+    fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+    let mut path = bin.into_os_string();
+    path.push(":");
+    path.push(s.path_var());
+
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &s.source, Some(&path), &mut lc).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let root = s.targets.home.join("codex-plugins");
+    let read = |rel: &str| -> Value {
+        serde_json::from_slice(&fs::read(root.join(rel)).unwrap()).unwrap()
+    };
+    let market = read(".agents/plugins/marketplace.json");
+    assert_eq!(market["name"], "agent-office-codex");
+    let plugins = market["plugins"].as_array().unwrap();
+    let mut listed = Vec::new();
+    for plugin in plugins {
+        // Each entry's folder holds the plugin it names.
+        let folder = plugin["source"]["path"].as_str().unwrap();
+        let manifest = read(&format!("{folder}/.codex-plugin/plugin.json"));
+        assert_eq!(manifest["name"], plugin["name"]);
+        listed.push((
+            manifest["name"].as_str().unwrap().to_owned(),
+            manifest["version"].as_str().unwrap().to_owned(),
+        ));
+    }
+    let version = agent_office::version::VERSION;
+    assert_eq!(
+        listed,
+        [
+            ("agent-office-hooks".to_owned(), "1.0.0".to_owned()),
+            ("agent-office".to_owned(), version.to_owned()),
+        ]
+    );
+    assert!(!mark.exists(), "install ran codex");
+}
+
+#[test]
 fn install_from_release_layout() {
     // The tarball's layout: <tmp>/agent-office-<v>/Agent Office.app, beside
     // the licence and notices.
@@ -1562,11 +1608,20 @@ fn install_goes_on_when_one_integration_fails() {
 fn uninstall_sweeps_plugin_work_folders() {
     let s = Setup::new();
     s.install(&mut FakeLaunchctl::default());
-    let work = s.targets.home.join("claude-plugin.tmp-4242");
-    fs::create_dir_all(work.join("sub")).unwrap();
+    let work = ["claude-plugin.tmp-4242", "codex-plugins.tmp-4242"];
+    let work = work.map(|name| s.targets.home.join(name));
+    for folder in &work {
+        fs::create_dir_all(folder.join("sub")).unwrap();
+    }
     let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
-    assert!(report.removed.contains(&work), "{:?}", report.removed);
-    assert!(!work.exists());
+    for folder in &work {
+        assert!(report.removed.contains(folder), "{:?}", report.removed);
+        assert!(!folder.exists());
+    }
+    // What was installed stays: the hosts still read it.
+    for kept in ["claude-plugin/plugin", "codex-plugins/agent-office"] {
+        assert!(s.targets.home.join(kept).is_dir(), "{kept}");
+    }
 }
 
 #[test]

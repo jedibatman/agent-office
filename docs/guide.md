@@ -1,10 +1,10 @@
 # Agent Office Guide
 
-Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, the menu bar shows how many wait, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. The service checks for new releases and tells you, and `agent-office update` installs them. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once in Claude Code, Codex or both, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, the menu bar shows how many wait, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. The service checks for new releases and tells you, and `agent-office update` installs them. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started
 
-Install the service from a release with its `service install`, which puts `agent-office` on your `PATH`, installs the notifier and writes the Claude Code plugin, and starts the service ([operations.md](operations.md#install-from-a-release) has the steps and what install does). Register the plugin with Claude Code once ([operations](operations.md#install-the-claude-code-plugin)); until then its hooks and skill don't run. Then open the browser UI:
+Install the service from a release with its `service install`, which puts `agent-office` on your `PATH`, installs the notifier, writes the plugins, and starts the service ([operations.md](operations.md#install-from-a-release) has the steps and what install does). Register the plugin once in each app you use ([Claude Code](operations.md#install-the-claude-code-plugin), [Codex](operations.md#install-the-codex-plugins)); until then its hooks and skill don't run there. Then open the browser UI:
 
 ```sh
 agent-office open
@@ -51,11 +51,11 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. The lists don't change while it's open. Confirming deletes only the pages listed; one an agent reopened, republished or you pinned since is kept, and one that gained an answer since is refused; both are named, and nothing is retried.
 - **Toasts.** When a page starts waiting on you, a short note shows at the bottom right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
 - **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle), or not listening. It shows as a mark in rows and cards, and as a mark and words in each page's made-by line, which also names the session and when the page last changed.
-- **Unplugged icon: "Idle, not listening".** The session is idle and nothing would tell it about an answer from you. Your answers are kept, but they wait until the session next runs. To get it listening again, send that session any message. For several at once, tell any session in the Claude desktop app to reconnect your sessions ([Reconnecting Your Sessions](#reconnecting-your-sessions)); that skips a session with nothing left to hear about, such as one whose only open page is the Work Status board. The icon appears after 10 seconds, because a session stops listening for a moment whenever it picks up an answer or Agent Office restarts. It goes as soon as the session listens or works again. A session busy with a single step for over 30 minutes can show it too; it gets your answer when that step ends.
+- **Unplugged icon: "Idle, not listening".** The session is idle and nothing would tell it about an answer from you. Your answers are kept, but they wait until the session next runs. To get it listening again, send that session any message (for Codex, see [Codex Sessions](#codex-sessions)). For several Claude Code sessions at once, tell any session in the Claude desktop app to reconnect your sessions ([Reconnecting Your Sessions](#reconnecting-your-sessions)); that skips a session with nothing left to hear about, such as one whose only open page is the Work Status board. The icon appears after 10 seconds, because a session stops listening for a moment whenever it picks up an answer or Agent Office restarts. It goes as soon as the session listens or works again. A session busy with a single step for over 30 minutes can show it too; it gets your answer when that step ends.
 - **Yellow warning: "Not listening, answer not delivered".** A small triangle on the unplugged icon means this page holds an answer, message or comment of yours that the session hasn't received. Do the same as for the icon alone; the triangle goes once the session has your answer, or sooner if it starts listening or working again.
 - **Closed pages.** In rows and cards, a closed page keeps the plain idle dot unless an answer is stuck on it, so old pages don't hide the ones that need you. To check one, point at its title in List, open it, or look at it in the finder's preview: those always say when the session isn't listening.
 - **Pages being rewritten.** An agent marks a page Rewriting when the page isn't good to answer as it stands: your feedback sent it back to the drawing board, or it is making the next version or having it reviewed. The page leaves Waiting on You, and its old version stays in view, greyed, under a banner with the agent's reason. You can't submit it, but you can still comment or send a message, and picks and edits you haven't sent are kept for the new version (if that is another type of page, only [what you typed](#answering-a-page) is). When it comes, the page waits on you again. If the agent stopped partway, send a message or, if it isn't listening, reconnect its session; you can always delete the page. A report can be marked too.
-- **Closed sessions.** The icon can't tell a session you closed from an open one that stopped listening. With [Unattended Reopen](#unattended-reopen) on, a closed session may still be reopened to take your answer, even though its pages say it isn't listening. The yellow warning can show there too until the run starts, which can take up to 5 minutes after the session's last one. If you closed the session, the page says Unattended reopen requested, and the setting was on when you answered, you needn't do anything. The exception is a plain comment, or a reply in its thread, on a page still in Waiting on You: it waits, warning and all, until you submit the page or send an Ask ([Unattended Reopen](#unattended-reopen)). If the session is still open, send it a message.
+- **Closed sessions.** The icon can't tell a session you closed from an open one that stopped listening. With [Unattended Reopen](#unattended-reopen) on, a closed Claude Code session may still be reopened to take your answer, even though its pages say it isn't listening. The yellow warning can show there too until the run starts, which can take up to 5 minutes after the session's last one. If you closed the session, the page says Unattended reopen requested, and the setting was on when you answered, you needn't do anything. The exception is a plain comment, or a reply in its thread, on a page still in Waiting on You: it waits, warning and all, until you submit the page or send an Ask ([Unattended Reopen](#unattended-reopen)). If the session is still open, send it a message.
 - **Open in Claude.** Brings up the session that owns the page in the Claude desktop app. It ends the made-by line on a page, and is an icon before Pin in rows and cards. Sessions run in a terminal don't have it, and a desktop session from before this feature gets it the next time it runs. A desktop session you later resume in a terminal keeps it, and it opens the session in the app. After you clear a session, its older pages still open that same desktop session, which now shows the new conversation. A page published by a `claude -p` run inside a desktop session opens that session. If you've deleted the session, the app shows an empty pane. If opening fails, "Not opened" and a code show beside the control or in the row or card; press again to retry.
 - **Message.** The button in a page's header brings the message box into view and puts focus in it. In the box, Enter sends, and Shift, Cmd, Ctrl or Option with Enter starts a new line; a hint beside the counter says so.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
@@ -165,7 +165,7 @@ agent-office update --mode auto   # let updates install on their own
 
 **Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 
-An install restarts the service. Agent sessions and their waits reconnect on their own; open Agent Office tabs notice too ([below](#open-tabs-after-an-update)). Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
+An install restarts the service. Agent sessions and their waits reconnect on their own. For Codex, run [one command](operations.md#update-codexs-skill) after each update; open Agent Office tabs notice too ([below](#open-tabs-after-an-update)). Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
 
 ### Open Tabs After an Update
 
@@ -176,7 +176,40 @@ A tab that was open before an update still runs the old version, which may not s
 
 An update that changed nothing in the browser does neither.
 
+## Codex Sessions
+
+Codex sessions publish the same pages, and you answer them the same way. The [setup](operations.md#install-the-codex-plugins) is done once, by hand.
+
+**How your answer gets there.** While the agent is working, it arrives after its next step. If the session is idle and open, Agent Office wakes it, usually within about 10 seconds. You'll see a short message from agent-office in the chat, and a new turn that acts on your answer. If the session is closed, your answer waits until you open it again.
+
+**What a wake costs.** One short Codex turn, on your Codex plan. Normally that is one wake for one or more answers: several given in a row go together. There can be more in these cases:
+
+- You answer again after the woken turn has ended. That is a new wake.
+- A wake crosses an answer that was just delivered. The extra turn has nothing to do and ends at once.
+- Another session takes over the page while your answer waits. That session is woken for it too.
+- Codex fails just as it takes the message. Agent Office may then send it again, up to three times, and more if the service restarts in between. This is rare.
+
+An answer the agent doesn't pick up is never sent again and again. There is no switch for waking yet.
+
+**To stop it for one chat,** archive it or quit Codex: a closed chat is never woken. If you open it again, a waiting answer wakes it. Interrupting a running turn also holds wakes until your next message. Removing the hooks plugin stops it only for chats that have never run the hooks.
+
+**What "Idle, not listening" means for a Codex session.** An answer wouldn't reach it now, for one of these reasons:
+
+- **It is closed.** Codex may close a chat about a minute after you click to another one. Open it again. A waiting answer then arrives within about 45 seconds. With none waiting, Codex says nothing until the next turn, so reload the page to see "Idle".
+- **You interrupted its last turn.** Your answers go with your next message.
+- **Codex doesn't run agent-office's hooks in it,** usually because you haven't [trusted them](operations.md#install-the-codex-plugins) yet.
+- **You set `CODEX_HOME` to another folder.** Agent Office wakes only sessions that keep their records in `~/.codex` ([why](operations.md#a-codex-session-doesnt-get-its-answers)). Your answers still arrive while the session works, and with your next message.
+- **An answer has waited for two minutes,** so something went wrong with the wake.
+
+Sending the session a message brings your answers in all of these but the third. More causes are in [Troubleshooting](operations.md#a-codex-session-doesnt-get-its-answers). "Idle" alone means that the session is open and Agent Office would wake it. If it can't for a reason it hasn't noticed yet, the page says so about two and a half minutes after you answer.
+
+**What doesn't work in Codex yet.** [Unattended Reopen](#unattended-reopen), and a button that opens the page's session. [Reconnecting](#reconnecting-your-sessions) isn't needed there.
+
+**One app started from the other.** If Codex was started from a Claude Code session, or the other way round, and a command says it can't tell which session it runs in, the agent adds `--host codex` or `--host claude-code` to it.
+
 ## Reconnecting Your Sessions
+
+This is for Claude Code sessions. Codex sessions have nothing to reconnect.
 
 An open session hears about your answers through a wait it keeps running in the background. Restarting the Claude desktop app stops those waits, and a session starts a new one only when it next runs. Until then your answers are kept, but the session doesn't know about them. To get your sessions listening again, tell any session in the desktop app:
 
@@ -209,21 +242,21 @@ If the app's own session tools are missing, nothing is sent and every session is
 
 ## Keep Questions on Pages
 
-Off by default. While it's on, an agent in Claude Code can't ask you something through Claude Code's question cards or the desktop app's end-of-turn box. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
+Off by default. While it's on, an agent can't ask you something through its app's own question cards: Claude Code's cards and its desktop app's end-of-turn box, and Codex's questions. It is told to ask on a page instead, even for a single yes or no, and to give you the link.
 
 **Switching it.** Choose Keep Questions on Pages in the Agent Office menu in the menu bar. It is checked while it's on, and nothing asks you to confirm. Settings, linked from the header, shows On or Off but doesn't change it. Agents have no command that changes it. After you switch it off nothing is refused, but a session that started while it was on may keep asking on pages. Tell it to stop, or start a new session.
 
-**What it refuses.** Every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
+**What it refuses.** In Claude Code, every question card, and an end-of-turn box that holds a question or buttons, such as Commit or Create PR. A box with only a recap still shows, so you still see what was done. In Codex, every question the agent asks with its question tool, whether it waits for your answer or not; Codex shows "Blocked by hook" with the reason. It works once you have approved agent-office's hooks in Codex. A subagent's question is refused too, and it is told to hand the question back to the agent that started it. When a session starts, its agent is also told that questions to you go on pages.
 
 **What still gets through.**
 
 - **A question written as text,** in an ordinary chat message or in the end-of-turn recap. Neither is checked.
 - **Plan approvals and permission prompts.** They are left alone, because refusing one would block the work.
-- **Sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there.
+- **Claude Code sessions nobody attends,** such as `claude -p` or an unattended run. Nothing is refused there. Codex doesn't tell its hooks whether anyone attends, so a question in `codex exec` is refused like any other. If such a run may need to ask you something, switch the setting off first, or tell the agent in its instructions what to do without an answer.
 - **Any question while Agent Office can't be reached,** or takes more than 3 seconds to answer. The card or box then shows as usual, so an agent always has a way to ask you.
-- **Other agent apps.** It covers Claude Code only.
+- **A question from an MCP server,** which the server asks and not the agent.
 
-**Sessions already open.** A session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing.
+**Sessions already open.** A Claude Code session that was open when you updated to the version that brought this refuses nothing until you run `/reload-plugins` in it. New sessions need nothing. In Codex, approve agent-office's hooks once, under Settings > Hooks in the app or with `/hooks` in the CLI, then start a new session.
 
 ## Unattended Reopen
 

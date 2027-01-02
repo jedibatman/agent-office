@@ -80,7 +80,7 @@ A way for the Host Integration to see a tool call before it runs, and to refuse 
 - Where one tool both asks and reports, the integration must see enough of the call to tell which it is. A report goes through.
 - It only ever refuses. For any other call it says nothing, so the host's own permission rules still decide.
 - It reads the setting for each question. If it can't, the tool runs, so the Agent always has a way to ask.
-- A helper agent's question is refused too. In a session nobody attends, nothing is refused.
+- A helper agent's question is refused too. In a session the **Attended Signal** says nobody attends, nothing is refused; a host without that signal refuses there too.
 - No refusal reaches a question typed as ordinary text. So while the setting is on, the integration also says at session start that questions go on pages, where the host lets it add text then (**In-Turn Delivery**).
 
 **Without it:** Keep Questions on Pages refuses nothing in that host, and the Agent may still ask through the host's own tools.
@@ -103,7 +103,7 @@ There are two ways to meet it. A host needs one of them. Neither is a fallback f
 | Can be reached now when | The Liveness Check says the session is open | A wait is connected |
 | Main weakness | A push to a closed session may look like success | A wait dies with its session, and the Agent has to be reminded to start it again |
 
-No host is woken by the service yet, so the Office Service has no code that does it. The first host that needs it adds that.
+Today one host is woken each way. For a host woken by the service, the Office Service decides when to run the command, and the binding only builds it. It sends no second wake for answers that one has already covered, because a wake may cost the owner a turn.
 
 **The binding says:** which way the host is woken; how the office can tell that a session can be reached now; and if it can't be, since when.
 
@@ -186,19 +186,22 @@ A binding is one module under [`crates/agent-office/src/host/`](../../../../crat
 | Item | `AgentHost` | `HostTools` |
 |---|---|---|
 | The host's id | `id` | `id` |
-| Session Identity | `label_rule` | `session_from_env` |
-| Attended Signal | | `unattended` |
+| Session Identity | `label_rule`, `session_vars` | `session_from_env` |
+| Command Access | | `take_limit` |
+| Lifecycle Signals, In-Turn Delivery, Question Check | | `hook_profile`, `hooks_not_heard` |
+| Wake | `woken_by`, `wake_command`, `unreachable_since` | `wait_refusal` |
+| Attended Signal | | `wait_refusal`, and `unattended` in the hook profile |
 | Session Messaging | | `message_address`, `reconnect_message` |
 | Liveness Check | `liveness`, `quiet_age_ms` | `records_dir` |
-| Headless Resume | `find_program`, `resume_command`, `is_resume_command`, `delivery_text` | |
+| Headless Resume | `can_resume`, `find_program`, `resume_command`, `is_resume_command`, `delivery_text` | `can_resume` |
 | Integration Installer | | `integration_version`, `needs_write`, `write_integration`, `refresh_integration`, `remove_integration_leftovers` |
 | Session Link | `session_link`, `open_label_rule` | |
 
 Every method has to be written, but an optional item can answer that the host doesn't have it: no program to resume with, a liveness check that can't tell, no link, no address, nothing to install.
 
-Lifecycle Signals and In-Turn Delivery have no method. The Host Integration runs an Agent Client command that belongs to the binding, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)). The Question Check has none either: the same command reads `GET /settings`, and sends no signal. Agent Instructions are files that the installer writes.
+Lifecycle Signals, In-Turn Delivery and the Question Check share one piece of code, [`hooks.rs`](../../../../crates/agent-office/src/host/hooks.rs). The Host Integration runs `agent-office hook --host <id> <event>`, which sends `POST /signals` with the host's id, then claims, writes and acks ([agent-socket-api](../../../../openspec/specs/agent-socket-api/spec.md)); for the Question Check it reads `GET /settings` and sends no signal. The binding gives that code a `Profile`: the events it takes, where the session id comes from, the size limits, the texts and the tools that ask. Agent Instructions are files that the installer writes, made from one text for all hosts ([`skill.rs`](../../../../crates/agent-office/src/host/skill.rs)).
 
-**What isn't ready for a second host yet.** The commands take their own session, their help texts and the integration's command from the first host in the list. A second host needs a way to choose there. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
+**What still leans on the first host.** The help text of `hook` is its own. The [first binding's page](claude-code.md#where-the-binding-reaches-into-core) lists every such place.
 
 A [test](../../../../crates/agent-office/tests/seam.rs) fails when code outside `host/` names a host. Add the new host's name to it.
 
@@ -211,4 +214,7 @@ A [test](../../../../crates/agent-office/tests/seam.rs) fails when code outside 
 
 ## Bindings
 
-- [Today's agent host](claude-code.md): how it meets each capability above, where in the code, and how clean the boundary is.
+Each page says how its host meets each capability above, where in the code, and how clean the boundary is.
+
+- [Claude Code](claude-code.md), woken by the agent: a wait it keeps running.
+- [Codex](codex.md), woken by the service.

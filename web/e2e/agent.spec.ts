@@ -3,9 +3,11 @@ import {
   SESSION,
   type Service,
   cli,
+  codexRecords,
   fixture,
   hook,
   listen,
+  openCodexSession,
   pair,
   patchState,
   publish,
@@ -498,4 +500,39 @@ test('restart_with_a_wait_running_stays_idle', async ({ page }) => {
 
   await sendMessage(page, 'p')
   expect(await wait).toEqual({ code: 0, stdout: '{"held":1}\n' })
+})
+
+const CODEX_SESSION = '01a2cdd4-fc70-7993-a345-ce9c25805c5d'
+
+test('session_the_service_wakes_reads_idle_while_open', async ({ page }) => {
+  // With test hooks on and no program set, no wake runs.
+  const woken = await startService({ hooks: true })
+  try {
+    const close = await openCodexSession(woken, CODEX_SESSION)
+    const signal = { session: CODEX_SESSION, host: 'codex', folder: '/u/repos/alpha', records_dir: codexRecords(woken), signal: 'stop_idle' }
+    expect((await socket(woken, 'POST', '/signals', signal)).status).toBe(204)
+    await publish(woken, 'p', 'checks', 'Codex Page', {}, undefined, CODEX_SESSION, ['--host', 'codex'])
+    await page.clock.install()
+    await pair(page, woken, '/pages/p')
+    await expectWords(headerAgent(page), 'Idle', 'dot')
+    // It has no wait and needs none.
+    await page.clock.fastForward(PAST_GRACE_MS)
+    await expectWords(headerAgent(page), 'Idle', 'dot')
+
+    await close()
+    await page.reload()
+    await page.clock.fastForward(PAST_GRACE_MS)
+    await expectWords(headerAgent(page), 'Idle, not listening', 'icon')
+
+    await mark(page)
+    await sendMessage(page, 'p')
+    await expectWords(headerAgent(page), 'Not listening, answer not delivered', 'icon and warning')
+    expect(await stillMarked(page)).toBe(true)
+  } finally {
+    await stopService(woken)
+  }
+})
+
+test('codex_session_opens_only_with_test_hooks', async () => {
+  await expect(openCodexSession(svc, CODEX_SESSION)).rejects.toThrow('test hooks')
 })

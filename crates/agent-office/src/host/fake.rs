@@ -12,7 +12,11 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, HostTools, Liveness, SessionLink, claude_code};
+use super::hooks::Profile;
+use super::{
+    AgentHost, HostTools, Liveness, ReachFacts, SessionLink, WakeBy, WakeTarget, claude_code,
+    program,
+};
 use crate::cli::CliError;
 
 /// The id a request without a host means. A test of an unknown host gives
@@ -27,8 +31,16 @@ pub(crate) struct FakeHost {
     pub quiet_age_ms: Mutex<Option<i64>>,
     /// Whether it says every command line is its resume of every session.
     pub claims_commands: bool,
+    /// Whether its sessions can be reopened unattended.
+    pub can_resume: bool,
     /// Whether its delivery text leaves out the first of several answers.
     pub first_goes_alone: bool,
+    /// The variables its sessions carry an id in.
+    pub session_vars: &'static [&'static str],
+    pub woken_by: WakeBy,
+    /// Runs whenever its liveness is asked for, before it answers.
+    pub on_liveness: Option<Box<dyn Fn() + Send + Sync>>,
+    pub unreachable_since: fn(&ReachFacts<'_>) -> Option<i64>,
 }
 
 impl FakeHost {
@@ -41,7 +53,12 @@ impl FakeHost {
             liveness: Mutex::new(Liveness::Closed),
             quiet_age_ms: Mutex::new(None),
             claims_commands: false,
+            can_resume: true,
             first_goes_alone: false,
+            session_vars: &[],
+            woken_by: WakeBy::Agent,
+            on_liveness: None,
+            unreachable_since: |facts| facts.no_wait_since_ms,
         }
     }
 }
@@ -51,11 +68,18 @@ impl AgentHost for FakeHost {
         self.id
     }
 
+    fn session_vars(&self) -> &'static [&'static str] {
+        self.session_vars
+    }
+
     fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
         self.program.lock().unwrap().clone()
     }
 
     fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
+        if let Some(run) = &self.on_liveness {
+            run();
+        }
         *self.liveness.lock().unwrap()
     }
 
@@ -69,10 +93,37 @@ impl AgentHost for FakeHost {
         program: &Path,
         _: &RunCandidate,
         _: Option<&Path>,
-    ) -> tokio::process::Command {
+    ) -> Option<tokio::process::Command> {
         let mut cmd = tokio::process::Command::new(program);
         cmd.arg(self.id);
-        cmd
+        Some(cmd)
+    }
+
+    fn woken_by(&self) -> WakeBy {
+        self.woken_by
+    }
+
+    /// Its own program, or `wake-program` in the target's folders if it has
+    /// any, with the session as its one argument.
+    fn wake_command(
+        &self,
+        target: &WakeTarget<'_>,
+    ) -> Result<tokio::process::Command, &'static str> {
+        let program = match target.folders {
+            Some(folders) => program::find_in("wake-program", folders),
+            None => self.program.lock().unwrap().clone(),
+        };
+        let mut cmd = tokio::process::Command::new(program.ok_or("no_program")?);
+        cmd.arg(target.session.as_str());
+        Ok(cmd)
+    }
+
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64> {
+        (self.unreachable_since)(facts)
+    }
+
+    fn can_resume(&self) -> bool {
+        self.can_resume
     }
 
     fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
@@ -147,6 +198,10 @@ impl HostTools for FakeTools {
         self.id
     }
 
+    fn hook_profile(&self) -> &'static Profile {
+        unreachable!("no test runs a stand-in's hook")
+    }
+
     fn session_from_env(&self) -> Option<String> {
         None
     }
@@ -155,8 +210,20 @@ impl HostTools for FakeTools {
         Ok(PathBuf::from("/").join(self.id))
     }
 
-    fn unattended(&self) -> bool {
-        false
+    fn can_resume(&self) -> bool {
+        true
+    }
+
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)> {
+        None
+    }
+
+    fn hooks_not_heard(&self, _: bool) -> Option<&'static str> {
+        None
+    }
+
+    fn take_limit(&self) -> Option<usize> {
+        None
     }
 
     fn message_address(&self, host_ref: &str) -> Option<String> {

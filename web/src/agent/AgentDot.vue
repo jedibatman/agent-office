@@ -10,8 +10,8 @@ import { INDICATOR_NAMES, INDICATOR_WORDS, indicatorState, pageIndicator, useNow
 // the mark alone as an image named by the state, with that name as its
 // tooltip; attributes such as `role="cell"` land on the tooltip's anchor,
 // so the whole cell answers the pointer. A busy turn reads Idle once it
-// goes stale, and an idle session not listening once it has had no wait for
-// 10 s, both woken by the shared clock, with no new event. `undelivered` and
+// goes stale, and an idle session not listening once nothing has reached it
+// for 10 s, both woken by the shared clock, with no new event. `undelivered` and
 // `closed` are the page's: see `pageIndicator`.
 const props = defineProps<{
   owner: OwnerStatus

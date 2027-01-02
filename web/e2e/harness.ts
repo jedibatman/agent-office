@@ -5,7 +5,7 @@
 // binary, such as `target/release/agent-office`.
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,6 +51,9 @@ function env(tmp: string, home: string, extra: Record<string, string> = {}): Nod
   delete out.AGENT_OFFICE_TEST_HOOKS
   delete out.CLAUDE_CODE_SESSION_ID
   delete out.CLAUDE_CODE_HOST_SESSION_ID
+  delete out.CODEX_SESSION_ID
+  delete out.CODEX_THREAD_ID
+  delete out.CODEX_HOME
   return { ...out, ...extra, AGENT_OFFICE_TEST_OPENER: join(tmp, OPENER) }
 }
 
@@ -228,6 +231,40 @@ export function listen(svc: Service, session = SESSION): Promise<() => void> {
     req.end()
   })
 }
+
+/** Takes the lock on the file it is given, says so, and holds it until its input ends. Node has no call for this. */
+const LOCK = `open(my $f, ">", $ARGV[0]) or die $!; flock($f, LOCK_EX | LOCK_NB) or die $!; $| = 1; print "held\n"; <STDIN>`
+
+/**
+ * Opens the Codex session `session`, as far as the service can tell: takes the
+ * lock Codex holds on an open session's records, in the folder the harness's
+ * CLI reports for Codex. Returns a function that closes it again.
+ *
+ * Refused unless the service has test hooks on: one without them would look for
+ * the owner's `codex` and run it once an answer waits for the open session.
+ * Only a debug build has test hooks.
+ */
+export async function openCodexSession(svc: Service, session: string): Promise<() => Promise<void>> {
+  if (!svc.hooks || basename(dirname(BIN)) !== 'debug') {
+    throw new Error('a Codex session can only be opened with test hooks on, in a debug build: any other service could start the real codex')
+  }
+  const locks = join(codexRecords(svc), 'thread-writer-locks')
+  mkdirSync(locks, { recursive: true })
+  const proc = spawn('perl', ['-MFcntl=:flock', '-e', LOCK, join(locks, `${session}.lock`)], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const exited = new Promise<void>((done) => proc.once('close', () => done()))
+  await new Promise<void>((done, fail) => {
+    proc.once('error', fail)
+    proc.stdout.once('data', () => done())
+    proc.once('exit', (code) => fail(new Error(`the lock wasn't taken: ${code}`)))
+  })
+  return () => {
+    proc.stdin.end()
+    return exited
+  }
+}
+
+/** Where the harness's Codex sessions keep their records: `~/.codex`, in its own home. */
+export const codexRecords = (svc: Service) => join(svc.tmp, 'user/.codex')
 
 /**
  * Keeps the store busy for `ms` (debug build, `startService({ hooks: true })`).

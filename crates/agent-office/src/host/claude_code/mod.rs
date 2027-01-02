@@ -1,6 +1,5 @@
 //! The Claude Code binding of the agent host seam.
 
-pub mod delivery;
 pub mod env;
 pub mod hook;
 pub mod liveness;
@@ -18,7 +17,9 @@ use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, HostTools, Liveness, SessionLink};
+use super::delivery::delivery_text;
+use super::hooks::Profile;
+use super::{AgentHost, HostTools, Liveness, ReachFacts, SessionLink, WakeBy, WakeTarget};
 use crate::cli::CliError;
 use crate::version::VERSION;
 
@@ -33,6 +34,10 @@ pub struct ClaudeCode;
 impl AgentHost for ClaudeCode {
     fn id(&self) -> &'static str {
         ID
+    }
+
+    fn session_vars(&self) -> &'static [&'static str] {
+        &[env::SESSION_VAR]
     }
 
     fn find_program(&self, path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
@@ -57,8 +62,26 @@ impl AgentHost for ClaudeCode {
         program: &Path,
         run: &RunCandidate,
         home: Option<&Path>,
-    ) -> tokio::process::Command {
-        resume::resume_command(program, run, home)
+    ) -> Option<tokio::process::Command> {
+        Some(resume::resume_command(program, run, home))
+    }
+
+    fn woken_by(&self) -> WakeBy {
+        WakeBy::Agent
+    }
+
+    /// None: a session's own `wait` wakes it.
+    fn wake_command(&self, _: &WakeTarget<'_>) -> Result<tokio::process::Command, &'static str> {
+        Err("no_wake_command")
+    }
+
+    /// While no `wait` is connected.
+    fn unreachable_since(&self, facts: &ReachFacts<'_>) -> Option<i64> {
+        facts.no_wait_since_ms
+    }
+
+    fn can_resume(&self) -> bool {
+        true
     }
 
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool {
@@ -68,7 +91,7 @@ impl AgentHost for ClaudeCode {
     /// The text with no tail line, since a run needs no wait, and no skill
     /// line, since the run's SessionStart hook gives it.
     fn delivery_text(&self, claimed: &[Claimed], more: bool) -> (String, Vec<AnswerId>) {
-        delivery::delivery_text(claimed, more, None, None)
+        delivery_text(claimed, more, None, None, &hook::LIMIT, hook::TAKE)
     }
 
     fn label_rule(&self) -> LabelRule {
@@ -89,6 +112,10 @@ impl HostTools for ClaudeCode {
         ID
     }
 
+    fn hook_profile(&self) -> &'static Profile {
+        &hook::PROFILE
+    }
+
     fn session_from_env(&self) -> Option<String> {
         env::session_from_env()
     }
@@ -97,8 +124,22 @@ impl HostTools for ClaudeCode {
         env::records_dir()
     }
 
-    fn unattended(&self) -> bool {
-        env::unattended()
+    fn can_resume(&self) -> bool {
+        AgentHost::can_resume(self)
+    }
+
+    /// Only a session nobody attends: any other is woken by its own `wait`.
+    fn wait_refusal(&self) -> Option<(&'static str, &'static str)> {
+        env::unattended().then_some(("unattended", env::UNATTENDED_DETAIL))
+    }
+
+    /// Nothing: the agent's own `wait` tells it of an answer.
+    fn hooks_not_heard(&self, _: bool) -> Option<&'static str> {
+        None
+    }
+
+    fn take_limit(&self) -> Option<usize> {
+        None
     }
 
     fn message_address(&self, host_ref: &str) -> Option<String> {
@@ -219,6 +260,7 @@ mod tests {
                     Path::new("/work/config"),
                     Signal::Start,
                     false,
+                    None,
                     None,
                     None,
                     1,

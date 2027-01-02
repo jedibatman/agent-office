@@ -276,9 +276,10 @@ struct Listing {
 
 /// The snapshot, Waiting on You and the owners, read in one store call so
 /// all match one position, except each owner's `not_listening_since_ms`:
-/// waits aren't stored, so [`Waiters::fill`] adds it after the call.
+/// whether anything reaches a session isn't stored, so [`Reach::fill`] adds
+/// it after the call.
 ///
-/// [`Waiters::fill`]: super::waiters::Waiters::fill
+/// [`Reach::fill`]: super::reach::Reach::fill
 async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
     let mut listing = app
         .store
@@ -302,7 +303,7 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
         .await
         .map_err(|e| ApiError::new("api_pages", e))?;
     for (session, owner) in &mut listing.sessions {
-        app.waiters.fill(session, owner);
+        app.reach.fill(session, owner);
     }
     Ok(Json(listing))
 }
@@ -379,7 +380,7 @@ async fn get_page(
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
-    app.waiters.fill(&page.session, &mut owner);
+    app.reach.fill(&page.session, &mut owner);
     let report_html = report_html(page.page_type, &page.data);
     Ok(Json(PageWithAnswers {
         page,
@@ -568,7 +569,7 @@ async fn page_previews(
         .pages
         .into_iter()
         .map(|mut page| {
-            app.waiters.fill(&page.session, &mut page.owner);
+            app.reach.fill(&page.session, &mut page.owner);
             PreviewWithReport {
                 report_html: report_html(page.page_type, &page.data),
                 page,

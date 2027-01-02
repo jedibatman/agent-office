@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Barrier;
+use std::thread;
 
 use ao_core::model::{
     AnswerKind, AnswerStatus, HostId, OwnerStatus, PageHost, PageId, PageType, QuietPage,
     QuietSession, SessionId,
 };
-use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
+use ao_core::sessions::{
+    Inner, LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, WakeCandidate, WakeMark,
+    session_label,
+};
 use ao_core::{Error, Event, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -100,6 +105,7 @@ impl Home {
             keep_turn,
             None,
             None,
+            None,
             now_ms,
         )
     }
@@ -128,6 +134,7 @@ impl Home {
                 false,
                 None,
                 host_ref,
+                None,
                 now_ms,
             )
             .unwrap();
@@ -267,6 +274,7 @@ fn hook_event_registers_new_session() {
             false,
             None,
             None,
+            None,
             NOW + 6,
         )
         .unwrap();
@@ -383,6 +391,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
             false,
             None,
             None,
+            None,
             NOW,
         )),
         "records_dir"
@@ -493,6 +502,7 @@ fn hook_with_path(home: &Home, session: &str, path: Option<&str>, now_ms: i64) {
             false,
             path,
             None,
+            None,
             now_ms,
         )
         .unwrap();
@@ -537,6 +547,176 @@ fn hook_records_path_up_to_16_kib() {
     assert!(path_env(&home, SESSION_A).is_some());
 }
 
+/// Whether the session's last turn was interrupted, as stored.
+fn interrupted(home: &Home, session: &str) -> bool {
+    home.raw()
+        .query_row(
+            "SELECT interrupted FROM sessions WHERE id = ?1",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// An interruption ends the turn and marks it, until a signal sets the turn
+/// again. A helper agent's step, which keeps the turn, leaves both.
+#[test]
+fn interrupt_ends_the_turn_until_the_next_signal() {
+    let home = Home::new();
+    home.hook(SESSION_A, Signal::Prompt, false, NOW);
+    assert!(!interrupted(&home, SESSION_A));
+    let mut events = home.store.subscribe();
+    let mut turns = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .map(|envelope| match envelope.event {
+                Event::SessionChanged { session, turn } => {
+                    assert_eq!(session.as_str(), SESSION_A);
+                    turn
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    for (signal, keep_turn, turn, marked, sent) in [
+        (Signal::Interrupt, false, Turn::Idle, true, vec![Turn::Idle]),
+        (Signal::Step, true, Turn::Idle, true, vec![]),
+        (Signal::Prompt, false, Turn::Busy, false, vec![Turn::Busy]),
+    ] {
+        home.hook(SESSION_A, signal, keep_turn, NOW + 1);
+        assert_eq!(home.status(SESSION_A, NOW + 1).unwrap().turn, turn);
+        assert_eq!(interrupted(&home, SESSION_A), marked, "{signal:?}");
+        assert_eq!(turns(), sent, "{signal:?}");
+    }
+
+    // Every signal that sets the turn clears the mark, one that leaves the
+    // turn idle too, and a helper's interruption sets none.
+    for signal in [Signal::Start, Signal::StopIdle, Signal::StopDelivered] {
+        home.hook(SESSION_A, Signal::Interrupt, false, NOW + 2);
+        home.hook(SESSION_A, signal, false, NOW + 2);
+        assert!(!interrupted(&home, SESSION_A), "{signal:?}");
+    }
+    home.hook(SESSION_A, Signal::Interrupt, true, NOW + 3);
+    assert!(!interrupted(&home, SESSION_A));
+    assert_eq!(home.status(SESSION_A, NOW + 3).unwrap().turn, Turn::Busy);
+
+    // A session first heard of when it is interrupted.
+    home.hook(SESSION_B, Signal::Interrupt, false, NOW);
+    assert!(interrupted(&home, SESSION_B));
+}
+
+/// A `step` of `session`, whose hook found `outer` in its environment.
+fn step_inside(home: &Home, session: &str, outer: Option<&str>, keep_turn: bool) {
+    let outer = outer.map(|id| SessionId(id.into()));
+    home.store
+        .record_signal(
+            &SessionId(session.into()),
+            &host(HOST_A),
+            Path::new(FOLDER),
+            Path::new(CONFIG),
+            Signal::Step,
+            keep_turn,
+            None,
+            None,
+            outer.as_ref(),
+            NOW,
+        )
+        .unwrap();
+}
+
+#[test]
+fn outer_session_follows_every_signal() {
+    let home = Home::new();
+    let stored = || -> Option<String> {
+        home.raw()
+            .query_row(
+                "SELECT outer_session FROM sessions WHERE id = ?1",
+                [SESSION_A],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    step_inside(&home, SESSION_A, None, false);
+    assert_eq!(stored(), None);
+    let mut events = home.store.subscribe();
+    for (outer, keep_turn) in [
+        (Some(SESSION_B), false),
+        (Some(SESSION_B), true),
+        (None, false),
+        (Some("session-c"), true),
+        (None, true),
+    ] {
+        step_inside(&home, SESSION_A, outer, keep_turn);
+        assert_eq!(stored().as_deref(), outer);
+    }
+    assert!(events.try_recv().is_err(), "nothing is told about it");
+
+    // A malformed one is refused, and nothing is written.
+    let bad = SessionId("a b".into());
+    let refused = home.store.record_signal(
+        &SessionId("session-new".into()),
+        &host(HOST_A),
+        Path::new(FOLDER),
+        Path::new(CONFIG),
+        Signal::Step,
+        false,
+        None,
+        None,
+        Some(&bad),
+        NOW,
+    );
+    assert_eq!(invalid(refused), "outer_session");
+    assert!(home.row("session-new").is_none());
+}
+
+#[test]
+fn inner_session_covers_every_record() {
+    let home = Home::new();
+    let is = |id: &str| Inner::Is(SessionId(id.into()));
+    // Whichever order the ids are given in.
+    let inner = |a: &str, b: &str| {
+        let ask = |a: &str, b: &str| {
+            let (a, b) = (SessionId(a.into()), SessionId(b.into()));
+            home.store.inner_session(&a, &b).unwrap()
+        };
+        assert_eq!(ask(a, b), ask(b, a), "{a} and {b}");
+        ask(a, b)
+    };
+    // One names the other.
+    step_inside(&home, "out", None, false);
+    step_inside(&home, "in", Some("out"), false);
+    assert_eq!(inner("in", "out"), is("in"));
+    // Neither does.
+    step_inside(&home, "apart", None, false);
+    assert_eq!(inner("out", "apart"), Inner::Unknown);
+    assert_eq!(inner("in", "apart"), Inner::Unknown);
+    // The one outside has no row, or only published.
+    step_inside(&home, "lone", Some("gone"), false);
+    assert_eq!(inner("lone", "gone"), Inner::Unknown);
+    step_inside(&home, "early", Some(SESSION_A), false);
+    home.publish("p1", SESSION_A);
+    assert_eq!(home.status(SESSION_A, NOW).unwrap().last_hook_ms, None);
+    assert_eq!(inner("early", SESSION_A), Inner::Unknown);
+    step_inside(&home, SESSION_A, None, false);
+    assert_eq!(inner("early", SESSION_A), is("early"));
+    assert_eq!(inner("gone", "gone-too"), Inner::Unknown);
+    // The middle and the last of a chain of three.
+    step_inside(&home, "last", Some("in"), false);
+    assert_eq!(inner("in", "last"), is("last"));
+    assert_eq!(inner("out", "last"), Inner::Unknown);
+    // Each names the other, until one's hook no longer does.
+    step_inside(&home, "out", Some("in"), false);
+    assert_eq!(inner("in", "out"), Inner::Contradiction);
+    step_inside(&home, "in", None, false);
+    assert_eq!(inner("in", "out"), is("out"));
+    // A session is not inside itself, whatever its record says.
+    step_inside(&home, "self", Some("self"), false);
+    let own = SessionId("self".into());
+    assert!(!matches!(
+        home.store.inner_session(&own, &own).unwrap(),
+        Inner::Is(_)
+    ));
+}
+
 fn host_ref(home: &Home, session: &str) -> Option<String> {
     home.raw()
         .query_row(
@@ -563,6 +743,7 @@ fn hook_with_ref(
         false,
         None,
         host_ref,
+        None,
         now_ms,
     )
 }
@@ -685,6 +866,7 @@ fn signal_sets_the_sessions_host() {
                 false,
                 None,
                 None,
+                None,
                 now_ms,
             )
             .unwrap();
@@ -752,6 +934,7 @@ fn malformed_host_is_refused() {
                 Path::new(CONFIG),
                 Signal::Prompt,
                 false,
+                None,
                 None,
                 None,
                 NOW + 1,
@@ -932,6 +1115,10 @@ fn session_label_falls_back_and_is_cut() {
             run_open: false,
             open_label: None,
             not_listening_since_ms: None,
+            host: None,
+            records_dir: None,
+            interrupted: false,
+            waiting_since_ms: None,
         }
     );
     assert_eq!(session_label("", &unknown, &a, None), "unknown-");
@@ -983,6 +1170,10 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     run_open: true,
                     open_label: None,
                     not_listening_since_ms: None,
+                    host: Some(host(HOST_A)),
+                    records_dir: Some(CONFIG.into()),
+                    interrupted: false,
+                    waiting_since_ms: None,
                 }
             ),
             (
@@ -994,6 +1185,10 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     run_open: false,
                     open_label: None,
                     not_listening_since_ms: None,
+                    host: Some(host(HOST_A)),
+                    records_dir: Some(CONFIG.into()),
+                    interrupted: false,
+                    waiting_since_ms: None,
                 }
             ),
         ])
@@ -1144,6 +1339,7 @@ fn unknown_host_session_keeps_its_pages_and_default_label() {
             false,
             None,
             Some("local_1"),
+            None,
             NOW,
         )
         .unwrap();
@@ -1515,4 +1711,453 @@ fn quiet_candidates_are_newest_first() {
             "ref_moved_on": false,
         })
     );
+}
+
+/// How long a wake counts as out in these tests.
+const OUT_MS: i64 = 120_000;
+
+impl Home {
+    fn id(session: &str) -> SessionId {
+        SessionId(session.into())
+    }
+
+    /// A session of `HOST_A` that owns the page `page`, idle since `now_ms`.
+    fn idle_with_page(&self, session: &str, page: &str, now_ms: i64) {
+        self.publish(page, session);
+        self.hook(session, Signal::StopIdle, false, now_ms);
+    }
+
+    /// An answer to `page`, held since `made_ms`.
+    fn held_at(&self, page: &str, made_ms: i64) -> String {
+        let id = self.message(page).to_string();
+        self.raw()
+            .execute(
+                "UPDATE answers SET made_ms = ?2 WHERE id = ?1",
+                (&id, made_ms),
+            )
+            .unwrap();
+        id
+    }
+
+    fn set(&self, session: &str, column: &str, value: Option<i64>) {
+        let sql = format!("UPDATE sessions SET {column} = ?2 WHERE id = ?1");
+        self.raw().execute(&sql, (session, value)).unwrap();
+    }
+
+    /// The wake that covered each answer, in the order they arrived.
+    fn marks(&self) -> Vec<Option<i64>> {
+        let conn = self.raw();
+        let mut stmt = conn
+            .prepare("SELECT woken_ms FROM answers ORDER BY seq")
+            .unwrap();
+        let marks = stmt.query_map([], |r| r.get(0)).unwrap();
+        marks.collect::<Result<_, _>>().unwrap()
+    }
+
+    fn woken_ms(&self, session: &str) -> Option<i64> {
+        self.raw()
+            .query_row(
+                "SELECT woken_ms FROM sessions WHERE id = ?1",
+                [session],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn begin(&self, session: &str, now_ms: i64) -> Option<WakeMark> {
+        self.store
+            .begin_wake(&Self::id(session), OUT_MS, now_ms)
+            .unwrap()
+    }
+
+    /// The sessions of `HOST_A` that are due a wake.
+    fn due(&self) -> Vec<String> {
+        let found = self.store.wake_candidates(&[host(HOST_A)]).unwrap();
+        found.into_iter().map(|c| c.session.0).collect()
+    }
+}
+
+#[test]
+fn wake_candidates_follow_the_rules() {
+    type Change = fn(&Home);
+    let cases: [(&str, bool, Change); 11] = [
+        ("idle, never woken", true, |_| {}),
+        ("busy", false, |h| h.hook("s", Signal::Step, false, NOW)),
+        // It reads idle, but one long command may still be running.
+        ("busy for 40 minutes", false, |h| {
+            h.hook("s", Signal::Step, false, NOW - 2_400_000);
+        }),
+        ("interrupted", false, |h| {
+            h.hook("s", Signal::Interrupt, false, NOW)
+        }),
+        ("no signal", false, |h| h.set("s", "last_hook_ms", None)),
+        ("an open run", false, |h| {
+            h.store.open_bare_run(&Home::id("s"), NOW).unwrap();
+        }),
+        ("nothing held", false, |h| {
+            h.raw().execute("DELETE FROM answers", []).unwrap();
+        }),
+        ("only a Claimed answer", false, |h| {
+            assert_eq!(h.store.claim(&Home::id("s"), 8, NOW).unwrap().len(), 1);
+        }),
+        ("another host", false, |h| {
+            h.hook_from(&host(HOST_B), "s", Signal::StopIdle, None, NOW);
+        }),
+        ("already woken for it", false, |h| {
+            assert!(h.begin("s", NOW - 2 * OUT_MS).is_some());
+        }),
+        ("a newer one", true, |h| {
+            assert!(h.begin("s", NOW - 2 * OUT_MS).is_some());
+            h.held_at("p", NOW - 4_000);
+        }),
+    ];
+    for (name, due, change) in cases {
+        let home = Home::new();
+        home.idle_with_page("s", "p", NOW - 10_000);
+        home.held_at("p", NOW - 5_000);
+        change(&home);
+        assert_eq!(!home.due().is_empty(), due, "{name}");
+        // The same rules hold when it is recorded, but for the host, which
+        // the caller has read from the candidate.
+        if name != "another host" {
+            assert_eq!(home.begin("s", NOW + OUT_MS).is_some(), due, "{name}");
+        }
+    }
+}
+
+#[test]
+fn wake_candidates_say_what_a_wake_needs() {
+    let home = Home::new();
+    for (session, page, made) in [("late", "p1", NOW - 1_000), ("early", "p2", NOW - 2_000)] {
+        home.idle_with_page(session, page, NOW - 10_000);
+        home.held_at(page, made);
+    }
+    hook_with_path(&home, "early", Some("/bin"), NOW - 9_000);
+    home.hook("early", Signal::StopIdle, false, NOW - 9_000);
+    home.set("early", "woken_ms", Some(NOW - 60_000));
+    let of = |hosts: &[&str]| {
+        let hosts: Vec<HostId> = hosts.iter().map(|id| host(id)).collect();
+        home.store.wake_candidates(&hosts).unwrap()
+    };
+    let found = of(&[HOST_B, HOST_A]);
+    let ids: Vec<&str> = found.iter().map(|c| c.session.as_str()).collect();
+    assert_eq!(ids, ["late", "early"], "as their answers arrived");
+    assert_eq!(
+        found[1],
+        WakeCandidate {
+            session: Home::id("early"),
+            host: host(HOST_A),
+            records_dir: CONFIG.into(),
+            last_hook_ms: NOW - 9_000,
+            woken_ms: Some(NOW - 60_000),
+        }
+    );
+    assert!(of(&[HOST_B]).is_empty());
+    assert!(of(&[]).is_empty());
+}
+
+#[test]
+fn begin_wake_records_only_when_due() {
+    let home = Home::new();
+    home.idle_with_page("none", "p1", NOW - 10_000);
+    assert_eq!(home.begin("none", NOW), None);
+    assert_eq!(home.begin("never-seen", NOW), None);
+    assert_eq!(home.woken_ms("none"), None);
+    assert!(
+        home.store
+            .begin_wake(&Home::id("no/id"), OUT_MS, NOW)
+            .is_err()
+    );
+
+    home.idle_with_page("s", "p2", NOW - 10_000);
+    home.held_at("p2", NOW - 5_000);
+    let mark = WakeMark {
+        at_ms: NOW,
+        before: None,
+    };
+    assert_eq!(home.begin("s", NOW), Some(mark));
+    assert_eq!(home.woken_ms("s"), Some(NOW));
+    // Never again for that answer, however long it lies there, and also
+    // when a hook claimed it and never acked.
+    assert_eq!(home.begin("s", NOW + 10 * OUT_MS), None);
+    home.store.claim(&Home::id("s"), 8, NOW + 1).unwrap();
+    home.store.expire_leases(NOW + 10 * OUT_MS).unwrap();
+    assert_eq!(home.store.held_count(&Home::id("s")).unwrap(), 1);
+    assert_eq!(home.begin("s", NOW + 10 * OUT_MS), None);
+
+    // A new answer waits until the wake is no longer out.
+    home.held_at("p2", NOW + 1);
+    assert_eq!(home.begin("s", NOW + OUT_MS - 1), None);
+    assert_eq!(home.woken_ms("s"), Some(NOW));
+    let later = home.begin("s", NOW + OUT_MS).unwrap();
+    assert_eq!((later.at_ms, later.before), (NOW + OUT_MS, Some(NOW)));
+
+    // A signal since ends it sooner; the session's turn has come and gone.
+    let at = later.at_ms;
+    home.held_at("p2", at + 1);
+    home.hook("s", Signal::Prompt, false, at + 2);
+    assert_eq!(home.begin("s", at + 3), None, "in its turn");
+    home.hook("s", Signal::StopIdle, false, at + 4);
+    assert_eq!(home.woken_ms("s"), Some(at), "a signal leaves it alone");
+    assert!(home.begin("s", at + 5).is_some());
+}
+
+/// The clock steps while answers, signals and wakes are on record, by less
+/// than a wake counts as out and by an hour. Each batch still gets one wake,
+/// whenever the answers seem to have been made.
+#[test]
+fn a_clock_that_steps_neither_repeats_nor_loses_a_wake() {
+    for step in [-3_600_000, -60_000, 60_000, 3_600_000] {
+        // It steps after the answer was made and before the wake.
+        let home = Home::new();
+        home.idle_with_page("s", "p", NOW - 10_000_000);
+        home.held_at("p", NOW);
+        let woken = NOW + step;
+        let mark = home.begin("s", woken).unwrap();
+        assert_eq!(mark.at_ms, woken, "{step}");
+        for later in [1, OUT_MS, 3_600_000, 10_000_000] {
+            assert_eq!(home.begin("s", woken + later), None, "{step}, {later}");
+        }
+
+        // It steps after the wake. The next answer is due, whatever its
+        // time, and gets its wake in under twice the time one counts as out.
+        let now = woken + step;
+        home.held_at("p", now);
+        assert_eq!(home.due(), ["s"], "{step}");
+        let wait = (0..2 * OUT_MS)
+            .step_by(1_000)
+            .find(|wait| home.begin("s", now + wait).is_some());
+        let expected = match step {
+            -60_000 => OUT_MS + 60_000,
+            60_000 => OUT_MS - 60_000,
+            _ => 0,
+        };
+        assert_eq!(wait, Some(expected), "{step}");
+        assert_eq!(home.begin("s", now + 10_000_000), None, "{step}");
+    }
+}
+
+/// A hook claims the only answer after the candidates were read.
+#[test]
+fn begin_wake_sees_a_claim_made_since() {
+    let home = Home::new();
+    home.idle_with_page("s", "p", NOW - 10_000);
+    home.held_at("p", NOW - 5_000);
+    assert_eq!(home.due(), ["s"]);
+    home.store.claim(&Home::id("s"), 8, NOW).unwrap();
+    assert_eq!(home.begin("s", NOW), None);
+    assert_eq!(home.woken_ms("s"), None);
+}
+
+/// Two connections, as from two services on one home. One transaction holds
+/// both the check and the record, so one of the two always loses.
+#[test]
+fn begin_wake_from_two_threads_records_one() {
+    const ROUNDS: usize = 40;
+    let home = Home::new();
+    for n in 0..ROUNDS {
+        home.idle_with_page(&format!("s{n}"), &format!("p{n}"), NOW - 10_000);
+        home.held_at(&format!("p{n}"), NOW - 5_000);
+    }
+    let path = home.dir.path().join("agent-office.sqlite");
+    let start = Barrier::new(2);
+    let run = |now_ms: i64| {
+        let store = Store::open(&path).unwrap();
+        let begin = |n: usize| {
+            start.wait();
+            store.begin_wake(&Home::id(&format!("s{n}")), OUT_MS, now_ms)
+        };
+        // Unwrapped after the last round, or the other thread would wait
+        // for this one for good.
+        let marks: Vec<_> = (0..ROUNDS).map(begin).collect();
+        marks.into_iter().map(Result::unwrap).collect::<Vec<_>>()
+    };
+    // Also when the second thinks the first one's wake is long over.
+    let (a, b) = thread::scope(|scope| {
+        let a = scope.spawn(|| run(NOW));
+        let b = scope.spawn(|| run(NOW + 2 * OUT_MS));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    for n in 0..ROUNDS {
+        let marks: Vec<&WakeMark> = [&a[n], &b[n]].into_iter().flatten().collect();
+        assert_eq!(marks.len(), 1, "round {n}: {marks:?}");
+        assert_eq!(home.woken_ms(&format!("s{n}")), Some(marks[0].at_ms));
+    }
+}
+
+/// A hook claims an answer and dies. Before its lease ends, a wake goes out
+/// for a newer one.
+#[test]
+fn an_answer_whose_claim_ends_after_a_wake_gets_its_own() {
+    let home = Home::new();
+    home.idle_with_page("s", "p", NOW - 10_000);
+    let older = home.held_at("p", NOW - 5_000);
+    assert_eq!(home.store.claim(&Home::id("s"), 8, NOW).unwrap().len(), 1);
+    home.held_at("p", NOW + 1);
+    assert!(home.begin("s", NOW + 2).is_some(), "for the newer one");
+    // The woken turn takes the newer one, and then the older one's lease ends.
+    let taken = home.store.claim(&Home::id("s"), 8, NOW + 3).unwrap();
+    let taken: Vec<_> = taken.into_iter().map(|c| (c.id, c.token)).collect();
+    home.store.ack(&taken).unwrap();
+    assert!(home.due().is_empty(), "still claimed");
+    home.store.expire_leases(NOW + OUT_MS).unwrap();
+    assert_eq!(home.due(), ["s"], "{older}");
+    assert!(home.begin("s", NOW + 2 + OUT_MS).is_some());
+    // That was its one: when a hook claims it and dies again, no other comes.
+    home.store
+        .claim(&Home::id("s"), 8, NOW + 3 + OUT_MS)
+        .unwrap();
+    home.store.expire_leases(NOW + 10 * OUT_MS).unwrap();
+    assert_eq!(home.store.held_count(&Home::id("s")).unwrap(), 1);
+    assert_eq!(home.begin("s", NOW + 20 * OUT_MS), None);
+}
+
+/// The page's answers, one held and one claimed, are older than the new
+/// owner's last wake, and the old owner was woken for them.
+#[test]
+fn a_takeover_makes_the_answers_due_for_the_new_owner() {
+    let home = Home::new();
+    home.idle_with_page("old", "p", NOW - 10_000);
+    home.held_at("p", NOW - 6_000);
+    home.held_at("p", NOW - 5_000);
+    assert!(home.begin("old", NOW - 4_000).is_some());
+    assert_eq!(
+        home.store
+            .claim(&Home::id("old"), 1, NOW - 3_000)
+            .unwrap()
+            .len(),
+        1
+    );
+    home.idle_with_page("new", "q", NOW - 10_000);
+    home.held_at("q", NOW - 2_000);
+    let woken = home.begin("new", NOW).unwrap();
+    assert!(home.due().is_empty());
+
+    // The old owner publishing again changes nothing.
+    home.publish("p", "old");
+    assert!(home.due().is_empty());
+    home.publish("p", "new");
+    assert_eq!(home.due(), ["new"]);
+    // The old owner's wake is no longer this page's.
+    let second = home.begin("new", NOW + OUT_MS).unwrap();
+    assert_eq!(second.before, Some(woken.at_ms));
+    assert!(home.due().is_empty());
+    home.store.expire_leases(NOW + 10 * OUT_MS).unwrap();
+    assert_eq!(home.due(), ["new"], "the one that was claimed");
+}
+
+#[test]
+fn cancel_wake_restores_the_earlier_time() {
+    let home = Home::new();
+    home.idle_with_page("s", "p", NOW - 10_000);
+    home.held_at("p", NOW - 5_000);
+    let cancel = |mark: &WakeMark| home.store.cancel_wake(&Home::id("s"), mark).unwrap();
+
+    let first = home.begin("s", NOW).unwrap();
+    cancel(&first);
+    assert_eq!(home.woken_ms("s"), None);
+    let first = home.begin("s", NOW + 1).expect("due again");
+
+    // A second wake covers only the newer answer. Taking it back leaves the
+    // first one's mark and time.
+    let newer = home.held_at("p", NOW + 2);
+    let second = home.begin("s", NOW + 1 + OUT_MS).unwrap();
+    cancel(&second);
+    assert_eq!(home.woken_ms("s"), Some(first.at_ms));
+    assert_eq!(home.marks(), [Some(first.at_ms), None], "{newer}");
+    assert_eq!(home.due(), ["s"]);
+
+    // Taking the first back after a second has begun: the second's stands.
+    let second = home.begin("s", NOW + 1 + OUT_MS).unwrap();
+    cancel(&first);
+    assert_eq!(home.woken_ms("s"), Some(second.at_ms));
+    assert_eq!(home.marks(), [None, Some(second.at_ms)]);
+
+    // Another session's wake at the same moment isn't touched.
+    home.idle_with_page("other", "q", NOW - 10_000);
+    home.held_at("q", NOW);
+    home.begin("other", second.at_ms).unwrap();
+    cancel(&second);
+    assert_eq!(home.marks(), [None, None, Some(second.at_ms)]);
+}
+
+#[test]
+fn sessions_holding_lists_held_answers_whatever_the_turn() {
+    let home = Home::new();
+    for (n, session) in ["busy", "claimed", "woken", "empty", "unheard"]
+        .into_iter()
+        .enumerate()
+    {
+        let page = format!("p{n}");
+        home.publish(&page, session);
+        if session != "empty" {
+            home.held_at(&page, NOW);
+            home.held_at(&page, NOW);
+        }
+    }
+    home.hook("busy", Signal::Step, false, NOW);
+    home.set("woken", "woken_ms", Some(NOW));
+    home.store.claim(&Home::id("claimed"), 8, NOW).unwrap();
+    home.publish_from(&host(HOST_B), "other", "other");
+    home.message("other");
+    let of = |hosts: &[HostId]| {
+        let found = home.store.sessions_holding(hosts).unwrap();
+        found.into_iter().map(|id| id.0).collect::<Vec<_>>()
+    };
+    assert_eq!(of(&[host(HOST_A)]), ["busy", "unheard", "woken"]);
+    assert_eq!(of(&[host(HOST_B)]), ["other"]);
+    assert!(of(&[]).is_empty());
+}
+
+#[test]
+fn waiting_since_is_the_latest_of_three_times() {
+    let (old, mid, new) = (NOW - 3_000, NOW - 2_000, NOW - 1_000);
+    for (name, held, woken, hook, since) in [
+        ("nothing held", None, Some(new), Some(mid), None),
+        (
+            "the oldest answer",
+            Some(new),
+            Some(old),
+            Some(mid),
+            Some(new),
+        ),
+        ("the last wake", Some(old), Some(new), Some(mid), Some(new)),
+        (
+            "the last signal",
+            Some(old),
+            Some(mid),
+            Some(new),
+            Some(new),
+        ),
+        ("no wake yet", Some(old), None, Some(mid), Some(mid)),
+        ("no signal either", Some(old), None, None, Some(old)),
+    ] {
+        let home = Home::new();
+        home.idle_with_page("s", "p", NOW);
+        if let Some(made_ms) = held {
+            home.held_at("p", made_ms);
+            // A newer answer changes nothing.
+            home.held_at("p", NOW + 1);
+        }
+        home.set("s", "woken_ms", woken);
+        home.set("s", "last_hook_ms", hook);
+        let [owner] = owners(&home, ["s"]);
+        assert_eq!(owner.waiting_since_ms, since, "{name}");
+        let wire = serde_json::to_value(&owner).unwrap();
+        for field in ["host", "records_dir", "interrupted", "waiting_since_ms"] {
+            assert!(wire.get(field).is_none(), "{name}: {field}");
+        }
+    }
+
+    // A Claimed answer isn't waiting; the mark and the host are the row's.
+    let home = Home::new();
+    home.publish("p", "s");
+    home.message("p");
+    home.store.claim(&Home::id("s"), 8, NOW).unwrap();
+    home.hook_from(&host(HOST_B), "s", Signal::Interrupt, None, NOW);
+    let [owner] = owners(&home, ["s"]);
+    assert_eq!(owner.waiting_since_ms, None);
+    assert!(owner.interrupted);
+    assert_eq!(owner.host, Some(host(HOST_B)));
+    assert_eq!(owner.records_dir.as_deref(), Some(Path::new(CONFIG)));
 }

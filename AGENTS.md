@@ -6,7 +6,7 @@
 - The plain-language references on It that once lived in `docs/reference/` were withdrawn on 12/11/2026 ([`open-source-repo`](openspec/changes/archive/2026-12-11-open-source-repo/) D4), and with them the allowance of 12/4/2026 to observe It's UI. Archived changes that name those files point at nothing.
 
 ## Conventions
-- Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
+- Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill). Codex integration: two plugins, one with the hooks, which never change, and one with the skill ([Editing the Skill](docs/development.md#editing-the-skill)).
 - Plans are OpenSpec changes in `openspec/changes/`, kept current as work lands. [`docs/roadmap.md`](docs/roadmap.md) maps milestones to changes and is the full list of work and its status. [`docs/architecture/`](docs/architecture/) describes the system as built; [`openspec/specs/`](openspec/specs/) holds the requirements in force.
 - A GitHub issue is optional. When one starts a change, link the two both ways and, with the owner's yes, keep the issue's label current ([Issues](docs/development.md#conventions)).
 - Deliver changes with the `personal-dev-workflow` skill.
@@ -33,7 +33,7 @@ A change to any of these gets a T3 review, because a small mistake in one can le
 - Architecture docs are concepts first, bindings second:
   - A change to a role, a contract between roles, or a rule that holds everywhere updates [`docs/architecture/concepts.md`](docs/architecture/concepts.md).
   - A change to what an agent host or a platform must provide updates that component contract ([`bindings/agent-host/README.md`](docs/architecture/bindings/agent-host/README.md) or [`bindings/platform/README.md`](docs/architecture/bindings/platform/README.md)), and a new binding is added to its Bindings list.
-  - A change to how a binding meets a capability (today Claude Code or macOS) updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
+  - A change to how a binding meets a capability (today Claude Code, Codex or macOS) updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md), [`codex.md`](docs/architecture/bindings/agent-host/codex.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
   - The context diagram appears in both [`concepts.md`](docs/architecture/concepts.md) and the [overview](docs/architecture/README.md); a change to one updates both.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
 - When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap summary, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
@@ -52,7 +52,7 @@ The schema version is the count of migrations, so two branches that each add one
 | [`docs/guide.md`](docs/guide.md) | Using it: pairing, the page list, page types, answering, notifications, unattended reopen |
 | [`docs/operations.md`](docs/operations.md) | Install, plugin install, upgrade, back up, service commands, files and logs, troubleshooting, releasing |
 | [`docs/development.md`](docs/development.md) | Repo layout, prerequisites, build, every test command, conventions |
-| [`docs/architecture/`](docs/architecture/) | The architecture, concepts first: [`concepts.md`](docs/architecture/concepts.md) (roles, contracts, rules in neutral terms), `bindings/` (each component's contract and how Claude Code and macOS meet it), then the as-built pages: components, runtime, storage, flows, security, design choices, Known Gaps |
+| [`docs/architecture/`](docs/architecture/) | The architecture, concepts first: [`concepts.md`](docs/architecture/concepts.md) (roles, contracts, rules in neutral terms), `bindings/` (each component's contract and how Claude Code, Codex and macOS meet it), then the as-built pages: components, runtime, storage, flows, security, design choices, Known Gaps |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status of every change, planned work and the long-range direction |
 | [`docs/releases/`](docs/releases/) | The notes of each stable release, one file per version, published with it |
 | [`docs/decisions/`](docs/decisions/) | Decision records and the index of each change's numbered decisions |

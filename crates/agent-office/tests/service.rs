@@ -10,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use agent_office::paths;
@@ -151,6 +152,22 @@ fn relative_home_is_refused() {
     assert!(err.contains("AGENT_OFFICE_HOME"), "{err}");
     assert!(err.contains("rel/home"), "{err}");
     assert!(!tmp.path().join("rel").exists());
+}
+
+/// A test that fails must not leave its service running on the machine.
+#[test]
+fn a_panicking_test_stops_its_service() {
+    let svc = Service::new(&[]);
+    let pid = AtomicI32::new(0);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let child = svc.spawn("service.log");
+        pid.store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
+        std::panic::resume_unwind(Box::new("the test failed"));
+    }));
+    assert!(failed.is_err());
+    // SAFETY: signal 0 only checks that the pid exists.
+    let gone = unsafe { libc::kill(pid.load(Ordering::SeqCst), 0) } == -1;
+    assert!(gone, "the service still runs");
 }
 
 #[test]
@@ -1775,6 +1792,59 @@ fn first_and_last_wait_send_listening_changed() {
     nothing_more(&mut feed, "none-left");
 }
 
+// ---- Two sessions, one inside the other ----
+
+#[test]
+fn inner_session_over_socket() {
+    let svc = Service::start();
+    let signal = |session: &str, outer: Value| {
+        let mut body = json!({"session": session, "folder": "/work/project",
+                              "records_dir": "/work/config", "signal": "prompt"});
+        if !outer.is_null() {
+            body["outer_session"] = outer;
+        }
+        svc.post("/signals", &body)
+    };
+    assert_eq!(signal("inside", json!("outside")).status, 204);
+    assert_eq!(signal("outside", Value::Null).status, 204);
+    let ask = |query: &str| {
+        let reply = svc.get(&format!("/inner-session?{query}"));
+        (reply.status, reply.body)
+    };
+    let inside = json!({"inner": "inside"});
+    assert_eq!(ask("a=inside&b=outside"), (200, inside.clone()));
+    assert_eq!(ask("a=outside&b=inside"), (200, inside));
+    let unknown = json!({"inner": null, "reason": "unknown"});
+    assert_eq!(ask("a=x&b=y"), (200, unknown));
+    assert_eq!(signal("outside", json!("inside")).status, 204);
+    let contradiction = json!({"inner": null, "reason": "contradiction"});
+    assert_eq!(ask("a=inside&b=outside"), (200, contradiction));
+
+    let refused = |reply: (u16, Value), path: &str| {
+        assert_eq!(reply.0, 422, "{}", reply.1);
+        assert_eq!(reply.1["code"], "invalid_data");
+        assert_eq!(reply.1["detail"], format!("invalid_data: {path}"));
+    };
+    refused(ask("a=-x&b=outside"), "a");
+    refused(ask("a=inside&b=a%20b"), "b");
+    refused(ask("b=outside"), "a");
+    refused(ask("a=inside"), "b");
+    let bad = signal("inside", json!("a b"));
+    refused((bad.status, bad.body), "outer_session");
+    // Asking changed nothing.
+    assert_eq!(svc.get("/sessions/x").status, 404);
+
+    // Not on the browser's side.
+    let cookie = svc.pair_browser();
+    let api = svc.browser(
+        "GET",
+        "/api/inner-session?a=x&b=y",
+        Some(&cookie),
+        &json!({}),
+    );
+    assert_eq!(api.status, 404);
+}
+
 // ---- Quiet sessions ----
 
 /// Publishes an open report for `session`, titled `title`.
@@ -1842,6 +1912,25 @@ fn quiet_sessions_route_counts_waits_after_the_read() {
         assert!(!read.is_finished(), "the read wasn't held up");
         assert_eq!(read.join().unwrap(), ["session-b"]);
     });
+}
+
+#[test]
+fn quiet_sessions_route_leaves_out_hosts_the_service_wakes() {
+    let svc = Service::start();
+    let publish = |page: &str, session: &str, host: &str| {
+        let reply = svc.post(
+            "/pages",
+            &json!({"id": page, "page_type": "report", "title": "A Page",
+                    "data": {"format": "markdown", "body": "B"}, "session": session,
+                    "host": host, "folder": "/work/project", "records_dir": "/work/config"}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    };
+    publish("p1", "session-codex", "codex");
+    publish("p2", SESSION, "claude-code");
+    // One of a host this build doesn't have needs a wait for all it knows.
+    publish("p3", "session-gone", "gone");
+    assert_eq!(quiet_ids(&svc), [SESSION, "session-gone"]);
 }
 
 #[test]
@@ -3426,6 +3515,37 @@ fn start_rewrites_plugin_when_version_differs() {
     );
 }
 
+/// The first start after an update from a version without Codex's plugins.
+#[test]
+fn start_writes_missing_codex_plugins() {
+    let (mut svc, fake_dir, _outside) = integration_home(true);
+    let current = json!({"name": "agent-office", "version": agent_office::version::VERSION});
+    let claude = svc
+        .home
+        .join("claude-plugin/plugin/.claude-plugin/plugin.json");
+    fs::write(&claude, current.to_string()).unwrap();
+    svc.launch();
+    let manifest = svc
+        .home
+        .join("codex-plugins/agent-office/.codex-plugin/plugin.json");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !manifest.is_file() {
+        assert!(Instant::now() < deadline, "not written\n{}", svc.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let written: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    assert_eq!(written["version"], agent_office::version::VERSION);
+    assert!(
+        svc.home
+            .join("codex-plugins/agent-office-hooks/hooks/hooks.json")
+            .is_file()
+    );
+    // Long enough for a write or a refresh of the other one to show.
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(plugin_json(&svc.home), current.to_string());
+    assert!(fake_host_calls(&fake_dir).is_empty());
+}
+
 #[test]
 fn start_leaves_integration_alone_outside_home_bin() {
     // The same home and PATH, with the built binary run from the build
@@ -3434,6 +3554,7 @@ fn start_leaves_integration_alone_outside_home_bin() {
     svc.launch();
     std::thread::sleep(Duration::from_millis(1000));
     assert_eq!(plugin_json(&svc.home), OLD_PLUGIN);
+    assert!(!svc.home.join("codex-plugins").exists());
     assert!(fake_host_calls(&fake_dir).is_empty());
     assert_eq!(fs::read_dir(&fake_dir).unwrap().count(), 0, "the fake ran");
 }
@@ -3652,7 +3773,7 @@ impl GuardRig {
     }
 
     /// Spawns this build on the home with the rig's variables and `more`.
-    fn spawn(&self, more: &[(&str, &str)]) -> std::process::Child {
+    fn spawn(&self, more: &[(&str, &str)]) -> ServiceProcess {
         let mut envs = self.envs.clone();
         envs.extend(more.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
         spawn_service_from(
@@ -3771,13 +3892,11 @@ fn third_unserved_start_reverts() {
     // usual: this start serves.
     let rig = GuardRig::new(Some(SCHEMA - 1), 2);
     leave_run_open(rig.home());
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     assert!(!run_still_open(rig.home()));
     assert_eq!(rig.installed_info(), "new app\n");
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Waits until the service on the rig's home answers `/ping`.
@@ -3976,7 +4095,7 @@ fn old_build_records_not_applied_after_revert() {
         "starts": 1,
         "reverted": {"reason": "io"},
     }));
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     let recorded = last_install(rig.home()).expect("an outcome");
     assert_eq!(recorded["to"], "9.9.9");
@@ -3993,8 +4112,6 @@ fn old_build_records_not_applied_after_revert() {
         serde_json::from_str::<Value>(&skipped).unwrap(),
         json!(["9.9.9"])
     );
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]
@@ -4119,7 +4236,7 @@ fn unserved_starts_open_store_when_schema_unreadable() {
     let rig = GuardRig::new(Some(SCHEMA), 2);
     leave_run_open(rig.home());
     let hold = rig.hold_database();
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     let deadline = Instant::now() + GUARD_WAIT;
     while !rig.log().contains("schema_unreadable") {
         assert!(
@@ -4135,8 +4252,6 @@ fn unserved_starts_open_store_when_schema_unreadable() {
     assert_eq!(rig.installed_info(), "new app\n");
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
     assert!(rig.notices().is_empty());
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]
@@ -4168,14 +4283,12 @@ fn revert_without_launchctl_fails_closed() {
 #[test]
 fn clean_start_removes_previous_app() {
     let rig = GuardRig::new(Some(SCHEMA), 0);
-    let mut child = rig.spawn(&[]);
+    let _child = rig.spawn(&[]);
     wait_until_serving(&rig);
     assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
     assert_eq!(rig.state(), Value::Null);
     assert!(!rig.home().join("updates/previous").exists());
     assert_eq!(rig.installed_info(), "new app\n");
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[test]

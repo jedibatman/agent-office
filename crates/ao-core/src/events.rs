@@ -7,9 +7,9 @@
 //! applies only events with a higher `seq`. A new `boot`, or a [`Event::Resync`],
 //! means the client reads a fresh snapshot.
 //!
-//! [`Event::ListeningChanged`] alone follows no commit: connected waits are
-//! counted in the service's memory and never stored. It is sent after the
-//! count has changed, and takes its `seq` like any other.
+//! [`Event::ListeningChanged`] alone follows no commit: whether anything
+//! brings a session its answers is for the service to say, and never stored.
+//! It is sent after that has changed, and takes its `seq` like any other.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -76,9 +76,11 @@ pub enum Event {
     /// The update setting or the update state changed. It carries nothing:
     /// a client reads the update state again.
     UpdateChanged,
-    /// The session's first wait connected, or its last one disconnected. It
-    /// doesn't say which: a client reads the owner status again. Nothing is
-    /// stored for it, so it follows no commit.
+    /// Whether anything brings the session its answers may have changed: its
+    /// first wait connected, its last one disconnected, or the service, which
+    /// wakes it, held its wake back for a reason that doesn't pass by itself
+    /// or found an answer stuck. It doesn't say which: a client reads the
+    /// owner status again. Nothing is stored for it, so it follows no commit.
     ListeningChanged { session: SessionId },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
@@ -142,8 +144,8 @@ impl EventBus {
     }
 
     /// Sends [`Event::ListeningChanged`] for `session`: the only event sent
-    /// from outside a store call. Call it after the count has changed, so
-    /// whoever reads on the event sees the change.
+    /// from outside a store call. Call it after the change, so whoever reads
+    /// on the event sees it.
     pub fn listening_changed(&self, session: SessionId) {
         self.send_all(vec![Event::ListeningChanged { session }]);
     }

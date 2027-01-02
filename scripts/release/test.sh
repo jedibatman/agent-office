@@ -1048,7 +1048,8 @@ workflow_skips_docs_only_push() {
     for f in docs/x.md openspec/y.md README.md docs/specs/a/b.png; do
         ! builds "$f" || { echo "$f should not build"; return 1; }
     done
-    for f in plugin/skills/agent-office/SKILL.md crates/agent-office/src/lib.rs \
+    for f in plugin/skills/agent-office/SKILL.md codex/skill-parts.md \
+        crates/agent-office/src/lib.rs \
         macos/notifier/build.sh .github/workflows/release.yml THIRD-PARTY-NOTICES.md; do
         builds "$f" || { echo "$f should build"; return 1; }
     done
@@ -1135,6 +1136,18 @@ workflow_packs_licence_and_notices() {
     unpack=$(echo "$pack" | grep -n -F 'tar -xzf' | cut -d: -f1)
     compare=$(echo "$pack" | grep -n -F 'cmp LICENSE' | cut -d: -f1)
     [ -n "$unpack" ] && [ "$unpack" -lt "$compare" ] || return 1
+}
+
+# A push to main publishes a prerelease without the test job, so the job that
+# publishes checks the plugin that must never change, and the skill, itself.
+workflow_checks_codex_plugins() {
+    check=$(step_of "Check Codex's plugins and skill")
+    [ -n "$check" ] || { echo "no check of Codex's plugins"; return 1; }
+    echo "$check" | grep -F -x -q "        if: steps.guard.outputs.publish == 'true'" || return 1
+    echo "$check" | grep -F -x -q '        run: cargo test --locked --test codex_plugin' || return 1
+    ! echo "$check" | grep -q 'continue-on-error' || return 1
+    at=$(line_of "      - name: Check Codex's plugins and skill")
+    [ "$at" -lt "$(line_of '      - name: Build the binary')" ] || return 1
 }
 
 # job_of <name>: prints the workflow job with that name, up to the next job.
@@ -1570,6 +1583,7 @@ for t in \
     rust_version_is_pinned \
     workflow_tests_hold_no_secret \
     workflow_skips_docs_only_push \
+    workflow_checks_codex_plugins \
     notices_list_every_shipped_package \
     notices_print_each_licence_text_once \
     notices_fill_missing_text_from_template \

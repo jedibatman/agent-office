@@ -30,9 +30,9 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
     <section v-if="!settings || settings.ask_on_pages" class="card setting" aria-labelledby="ask-on-pages-title">
       <h2 id="ask-on-pages-title">Keep Questions on Pages</h2>
       <p class="muted">
-        While this is on, Claude Code's question cards and end-of-turn questions are refused, and it is told to ask on a
-        page instead, even for a single yes or no. A question typed in a chat message or in an end-of-turn recap can
-        still get through.
+        While this is on, an agent's question cards in Claude Code and Codex are refused, and so are Claude Code's
+        end-of-turn questions. The agent is told to ask on a page instead, even for a single yes or no. A question typed
+        in a chat message or in an end-of-turn recap can still get through.
       </p>
       <p v-if="!settings && error" class="problem" role="alert">The setting couldn't be read ({{ error.code }}).</p>
       <Skeleton v-else-if="!settings" kind="line" label="Loading the setting" />

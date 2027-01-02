@@ -379,3 +379,12 @@ The runner SHALL ask the binding of the session's own host for the program, the 
 #### Scenario: Leftover run (`orphans_are_recognised_by_their_own_host`)
 - **WHEN** two runs are left open, each with a live process, and only the first one's host says the process is its resume of the session
 - **THEN** only the first process is ended, and both runs are closed
+
+### Requirement: Hosts That Can't Be Reopened
+A session whose host can't be reopened unattended SHALL be held back with reason `no_resume`, checked again after 30 s at the soonest, with its answers still Held. Codex is one until its own reopen change.
+
+The owner's consent SHALL cover only the hosts it was asked for. Consent given before Codex can be reopened covers Claude Code alone, so a later build SHALL ask again before it reopens a Codex session.
+
+#### Scenario: Codex session (`runner_holds_back_a_host_without_resume`)
+- **WHEN** the setting was turned on before Codex was supported, and an eligible answer is held for a closed Codex session
+- **THEN** no run starts, no `codex` process starts, and the log names `no_resume`

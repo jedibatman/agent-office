@@ -36,7 +36,7 @@ pub async fn run(args: ReplyArgs, client: &Client) -> Result<(), CliError> {
     // Not echoed: it may hold anything, a line break included.
     let page = PageId::parse(&args.page)
         .map_err(|_| CliError::Usage("invalid page id: use 1 to 64 of a-z, 0-9 and '-'".into()))?;
-    let session = args.session.resolve()?;
+    let session = args.session.resolve(client).await?.session;
     let text = read_text(&args.text)?;
     let client_id = args
         .client_id

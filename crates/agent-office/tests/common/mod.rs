@@ -22,6 +22,8 @@ use tempfile::TempDir;
 #[path = "../../../ao-core/tests/common/images.rs"]
 pub mod images;
 
+pub mod hooks;
+
 pub const SESSION: &str = "session-a";
 pub const TOKEN_HEADER: &str = "X-Agent-Office-Token";
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -40,12 +42,39 @@ pub struct Reply {
     pub body: Value,
 }
 
-/// A service process on its own temporary home. Killed when dropped.
+/// A `service run` process. Killed when dropped, so a test that panics leaves
+/// none running.
+pub struct ServiceProcess(Child);
+
+impl std::ops::Deref for ServiceProcess {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ServiceProcess {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for ServiceProcess {
+    fn drop(&mut self) {
+        // Neither does anything to a process that was already waited for.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A service on its own temporary home. Its process is killed when it is
+/// dropped.
 pub struct Service {
     tmp: TempDir,
     pub home: PathBuf,
     envs: Vec<(String, String)>,
-    child: Option<Child>,
+    child: Option<ServiceProcess>,
     /// The program run as the service; the built binary when `None`.
     program: Option<PathBuf>,
 }
@@ -98,7 +127,7 @@ impl Service {
 
     /// Spawns `service run` on this home, appending its stderr to
     /// `<tmp>/<log>`. Does not wait.
-    pub fn spawn(&self, log: &str) -> Child {
+    pub fn spawn(&self, log: &str) -> ServiceProcess {
         let program = self
             .program
             .clone()
@@ -130,10 +159,7 @@ impl Service {
 
     /// Kills the service and waits for it to exit.
     pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        drop(self.child.take());
     }
 
     /// Sends the service SIGTERM and waits up to `limit` for it to exit.
@@ -324,11 +350,12 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        // Before its folder goes.
         self.stop();
     }
 }
 
-pub fn spawn_service(home: &Path, log: &Path, envs: &[(String, String)]) -> Child {
+pub fn spawn_service(home: &Path, log: &Path, envs: &[(String, String)]) -> ServiceProcess {
     spawn_service_from(
         Path::new(env!("CARGO_BIN_EXE_agent-office")),
         home,
@@ -357,7 +384,7 @@ pub fn spawn_service_from(
     home: &Path,
     log: &Path,
     envs: &[(String, String)],
-) -> Child {
+) -> ServiceProcess {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -372,13 +399,16 @@ pub fn spawn_service_from(
         // A run the service reopens inherits its environment, and its hooks
         // must not report the desktop session the tests run in.
         .env_remove("CLAUDE_CODE_HOST_SESSION_ID")
+        .env_remove("CODEX_SESSION_ID")
+        .env_remove("CODEX_THREAD_ID")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        // Both in the log, as launchd keeps them.
+        .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log));
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    cmd.spawn().unwrap()
+    ServiceProcess(cmd.spawn().unwrap())
 }
 
 /// Waits up to `limit` for `child` to exit.
@@ -664,9 +694,12 @@ impl Events {
         }
     }
 
-    /// The next event on the stream.
+    /// The next event on the stream. Keep-alives don't count, so a test
+    /// for an event that never comes fails.
     pub fn next(&mut self) -> Frame {
+        let deadline = Instant::now() + IO_TIMEOUT;
         loop {
+            assert!(Instant::now() < deadline, "no event came");
             if let Some(end) = self.pending.find("\n\n") {
                 let text: String = self.pending.drain(..end + 2).collect();
                 let mut id = None;

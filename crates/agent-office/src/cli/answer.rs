@@ -73,7 +73,7 @@ pub struct AnswersArgs {
 }
 
 pub async fn run_answers(args: AnswersArgs, client: &Client) -> Result<(), CliError> {
-    let session = args.session.resolve()?;
+    let session = args.session.resolve(client).await?.session;
     let summary = held(client, &session).await?;
     emit(&json!({
         "count": summary["count"],

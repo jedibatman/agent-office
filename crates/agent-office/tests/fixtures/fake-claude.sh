@@ -2,9 +2,10 @@
 # A stand-in for `claude` in the runner tests; the real one never runs.
 #
 # Called as `claude --resume <session> --print ...`. It records its argv,
-# working folder, PATH, CLAUDE_CONFIG_DIR and stdin into files named by
-# the session id in $AO_FAKE_DIR, then acts on the mode file there (read
-# once, before anything is recorded):
+# working folder, PATH, CLAUDE_CONFIG_DIR, the names of the CODEX_*_ID
+# variables it was given and stdin into files named by the session id in
+# $AO_FAKE_DIR, then acts on the mode file there (read once, before anything
+# is recorded):
 #   exit0        exit 0
 #   exit1        exit 1
 #   sleep <s>    sleep <s> seconds, then exit 0
@@ -35,6 +36,7 @@ printf '%s\n' "$@" > "$base.argv"
 pwd -P > "$base.cwd"
 printf '%s' "$PATH" > "$base.path"
 printf '%s' "${CLAUDE_CONFIG_DIR-<unset>}" > "$base.config"
+env | sed -n 's/^\(CODEX_[A-Z]*_ID\)=.*/\1/p' | sort > "$base.other-ids"
 cat > "$base.stdin.tmp"
 mv "$base.stdin.tmp" "$base.stdin"
 echo "$$" >> "$base.started"

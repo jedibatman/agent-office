@@ -4,7 +4,7 @@
 
 The owner's Claude subscription ends on 1/13/2027, and sessions will run in Codex too, side by side with Claude Code for a while. Today the service picks one agent host when it starts and uses it for every session (`host::default_host`). It would treat a Codex session as a Claude Code one: look for its records in the wrong place, give it the wrong link, and tell it to start a background wait that can't wake it.
 
-This change makes the service choose the host session by session. It adds no second host and changes nothing the owner or an agent can see. [`add-codex-answers-and-waking`](../../add-codex-answers-and-waking/) builds on it and ships next.
+This change makes the service choose the host session by session. It adds no second host and changes nothing the owner or an agent can see. [`add-codex-answers-and-waking`](../2027-01-02-add-codex-answers-and-waking/) builds on it and ships next.
 
 ## What Changes
 

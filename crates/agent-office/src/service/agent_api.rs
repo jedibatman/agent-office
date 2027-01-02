@@ -17,7 +17,7 @@ use ao_core::model::{
     AnswerId, AnswerKind, ClaimToken, DeleteBy, HostId, PageId, PageType, QuietSession, SessionId,
 };
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
-use ao_core::sessions::Signal;
+use ao_core::sessions::{Inner, Signal};
 use ao_core::updates::UpdateMode;
 use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
@@ -39,6 +39,7 @@ use super::auth::{self, Auth};
 use super::browser_api;
 use super::browser_auth::{self, Guard};
 use super::dialog::{self, Confirm};
+use super::reach::Reach;
 use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
@@ -64,7 +65,9 @@ pub const EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
 pub struct AppState {
     pub store: StoreHandle,
     pub bus: EventBus,
+    /// Counts the connected waits; [`Reach`] says what they mean.
     pub waiters: Waiters,
+    pub reach: Reach,
     /// Stops unattended runs (the browser's Stop route).
     pub runner: RunnerHandle,
     /// Makes the link that opens a page's session (the browser's
@@ -175,6 +178,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/held", get(held))
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
+        .route("/inner-session", get(inner_session))
         .route("/quiet-sessions", get(quiet_sessions))
         .route("/settings", get(get_settings))
         .route("/pair-codes", post(pair_codes))
@@ -843,6 +847,10 @@ struct SignalRequest {
     /// stored reference stays, unless the signal changes the host.
     #[serde(default)]
     host_ref: Option<String>,
+    /// The session of another agent host that the hook found in its
+    /// environment. Missing means none, and clears the stored one.
+    #[serde(default)]
+    outer_session: Option<String>,
 }
 
 /// Records a lifecycle signal. Replies 204 with no body.
@@ -866,6 +874,7 @@ async fn record_signal(
                 req.keep_turn,
                 req.path.as_deref(),
                 req.host_ref.as_deref(),
+                req.outer_session.map(SessionId).as_ref(),
                 now_ms(),
             )
         })
@@ -901,8 +910,37 @@ async fn session_status(
         .call(move |s| s.session_status(&session, now_ms()))
         .await
         .map_err(fail)?;
-    let waiting = app.waiters.count(status.id.as_str()) > 0;
+    let waiting = app.reach.has_wait(&status.id);
     Ok(Json(SessionReply { status, waiting }))
+}
+
+#[derive(Serialize)]
+struct InnerReply {
+    inner: Option<SessionId>,
+    /// Why there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+}
+
+/// Which of the sessions `a` and `b` runs inside the other. Reads only.
+async fn inner_session(
+    State(app): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> ApiResult<InnerReply> {
+    const ROUTE: &str = "inner_session";
+    let fail = |e| ApiError::new(ROUTE, e);
+    let id = |name: &str| {
+        let id = query_param(query.as_deref(), name)?.unwrap_or_default();
+        SessionId::parse(&id).map_err(|_| Error::InvalidData { path: name.into() })
+    };
+    let (a, b) = (id("a").map_err(fail)?, id("b").map_err(fail)?);
+    let inner = app.store.call(move |s| s.inner_session(&a, &b)).await;
+    let (inner, reason) = match inner.map_err(fail)? {
+        Inner::Is(id) => (Some(id), None),
+        Inner::Unknown => (None, Some("unknown")),
+        Inner::Contradiction => (None, Some("contradiction")),
+    };
+    Ok(Json(InnerReply { inner, reason }))
 }
 
 #[derive(Serialize)]
@@ -910,10 +948,11 @@ struct QuietReply {
     sessions: Vec<QuietSession>,
 }
 
-/// The sessions that need a wait and have none connected: `{sessions}`.
-/// Reads only. The waits are counted after the store read, so one that
-/// connects in between takes its session off the list. Logs how many there
-/// are, and nothing about them.
+/// The sessions that need a wait and have none connected: `{sessions}`. One
+/// of a host whose sessions the service wakes needs none. Reads only. The
+/// waits are counted after the store read, so one that connects in between
+/// takes its session off the list. Logs how many there are, and nothing
+/// about them.
 async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
     const ROUTE: &str = "quiet_sessions";
     let mut sessions = app
@@ -921,7 +960,7 @@ async fn quiet_sessions(State(app): State<AppState>) -> ApiResult<QuietReply> {
         .call(|s| s.quiet_candidates(now_ms()))
         .await
         .map_err(|e| ApiError::new(ROUTE, e))?;
-    sessions.retain(|s| app.waiters.count(s.id.as_str()) == 0);
+    sessions.retain(|s| app.reach.lacks_a_wait(&s.id, s.host.as_ref()));
     tracing::info!(
         route = ROUTE,
         sessions = sessions.len(),

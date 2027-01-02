@@ -3,6 +3,7 @@
 //! Wire names are snake_case. Claim tokens never appear in a view.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -325,10 +326,27 @@ pub struct OwnerStatus {
     /// The text of the control that opens the session in its agent host;
     /// `None` when the host has no way to open it.
     pub open_label: Option<String>,
-    /// Since when no wait for the session has been connected; `None` while
-    /// at least one is. Waits aren't stored, so the store always leaves it
-    /// `None` and the service fills it in after the store call.
+    /// Since when nothing has been able to bring the idle session an answer;
+    /// `None` while something can. What that is, a connected wait or a wake by
+    /// the service, is its host's to say. It isn't stored, so the store always
+    /// leaves it `None` and the service fills it in after the store call.
     pub not_listening_since_ms: Option<i64>,
+    /// The session's host, `None` when it has no row. This field and those
+    /// below are for the service, which works out from them whether anything
+    /// can reach the session; they never go to a browser.
+    #[serde(skip)]
+    pub host: Option<HostId>,
+    /// `None` when the session has no row.
+    #[serde(skip)]
+    pub records_dir: Option<PathBuf>,
+    /// The owner cut the session's last turn short.
+    #[serde(skip)]
+    pub interrupted: bool,
+    /// Since when a Held answer has waited with nothing happening: the
+    /// latest of the time the oldest one was made, the last wake and the
+    /// last signal. `None` with nothing Held.
+    #[serde(skip)]
+    pub waiting_since_ms: Option<i64>,
 }
 
 /// The agent host of the session that owns a page, and the reference that

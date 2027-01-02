@@ -685,6 +685,7 @@ fn run_and_setting_changes_emit_events() {
             false,
             None,
             None,
+            None,
             1,
         )
         .unwrap();
@@ -848,6 +849,7 @@ fn hook(home: &Home, signal: ao_core::Signal, keep_turn: bool, now_ms: i64) {
             keep_turn,
             None,
             None,
+            None,
             now_ms,
         )
         .unwrap();
@@ -968,17 +970,50 @@ fn busy_hook_after_stale_turn_emits_session_changed() {
     assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
 }
 
+/// The stale turn already read idle, but was stored as busy, so only this
+/// stop makes the session one the service may wake.
 #[test]
-fn idle_hook_after_stale_turn_sends_nothing() {
-    use ao_core::Signal;
+fn idle_hook_after_stale_turn_emits_session_changed() {
     use ao_core::sessions::STALE_TURN_MS;
+    use ao_core::{Signal, Turn};
 
-    // The stale turn already read idle, so a stop changes nothing.
     let home = Home::new();
     hook(&home, Signal::Step, false, NOW);
     let mut rx = home.store.subscribe();
-    hook(&home, Signal::StopIdle, false, NOW + STALE_TURN_MS + 1);
-    assert_eq!(events(&mut rx), []);
+    let late = NOW + STALE_TURN_MS + 1;
+    hook(&home, Signal::StopIdle, false, late);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Idle)]);
+    hook(&home, Signal::StopIdle, false, late + 1);
+    assert_eq!(events(&mut rx), [], "nothing changed");
+}
+
+#[test]
+fn interrupt_of_an_idle_turn_emits_session_changed() {
+    use ao_core::{Signal, Turn};
+
+    let home = Home::new();
+    hook(&home, Signal::StopIdle, false, NOW);
+    let mut rx = home.store.subscribe();
+    hook(&home, Signal::Interrupt, true, NOW + 1);
+    assert_eq!(events(&mut rx), [], "a helper agent's leaves the mark");
+    hook(&home, Signal::Interrupt, false, NOW + 2);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Idle)]);
+    hook(&home, Signal::Interrupt, false, NOW + 3);
+    assert_eq!(events(&mut rx), [], "marked already");
+}
+
+#[test]
+fn start_after_an_interrupt_emits_session_changed() {
+    use ao_core::{Signal, Turn};
+
+    let home = Home::new();
+    hook(&home, Signal::Prompt, false, NOW);
+    hook(&home, Signal::Interrupt, false, NOW + 1);
+    let mut rx = home.store.subscribe();
+    hook(&home, Signal::Start, false, NOW + 2);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Idle)]);
+    hook(&home, Signal::Start, false, NOW + 3);
+    assert_eq!(events(&mut rx), [], "nothing changed");
 }
 
 #[test]

@@ -1,0 +1,8 @@
+{
+  "name": "agent-office-hooks",
+  "version": "1.0.0",
+  "description": "Hands your agent-office answers to the Codex session that asked and, while Keep Questions on Pages is on, refuses Codex's own question cards. Its files never change, so you trust its hooks once.",
+  "author": {
+    "name": "jedibatman"
+  }
+}

@@ -2321,7 +2321,15 @@ fn migration_0015_adds_the_wake_mark() {
     assert!(!home.path().join("agent-office.sqlite.pre-v15").exists());
     drop(conn);
 
-    // A second open changes nothing.
+    // The session that was woken before is due one wake more, and only one.
+    let store = ao_core::Store::open(&path).unwrap();
+    let session = ao_core::model::SessionId("s1".into());
+    let mark = store.begin_wake(&session, 100, 1_000).unwrap().unwrap();
+    assert_eq!(mark.before, Some(7));
+    assert_eq!(store.begin_wake(&session, 100, 2_000).unwrap(), None);
+    drop(store);
+
+    // A second open changes nothing, marks included.
     let conn = Connection::open(&path).unwrap();
     let set = dump(&conn);
     drop(conn);

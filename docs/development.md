@@ -7,9 +7,10 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | Path | What It Holds |
 |---|---|
 | `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
-| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the hook code and delivery text that hosts share in `src/host/hooks.rs` and `delivery.rs`, and one binding for each agent host: `src/host/claude_code/` and `src/host/codex/`. No `.rs` file under either crate's `src/`, outside `src/host/`, may name either of them, not even in a comment; `tests/seam.rs` checks that. |
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
-| `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
+| `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. Its `SKILL.md` is also the source of Codex's skill ([Editing the Skill](#editing-the-skill)). |
+| `codex/` | What goes into Codex: the hooks plugin (`hooks-plugin/`), and Codex's text for the marked parts of the skill (`skill-parts.md`). The binary embeds both, and writes them out as two plugins. **Don't change `hooks-plugin/` once a stable release has carried it.** Codex stops running all its hooks until the owner approves them again. `tests/codex_plugin.rs` holds its checksum and fails on any change. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
 | `macos/notifier/` | The app's main program (the notifier), a Swift package (`Package.swift`: the `AgentOfficeKit` library and its tests, and the `agent-office-notifier` executable), the app's `Info.plist`, its build, check, icon and version scripts |
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
@@ -51,6 +52,16 @@ Don't open the built app with `open` or a double-click: it carries the installed
 
 `pnpm --dir web dev` runs Vite's dev server, which forwards `/api` to a running service (`AGENT_OFFICE_PORT`, else 4790). Its headers are not the product's CSP.
 
+## Editing the Skill
+
+Both apps' skills come from one file, [`plugin/skills/agent-office/SKILL.md`](../plugin/skills/agent-office/SKILL.md). It is Claude Code's whole text. Where Codex needs other words, a pair of comments marks the part, `<!-- host:<name> -->` and `<!-- /host -->`, and [`codex/skill-parts.md`](../codex/skill-parts.md) has Codex's text under the same name.
+
+- **A rule for both apps goes outside the markers.** Both agents then read it, and there is nothing more to do.
+- **After a change inside a marked part, look at the same part in `codex/skill-parts.md`** and change it too if it needs it. Each part there records a short hash of Claude Code's text. `cargo test -p agent-office --test codex_plugin` fails until it matches, and names the part and the new hash. Put the hash in only once you have looked.
+- **A new marked part needs both sides.** One that is missing on either side, misspelled or left open fails the same tests.
+
+Then read both texts from top to bottom. No sentence may begin in one app and end in the other.
+
 ## Design and the App Icon
 
 The visual design system is [`DESIGN.md`](../DESIGN.md), in the Google Labs DESIGN.md format: design tokens (colours for light and dark, type, spacing, radii, components) in its YAML front matter, and how to use them in its prose. `web/src/theme.css` mirrors the tokens. The web tests fail if the two drift apart or a text colour pair falls below WCAG AA. Change both together, then check `DESIGN.md` against the format with `pnpm --dir web design:lint`.
@@ -75,6 +86,8 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
 
 Tests swap the service's outside programs for stand-ins through test hooks, which work only in debug builds with `AGENT_OFFICE_TEST_HOOKS=1`. `AGENT_OFFICE_RESUME_PROGRAM` names the program a reopen run starts in place of the agent host's (`claude`); `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` do the same for the dialog and the notifier, and `AGENT_OFFICE_RUN_*_MS` shorten the runner's timings. A test that expects a run must give its records folder an empty `sessions/` folder, or the run is held back with `no_session_records`.
+
+`AGENT_OFFICE_WAKE_FOLDER` names the one folder in which the program that wakes an idle session (`codex`) is looked for, in place of the usual three, and `AGENT_OFFICE_WAKE_*_MS` shorten the wake loop's timings. With test hooks on and no folder set, no program is found and no wake runs, so a test can't reach a real session. A wake also needs the session's records in `.codex` in the test's own `HOME`. A test whose session holds its lock must therefore turn test hooks on ([`tests/wake.rs`](../crates/agent-office/tests/wake.rs)).
 
 A dev or test service posts notifications through the installed app only when it runs on the installed service's home (the service's plist names it); on any other home, such as a `cargo run -- service run` on a scratch home, it posts nothing unless `AGENT_OFFICE_NOTIFIER` names a stand-in. The browser tests also run their services with `HOME` set to a folder in their temporary folder.
 
@@ -126,7 +139,7 @@ On GitHub, two workflows run the commands in the table:
     |---|---|
     | Browser UI | `browser-ui`, `browser-api`, `browser-access`, `live-updates`, `visual-identity` |
     | Service and CLI | `service-lifecycle`, `cli`, `agent-socket-api`, `page-store`, `answers`, `unattended-reopen` |
-    | Claude Code plugin | `claude-code-plugin`, `session-tracking`, `session-wake` |
+    | Claude Code plugin | `claude-code-plugin`, `codex-plugin`, `session-tracking`, `session-wake` |
     | Mac app and menu bar | `mac-app`, `status-menu` |
     | Notifications | `notifications` |
     | Releases and updates | `release-delivery`, `self-update` |

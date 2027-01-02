@@ -4,7 +4,7 @@
 // The clock is a display timer only: it never reads anything from the
 // service. It ticks every 60 s for ages, and one shared timeout wakes it at
 // the earliest moment an indicator will change by itself (a busy turn going
-// stale, or an idle session having had no wait for 10 s), so no indicator
+// stale, or an idle session out of reach for 10 s), so no indicator
 // waits for the next tick.
 
 import { type Ref, computed, effectScope, getCurrentScope, onScopeDispose, readonly, ref, shallowReactive, watch } from 'vue'
@@ -17,9 +17,10 @@ import type { OwnerStatus } from '../types'
 export const STALE_TURN_MS = 1_800_000
 
 /**
- * An idle session reads not listening once this long has passed with no wait
- * connected: longer than an answer's hand-over, a restart, or the time from
- * a turn's end to its new wait (add-listening-display D4).
+ * An idle session reads not listening once this long has passed with nothing
+ * to bring it an answer, neither a connected wait nor the service's wake:
+ * longer than an answer's hand-over, a restart, or the time from a turn's end
+ * to its new wait (add-listening-display D4).
  */
 export const LISTENING_GRACE_MS = 10_000
 
@@ -52,7 +53,7 @@ function stale(lastHookMs: number | null, now: number): boolean {
   return lastHookMs === null || now - lastHookMs > STALE_TURN_MS
 }
 
-/** Since when an idle session has been out of reach: the later of its last wait's end and its last hook. Null while a wait is connected. */
+/** Since when an idle session has been out of reach: the later of the service's time for it and its last hook. Null while an answer would reach it. */
 function unheardSince(owner: OwnerStatus): number | null {
   if (owner.not_listening_since_ms === null) return null
   return Math.max(owner.not_listening_since_ms, owner.last_hook_ms ?? 0)
@@ -96,7 +97,7 @@ function changeAt(owner: OwnerStatus, now: number): number | null {
 /**
  * The earliest moment after `now` at which one of these owners' indicator
  * changes with no new event (a busy turn going stale, or an idle session's
- * 10 s with no wait ending), or null if none will.
+ * 10 s out of reach ending), or null if none will.
  */
 export function nextChangeAt(owners: Iterable<OwnerStatus>, now: number): number | null {
   let next: number | null = null
