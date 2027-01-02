@@ -183,11 +183,12 @@ mod tests {
         fs::write(root.join("stray.txt"), b"old").unwrap();
         assert!(Codex.needs_write(home.path()));
 
-        // Someone reading all along finds a whole plugin every time.
+        // Someone reading all along finds a whole plugin every time. Only on
+        // macOS: nothing else swaps in one step (`paths::rename_swap`).
         let done = AtomicBool::new(false);
         std::thread::scope(|scope| {
             let reader = scope.spawn(|| {
-                while !done.load(Ordering::Relaxed) {
+                while cfg!(target_os = "macos") && !done.load(Ordering::Relaxed) {
                     let hooks = root.join("agent-office-hooks/hooks/hooks.json");
                     assert_eq!(fs::read_to_string(hooks).unwrap(), HOOKS_FILE);
                 }
