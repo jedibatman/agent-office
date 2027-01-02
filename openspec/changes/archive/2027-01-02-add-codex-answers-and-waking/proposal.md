@@ -24,7 +24,7 @@ After this change a Codex session can publish a page, get the answer during its 
 
 Claude Code sessions work as before. The one difference is a Claude Code session started from inside a Codex session: its commands ask the service which session they belong to, and need `--host` unless both sessions' hooks have run.
 
-Not here: connecting Codex with one click and refreshing its skill after an update, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../docs/roadmap.md#in-progress-and-planned).
+Not here: connecting Codex with one click and refreshing its skill after an update, Open in Codex, live open and closed status, and unattended reopen. Each has a row in the [roadmap](../../../../docs/roadmap.md#in-progress-and-planned).
 
 ## Capabilities
 
@@ -48,7 +48,7 @@ Not here: connecting Codex with one click and refreshing its skill after an upda
 ## Impact
 
 - `crates/agent-office`: new `host/codex/`, `host/hooks.rs`, `host/plugin_files.rs`, `host/skill.rs`, `service/waker.rs` and `service/reach.rs`; changes in `host/claude_code/`, `cli/`, `service/`.
-- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: `answers.woken_ms`, the wake that covered an answer, came with [`add-answer-wake-column`](../archive/2027-01-01-add-answer-wake-column/), and the three columns on `sessions` with `serve-several-agent-hosts`. Both are in 0.4.0, so an update from there that doesn't start can go back by itself.
+- `crates/ao-core`: wake reads and writes in `sessions.rs`. No migration: `answers.woken_ms`, the wake that covered an answer, came with [`add-answer-wake-column`](../2027-01-01-add-answer-wake-column/), and the three columns on `sessions` with `serve-several-agent-hosts`. Both are in 0.4.0, so an update from there that doesn't start can go back by itself.
 - New repo folder `codex/`: the hooks plugin and Codex's parts of the skill. `plugin/skills/agent-office/SKILL.md` gains markers, and no other word of it changes.
 - `.github/workflows/release.yml`: a push that changes only `codex/` starts a build, as one to `plugin/` does.
 - Docs: a decision record, a Codex binding page, `concepts.md`, `flows.md`, `runtime.md`, `security.md`, `operations.md`, `guide.md`, `development.md`, `AGENTS.md`, and the release's notes.

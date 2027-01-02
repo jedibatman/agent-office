@@ -2,7 +2,7 @@
 
 Status: Decided 12/31/2026 (owner's pick)
 Date: 12/31/2026
-Change: [`openspec/changes/add-codex-answers-and-waking/`](../../openspec/changes/add-codex-answers-and-waking/design.md)
+Change: [`openspec/changes/archive/2027-01-02-add-codex-answers-and-waking/`](../../openspec/changes/archive/2027-01-02-add-codex-answers-and-waking/design.md)
 
 While a Codex session works, agent-office's hooks hand it the owner's answers, as they do in Claude Code. When the session is idle, the Office Service wakes it: it runs `codex queue` once with a short fixed message, which starts a turn, and the hooks deliver in that turn. Each wake costs the owner one short Codex turn.
 
@@ -10,7 +10,7 @@ Claude Code is woken another way, by a background wait ([0001](0001-wake-idle-se
 
 ## What Was Tested
 
-On the owner's Mac on 12/31/2026, with `codex-cli 0.180.0` and the desktop app's engine `0.180.0-alpha.5.1`. The tests and the sources for what follows are in the change's [design](../../openspec/changes/add-codex-answers-and-waking/design.md#context).
+On the owner's Mac on 12/31/2026, with `codex-cli 0.180.0` and the desktop app's engine `0.180.0-alpha.5.1`. The tests and the sources for what follows are in the change's [design](../../openspec/changes/archive/2027-01-02-add-codex-answers-and-waking/design.md#context).
 
 | Question | Result |
 |---|---|

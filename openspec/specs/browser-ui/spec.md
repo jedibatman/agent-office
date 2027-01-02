@@ -2266,7 +2266,7 @@ The index row of a comment made on another version SHALL say "Made on version N"
 - **THEN** the code and the file stay closed until Show, which opens the one its comment is in, and the highlight and the card are both in the window
 
 ### Requirement: Idle, Not Listening
-An idle session that has had no connected wait for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in rows and cards, named "Agent idle, not listening" with that name as its tooltip (an undelivered answer changes these words). The 10 seconds SHALL count from the later of `not_listening_since_ms` and `last_hook_ms`, and end on time from the shared timer. A working or unattended session SHALL never show it.
+An idle session that has not been listening (`not_listening_since_ms`) for more than 10 seconds SHALL show an unplugged icon in the dot's place: in the header with the words "Idle, not listening", and alone in rows and cards, with the name and tooltip "Agent idle, not listening" (an undelivered answer changes these words). The 10 seconds SHALL count from the later of that time and `last_hook_ms`, and end by the shared timer. A working or unattended session SHALL never show it.
 
 #### Scenario: Nothing listening (`idle_session_without_a_wait_shows_unplugged`)
 - **WHEN** an idle session has had no wait for 11 seconds, and its page, not closed, is open in one tab and listed in another as a row and as a card
@@ -2287,6 +2287,10 @@ An idle session that has had no connected wait for more than 10 seconds SHALL sh
 #### Scenario: Service restart (`restart_with_a_wait_running_stays_idle`)
 - **WHEN** the service restarts while `agent-office wait` runs for an idle session whose page is open
 - **THEN** once `wait` has reconnected the page reads "Idle", and still does 11 seconds later
+
+#### Scenario: A session the service wakes (`session_the_service_wakes_reads_idle_while_open`)
+- **WHEN** the page of an idle Codex session with no wait is opened while the session is open, and again 11 seconds after it closed
+- **THEN** it reads "Idle", and then "Idle, not listening"
 
 ### Requirement: Undelivered Answers Add a Warning
 Where a session shows as not listening and the page holds an answer, message or comment not yet delivered to it, the icon SHALL carry a yellow warning triangle on its corner, with the words "Not listening, answer not delivered" in the header and page card, and the name and tooltip "Agent not listening, answer not delivered" in rows and cards. The icon SHALL sit at the same point with and without the warning. A working or unattended session SHALL never show the warning.

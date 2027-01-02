@@ -139,7 +139,7 @@ On GitHub, two workflows run the commands in the table:
     |---|---|
     | Browser UI | `browser-ui`, `browser-api`, `browser-access`, `live-updates`, `visual-identity` |
     | Service and CLI | `service-lifecycle`, `cli`, `agent-socket-api`, `page-store`, `answers`, `unattended-reopen` |
-    | Claude Code plugin | `claude-code-plugin`, `session-tracking`, `session-wake` |
+    | Claude Code plugin | `claude-code-plugin`, `codex-plugin`, `session-tracking`, `session-wake` |
     | Mac app and menu bar | `mac-app`, `status-menu` |
     | Notifications | `notifications` |
     | Releases and updates | `release-delivery`, `self-update` |

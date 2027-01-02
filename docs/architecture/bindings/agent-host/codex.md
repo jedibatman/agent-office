@@ -4,7 +4,7 @@ This page shows how Codex, in the desktop app and in the CLI, meets [the agent-h
 
 The binding's code lives in [`host/codex/`](../../../../crates/agent-office/src/host/codex/), and the files that go into Codex in [`codex/`](../../../../codex/). Where **Boundary in Code** says Explicit, Tangled or None, it means what [Claude Code's page](claude-code.md) says it means.
 
-What is said here about Codex itself was seen on 12/31/2026 with `codex-cli 0.180.0`, or read in its source or documentation. The change's [design](../../../../openspec/changes/add-codex-answers-and-waking/design.md#context) says which. The whole path in the desktop app, with these plugins, hasn't been tried yet.
+What is said here about Codex itself was seen on 12/31/2026 with `codex-cli 0.180.0`, or read in its source or documentation. The change's [design](../../../../openspec/changes/archive/2027-01-02-add-codex-answers-and-waking/design.md#context) says which. The whole path in the desktop app, with these plugins, hasn't been tried yet.
 
 ## Today's Terms
 

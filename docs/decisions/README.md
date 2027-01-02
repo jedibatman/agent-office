@@ -914,3 +914,34 @@ How a mock-up's pictures are listed in order while the card shows the most usefu
 | D4 | An `image` Block Takes No Cover (Owner) |
 | D5 | Order and Cover Are No Change (Owner) |
 | D6 | The Skill Says It Once |
+
+### [`add-codex-answers-and-waking`](../../openspec/changes/archive/2027-01-02-add-codex-answers-and-waking/design.md)
+
+How a Codex session gets its answers and is woken: what wakes it and how often, which session a command acts for, and how its plugins and skill are made.
+
+| Number | Decision |
+|---|---|
+| D1 | Hooks Deliver and `codex queue` Wakes (Owner) |
+| D2 | The Session Id Is `CODEX_SESSION_ID`, Then `CODEX_THREAD_ID` |
+| D3 | With Two Hosts' Variables, the Hooks' Record Says Which Session Is Inside (Owner) |
+| D4 | Hooks Never Guess |
+| D5 | The Hook Code Is Shared |
+| D6 | A Helper Agent's Hooks Keep the Turn as It Is |
+| D7 | The Wake Uses the Stored Turn, Without the 30-Minute Rule |
+| D8 | A Mark on Each Answer Limits the Wakes, and One Time Per Session Spaces Them |
+| D9 | A Closed Session Is Left Alone, and Looked at Again Every 30 s While It Has Answers Held |
+| D10 | "Can't Tell" Means No Wake |
+| D11 | Two Plugins, in a Marketplace of Their Own |
+| D12 | One Source for the Skill, With Each Host's Parts Filled in When Its Plugin Is Written (Owner) |
+| D13 | Waking Is Always On, With No Switch (Owner) |
+| D14 | An Open Codex Session Reads "Idle" and a Closed One "Idle, Not Listening" |
+| D15 | Each Host's Skill Has Its Own Version, and Codex's Hooks Don't Name Theirs Yet |
+| D16 | An Interrupted Turn Is Over, and Isn't Woken |
+| D17 | The Hooks Plugin Has Six Events, and the Others Are Left Out on Purpose |
+| D18 | In Codex, `take` Refuses to Print More Than Codex Shows |
+| D19 | One Loop Wakes the Sessions of Every Host the Service Can Wake |
+| D20 | Whether a Session Can Be Reached Is Its Host's Answer, Given in One Place |
+| D21 | The Hooks Go on Carrying Answers |
+| D22 | A Closed Session Isn't Reopened by Its Own Answers |
+| D23 | No MCP at the Center, and the Service Doesn't Run the Agents |
+| D24 | Keep Questions on Pages Works in Codex Too, from the Start (Owner) |

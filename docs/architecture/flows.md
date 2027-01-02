@@ -162,7 +162,7 @@ A `wait` stops when the desktop app does, and nothing starts it again until its 
 5. **Start the wait.** The message starts a turn, and the prompt hook hands over held answers in it, as at any prompt. So the message first tells the agent, whichever session it is, to act on those answers. Then, if the message names its session, the agent starts a wait. If the agent forgets, the Stop hook reminds it. Work that was stopped or cut off earlier isn't picked up again.
 6. **Check.** About a minute later the asking agent runs the command again and reports to the owner. What the report says is in the [guide](../guide.md#reconnecting-your-sessions).
 
-Requirements: [session-tracking](../../openspec/specs/session-tracking/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md) and [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md).
+Requirements: [session-tracking](../../openspec/specs/session-tracking/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md), [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md) and [codex-plugin](../../openspec/specs/codex-plugin/spec.md).
 
 ## Replies
 

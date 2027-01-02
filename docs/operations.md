@@ -451,7 +451,7 @@ Releases are signed with a self-signed certificate. Its public half is committed
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
 - **Pulling a bad release.** Delete it with `gh release delete v<version> --repo jedibatman/agent-office`. The feed still names it, so installs of it stop at `download_failed` until the next release's `feed` job rebuilds the feed without it. Don't re-run the deleted release's workflow run: its guard would publish it again. A Mac that already installed it needs a newer release (fix forward).
 
-Before the first stable release that carries the Codex hooks plugin, the hands-on test with the owner must have passed (task 8.3 of [Codex answers and waking](roadmap.md#in-progress-and-planned)). That release freezes the plugin: a later change would stop its hooks in every Codex until they are approved again.
+Before the first stable release that carries the Codex hooks plugin, the hands-on test with the owner must have passed ([Test Codex live with the owner](roadmap.md#in-progress-and-planned)). That release freezes the plugin: a later change would stop its hooks in every Codex until they are approved again.
 
 To make a stable release:
 
