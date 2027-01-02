@@ -135,7 +135,11 @@ impl Rig {
         let locks = records.join("thread-writer-locks");
         fs::create_dir_all(&locks).unwrap();
         let lock = File::create(locks.join(format!("{session}.lock"))).unwrap();
-        assert!(FileExt::try_lock_exclusive(&lock).unwrap());
+        // The service may be looking at the lock right now, which takes it
+        // for a moment on Linux.
+        wait_for("the session's lock", || {
+            FileExt::try_lock_exclusive(&lock).unwrap().then_some(())
+        });
         self.open.push((session.to_owned(), lock));
     }
 
@@ -899,7 +903,8 @@ fn a_stop_ends_a_hanging_wake() {
     rig.terminate();
     // 2 s, and not the 20 s a wake may take otherwise.
     assert!(stopping.elapsed() < Duration::from_secs(10));
-    assert!(!rig.fake_runs(), "it outlived the service");
+    // A killed process is listed until its new parent has collected it.
+    wait_for("the wake to be gone", || (!rig.fake_runs()).then_some(()));
     rig.svc.launch();
     rig.looks();
     assert_eq!(rig.wakes(SESSION), 1);

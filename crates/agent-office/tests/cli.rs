@@ -5111,15 +5111,28 @@ fn take_command_a_codex_hook_prints_runs() {
 #[test]
 fn take_in_codex_releases_when_stdout_closes_halfway() {
     use std::io::{ErrorKind, Write};
-    use std::os::fd::OwnedFd;
+    use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::net::UnixStream;
 
     let svc = Service::start();
     let answers: Vec<String> = (0..3)
         .map(|n| answer_of(&svc, &format!("c{n}"), 4_450))
         .collect();
-    // A socket that is already full.
+    // A socket that is already full. Its buffer is set small, since Linux's
+    // own would hold the whole output.
     let (mut reader, mut writer) = UnixStream::pair().unwrap();
+    let size: libc::c_int = 4_096;
+    // SAFETY: the socket is open, and the value is a c_int of that length.
+    let rc = unsafe {
+        libc::setsockopt(
+            writer.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            (&raw const size).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    assert_eq!(rc, 0);
     writer.set_nonblocking(true).unwrap();
     let mut filled = 0;
     loop {

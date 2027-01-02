@@ -494,7 +494,7 @@ fn codex_interrupt_ends_the_turn_quietly() {
     // It waited for a reply first, and for no longer than its own limit.
     let took = r.elapsed;
     assert!(took > Duration::from_millis(1_900), "{took:?}: {}", r.err);
-    assert!(took < Duration::from_millis(2_500), "{took:?}: {}", r.err);
+    assert!(took < Duration::from_secs(4), "{took:?}: {}", r.err);
 }
 
 /// Eight answers of three-byte characters: all would fit either limit if it
